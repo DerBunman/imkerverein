@@ -5,12 +5,13 @@ from django.core.exceptions import ValidationError
 from django.db.models import Case, DateTimeField, F, OuterRef, Q, Subquery, When
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+from django.utils.text import Truncator
 
 from accounts import role_admin
 from accounts.permissions import PermissionCode
 
-from . import cms
-from .models import Document, Publication
+from . import cms, media
+from .models import Document, MediaAsset, Publication
 
 
 def read_code(audience):
@@ -61,7 +62,49 @@ def pagination(number, more, search=""):
             "next_url": query(number + 1) if more else None, "page_number": number}
 
 
-def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False):
+def teaser(payload):
+    """Plain-text excerpt and first image from the validated effective revision."""
+    parts = []
+    first_image = None
+
+    def visit(node):
+        nonlocal first_image
+        if node["type"] == "mediaImage" and first_image is None:
+            first_image = node["attrs"]
+        elif node["type"] == "text":
+            parts.append(node["text"])
+        for child in node.get("content", []):
+            visit(child)
+
+    if "rich" in payload:
+        visit(payload["rich"])
+        fallback = " ".join(parts)
+    else:
+        fallback = payload.get("body", "")
+    excerpt = Truncator(" ".join((payload["description"] or fallback).split())).chars(280)
+    return excerpt, first_image
+
+
+def add_teaser_images(results, *, internal):
+    candidates = [entry.pop("_teaser_image", None) for entry in results]
+    ids = {candidate["id"] for candidate in candidates if candidate}
+    if not ids:
+        return
+    assets = {str(asset.pk): asset for asset in MediaAsset.objects.filter(
+        pk__in=ids, suffix__in=media.MIMES,
+    ).only("pk", "document_id", "audience", "suffix")}
+    for entry, candidate in zip(results, candidates, strict=True):
+        if not candidate:
+            continue
+        asset = assets.get(candidate["id"])
+        if asset and asset.document_id == entry["key"] and asset.audience == entry["page"]["audience"]:
+            entry["image"] = {
+                "url": media.url(entry["key"], asset.pk, internal=internal),
+                "alt": candidate["alt"],
+            }
+
+
+def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False, teasers=False):
     if not role_admin.local_enabled() or (key is not None and not cms.is_news(key)):
         return []
     if internal and (request is None or not request.user.is_authenticated):
@@ -112,9 +155,15 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
         if skipped < offset:
             skipped += 1
             continue
+        entry = {"key": doc.pk, "published_at": doc.effective_created}
+        if teasers:
+            entry["excerpt"], entry["_teaser_image"] = teaser(payload)
         if summary:
             payload = {name: payload[name] for name in ("title", "description", "audience")}
-        results.append({"key": doc.pk, "page": payload, "published_at": doc.effective_created})
+        entry["page"] = payload
+        results.append(entry)
         if len(results) >= limit:
             break
+    if teasers:
+        add_teaser_images(results, internal=internal)
     return results

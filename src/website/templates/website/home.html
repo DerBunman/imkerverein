@@ -22,9 +22,20 @@
     </div>
   </section>
   {% elif section == "news" %}
-  <section class="section" id="news"><div class="wrap"><h2>Aktuelles</h2><div class="card-grid">
-    {% for entry in public_news %}<article class="card"><h3>{{ entry.page.title }}</h3><p>{{ entry.page.description }}</p><a href="{% url 'website:news_detail' entry.key %}">Nachricht lesen</a></article>{% empty %}<article class="card"><h3>Vereinsnachrichten</h3><p>Noch keine veröffentlichten Meldungen.</p></article>{% endfor %}
-      </div>{% if public_news %}<p><a class="button secondary" href="{% url 'website:news_list' %}">Alle Nachrichten</a></p>{% endif %}</div></section>
+  <section class="section" id="news"><div class="wrap">
+    <div class="section-heading"><h2>Aktuelles</h2>{% if public_news %}<a class="button secondary" href="{% url 'website:news_list' %}">Alle Nachrichten</a>{% endif %}</div>
+    {% if public_news %}
+      <div class="news-featured{% if public_news|length == 1 %} news-featured-single{% endif %}">
+        {% for entry in public_news|slice:":2" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True featured=True %}{% endfor %}
+      </div>
+      {% if public_news|length > 2 %}
+        <h3 class="news-older-heading">Weitere Nachrichten</h3>
+        <div class="card-grid news-older">
+          {% for entry in public_news|slice:"2:" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" %}{% endfor %}
+        </div>
+      {% endif %}
+    {% else %}<article class="card"><h3>Vereinsnachrichten</h3><p>Noch keine veröffentlichten Meldungen.</p></article>{% endif %}
+  </div></section>
   {% elif section == "events" %}
   <section class="section" id="events"><div class="wrap"><h2>Termine</h2><div class="card"><p>Es sind noch keine freigegebenen Termine veröffentlicht.</p></div></div></section>
   {% elif section == "about" %}

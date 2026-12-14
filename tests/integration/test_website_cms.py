@@ -581,8 +581,9 @@ def test_news_pagination_search_and_scoped_editor(local_cms):
         Publication.objects.create(revision=revision, actor=user, effective_at=now + timedelta(seconds=index))
         keys.append(key)
     url = reverse("website:news_list")
-    assert len(Client().get(url).context["entries"]) == 25
-    assert len(Client().get(url, {"page": 2}).context["entries"]) == 1
+    assert len(Client().get(url).context["entries"]) == 10
+    assert len(Client().get(url, {"page": 2}).context["entries"]) == 10
+    assert len(Client().get(url, {"page": 3}).context["entries"]) == 6
     assert Client().get(url, {"q": "Nachricht 00"}).context["entries"][0]["key"] == keys[0]
     admin = reverse("website:news_admin")
     assert len(editor.get(admin).context["entries"]) == 25
@@ -713,3 +714,40 @@ def test_news_audience_choices_and_full_width_detail(local_cms):
     response = Client().get(reverse("website:news_detail", kwargs={"key": key}))
     assert b'class="card content-detail"' in response.content
     assert b'class="card readable"' not in response.content
+
+
+def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("news-layout", EDIT_CONTENT, PUBLISH_CONTENT,
+                            PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD)
+        older_key, older = create_news(editor, title="Ältere Meldung", audience="public")
+        assert publish(editor, older_key, older).status_code == 302
+        second_key, second = create_news(editor, title="Zweite Meldung", audience="public")
+        assert publish(editor, second_key, second).status_code == 302
+        first_key, first = create_news(editor, title="Neueste Meldung", audience="public")
+        upload = upload_image(editor, first_key)
+        assert upload.status_code == 201
+        asset = MediaAsset.objects.get(pk=upload.json()["id"])
+        data = {"expected": first.pk, "title": "Neueste Meldung", "description": "", "body": "",
+                "audience": "public", "rich": json.dumps(rich_document(paragraph("Automatischer Textauszug"), image_node(asset)))}
+        assert editor.post(path("edit", first_key), data).status_code == 302
+        first = Document.objects.get(pk=first_key).draft
+        assert publish(editor, first_key, first).status_code == 302
+        private_key, private = create_news(editor, title="Vertraulicher Titel", audience="internal")
+        assert publish(editor, private_key, private).status_code == 302
+        response = Client().get(reverse("website:home"))
+        entries = response.context["public_news"]
+        assert [entry["key"] for entry in entries] == [first_key, second_key, older_key]
+        assert entries[0]["excerpt"] == "Automatischer Textauszug"
+        assert entries[0]["image"]["url"] == media_url("public", first_key, asset)
+        assert "image" not in entries[1]
+        html = response.content.decode()
+        assert html.count("news-teaser-featured") == 2
+        assert "Weitere Nachrichten" in html
+        assert "Vertraulicher Titel" not in html
+        archive = Client().get(reverse("website:news_list"))
+        assert b'class="news-list"' in archive.content
+        assert [entry["key"] for entry in archive.context["entries"]] == [first_key, second_key, older_key]
+        protected = editor.get(reverse("website:news_internal"))
+        assert b'class="news-list"' in protected.content
+        assert [entry["key"] for entry in protected.context["entries"]] == [private_key]

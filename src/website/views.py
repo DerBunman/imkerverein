@@ -29,7 +29,7 @@ def home(request):
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
         "published_pages": pages,
-        "public_news": news.visible(request, limit=6, summary=True),
+        "public_news": news.visible(request, limit=6, summary=True, teasers=True),
     })
 
 
@@ -84,9 +84,9 @@ def news_list(request, internal=False):
         raise Http404
     number = news.page_number(request)
     search = request.GET.get("q", "")[:120].strip()
-    size = 25
+    size = 10
     entries = news.visible(request, internal=internal, limit=size + 1, offset=(number - 1) * size,
-                           search=search, summary=True)
+                           search=search, summary=True, teasers=True)
     return render(request, "website/news_internal.html" if internal else "website/news_list.html", {
         "entries": entries[:size], "show_internal_news": internal, "search": search,
         **news.pagination(number, len(entries) > size, search),
