@@ -1,33 +1,8 @@
-<!doctype html>
-<html lang="de">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}Konto{% endblock %} – Imkerverein Brohltal</title>
-  <style>
-    :root { color-scheme: light; font-family: system-ui, sans-serif; color: #242a25; background: #f5f4ed; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1rem; box-sizing: border-box; }
-    main { background: white; border: 1px solid #d5d4cb; border-radius: 12px; width: min(100%, 30rem); padding: 2rem; box-sizing: border-box; }
-    header { font-size: .9rem; color: #535b4e; font-weight: 600; }
-    h1 { font-size: 1.65rem; }
-    form p { display: grid; gap: .4rem; }
-    form fieldset { border: 0; padding: 0; margin: 1rem 0; }
-    form legend { margin-bottom: .5rem; }
-    input[type=checkbox] { justify-self: start; width: auto; }
-    select { font: inherit; padding: .5rem; max-width: 100%; }
-    button:disabled { opacity: .55; cursor: not-allowed; }
-    input { font: inherit; padding: .65rem; border: 1px solid #81877d; border-radius: 5px; min-width: 0; }
-    button { font: inherit; font-weight: 600; background: #24543a; color: white; border: 0; border-radius: 5px; padding: .7rem 1rem; cursor: pointer; }
-    a { color: #24543a; }
-    .errorlist { color: #a42520; }
-    .helptext { font-size: .88rem; color: #4a5147; }
-    :focus-visible { outline: 3px solid #9a6900; outline-offset: 3px; }
-  </style>
-</head>
-<body>
-  <main>
-    <header>Imkerverein Brohltal</header>
-    {% block content %}{% endblock %}
-  </main>
-</body>
-</html>
+{% extends "website/base.html" %}
+{% block title %}Konto – Imkerverein Brohltal{% endblock %}
+{% block layout %}
+<header class="site-header"><div class="wrap header-inner">{% include "website/components/brand.html" %}</div></header>
+<main class="account-wrap" id="main-content" tabindex="-1">
+  <div class="card account-card">{% block content %}{% endblock %}</div>
+</main>
+{% endblock %}

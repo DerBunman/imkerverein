@@ -1,0 +1,36 @@
+{% extends "website/public_base.html" %}
+{% block title %}Imkerverein Brohltal – Bienen, Natur und Gemeinschaft{% endblock %}
+{% block content %}
+{% for section in site_theme.sections %}
+  {% if section == "hero" %}
+  <section class="hero" id="hero">
+    <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' %} no-illustration{% endif %}">
+      <div>
+        <p class="eyebrow">Imkern im Brohltal</p>
+        <h1>Gemeinsam für Bienen und Natur.</h1>
+        <p>Die neue Webseite des Imkervereins Brohltal entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>
+        <div class="actions">
+          <a class="button" href="{% url 'accounts:home' %}">Zum Mitgliederbereich</a>
+          {% if "about" in site_theme.sections %}<a class="button secondary" href="#about">Verein entdecken</a>{% endif %}
+        </div>
+      </div>
+      {% if site_theme.hero_asset == "illustration" %}
+      <div><div class="scene">{% include "website/components/landscape.html" %}</div><small>Illustration · Platzhalter für Vereinsfotografie</small></div>
+      {% endif %}
+    </div>
+  </section>
+  {% elif section == "news" %}
+  <section class="section" id="news"><div class="wrap"><h2>Aktuelles</h2><div class="card-grid">
+    <article class="card"><span class="tag">In Vorbereitung</span><h3>Vereinsnachrichten</h3><p>Veröffentlichte Meldungen erscheinen nach der redaktionellen Freigabe.</p></article>
+    <article class="card"><span class="tag">In Vorbereitung</span><h3>Imkerwissen</h3><p>Platz für Informationen zur Bienenhaltung.</p></article>
+    <article class="card"><span class="tag">In Vorbereitung</span><h3>Mitmachen</h3><p>Informationen zum Einstieg in die Imkerei folgen.</p></article>
+  </div></div></section>
+  {% elif section == "events" %}
+  <section class="section" id="events"><div class="wrap"><h2>Termine</h2><div class="card"><p>Es sind noch keine freigegebenen Termine veröffentlicht.</p></div></div></section>
+  {% elif section == "about" %}
+  <section class="section" id="about"><div class="wrap"><div class="callout dark"><h2>Unser Verein</h2><p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p></div></div></section>
+  {% elif section == "contact" %}
+  <section class="section" id="contact"><div class="wrap"><h2>Kontakt und Mitglied werden</h2><div class="card"><p>Kontaktdaten und Informationen zur Mitgliedschaft folgen mit der Inhaltsfreigabe.</p></div></div></section>
+  {% endif %}
+{% endfor %}
+{% endblock %}

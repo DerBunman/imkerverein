@@ -1,14 +1,15 @@
-{% extends "accounts/base.html" %}
+{% extends "website/portal_base.html" %}
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
 <h1>Mein Konto</h1>
+{% include "website/components/preview.html" with preview_target="account" %}
 <p>Du bist angemeldet.</p>
 <p>Der Mitgliederbereich befindet sich noch in Entwicklung. Die Anmeldung allein gewährt keine Vereinsberechtigungen.</p>
 {% if show_role_admin %}
-<section><h2>Vereinsverwaltung (lokaler Testbetrieb)</h2>
+<section class="card"><h2>Vereinsverwaltung (lokaler Testbetrieb)</h2>
 <p><a href="{% url 'accounts:role_admin' %}">Rollen und Berechtigungen verwalten</a></p></section>
 {% endif %}
-<section>
+<section class="card">
 <h2>Zwei-Faktor-Authentifizierung</h2>
 {% if mfa_enabled %}
 <p>Aktiviert.</p>
