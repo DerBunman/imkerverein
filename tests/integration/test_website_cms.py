@@ -777,3 +777,21 @@ def test_image_upload_and_selected_image_controls_are_separate(local_cms):
     assert 'data-command="imageText"' not in upload
     assert 'data-selected-image hidden' in html
     assert 'data-command="imageText"' in html
+
+
+def test_home_membership_link_is_in_contact_section_only(local_cms):
+    _, editor = account("join-home", EDIT_CONTENT, PUBLISH_CONTENT)
+    assert editor.post(path("edit", "join"), {**page_data(body="Informationen zur Mitgliedschaft"),
+                                              "title": "Mitglied werden"}).status_code == 302
+    draft = Document.objects.get(pk="join").draft
+    url = reverse("website:page", kwargs={"key": "join"})
+    before = Client().get(reverse("website:home")).content.decode()
+    assert f'href="{url}"' not in before
+    assert publish(editor, "join", draft).status_code == 302
+    html = Client().get(reverse("website:home")).content.decode()
+    assert html.count(f'href="{url}"') == 1
+    about = html.split('id="about"', 1)[1].split("</section>", 1)[0]
+    contact = html.split('id="contact"', 1)[1].split("</section>", 1)[0]
+    assert f'href="{url}"' not in about
+    assert f'href="{url}"' in contact
+    assert "Informationen zur Mitgliedschaft folgen" not in contact

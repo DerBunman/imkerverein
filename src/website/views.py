@@ -21,13 +21,14 @@ FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 @require_safe
 def home(request):
     pages = []
-    for key in ("history", "goals", "join"):
+    for key in ("history", "goals"):
         payload = cms.published_payload(key)
         if payload:
             pages.append((key, payload["title"]))
     return render(request, "website/home.html", {
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
+        "join_page": cms.published_payload("join"),
         "published_pages": pages,
         "public_news": news.visible(request, limit=6, summary=True, teasers=True),
     })

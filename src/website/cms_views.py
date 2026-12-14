@@ -227,7 +227,8 @@ def preview(request, key, revision_id, layout="public"):
             context.update({
                 "home_page": cms.published_payload("home"),
                 "contact_page": cms.published_payload("contact"),
-                "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals", "join")
+                "join_page": cms.published_payload("join"),
+                "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals")
                                     if (page := cms.published_payload(page_key))],
             })
         return render(
