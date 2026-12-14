@@ -135,7 +135,6 @@ def home(request, section="dashboard"):
 
     can_read_internal = news.has_reader_access(request)
     return render(request, "accounts/home.html", {
-        "mfa_enabled": enabled,
         "dashboard_internal_news": news.visible(request, internal=True, limit=5, summary=True)
         if can_read_internal else [],
         "dashboard_public_news": news.visible(request, limit=5, summary=True),
