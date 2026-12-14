@@ -34,7 +34,7 @@ def editor_context(request, key, *, form=None, message=None):
     if edit and form is None:
         form = (ThemeForm if key == "theme" else PageForm)(payload=current, expected=expected)
     return {
-        "show_cms": True, "key": key, "heading": cms.KEYS[key], "document": doc,
+        "key": key, "heading": cms.KEYS[key], "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
@@ -55,7 +55,7 @@ def overview(request):
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
     for entry in entries:
         entry["document"] = docs.get(entry["key"])
-    return render(request, "website/cms_overview.html", {"entries": entries, "show_cms": True})
+    return render(request, "website/cms_overview.html", {"entries": entries})
 
 
 @never_cache
@@ -136,7 +136,7 @@ def preview(request, key, revision_id, layout="public"):
             raise Http404
         context = {
             **theme_context(payload), "local_theme_preview": False, "draft_preview": True,
-            "show_cms": True, "preview_revision": revision,
+            "preview_revision": revision,
         }
         if layout == "public":
             context.update({

@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts import mfa
-from accounts.models import DirectPermissionGrant, MFADevice, RoleControl, User
+from accounts.models import DirectPermissionGrant, MFADevice, RoleAdministration, RoleControl, User
 from accounts.permissions import PermissionCode
 from website import cms
 from website.models import Document, Publication, Revision
@@ -222,3 +222,35 @@ def test_seed_keeps_existing_revisions_and_publish_rolls_back(local_cms):
             cms.publish_revision(request, "theme", draft.pk)
     assert Document.objects.get(pk="theme").published_id is None
     assert Document.objects.get(pk="theme").draft_id == draft.pk
+
+
+def test_portal_navigation_consistent_and_permission_filtered(local_cms):
+    user, both = account("both-navigation", EDIT_THEME)
+    authority = RoleAdministration.objects.create(user=user, can_manage=True)
+    _, cms_only = account("cms-navigation", EDIT_THEME)
+    roles_user, roles_only = account("role-navigation")
+    RoleAdministration.objects.create(user=roles_user, can_assign=True)
+    _, ordinary = account("ordinary-navigation")
+    role_url = reverse("accounts:role_admin")
+    cms_url = reverse("website:cms")
+    home_url = reverse("accounts:home")
+
+    def assert_navigation(client, urls, *, roles, website):
+        for url in urls:
+            response = client.get(url)
+            assert response.status_code == 200
+            nav = response.content.decode().split('<nav class="nav" aria-label="Kontonavigation">', 1)[1].split("</nav>", 1)[0]
+            assert (f'href="{role_url}"' in nav) == roles
+            assert (f'href="{cms_url}"' in nav) == website
+            assert nav.count('aria-current="page"') == 1
+
+    assert_navigation(both, (home_url, role_url, cms_url, path("edit")), roles=True, website=True)
+    assert_navigation(cms_only, (home_url, cms_url, path("edit")), roles=False, website=True)
+    assert_navigation(roles_only, (home_url, role_url), roles=True, website=False)
+    assert_navigation(ordinary, (home_url,), roles=False, website=False)
+    assert cms_only.get(role_url).status_code == 403
+    assert roles_only.get(cms_url).status_code == 403
+    authority.revoked_at = timezone.now()
+    authority.save(update_fields=["revoked_at"])
+    assert_navigation(both, (home_url, cms_url, path("edit")), roles=False, website=True)
+    assert both.get(role_url).status_code == 403
