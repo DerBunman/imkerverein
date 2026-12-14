@@ -2,7 +2,11 @@ name: Foundation bootstrap
 on:
   push:
     branches:
-      - feature/20-django-foundation
+      - feature/21-postgresql-migrations
+      - main
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 permissions:
   contents: read
@@ -10,9 +14,32 @@ jobs:
   bootstrap:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-bookworm
+        env:
+          POSTGRES_DB: imkerverein_ci
+          POSTGRES_USER: imkerverein_ci
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U imkerverein_ci -d imkerverein_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       DJANGO_SETTINGS_MODULE: config.settings_test
+      TEST_POSTGRES_DB: imkerverein_ci
+      TEST_POSTGRES_DATABASE_NAME: test_imkerverein_ci
+      TEST_POSTGRES_USER: imkerverein_ci
+      TEST_POSTGRES_PASSWORD: local-ci-only
+      TEST_POSTGRES_HOST: 127.0.0.1
     steps:
+      - name: Configure isolated database port
+        env:
+          SERVICE_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: echo "TEST_POSTGRES_PORT=$SERVICE_PORT" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -25,8 +52,11 @@ jobs:
           uv python install 3.13
           uv lock --check
           uv sync --locked
-      - name: Check migrations
-        run: uv run --locked python src/manage.py makemigrations --check --dry-run
+      - name: Check and apply migrations to disposable CI database
+        run: |
+          uv run --locked python src/manage.py makemigrations --check --dry-run
+          uv run --locked python src/manage.py migrate --noinput
+          uv run --locked python src/manage.py migrate --check
       - name: Validate application
         run: |
           uv run --locked python src/manage.py check

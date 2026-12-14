@@ -26,14 +26,24 @@ Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imk
 Fachsprache Deutsch; Code, technische Bezeichner und Commit-Messages Englisch.
 
 ## Lokaler Quickstart (EPIC-01 in Arbeit)
-Python 3.13 und uv erforderlich. PostgreSQL-Anbindung wird in #21 vervollständigt; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
+Python 3.13 und uv erforderlich. PostgreSQL 17 ist die technische Baseline für Entwicklung und CI; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
 
 ```bash
 export DJANGO_DEBUG=1
 export DJANGO_SECRET_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(48))')"
 uv run --locked python src/manage.py check
-uv run --locked pytest
 uv run --locked python src/manage.py runserver 127.0.0.1:8000
 ```
 
 Liveness: http://127.0.0.1:8000/healthz/ (keine DB-Bereitschaftsaussage). Eine lokale PostgreSQL-Instanz mit synthetischen Daten und das Anwenden der ersten Migration sind vor vollständiger Nutzung erforderlich. Keine realen Konten oder Admin-URLs in diesem Schritt. Docker Compose und Make folgen in #22/#24.
+
+### PostgreSQL und Tests
+Lokale PostgreSQL-Instanz mit separater Entwicklungsdatenbank und Benutzer vorbereiten (Compose folgt in #22). Zugangsdaten ausschließlich als Umgebungsvariablen setzen: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`. Keine produktiven Daten verwenden.
+
+```bash
+uv run --locked python src/manage.py migrate --noinput
+uv run --locked python src/manage.py migrate --check
+uv run --locked python src/manage.py makemigrations --check --dry-run
+```
+
+Für Tests einen separaten lokalen PostgreSQL-Benutzer mit CREATEDB und eine eigene Test-Basisdatenbank (Name endet auf `_test` oder `_ci`) einrichten. `TEST_POSTGRES_DB`, `TEST_POSTGRES_USER`, `TEST_POSTGRES_PASSWORD`, `TEST_POSTGRES_HOST`, `TEST_POSTGRES_PORT` und optional `TEST_POSTGRES_DATABASE_NAME` (beginnt mit `test_`, nicht gleich Basisdatenbank) setzen. Testsettings lesen keine normalen POSTGRES-Zugangsdaten. `uv run --locked pytest` erstellt und entfernt die separate Testdatenbank. GitHub Actions stellt hierfür einen kurzlebigen PostgreSQL-Service bereit. Keine SQLite-Ausweichlösung. Tests gegen ein echtes Vorgängerrelease ergänzen, sobald es existiert; aktuell wird Wiederholung des Migrationsziels mit befüllter Test-DB geprüft.
