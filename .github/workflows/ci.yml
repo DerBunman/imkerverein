@@ -22,8 +22,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   checks:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
+    runs-on: ubuntu-slim
+    timeout-minutes: 14
     outputs:
       mode: ${{ steps.scope.outputs.mode }}
     env:
@@ -33,6 +33,7 @@ jobs:
       TEST_POSTGRES_USER: imkerverein_ci
       TEST_POSTGRES_PASSWORD: local-ci-only
       TEST_POSTGRES_HOST: 127.0.0.1
+      TEST_POSTGRES_PORT: '55432'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,35 +54,10 @@ jobs:
       - name: Test CI scope and vulnerability gate
         run: |
           python3 -m unittest discover -s deploy/ci -p 'test_*.py'
-      - name: Start isolated PostgreSQL only for application checks
+      - name: Start isolated native PostgreSQL 17 only for application checks
         id: database
         if: ${{ steps.scope.outputs.mode != 'docs' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker run --detach --name imkerverein-ci-postgres \
-            --publish 127.0.0.1::5432 \
-            --env POSTGRES_DB="$TEST_POSTGRES_DB" \
-            --env POSTGRES_USER="$TEST_POSTGRES_USER" \
-            --env POSTGRES_PASSWORD="$TEST_POSTGRES_PASSWORD" \
-            --health-cmd 'pg_isready -h 127.0.0.1 -U imkerverein_ci -d imkerverein_ci' \
-            --health-interval 5s --health-timeout 5s --health-retries 10 \
-            postgres:17-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
-          for attempt in $(seq 1 60); do
-            health="$(docker inspect --format '{{.State.Health.Status}}' imkerverein-ci-postgres)"
-            case "$health" in
-              healthy)
-                address="$(docker port imkerverein-ci-postgres 5432/tcp)"
-                [[ "$address" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
-                echo "TEST_POSTGRES_PORT=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
-                exit 0
-                ;;
-              unhealthy) exit 1 ;;
-            esac
-            sleep 1
-          done
-          echo "::error::PostgreSQL did not become healthy"
-          exit 1
+        run: bash deploy/ci/slim-checks.sh postgres
       - if: ${{ steps.scope.outputs.mode != 'docs' }}
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
@@ -118,30 +94,10 @@ jobs:
           uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
       - name: Gitleaks history scan
         if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          report_dir="$(mktemp -d)"
-          trap 'rm -rf "$report_dir"' EXIT
-          status=0
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/out" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --report-format json --report-path /out/gitleaks.json || status=$?
-          if [ -s "$report_dir/gitleaks.json" ]; then
-            # Print only diagnostic metadata; never print Secret, Match or source lines.
-            jq -e 'type == "array"' "$report_dir/gitleaks.json" >/dev/null
-            jq -c '.[] | {RuleID,File,StartLine,EndLine,Commit,Fingerprint}' "$report_dir/gitleaks.json"
-          elif [ "$status" -ne 0 ]; then
-            echo "::error::Gitleaks failed without a diagnostic report"
-          fi
-          exit "$status"
-      - name: Validate Renovate configuration
-        if: ${{ !cancelled() && steps.scope.outputs.mode == 'full' }}
-        run: |
-          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
-      - name: Remove disposable PostgreSQL
-        if: ${{ always() && steps.database.outcome != 'skipped' && steps.database.outcome != '' }}
-        run: |
-          if docker container inspect imkerverein-ci-postgres >/dev/null 2>&1; then
-            docker rm --force --volumes imkerverein-ci-postgres
-          fi
+        run: bash deploy/ci/slim-checks.sh gitleaks
+      - name: Remove disposable PostgreSQL and record resource counters
+        if: always()
+        run: bash deploy/ci/slim-checks.sh cleanup
   infrastructure:
     needs: checks
     if: ${{ needs.checks.outputs.mode == 'full' }}

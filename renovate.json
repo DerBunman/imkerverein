@@ -71,5 +71,19 @@
   "platformAutomerge": false,
   "rebaseWhen": "conflicted",
   "updateNotScheduled": false,
-  "prHourlyLimit": 1
+  "prHourlyLimit": 1,
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": [
+        "/^deploy\\/ci\\/slim-checks\\.sh$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=github-releases depName=gitleaks/gitleaks\\nGITLEAKS_VERSION=(?<currentValue>[^\\s]+)"
+      ],
+      "datasourceTemplate": "github-releases",
+      "depNameTemplate": "gitleaks/gitleaks",
+      "extractVersionTemplate": "^v(?<version>.*)$"
+    }
+  ]
 }
