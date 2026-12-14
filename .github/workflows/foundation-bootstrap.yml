@@ -23,20 +23,10 @@ jobs:
       - name: Resolve dependencies
         run: |
           uv python install 3.13
-          uv lock
+          uv lock --check
           uv sync --locked
-      - name: Generate initial migration
-        run: |
-          uv run --locked python src/manage.py makemigrations accounts --noinput
-          uv run --locked python src/manage.py makemigrations --check --dry-run
-      - name: Emit generated files for review
-        run: |
-          echo '--- BEGIN UV LOCK ---'
-          cat uv.lock
-          echo '--- END UV LOCK ---'
-          echo '--- BEGIN MIGRATION ---'
-          cat src/accounts/migrations/0001_initial.py
-          echo '--- END MIGRATION ---'
+      - name: Check migrations
+        run: uv run --locked python src/manage.py makemigrations --check --dry-run
       - name: Validate application
         run: |
           uv run --locked python src/manage.py check

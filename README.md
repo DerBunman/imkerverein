@@ -26,7 +26,7 @@ Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imk
 Fachsprache Deutsch; Code, technische Bezeichner und Commit-Messages Englisch.
 
 ## Lokaler Quickstart (EPIC-01 in Arbeit)
-Python 3.13 und uv erforderlich. PostgreSQL-Anbindung wird in #21 vervollständigt; kein Produktionsbetrieb. Vor dem ersten Start `uv lock` erzeugen und prüfen (noch offen), anschließend `uv sync --locked`.
+Python 3.13 und uv erforderlich. PostgreSQL-Anbindung wird in #21 vervollständigt; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
 
 ```bash
 export DJANGO_DEBUG=1
@@ -36,4 +36,4 @@ uv run --locked pytest
 uv run --locked python src/manage.py runserver 127.0.0.1:8000
 ```
 
-Liveness: http://127.0.0.1:8000/healthz/ (keine DB-Bereitschaftsaussage). Eine lokale PostgreSQL-Instanz mit synthetischen Daten und die geprüfte erste Migration sind vor vollständiger Nutzung erforderlich. Keine realen Konten oder Admin-URLs in diesem Schritt. Docker Compose und Make folgen in #22/#24.
+Liveness: http://127.0.0.1:8000/healthz/ (keine DB-Bereitschaftsaussage). Eine lokale PostgreSQL-Instanz mit synthetischen Daten und das Anwenden der ersten Migration sind vor vollständiger Nutzung erforderlich. Keine realen Konten oder Admin-URLs in diesem Schritt. Docker Compose und Make folgen in #22/#24.
