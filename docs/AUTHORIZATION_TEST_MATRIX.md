@@ -1,0 +1,24 @@
+# Berechtigungsprüfung EPIC-02 (#29)
+
+## Prüfumfang
+Diese Abnahme betrifft ausschließlich den vorhandenen Identity-/Access-Control-Unterbau. Die Mitgliedschafts-, Objekt-, Export-, API- und Medienmodule sind noch nicht implementiert; synthetische Policy-Kontexte sind keine Bestätigung realer Objektberechtigungen. Die Rollenverwaltung ist weiterhin nur in der isolierten lokalen Entwicklungsumgebung verfügbar. Kein Go-live, keine Produktionsfreigabe und keine Freigabe G1–G5.
+
+| Prüfung | Automatisierte Nachweise |
+|---|---|
+| Fester Katalog aller 20 Rechte | test_authorization_matrix.py: unabhängige Katalogmatrix, Direktrecht/Rolle, fehlende Rechte, anonyme Nutzer, falscher Benutzer, inaktive Mitgliedschaft, MFA, fehlende/falsche Objekt-/Eigentümerkontexte |
+| Scope, Ablauf und Entzug | dieselbe Matrix: exakte Objekt-ID, kein Export aus Objektgrant, zukünftige/abgelaufene/widerrufene Rechte, inaktive Rolle |
+| Amtsvorlagen, technische Admins | keine Rechte allein aus Amtsbezeichnung oder Django-Superuser |
+| Aktuelle HTTP-Sitzung | allows_request prüft tatsächliche MFA, aktuellen Grant und Session-Hash; keine vom Browser gelieferten Wahrheitswerte |
+| Existierende Verwaltungsrouten | test_authorization_endpoints.py: GET/POST-Matrix, anonym, gewöhnliches Konto, technische Admins, ohne MFA, außerhalb lokaler Umgebung, Delegationsrahmen, keine fremden Rollen/Grants |
+| Schreibschutz | POST/CSRF, fremde und null-Origin, keine Teilvergabe, Audit-Rollback, Schutz zukünftiger Rollenzuordnungen |
+| Recovery, Einladungen und MFA | vorhandene Tests #26/#27/#28/#85; test_mfa_concurrency.py: parallele Wiederverwendung desselben TOTP bzw. Recovery-Codes |
+| Noch fehlende Schnittstellen | nur Nichtvorhandensein ausgewählter Django-Admin/API/Medien/Export-Routen (404), keine Aussage über spätere Endpunkte |
+
+## Verbindliche offene Integrationsprüfungen
+- EPIC-03/G1: veröffentlichte vs. Entwürfe, interne Inhalte, interne Links, Redaktions-/Publikationsrechte, Medienzugriff. Bis zur tatsächlichen Mitgliedschafts-/Objektanbindung dürfen interne oder privilegierte Funktionen nicht öffentlich zugänglich werden.
+- EPIC-04/#39/G2: echter aktiver Member-/Membership-Adapter, eigener vs. fremder Datensatz, Offline-Mitglieder, Eintritt/Austritt, Widerruf von Rechten/Sitzungen/Einladungen, rollenbasierter CSV-Export mit Zeilenfilter. Produktive Rollenverwaltung und Einladungsvergabe erst nach autorisierter Zielkonto-/Mitgliedschaftsprüfung, delegierter Vergabe, Audit, Recovery-Initialisierung und Schutz des letzten Recovery-Admins bei Account-Lifecycle-Änderungen.
+- EPIC-05–10/14/15: bei jeder tatsächlichen Route/API/Datei/ICS/Export einen positiven autorisierten und negativen anonymen, fremden, widerrufenen, abgelaufenen sowie ggf. MFA-losen Zugriff prüfen. Keine direkte Freigabe privater Dateien über den Proxy; nur geprüfte autorisierte Auslieferung. Filterung der Ergebnismenge vor Serialisierung/Export. Keine erfundenen Testendpunkte.
+- EPIC-11/#13/G4: vollständige rollenübergreifende E2E-Matrix, unabhängiges Security Review, reale Proxy-/TLS-/CSRF- und Recovery-Tests, Last-/Restore-Tests, Audit und Datenbankrechte. Noch nicht vorhandene Endpunkte können jetzt nicht abgenommen werden.
+- EPIC-12/#77/G5: dokumentierte produktive Initialisierung und Übergabe, SMTP/Outbox, Schlüsselverwahrung und Totalverlust-Recovery mit menschlicher Freigabe.
+
+Die lokalen synthetischen Testkonten und ihre Rechte sind keine echten Vereinsmitglieder. Für produktive HTTP-Geschäftsfunktionen ist `allows_request()` mit unabhängig serverseitig bestimmten Mitgliedschafts-/Objektfakten verpflichtend. Keine Selbstprivilegierung, kein implizites Amtsrecht und kein Staff-/Superuser-Bypass. Negative Tests müssen gemeinsam mit neuen Endpunkten implementiert werden.
