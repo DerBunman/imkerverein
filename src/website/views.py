@@ -54,12 +54,16 @@ def preview(request):
         raise PermissionDenied
     preset = request.POST.get("preset")
     target = request.POST.get("return_to")
-    if preset not in (*PRESETS, "published") or target not in ("public", "account"):
+    if preset not in (*PRESETS, "published") or target not in ("public", "account", "theme"):
         return HttpResponse("Ungültige Designauswahl.", status=400)
+    if target == "theme" and not (cms.authorized(request, "theme") or cms.authorized(request, "theme", publish=True)):
+        raise PermissionDenied
     if preset == "published":
         request.session.pop(PREVIEW_KEY, None)
     else:
         request.session[PREVIEW_KEY] = preset
+    if target == "theme":
+        return redirect("website:cms_edit", key="theme")
     return redirect("accounts:home" if target == "account" else "website:home")
 
 
