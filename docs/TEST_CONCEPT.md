@@ -31,3 +31,5 @@ Local development #24: clean-clone make init/up/test/lint, idempotent demo accou
 Authentication #26: PostgreSQL integration tests for login/logout/reset, token reuse/expiry, inactive/unusable accounts, CSRF, safe redirects, session invalidation, pseudonymous rate limits and reset URL redaction. Playwright and end-to-end TLS/proxy/SMTP/logging/Argon2 resource and abuse checks before G4. No live mail or privileged endpoints.
 
 MFA #27: PostgreSQL tests for password-confirmed enrollment, replay rejection, expired or cross-account pending enrollment, hashed single-use recovery, session revocation, privileged account/HTTP policy refusal without MFA, CSRF and rate limits. Actual browser authenticator setup, concurrent replay tests, key rotation/recovery drill and business endpoint checks remain required before G4.
+
+Invitations #28: PostgreSQL tests for hashed token, expiry, replay, revocation/reissue, existing accounts, CSRF, no client-controlled rights, email proof, local issuer guard and concurrent redemption. Real SMTP, approved member binding, delegation/audit, browser acceptance and log review before G4.

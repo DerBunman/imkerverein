@@ -1,0 +1,7 @@
+{% extends "accounts/base.html" %}
+{% block title %}Konto angelegt{% endblock %}
+{% block content %}
+<h1>Konto angelegt</h1>
+<p>Deine E-Mail-Adresse wurde über den Einladungslink bestätigt. Du kannst dich mit deinem gewählten Passwort anmelden.</p>
+<p><a href="{% url 'accounts:login' %}">Zur Anmeldung</a></p>
+{% endblock %}

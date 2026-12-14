@@ -27,3 +27,6 @@ Use `Referrer-Policy: same-origin` for account forms, not `no-referrer`, so brow
 
 ## MFA (#27)
 TOTP and one-use recovery codes, encrypted seeds, database-serialized replay protection, password/recent-factor reauthentication for replacement, session epoch rotation on recovery/replacement/revocation. Use accounts.policy.allows_request for HTTP authorization; derive MFA from current session, not incoming context. See ADR-0011 for key custody, initial enrollment and recovery risks; complete audited delegation, membership adapters and endpoint tests before privileged functions.
+
+## Invitations (#28)
+Single-use 256-bit tokens, digest only, 48-hour validity, revocation on reissue, transactional locked redemption and uniqueness. GET never consumes, POST CSRF and rate limited. No account takeover, client-controlled role/email or automatic membership. Clean URL after initial bearer link, log redaction; accepted link proves mailbox possession only. No live issuer; synthetic guarded Mailpit command. Approved issuance, audit, member binding and real mail remain gated. See ADR-0012.
