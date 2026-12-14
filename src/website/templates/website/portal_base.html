@@ -6,6 +6,7 @@
     <nav class="nav" aria-label="Kontonavigation">
       <a href="{% url 'accounts:home' %}"{% if request.resolver_match.url_name == "home" %} aria-current="page"{% endif %}>Mein Konto</a>
       {% if show_role_admin or authority %}<a href="{% url 'accounts:role_admin' %}"{% if request.resolver_match.url_name == "role_admin" %} aria-current="page"{% endif %}>Rollenverwaltung</a>{% endif %}
+      {% if show_cms %}<a href="{% url 'website:cms' %}">Webseite verwalten</a>{% endif %}
       <a href="{% url 'website:home' %}">Öffentliche Seite</a>
     </nav>
   </aside>

@@ -1,0 +1,48 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ heading }} – Webseitenverwaltung{% endblock %}
+{% block content %}
+<p><a href="{% url 'website:cms' %}">← Webseite verwalten</a></p>
+<header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen erfordern aktuelle MFA.</p></div>
+{% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a>{% if key == "theme" %}<a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'portal' %}">Portalvorschau</a>{% endif %}</div>{% endif %}</header>
+{% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
+{% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
+<div class="admin-columns">
+  <section class="card"><h2>Entwurf</h2>{% if draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
+  <section class="card"><h2>Veröffentlicht</h2>{% if document.published_id %}<p>Version {{ document.published_id }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}</section>
+</div>
+{% if can_edit %}
+<form class="card cms-editor" method="post">
+  {% csrf_token %}
+  {{ form.expected }}{{ form.expected.errors }}
+  {{ form.non_field_errors }}
+  {% if key == "theme" %}
+  <h2>Vereinsidentität und Designvorlage</h2>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:":3" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endfor %}</div>
+  <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
+  <h2>Farben</h2><p class="muted">Hex-Farbwerte, z. B. #294638. Leere Felder folgen der ausgewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Schriften, Formen und Medienplatzhalter</h2>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{{ form.body.as_field_group }}{% endif %}
+  <div class="admin-actions"><button type="submit">Entwurf speichern</button><a class="button secondary" href="{% url 'website:cms' %}">Zur Übersicht</a></div>
+</form>
+{% endif %}
+{% if can_publish and draft and not restricted and document.published_id != draft.pk %}
+<section class="card"><h2>Veröffentlichung</h2>
+<form method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}">
+<p><label><input type="checkbox" name="confirm" required> Version {{ expected }} ausdrücklich veröffentlichen</label></p>
+<button type="submit">Veröffentlichen</button></form></section>
+{% endif %}
+<section class="card"><h2>Versionshistorie</h2><p class="muted">Letzte 50 gespeicherte Versionen. Wiederherstellen erzeugt einen neuen Entwurf.</p>
+{% for revision in history %}
+<div class="admin-row"><div class="row-copy"><strong>Version {{ revision.pk }}</strong><p>{{ revision.created_at }} · {{ revision.author.email }}</p>{% if revision.restored_from_id %}<small>Wiederhergestellt aus Version {{ revision.restored_from_id }}</small>{% endif %}</div>
+<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key revision.pk 'public' %}">Vorschau</a>
+{% if can_edit %}<form method="post" action="{% url 'website:cms_restore' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="revision" value="{{ revision.pk }}"><button type="submit" class="button secondary">Als Entwurf übernehmen</button></form>{% endif %}</div></div>
+{% empty %}<p>Keine Versionen vorhanden.</p>{% endfor %}
+</section>
+<section class="card"><h2>Veröffentlichungsprotokoll</h2>
+{% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
+</section>
+{% endblock %}

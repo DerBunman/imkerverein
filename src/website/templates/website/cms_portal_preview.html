@@ -1,0 +1,7 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Designvorschau – {{ site_name }}{% endblock %}
+{% block content %}
+<p class="notice">Geschützte Designvorschau ohne Vereinsdaten. <a href="{% url 'website:cms_edit' 'theme' %}">Zur Bearbeitung</a></p>
+<h1>Mein Verein</h1>
+<div class="card-grid"><section class="card"><span class="tag">Beispiel</span><h2>Übersicht</h2><p>Darstellung einer Karte.</p><a class="button" href="{% url 'website:cms_edit' 'theme' %}">Zurück</a></section><section class="card"><h2>Informationen</h2><p>Beispiel für einen Inhaltsbereich.</p></section><section class="card"><h2>Termine</h2><p>Keine echten Termine oder Mitgliederdaten.</p></section></div>
+{% endblock %}

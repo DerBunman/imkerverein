@@ -10,8 +10,8 @@
   </div>
 </header>
 <main id="main-content" tabindex="-1">
-  <div class="wrap">{% include "website/components/preview.html" with preview_target="public" %}</div>
+  <div class="wrap">{% if draft_preview %}<p class="notice">Geschützte Entwurfsvorschau · Nicht veröffentlicht. <a href="{% url 'website:cms_edit' preview_revision.document_id %}">Zur Bearbeitung</a></p>{% endif %}{% include "website/components/preview.html" with preview_target="public" %}</div>
   {% block content %}{% endblock %}
 </main>
-<footer class="footer"><div class="wrap"><span>Imkerverein Brohltal · Entwicklungsstand</span><span>Inhalte und Rechtstexte noch nicht freigegeben.</span></div></footer>
+<footer class="footer"><div class="wrap"><span>{{ site_name }} · Entwicklungsstand</span><span>Inhalte und Rechtstexte noch nicht freigegeben.</span></div></footer>
 {% endblock %}

@@ -5,7 +5,8 @@
     <input type="hidden" name="return_to" value="{{ preview_target }}">
     <label for="theme-preset">Designvorschau (lokal)</label>
     <select name="preset" id="theme-preset">
-      {% for key, label in theme_options %}<option value="{{ key }}"{% if site_theme.preset == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      <option value="published"{% if not temporary_preset %} selected{% endif %}>Veröffentlichtes Design</option>
+      {% for key, label in theme_options %}<option value="{{ key }}"{% if temporary_preset == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
     <button type="submit">Ansehen</button>
   </form>
