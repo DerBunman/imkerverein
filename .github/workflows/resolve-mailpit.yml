@@ -1,0 +1,21 @@
+name: Resolve Mailpit runtime
+on:
+  push:
+    branches: [feature/24-local-dev]
+    paths: ['.github/workflows/resolve-mailpit.yml']
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Resolve current supported Mailpit release and immutable manifest
+        run: |
+          set -euo pipefail
+          tag="$(curl -fsSL https://api.github.com/repos/axllent/mailpit/releases/latest | jq -er .tag_name)"
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          image="axllent/mailpit:$tag"
+          docker buildx imagetools inspect "$image"
+          docker pull "$image"
+          docker run --rm "$image" version
