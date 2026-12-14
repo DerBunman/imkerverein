@@ -14,13 +14,18 @@
 <ul>
 {% for permission in role.permissions.all %}<li>{{ permission.get_permission_display }}</li>{% empty %}<li>Keine Berechtigungen</li>{% endfor %}
 </ul>
-{% if authority.recovery or authority.can_manage %}<p><a href="{% url 'accounts:role_edit' role.pk %}">Bearbeiten</a></p>{% endif %}
+{% if authority.recovery or authority.can_manage %}
+<p><a href="{% url 'accounts:role_edit' role.pk %}">Bearbeiten</a></p>
+{% if not role.has_live_assignments %}
+<form method="post" action="{% url 'accounts:role_archive' role.pk %}">{% csrf_token %}<button type="submit">Rolle entfernen (archivieren)</button></form>
+{% endif %}
+{% endif %}
 {% empty %}<p>Keine Rollen im eigenen Vergaberahmen.</p>{% endfor %}
 </section>
 <section>
 <h2>Zuordnungen</h2>
 <p>Aktuelle oder zukünftige Zuordnungen im eigenen Vergaberahmen, 50 pro Seite.</p>
-{% if authority.recovery or authority.can_assign %}<p><a href="{% url 'accounts:role_grant' %}">Rolle oder Einzelrecht zuweisen</a></p>{% endif %}
+{% if authority.recovery or authority.can_assign %}<p><a href="{% url 'accounts:role_grant' %}">Rolle oder Einzelrechte zuweisen</a></p>{% endif %}
 {% for grant in role_grants %}
 <p>{{ grant.user.email }} – {{ grant.role.name }}{% if grant.valid_until %} (bis {{ grant.valid_until }}){% endif %}</p>
 {% if authority.recovery or authority.can_assign %}

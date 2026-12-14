@@ -1,15 +1,25 @@
 """German role-administration screens; local synthetic environment only."""
+from functools import wraps
+
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError
+from django.db.models import Exists, OuterRef
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
 from . import role_admin
-from .models import DirectPermissionGrant, Role, RoleAdministration, RoleAssignment, RoleAuditEvent, User
+from .models import (
+    DirectPermissionGrant,
+    Role,
+    RoleAdministration,
+    RoleAssignment,
+    RoleAuditEvent,
+    User,
+)
 from .permissions import PermissionCode
 
 PAGE_SIZE = 50
@@ -23,7 +33,9 @@ def choices(authority):
 def visible_roles(authority):
     allowed = role_admin.envelope(authority)
     return [
-        role for role in Role.objects.prefetch_related("permissions").order_by("name")
+        role for role in Role.objects.filter(archived_at__isnull=True).annotate(
+            has_live_assignments=Exists(role_admin.live_grants(RoleAssignment.objects.filter(role_id=OuterRef("pk")))),
+        ).prefetch_related("permissions").order_by("name")
         if {item.permission for item in role.permissions.all()} <= allowed
     ]
 
@@ -34,7 +46,7 @@ def accounts(authority, *, administrators=False):
     )
     if not administrators:
         query = query.exclude(pk__in=role_admin.managed_ids())
-    return query.order_by("email")
+    return query.exclude(password__startswith="!").order_by("email")
 
 
 class RoleForm(forms.Form):
@@ -56,7 +68,9 @@ class RoleForm(forms.Form):
 class GrantForm(forms.Form):
     user = forms.ModelChoiceField(label="Benutzerkonto", queryset=User.objects.none())
     role = forms.ChoiceField(label="Rolle", required=False)
-    permission = forms.ChoiceField(label="Einzelrecht", required=False)
+    permissions = forms.MultipleChoiceField(
+        label="Einzelrechte", required=False, widget=forms.CheckboxSelectMultiple,
+    )
     valid_until = forms.DateTimeField(
         label="Gültig bis (optional, Ortszeit)", required=False,
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
@@ -69,12 +83,13 @@ class GrantForm(forms.Form):
             (str(role.pk), role.name) for role in visible_roles(authority)
             if role.is_active and role.permissions.all()
         ]
-        self.fields["permission"].choices = [("", "Kein Einzelrecht")] + choices(authority)
+        self.fields["permissions"].choices = choices(authority)
+        self.fields["user"].empty_label = "Bitte Konto auswählen"
 
     def clean(self):
         data = super().clean()
-        if bool(data.get("role")) == bool(data.get("permission")):
-            raise ValidationError("Genau eine Rolle oder ein Einzelrecht auswählen.")
+        if bool(data.get("role")) == bool(data.get("permissions")):
+            raise ValidationError("Eine Rolle oder mindestens ein Einzelrecht auswählen.")
         return data
 
 
@@ -92,7 +107,20 @@ class AuthorityForm(forms.Form):
         self.fields["user"].queryset = accounts(authority, administrators=True).filter(
             mfa_device__isnull=False,
         )
+        self.fields["user"].empty_label = "Bitte MFA-Konto auswählen"
         self.fields["codes"].choices = choices(authority)
+
+
+def explain_denial(view):
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        try:
+            return view(request, *args, **kwargs)
+        except role_admin.RecentMFARequired:
+            return render(request, "accounts/role_admin_denied.html", {"recent_required": True}, status=403)
+        except PermissionDenied:
+            return render(request, "accounts/role_admin_denied.html", status=403)
+    return wrapped
 
 
 def add_service_error(form, error):
@@ -104,6 +132,7 @@ def add_service_error(form, error):
 
 @never_cache
 @require_safe
+@explain_denial
 def overview(request):
     authority = role_admin.current_authority(request)
     allowed = role_admin.envelope(authority)
@@ -138,6 +167,7 @@ def overview(request):
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
+@explain_denial
 def role_edit(request, role_id=None):
     authority = role_admin.current_authority(request, capability="can_manage")
     role = None
@@ -167,6 +197,7 @@ def role_edit(request, role_id=None):
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
+@explain_denial
 def grant_create(request):
     authority = role_admin.current_authority(request, capability="can_assign")
     form = GrantForm(authority, request.POST if request.method == "POST" else None)
@@ -175,20 +206,23 @@ def grant_create(request):
         try:
             role_admin.assign(
                 request, user_id=data["user"].pk, role_id=int(data["role"]) if data["role"] else None,
-                permission=data["permission"] or None, valid_until=data["valid_until"],
+                permissions=data["permissions"], valid_until=data["valid_until"],
             )
         except (ValidationError, IntegrityError) as error:
             add_service_error(form, error)
         else:
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
-        "form": form, "heading": "Rolle oder Einzelrecht zuweisen",
+        "form": form, "heading": "Rolle oder Einzelrechte zuweisen",
+        "no_targets": not form.fields["user"].queryset.exists(),
+        "target_hint": "Es gibt kein anderes aktives Testkonto mit einem verwendbaren Passwort. Lege zuerst ein Konto an oder setze dessen Passwort.",
     })
 
 
 @never_cache
 @csrf_protect
 @require_http_methods(["POST"])
+@explain_denial
 def grant_revoke(request, kind, grant_id):
     role_admin.revoke(request, kind=kind, grant_id=grant_id)
     return redirect("accounts:role_admin")
@@ -197,6 +231,7 @@ def grant_revoke(request, kind, grant_id):
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
+@explain_denial
 def authority_edit(request):
     authority = role_admin.current_authority(request)
     if not authority.recovery:
@@ -213,12 +248,29 @@ def authority_edit(request):
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
         "form": form, "heading": "Verwaltungsrechte delegieren",
+        "no_targets": not form.fields["user"].queryset.exists(),
+        "target_hint": "Es gibt kein anderes aktives Testkonto mit eingerichtetem Authenticator. Melde dich mit einem zweiten Konto an und richte dort zuerst MFA ein.",
     })
 
 
 @never_cache
 @csrf_protect
 @require_http_methods(["POST"])
+@explain_denial
 def authority_revoke(request, user_id):
     role_admin.revoke_authority(request, user_id=user_id)
+    return redirect("accounts:role_admin")
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["POST"])
+@explain_denial
+def role_archive(request, role_id):
+    try:
+        role_admin.archive_role(request, role_id=role_id)
+    except ValidationError as error:
+        return render(request, "accounts/role_admin_denied.html", {
+            "detail": " ".join(error.messages),
+        }, status=409)
     return redirect("accounts:role_admin")

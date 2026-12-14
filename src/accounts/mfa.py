@@ -19,7 +19,7 @@ from .permissions import CATALOG
 MARKER = "club_mfa_verified"
 PENDING = "club_mfa_pending"
 ENROLLMENT_SECONDS = 600
-RECENT_SECONDS = 300
+RECENT_SECONDS = 1800
 PRIVILEGED = tuple(code for code, rule in CATALOG.items() if rule.privileged)
 
 

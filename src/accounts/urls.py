@@ -18,6 +18,7 @@ urlpatterns = [
     path("rollen/", role_admin_views.overview, name="role_admin"),
     path("rollen/neu/", role_admin_views.role_edit, name="role_create"),
     path("rollen/<int:role_id>/bearbeiten/", role_admin_views.role_edit, name="role_edit"),
+    path("rollen/<int:role_id>/archivieren/", role_admin_views.role_archive, name="role_archive"),
     path("rollen/zuweisen/", role_admin_views.grant_create, name="role_grant"),
     path("rollen/entziehen/<str:kind>/<int:grant_id>/", role_admin_views.grant_revoke, name="role_revoke"),
     path("rollen/delegieren/", role_admin_views.authority_edit, name="role_authority"),

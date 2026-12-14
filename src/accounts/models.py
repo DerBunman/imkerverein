@@ -93,6 +93,7 @@ class Role(models.Model):
     description = models.TextField(blank=True)
     office_hint = models.CharField(max_length=120, blank=True)
     template_key = models.CharField(max_length=32, unique=True, null=True, blank=True, editable=False)
+    archived_at = models.DateTimeField(null=True, blank=True, editable=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -100,6 +101,10 @@ class Role(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(Lower("name"), name="accounts_role_name_ci_unique"),
             models.CheckConstraint(condition=~models.Q(name=""), name="accounts_role_name_not_empty"),
+            models.CheckConstraint(
+                condition=models.Q(archived_at__isnull=True) | models.Q(is_active=False),
+                name="accounts_archived_role_inactive",
+            ),
         ]
 
     def __str__(self):

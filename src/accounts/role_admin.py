@@ -48,13 +48,17 @@ def eligible_account(user):
     )
 
 
+class RecentMFARequired(PermissionDenied):
+    """Current authority exists, but the write requires a fresh factor."""
+
+
 def current_authority(request, *, write=False, capability=None):
     if not local_enabled():
         raise PermissionDenied
     actor = mfa.current_account(request, lock=write)
     if (
         actor is None or not eligible_account(actor)
-        or not mfa.verified_for(request, actor, recent=write)
+        or not mfa.verified_for(request, actor)
     ):
         raise PermissionDenied
     authority = RoleAdministration.objects.filter(user=actor, revoked_at__isnull=True).first()
@@ -65,6 +69,8 @@ def current_authority(request, *, write=False, capability=None):
             raise PermissionDenied
         if capability and not getattr(authority, capability):
             raise PermissionDenied
+    if write and not mfa.verified_for(request, actor, recent=True):
+        raise RecentMFARequired
     return authority
 
 
@@ -171,7 +177,7 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
     name = name.strip()
     if not name or len(name) > 120 or len(office_hint) > 120 or len(description) > 2000:
         raise ValidationError("Ungültige Rollenbeschreibung.")
-    role = Role.objects.select_for_update().filter(pk=role_id).first() if role_id else None
+    role = Role.objects.select_for_update().filter(pk=role_id, archived_at__isnull=True).first() if role_id else None
     if role_id and role is None:
         raise PermissionDenied
     before = {}
@@ -211,17 +217,20 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
 
 
 @transaction.atomic
-def assign(request, *, user_id, role_id=None, permission=None, valid_until=None):
+def assign(request, *, user_id, role_id=None, permission=None, permissions=None, valid_until=None):
     lock_control()
     authority = current_authority(request, write=True, capability="can_assign")
     target = target_account(authority, user_id)
     now = timezone.now()
     if valid_until is not None and (timezone.is_naive(valid_until) or valid_until <= now):
         raise ValidationError("Das Ablaufdatum muss in der Zukunft liegen.")
-    if (role_id is None) == (permission is None):
-        raise ValidationError("Genau eine Rolle oder ein Einzelrecht auswählen.")
+    if permission is not None and permissions is not None:
+        raise ValidationError("Ungültige Rechteauswahl.")
+    selected_codes = check_codes(authority, permissions if permissions is not None else ([permission] if permission is not None else []))
+    if (role_id is not None) == bool(selected_codes):
+        raise ValidationError("Eine Rolle oder mindestens ein Einzelrecht auswählen.")
     if role_id is not None:
-        role = Role.objects.filter(pk=role_id, is_active=True).first()
+        role = Role.objects.filter(pk=role_id, is_active=True, archived_at__isnull=True).first()
         if role is None:
             raise PermissionDenied
         selected = check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
@@ -234,23 +243,27 @@ def assign(request, *, user_id, role_id=None, permission=None, valid_until=None)
             user=target, role=role, valid_from=now, valid_until=valid_until,
         )
         action = "role.assign"
-    else:
-        role = None
-        check_codes(authority, [permission])
-        query = DirectPermissionGrant.objects.filter(
-            user=target, permission=permission, scope_resource="", scope_id="",
-        )
-        if live_grants(query).exists():
-            raise ValidationError("Das Einzelrecht ist bereits zugeordnet.")
+        audit(authority.user, action, target=target, role=role, details={
+            "grant_id": grant.pk, "permission": None,
+            "valid_until": valid_until.isoformat() if valid_until else None,
+        })
+        return grant
+    existing = set(live_grants(DirectPermissionGrant.objects.filter(
+        user=target, permission__in=selected_codes, scope_resource="", scope_id="",
+    )).values_list("permission", flat=True))
+    if existing:
+        raise ValidationError("Mindestens ein ausgewähltes Einzelrecht ist bereits zugeordnet. Es wurde nichts geändert.")
+    grants = []
+    for code in sorted(selected_codes):
         grant = DirectPermissionGrant.objects.create(
-            user=target, permission=permission, valid_from=now, valid_until=valid_until,
+            user=target, permission=code, valid_from=now, valid_until=valid_until,
         )
-        action = "permission.assign"
-    audit(authority.user, action, target=target, role=role, details={
-        "grant_id": grant.pk, "permission": permission,
-        "valid_until": valid_until.isoformat() if valid_until else None,
-    })
-    return grant
+        audit(authority.user, "permission.assign", target=target, details={
+            "grant_id": grant.pk, "permission": code,
+            "valid_until": valid_until.isoformat() if valid_until else None,
+        })
+        grants.append(grant)
+    return grants
 
 
 @transaction.atomic
@@ -332,4 +345,23 @@ def revoke_authority(request, *, user_id):
     target.save(update_fields=["revoked_at"])
     audit(actor.user, "authority.revoke", target=target.user, details={
         "before": before, "after": authority_snapshot(target),
+    })
+
+
+@transaction.atomic
+def archive_role(request, *, role_id):
+    """Remove an unused role from normal administration, retaining its history."""
+    lock_control()
+    authority = current_authority(request, write=True, capability="can_manage")
+    role = Role.objects.select_for_update().filter(pk=role_id, archived_at__isnull=True).first()
+    if role is None:
+        raise PermissionDenied
+    check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
+    if live_grants(role.assignments.all()).exists():
+        raise ValidationError("Die Rolle ist noch zugeordnet. Entziehe zuerst alle aktuellen und zukünftigen Zuordnungen.")
+    role.archived_at = timezone.now()
+    role.is_active = False
+    role.save(update_fields=["archived_at", "is_active"])
+    audit(authority.user, "role.archive", role=role, details={
+        "name": role.name, "archived_at": role.archived_at.isoformat(),
     })

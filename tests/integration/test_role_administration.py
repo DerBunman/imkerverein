@@ -143,7 +143,7 @@ def test_role_and_direct_assignment_revocation_and_membership(root):
     for item in (role, other):
         assert client.post(url("role_grant"), {"user": target.pk, "role": item.pk}).url == url("role_admin")
     assert client.post(url("role_grant"), {
-        "user": target.pk, "permission": CONTENT,
+        "user": target.pk, "permissions": [CONTENT],
     }).url == url("role_admin")
     ctx = AccessContext(
         user_id=target.pk, active_membership=True, mfa_verified=True,
@@ -174,9 +174,9 @@ def test_delegation_envelope_and_no_transitive_authority(root):
     assert new_role(delegated, name="Admin", codes=(PermissionCode.ROLES_ASSIGN,)).status_code == 200
     assert delegated.get(url("role_authority")).status_code == 403
     assert delegated.post(url("role_authority"), {"user": target.pk, "recovery": "on"}).status_code == 403
-    assert delegated.post(url("role_grant"), {"user": target.pk, "permission": READ}).status_code == 302
-    assert delegated.post(url("role_grant"), {"user": target.pk, "permission": MANAGE}).status_code == 200
-    assert delegated.post(url("role_grant"), {"user": manager.pk, "permission": READ}).status_code == 200
+    assert delegated.post(url("role_grant"), {"user": target.pk, "permissions": [READ]}).status_code == 302
+    assert delegated.post(url("role_grant"), {"user": target.pk, "permissions": [MANAGE]}).status_code == 200
+    assert delegated.post(url("role_grant"), {"user": manager.pk, "permissions": [READ]}).status_code == 200
     assert not DirectPermissionGrant.objects.filter(user=manager).exists()
     assert client.post(url("role_authority_revoke", user_id=manager.pk)).status_code == 302
     assert delegated.get(url("role_admin")).status_code == 403
@@ -241,17 +241,85 @@ def test_csrf_and_expiry(root):
     strict.cookies = client.cookies
     assert new_role(strict).status_code == 403
     assert client.post(url("role_grant"), {
-        "user": target.pk, "permission": READ, "valid_until": "2000-01-01T10:00",
+        "user": target.pk, "permissions": [READ], "valid_until": "2000-01-01T10:00",
     }).status_code == 200
     assert not DirectPermissionGrant.objects.filter(user=target).exists()
     future = timezone.localtime(timezone.now() + timedelta(days=1)).strftime("%Y-%m-%dT%H:%M")
     assert client.post(url("role_grant"), {
-        "user": target.pk, "permission": READ, "valid_until": future,
+        "user": target.pk, "permissions": [READ], "valid_until": future,
     }).status_code == 302
     grant = DirectPermissionGrant.objects.get(user=target)
     assert grant.valid_until is not None
     target.is_active = False
     target.save(update_fields=["is_active"])
-    assert client.post(url("role_grant"), {"user": target.pk, "permission": MANAGE}).status_code == 200
+    assert client.post(url("role_grant"), {"user": target.pk, "permissions": [MANAGE]}).status_code == 200
     assert not DirectPermissionGrant.objects.filter(user=target, permission=MANAGE).exists()
     assert RoleAuditEvent.objects.filter(actor=actor, action="permission.assign").count() == 1
+
+
+def test_multiple_rights_atomic_and_duplicate_rejected(root):
+    actor, client = root
+    target = account("batch")
+    assert client.post(url("role_grant"), {
+        "user": target.pk, "permissions": [READ, MANAGE],
+    }).status_code == 302
+    assert set(DirectPermissionGrant.objects.filter(user=target).values_list("permission", flat=True)) == {READ, MANAGE}
+    assert RoleAuditEvent.objects.filter(actor=actor, target_user=target, action="permission.assign").count() == 2
+    response = client.post(url("role_grant"), {
+        "user": target.pk, "permissions": [READ, CONTENT],
+    })
+    assert response.status_code == 200
+    assert not DirectPermissionGrant.objects.filter(user=target, permission=CONTENT).exists()
+
+
+def test_explain_stale_mfa_and_30_minute_window(root):
+    _, client = root
+    target = account("freshness")
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 10 * 60
+    session[mfa.MARKER] = marker
+    session.save()
+    assert client.post(url("role_grant"), {
+        "user": target.pk, "permissions": [READ],
+    }).status_code == 302
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 21 * 60
+    session[mfa.MARKER] = marker
+    session.save()
+    response = client.post(url("role_grant"), {
+        "user": target.pk, "permissions": [MANAGE],
+    })
+    assert response.status_code == 403
+    assert "30 Minuten" in response.content.decode()
+    assert not DirectPermissionGrant.objects.filter(user=target, permission=MANAGE).exists()
+
+
+def test_target_filter_and_explanation(root):
+    _, client = root
+    no_password = User.objects.create_user("unused-demo@example.invalid")
+    candidate = account("candidate")
+    assert no_password.pk not in list(client.get(url("role_grant")).context["form"].fields["user"].queryset.values_list("pk", flat=True))
+    response = client.get(url("role_authority"))
+    assert response.context["no_targets"]
+    assert "zweiten Konto" in response.content.decode()
+    MFADevice.objects.create(user=candidate, encrypted_seed=mfa.encrypt_seed(candidate, pyotp.random_base32()))
+    assert not client.get(url("role_authority")).context["no_targets"]
+
+
+def test_archive_unused_role_preserves_history_and_rejects_assigned(root):
+    actor, client = root
+    assert new_role(client, name="Archive me").status_code == 302
+    role = Role.objects.get(name="Archive me")
+    target = account("archive-target")
+    grant = RoleAssignment.objects.create(user=target, role=role)
+    assert client.post(url("role_archive", role_id=role.pk)).status_code == 409
+    assert client.post(url("role_revoke", kind="role", grant_id=grant.pk)).status_code == 302
+    assert client.post(url("role_archive", role_id=role.pk)).status_code == 302
+    role.refresh_from_db()
+    assert role.archived_at is not None and not role.is_active
+    assert RoleAssignment.objects.filter(pk=grant.pk).exists()
+    assert RoleAuditEvent.objects.filter(actor=actor, role=role, action="role.archive").exists()
+    assert role.pk not in [item.pk for item in client.get(url("role_admin")).context["roles"]]
+    assert client.get(url("role_edit", role_id=role.pk)).status_code == 403
