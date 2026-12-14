@@ -79,7 +79,7 @@ def test_enrollment_secret_recovery_and_mfa_login(client, account):
             url("mfa_challenge"), {"code": pyotp.TOTP(seed).generate_otp(next_step)}
         )
         assert response.url == url("home")
-    assert client.get(url("home")).status_code == 200
+        assert client.get(url("home")).status_code == 200
 
 
 def test_recovery_once_and_other_sessions_revoked(client, account):
