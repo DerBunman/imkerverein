@@ -29,3 +29,7 @@ DATABASES = {
     }
 }
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+
+AUTH_RESET_EMAIL_ENABLED = True
+AUTH_RESET_ORIGIN = "https://testserver"
+AUTH_TRUST_PROXY = False

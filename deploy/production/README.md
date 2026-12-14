@@ -11,3 +11,5 @@ Run the read-only preflight with the approved APP_IMAGE, POSTGRES_IMAGE, CADDY_I
 CI uses only synthetic temporary local volumes to validate startup, persistence and guards. Production config is parsed, not deployed to a real host.
 
 PostgreSQL stays on major 17, with a Trixie base. An OS/libc change can affect database collation and requires a reviewed migration/reindex and backup plan for any existing data before an actual production transition. No production cluster exists yet; never initialize or reset an existing volume to solve a collation warning.
+
+Authentication scaffold: only neutral account routes; no business or admin privileges. Production reset mail disabled until approved SMTP/outbox integration and canonical HTTPS origin validation. Gunicorn access log format excludes paths, query strings, and headers to avoid logging reset tokens. Review proxy/error logging and abuse limits before live deployment.

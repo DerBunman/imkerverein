@@ -1,0 +1,13 @@
+{% extends "accounts/base.html" %}
+{% block title %}Anmelden{% endblock %}
+{% block content %}
+<h1>Anmelden</h1>
+<p>Mit deiner E-Mail-Adresse und deinem Passwort anmelden.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <input type="hidden" name="next" value="{{ next }}">
+  <button type="submit">Anmelden</button>
+</form>
+<p><a href="{% url 'accounts:password_reset' %}">Passwort vergessen?</a></p>
+{% endblock %}

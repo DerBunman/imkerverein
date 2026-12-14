@@ -23,8 +23,17 @@ Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8
 | make reset CONFIRM=local-dev | Löscht ausschließlich geprüfte lokale Compose-Volumes; danach init/up |
 | make payment-mock | Deterministischer Offline-Demo-Beleg, kein echtes Geld und keine Providerintegration |
 
-Demo-Konten: demo.anna@example.invalid, demo.ben@example.invalid, demo.clara@example.invalid; normale Konten mit unbrauchbaren Passwörtern. Login, Mitgliedschaftsdatensätze, Rollenverwaltung und echte Payment-Adapter folgen ihren eigenen Issues. Der Payment-Mock ist nur ein lokales Testwerkzeug, keine Zahlungsbuchung, kein HTTP-Endpunkt und kein PayPal-Sandbox-Aufruf. Mailpit ist nur lokal/test, keine Live-Email.
+Demo-Konten: demo.anna@example.invalid, demo.ben@example.invalid, demo.clara@example.invalid; normale Konten mit unbrauchbaren Passwörtern. Login ist unter http://127.0.0.1:8000/konto/anmelden/ erreichbar. Bestehende Demo-Passwörter werden durch Updates nicht überschrieben; für einen lokalen Test ein Passwort interaktiv setzen (siehe unten). Mitgliedschaftsdatensätze, Rollenverwaltung, MFA und echte Payment-Adapter folgen ihren eigenen Issues. Der Payment-Mock ist nur ein lokales Testwerkzeug, keine Zahlungsbuchung, kein HTTP-Endpunkt und kein PayPal-Sandbox-Aufruf. Mailpit ist nur lokal/test, keine Live-Email.
 
 Backup/Restore ausschließlich für synthetische Daten. Restore ist bei gleicher Schema-Version vorgesehen: pg_restore --clean ersetzt im Dump enthaltene Objekte, nicht beliebige zusätzliche Tabellen; DB und Medien sind nicht gemeinsam atomar. Bei Fehler bleibt der App-Container gestoppt (Sicherheitskopie vorhanden, manuell prüfen). Keine echten Daten/Secrets. Die produktive verschlüsselte Offsite-Sicherung, konsistente Recovery und Freigabe bleiben getrennt. Kein make reset/restore gegen Produktion, keine Docker-Prune-Befehle.
 
 Äquivalent zu up/down: docker compose --env-file .env -p imkerverein-dev -f compose.yaml up -d --wait bzw. down. Für destructive Operationen ausschließlich die dokumentierten Make-Guards verwenden.
+
+## Anmeldung und Passwort-Reset (#26)
+Nach `make update` im lokalen Repository bei laufendem Stack:
+
+```sh
+docker compose exec app python src/manage.py changepassword demo.anna@example.invalid
+```
+
+Ein selbst gewähltes Testpasswort interaktiv eingeben. Kein festes Standardpasswort und kein Passwort in Shell-Historie oder Git. Anmeldung: http://127.0.0.1:8000/konto/anmelden/. Passwort vergessen: http://127.0.0.1:8000/konto/passwort-vergessen/, Reset-Mail in http://127.0.0.1:8025/. Das Konto muss ein verwendbares Passwort haben; unaktivierte Demo-Konten erhalten keine Reset-Mail. Link 30 Minuten gültig. Abmeldung ausschließlich POST mit CSRF. Nach Anmeldung nur neutrale Kontoseite, keine Vereinsdaten oder Adminrechte. Startseite / bleibt bis EPIC-03 unbelegt.

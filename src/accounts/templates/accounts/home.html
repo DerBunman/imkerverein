@@ -1,0 +1,11 @@
+{% extends "accounts/base.html" %}
+{% block title %}Mein Konto{% endblock %}
+{% block content %}
+<h1>Mein Konto</h1>
+<p>Du bist angemeldet.</p>
+<p>Der Mitgliederbereich befindet sich noch in Entwicklung. Die Anmeldung allein gewährt keine Vereinsberechtigungen.</p>
+<form method="post" action="{% url 'accounts:logout' %}">
+  {% csrf_token %}
+  <button type="submit">Abmelden</button>
+</form>
+{% endblock %}

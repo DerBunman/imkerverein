@@ -2,7 +2,7 @@
 
 Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
 
-Status: **Technische Entwicklung (EPIC-01)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
+Status: **Technische Entwicklung (EPIC-02)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
 
 ## Projektgrundlagen
 - [Lastenheft](docs/LASTENHEFT.md)
@@ -35,7 +35,7 @@ make up
 make test
 ```
 
-Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8025/. Hot Reload, private DB, separate flüchtige PostgreSQL-Testinstanz, lokale Demo-Konten. Keine echten Mitgliedsdaten, Zahlungsintegration oder Admin-/Login-URLs in diesem Schritt. `make help` listet die Befehle; Details und Schutzmechanismen: [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md). Produktionsentwurf separat: [deploy/production/README.md](deploy/production/README.md).
+Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8025/. Hot Reload, private DB, separate flüchtige PostgreSQL-Testinstanz, lokale Demo-Konten. Login: http://127.0.0.1:8000/konto/anmelden/. Testpasswort interaktiv setzen (siehe lokale Entwicklung). Keine echten Mitgliedsdaten, Zahlungsintegration oder privilegierten Admin-URLs in diesem Schritt. `make help` listet die Befehle; Details und Schutzmechanismen: [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md). Produktionsentwurf separat: [deploy/production/README.md](deploy/production/README.md).
 
 ## CI und Security
 Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und main mit einer schlanken Entwicklungs-CI; Infrastrukturänderungen lösen die vollständigen Builds/Scans aus. Nur der separate Release-Workflow (manuell auf main oder Versionstag aus main) veröffentlicht vollständig geprüfte Images in GHCR. Manuelle CI-Ausführung prüft vollständig ohne Veröffentlichung. #141 qualifiziert die verschärfte CI vor G4. Automatische Produktivupdates sind ein späteres Ziel für vorab freigegebene Updateklassen; aktuell deaktiviert. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.
