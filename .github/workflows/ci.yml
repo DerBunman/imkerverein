@@ -107,6 +107,8 @@ jobs:
         run: |
           docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
   compose:
+    outputs:
+      release_ready: ${{ steps.runtime_scan.outputs.release_ready }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -200,6 +202,7 @@ jobs:
       - name: Test contextual vulnerability gate
         run: python3 -m unittest discover -s deploy/ci -p 'test_vulnerability_gate.py'
       - name: Scan runtime images and generate CycloneDX SBOMs
+        id: runtime_scan
         shell: bash
         run: |
           set -euo pipefail
@@ -209,6 +212,7 @@ jobs:
           }
           trivy version
           failed=0
+          release_ready=true
           for entry in "app=imkerverein-ci:local" "postgres=imkerverein-ci:postgres" "caddy=imkerverein-ci:caddy"; do
             name="${entry%%=*}"
             image="${entry#*=}"
@@ -217,9 +221,12 @@ jobs:
             if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
               echo "::error::Vulnerability scanner failed for $name"
               failed=1
-            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
+            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json" --mode development; then
               echo "::error::Remote/adjacent or unresolved high-risk findings, or invalid scan report for $name"
               failed=1
+            fi
+            if ! jq -e '.release_ready == true' "reports/$name.context.json" >/dev/null; then
+              release_ready=false
             fi
             if [ -s "reports/$name.vulnerabilities.json" ]; then
               echo "TRIVY SUMMARY $name"
@@ -228,6 +235,11 @@ jobs:
             fi
             rm "$RUNNER_TEMP/scan/$name.tar"
           done
+          if [ "$failed" -ne 0 ]; then release_ready=false; fi
+          echo "release_ready=$release_ready" >> "$GITHUB_OUTPUT"
+          if [ "$release_ready" != true ]; then
+            echo "::warning::Release blocked: unresolved runtime findings; synthetic development only"
+          fi
           exit "$failed"
       - name: Retain scan reports
         if: always()
@@ -238,10 +250,10 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
       - name: Export validated runtime images
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.runtime_scan.outputs.release_ready == 'true'
         run: docker save imkerverein-ci:local imkerverein-ci:postgres imkerverein-ci:caddy | gzip -1 > "$RUNNER_TEMP/runtime-images.tar.gz"
       - name: Transfer validated images to publishing job
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.runtime_scan.outputs.release_ready == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: runtime-images
@@ -250,7 +262,7 @@ jobs:
           compression-level: 0
   publish:
     needs: [foundation, security, compose]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.compose.outputs.release_ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
