@@ -67,7 +67,28 @@ jobs:
           test "$(docker run --rm --entrypoint id imkerverein-ci:local -u)" = 10001
           docker run --rm --entrypoint sh imkerverein-ci:local -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
           docker run --rm --entrypoint sh imkerverein-ci:postgres -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
-          docker build -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
+      - name: Set up optional development BuildKit cache
+        id: buildx
+        if: ${{ !inputs.prepare_artifacts }}
+        continue-on-error: true
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build Caddy with development cache
+        id: cached_caddy
+        if: ${{ !inputs.prepare_artifacts && steps.buildx.outcome == 'success' }}
+        continue-on-error: true
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: deploy/images
+          file: deploy/images/caddy.Dockerfile
+          tags: imkerverein-ci:caddy
+          load: true
+          push: false
+          no-cache-filters: caddy-runtime
+          cache-from: type=gha,scope=caddy-ci-${{ runner.arch }}-v1
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=caddy-ci-X64-v1,mode=max,ignore-error=true' || '' }}
+      - name: Build Caddy without shared cache (release or fallback)
+        if: ${{ inputs.prepare_artifacts || steps.cached_caddy.outcome != 'success' }}
+        run: docker build --no-cache -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
       - name: Verify runtime image repository association
         shell: bash
         run: |
@@ -139,6 +160,18 @@ jobs:
         run: docker compose -f deploy/ci/compose.resource.yaml down --volumes --remove-orphans
       - name: Test contextual vulnerability gate
         run: python3 -m unittest discover -s deploy/ci -p 'test_vulnerability_gate.py'
+      - name: Determine development Trivy DB cache window
+        id: trivy_cache
+        if: ${{ !inputs.prepare_artifacts }}
+        run: echo "day=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - name: Restore development Trivy vulnerability database
+        id: trivy_restore
+        if: ${{ !inputs.prepare_artifacts }}
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache/db
+          key: trivy-db-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/infrastructure.yml') }}-${{ steps.trivy_cache.outputs.day }}
       - name: Scan runtime images and generate CycloneDX SBOMs
         id: runtime_scan
         shell: bash
@@ -149,6 +182,11 @@ jobs:
             docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/reports:/reports" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 "$@"
           }
           trivy version
+          # Never skip Trivy's own DB freshness checks. Retry a broken cache from scratch.
+          if ! trivy image --download-db-only; then
+            sudo rm -rf "$RUNNER_TEMP/trivy-cache/db"
+            trivy image --download-db-only
+          fi
           failed=0
           release_ready=true
           for entry in "app=imkerverein-ci:local" "postgres=imkerverein-ci:postgres" "caddy=imkerverein-ci:caddy"; do
@@ -180,6 +218,13 @@ jobs:
             echo "::error::Common vulnerability gate failed; publication blocked"
           fi
           exit "$failed"
+      - name: Save verified development Trivy vulnerability database
+        if: ${{ !inputs.prepare_artifacts && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.runtime_scan.outcome == 'success' && steps.trivy_restore.outputs.cache-hit != 'true' }}
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/trivy-cache/db
+          key: trivy-db-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/workflows/infrastructure.yml') }}-${{ steps.trivy_cache.outputs.day }}
       - name: Retain scan reports
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
