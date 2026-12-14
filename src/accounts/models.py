@@ -198,3 +198,45 @@ class MFARecoveryCode(models.Model):
     device = models.ForeignKey(MFADevice, on_delete=models.PROTECT, related_name="recovery_codes")
     digest = models.CharField(max_length=64, unique=True, editable=False)
     used_at = models.DateTimeField(blank=True, null=True, editable=False)
+
+
+class Invitation(models.Model):
+    """Single-use email-bound account invitation; never stores the bearer token."""
+
+    email = models.EmailField()
+    token_digest = models.CharField(max_length=64, unique=True, editable=False)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_user = models.OneToOneField(
+        User, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="accepted_invitation",
+    )
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                Lower("email"), condition=models.Q(accepted_at__isnull=True, revoked_at__isnull=True),
+                name="accounts_invite_one_open_email",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(email=Lower("email")) & ~models.Q(email=""),
+                name="accounts_invite_normalized_email",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(expires_at__gt=models.F("created_at")),
+                name="accounts_invite_valid_interval",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(accepted_at__isnull=True, accepted_user__isnull=True)
+                    | models.Q(
+                        accepted_at__isnull=False, accepted_user__isnull=False,
+                        revoked_at__isnull=True, accepted_at__gte=models.F("created_at"),
+                        accepted_at__lt=models.F("expires_at"),
+                    )
+                ),
+                name="accounts_invite_acceptance_pair",
+            ),
+        ]

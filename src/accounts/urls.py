@@ -1,7 +1,7 @@
 from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDoneView
 from django.urls import path
 
-from . import mfa_views
+from . import invitation_views, mfa_views
 from .views import (
     ClubLoginView,
     ClubLogoutView,
@@ -15,6 +15,9 @@ urlpatterns = [
     path("", home, name="home"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
+    path("einladung/link/<str:token>/", invitation_views.open_link, name="invitation_link"),
+    path("einladung/annehmen/", invitation_views.accept, name="invitation_accept"),
+    path("einladung/abgeschlossen/", invitation_views.complete, name="invitation_complete"),
     path("mfa/pruefen/", mfa_views.challenge, name="mfa_challenge"),
     path("mfa/einrichten/", mfa_views.setup, name="mfa_setup"),
     path("mfa/bestaetigen/", mfa_views.confirm, name="mfa_confirm"),

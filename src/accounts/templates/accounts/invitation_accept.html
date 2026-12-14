@@ -1,0 +1,12 @@
+{% extends "accounts/base.html" %}
+{% block title %}Einladung annehmen{% endblock %}
+{% block content %}
+<h1>Einladung annehmen</h1>
+<p>Lege ein Passwort für das Konto fest, an dessen E-Mail-Adresse die Einladung gesendet wurde.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Konto anlegen</button>
+</form>
+<p>Damit erhältst du noch keine Vereinsmitgliedschaft oder besonderen Rechte.</p>
+{% endblock %}

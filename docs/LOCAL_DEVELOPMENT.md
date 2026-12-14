@@ -40,3 +40,12 @@ Ein selbst gewähltes Testpasswort interaktiv eingeben. Kein festes Standardpass
 
 ## Zwei-Faktor-Authentifizierung (#27)
 Nach `make update` und Anmeldung auf der Kontoseite „Zwei-Faktor-Authentifizierung einrichten“ wählen, Passwort bestätigen, QR-Code lokal mit einer Authenticator-App scannen und sechsstelligen Code bestätigen. Acht Wiederherstellungscodes sicher notieren; ausschließlich synthetische Konten verwenden. Nach Abmeldung erneut mit Passwort und frischem TOTP oder einem unbenutzten Wiederherstellungscode anmelden. Ein bereits genutzter TOTP-Code wird auch innerhalb desselben 30-Sekunden-Intervalls abgelehnt. Austausch und Abmeldung anderer Sitzungen erfordern kürzlich bestätigte MFA und Passwort. Kein Zurücksetzen des Faktors nur per E-Mail. Keine Screenshots von QR-Codes/Schlüsseln oder Wiederherstellungscodes teilen.
+
+## Einladungen (#28)
+Nach `make update` im lokalen Stack:
+
+```sh
+docker compose exec app python src/manage.py demo_invitation demo.neu@example.invalid
+```
+
+Öffne Mailpit (http://127.0.0.1:8025/), melde dich ggf. im Browser ab und öffne den Einladungslink. Passwort selbst festlegen; der Link gilt 48 Stunden und kann nur einmal zur Kontoanlage genutzt werden. Verwende bei erneutem Test eine neue synthetische Adresse oder stelle eine noch nicht angenommene Einladung erneut aus. Bei abweichendem DEV_PORT `--port <Port>` angeben. Bestehende Konten werden nicht überschrieben; keine automatische Vereinsmitgliedschaft oder Rolle, keine echten E-Mails. Links nicht teilen. Vorstandseinladungen folgen der abgesicherten Rollen-/Mitgliederverwaltung und SMTP-Freigabe.

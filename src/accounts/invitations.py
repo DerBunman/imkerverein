@@ -1,0 +1,103 @@
+"""Internal issuance and atomic redemption, not a public registration API."""
+import hashlib
+import re
+import secrets
+from datetime import timedelta
+
+from django.contrib.auth.password_validation import validate_password
+from django.core.validators import validate_email
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+
+from .models import Invitation, User
+
+PENDING = "club_invitation_digest"
+LIFETIME = timedelta(days=2)
+
+
+class InvitationUnavailable(Exception):
+    """No usable invitation; do not reveal account existence to anonymous clients."""
+
+
+def token_digest(token):
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return None
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def open_invitations():
+    return Invitation.objects.filter(accepted_at__isnull=True, revoked_at__isnull=True)
+
+
+@sensitive_variables("token")
+@transaction.atomic
+def issue(email):
+    """Trusted internal caller only; authorization belongs to the issuing service.
+
+    Currently the only caller is the guarded local demo command. Real issuance
+    requires approved identity/member binding, delegation and audit in #85/#39.
+    """
+    email = User.objects.normalize_email(email)
+    validate_email(email)
+    # Lock prior open records before reissuing. The partial unique constraint
+    # also rejects concurrent first issuance; caller must retry deliberately.
+    previous = list(open_invitations().select_for_update().filter(email=email))
+    if User.objects.filter(email__iexact=email).exists():
+        raise InvitationUnavailable
+    now = timezone.now()
+    Invitation.objects.filter(pk__in=[item.pk for item in previous]).update(revoked_at=now)
+    token = secrets.token_urlsafe(32)
+    invitation = Invitation.objects.create(
+        email=email, token_digest=token_digest(token), created_at=now, expires_at=now + LIFETIME,
+    )
+    return invitation, token
+
+
+@transaction.atomic
+def revoke(invitation_id):
+    return open_invitations().filter(pk=invitation_id).update(revoked_at=timezone.now()) == 1
+
+
+def usable(digest, *, lock=False):
+    if not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        return None
+    query = open_invitations()
+    if lock:
+        query = query.select_for_update()
+    invitation = query.filter(token_digest=digest, expires_at__gt=timezone.now()).first()
+    if invitation is None or User.objects.filter(email__iexact=invitation.email).exists():
+        return None
+    return invitation
+
+
+@sensitive_variables("password")
+@transaction.atomic
+def accept(digest, password):
+    """Create exactly one new unprivileged user; never change an existing user."""
+    invitation = usable(digest, lock=True)
+    if invitation is None:
+        raise InvitationUnavailable
+    # Use Django validators even for direct callers of the redemption service.
+    validate_password(password, user=User(email=invitation.email))
+    try:
+        # A concurrent account creation for the same email must never be
+        # converted into an existing-account activation/password change.
+        with transaction.atomic():
+            user = User.objects.create_user(invitation.email, password=password)
+            now = timezone.now()
+            if now >= invitation.expires_at:
+                raise InvitationUnavailable
+            invitation.accepted_user = user
+            invitation.accepted_at = now
+            invitation.save(update_fields=["accepted_user", "accepted_at"])
+    except IntegrityError:
+        raise InvitationUnavailable from None
+    return user
+
+
+def has_verified_email(user):
+    """Evidence is tied to the exact email to which the accepted link was sent."""
+    return bool(user.pk and Invitation.objects.filter(
+        accepted_user_id=user.pk, email=user.email, accepted_at__isnull=False,
+    ).exists())

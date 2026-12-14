@@ -1,0 +1,7 @@
+{% extends "accounts/base.html" %}
+{% block title %}Einladung nicht verfügbar{% endblock %}
+{% block content %}
+<h1>Einladung nicht verfügbar</h1>
+<p>Der Link ist ungültig, abgelaufen, widerrufen oder bereits verwendet. Bitte wende dich für eine neue Einladung an die Vereinsverwaltung.</p>
+<p><a href="{% url 'accounts:login' %}">Zur Anmeldung</a></p>
+{% endblock %}

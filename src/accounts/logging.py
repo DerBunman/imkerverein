@@ -1,14 +1,18 @@
-"""Keep reset-link tokens out of Django request and development-server messages."""
+"""Keep password-reset and invitation tokens out of Django request messages."""
 import logging
 import re
 
 RESET_PATH = re.compile(r"(/konto/passwort-zuruecksetzen/)[^\s/?]+/[^\s/?]+")
 
 
+INVITATION_PATH = re.compile(r"(/konto/einladung/link/)[^\s/?]+")
+
+
 class RedactResetPath(logging.Filter):
     def filter(self, record):
         message = record.getMessage()
         redacted = RESET_PATH.sub(r"\1[redacted]/[redacted]", message)
+        redacted = INVITATION_PATH.sub(r"\1[redacted]", redacted)
         if redacted != message:
             record.msg = redacted
             record.args = ()
