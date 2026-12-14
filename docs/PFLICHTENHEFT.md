@@ -14,7 +14,7 @@ Entwurf v0.1; technische Baseline vorbehaltlich Review. Referenz: LASTENHEFT.md.
 | L-13 | EquipmentType, EquipmentAsset, Reservation, Loan, LoanEvent; transaktionale Verfügbarkeits- und Doppelbelegungsprüfung, Gerätewart-Dashboard, Rückgabe/Überfälligkeit und Erinnerungen |
 | L-14 | PublicProfilePreference und Feldfreigaben, gemeinsame serverseitige Allowlist-Projektion für öffentliche Website und Honigfinder; Cache-Invalidierung bei Widerruf |
 
-Mitgliedschaftsart mit zeitlicher Historie, jährliche Völkerzählung mit unveränderlichen Revisionen. Rollen werden über eine administrierbare Matrix aus einem festen Permission-Katalog konfiguriert; direkte zusätzliche Rechte und mehrere Rollen möglich. Rechtevergabe nur innerhalb ausdrücklich delegierbarer Berechtigungen; keine Selbstprivilegierung, kein MFA-Bypass. Amt und Berechtigung getrennt; Amtsinhaber und Zuordnungen historisierbar.
+Mitgliedschaftsarten ordentlich, passiv und Ehrenmitglied mit zeitlicher Historie; Ehrenstatus mit Verleihungsdatum und optionalem Beschlussverweis. Satzung klärt alternative oder zusätzliche Ehrenmitgliedschaft und Beitrags-/Stimmrechtsregeln; Datenmodell vor Migration entsprechend bestätigen. Dazu jährliche Völkerzählung mit unveränderlichen Revisionen. Rollen werden über eine administrierbare Matrix aus einem festen Permission-Katalog konfiguriert; direkte zusätzliche Rechte und mehrere Rollen möglich. Rechtevergabe nur innerhalb ausdrücklich delegierbarer Berechtigungen; keine Selbstprivilegierung, kein MFA-Bypass. Amt und Berechtigung getrennt; Amtsinhaber und Zuordnungen historisierbar.
 
 ## Nichtfunktionale Anforderungen
 - UI Deutsch, WCAG 2.2 AA als Ziel, Tastaturbedienung, mobile 360px, verständliche Fehlermeldungen.

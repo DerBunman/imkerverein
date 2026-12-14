@@ -5,7 +5,7 @@ Provisional, refine via ADR before implementing migrations.
 |---|---|
 | User, Role, Invitation | custom User from first migration; roles many-to-many; fixed Permission catalog, editable Role/RolePermission, RoleAssignment, DirectPermissionGrant with scope/validity and audit; invitation token hashed, expiring, single-use |
 | Member | optional unique User link; stable unique member number; contact data; archive status |
-| Membership, Application | member 1:n membership history; MembershipType initially ORDINARY/PASSIVE, effective date ranges non-overlapping, independent of status; application pending/approved/rejected; unique approved member link |
+| Membership, Application | member 1:n membership history; MembershipType initially ORDINARY/PASSIVE/HONORARY (subject to statutes; if honorary is concurrent with ordinary/passive membership, model separate effective-dated HonoraryMembership/Award with award date and optional resolution reference), effective date ranges non-overlapping, independent of status; application pending/approved/rejected; unique approved member link |
 | ColonyCount | unique annual report per member + reporting year; append-only ColonyCountRevision (count >= 0, reporting date, author, reason); current revision pointer; missing report != zero |
 | MembershipFee, Receivable | member, period, amount EUR, due date; source uniquely identifies liability |
 | Campaign, Product, CampaignProduct | campaign visibility, ordering/payment windows, price mode, units, quantity limits |

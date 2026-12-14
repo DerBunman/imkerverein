@@ -7,7 +7,7 @@ Issues are authoritative progress; this sequence defines dependencies and releas
 | 01 | Repo foundation, Django, PostgreSQL, Compose, CI | 00 technical review | v0.1.0 |
 | 02 | Identity, editable roles, granular direct grants, invites, MFA | 01 | v0.1.0 |
 | 03 | Design, CMS, public website, migration | 01, 02 | v0.2.0 |
-| 04 | Member data, ordinary/passive membership history, import, approval, exports | 02 | v0.3.0 |
+| 04 | Member data, ordinary/passive/honorary membership and history, import, approval, exports | 02 | v0.3.0 |
 | 05 | Portal, profile opt-in and field visibility, colony count revisions, documents | 04 | v0.3.0 |
 | 06 | SMTP, outbox, templates, notifications | 01, 02 | v0.4.0 |
 | 07 | Public/internal events, ICS, registration | 03, 05, 06 | v0.4.0 |
