@@ -79,7 +79,8 @@ SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 CSRF_COOKIE_SAMESITE = "Lax"
-SECURE_REFERRER_POLICY = "no-referrer"
+# Preserve same-origin form Origin/Referer for Django CSRF; omit cross-origin referrers.
+SECURE_REFERRER_POLICY = "same-origin"
 AUTH_TRUST_PROXY = os.environ.get("DJANGO_TRUST_PROXY") == "1"
 AUTH_LOCAL_RESET_ORIGIN = False
 AUTH_RESET_ORIGIN = os.environ.get("DJANGO_AUTH_RESET_ORIGIN", "")

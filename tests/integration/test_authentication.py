@@ -210,3 +210,56 @@ def test_reset_path_log_redaction():
     assert RedactResetPath().filter(record)
     assert "example-token" not in record.getMessage()
     assert "[redacted]/[redacted]" in record.getMessage()
+
+
+@pytest.mark.parametrize("secure", [False, True])
+def test_browser_form_origin_and_referrer_policy(account, secure):
+    client = Client(enforce_csrf_checks=True)
+    origin = "https://testserver" if secure else "http://testserver"
+    response = client.get(url("login"), secure=secure)
+    assert response["Referrer-Policy"] == "same-origin"
+    assert 'name="referrer"' not in response.content.decode()
+    csrf = client.cookies["csrftoken"].value
+    data = {"username": EMAIL, "password": PASSWORD, "csrfmiddlewaretoken": csrf}
+    for rejected_origin in ("null", "https://attacker.invalid"):
+        assert client.post(
+            url("login"), data, secure=secure, HTTP_ORIGIN=rejected_origin,
+        ).status_code == 403
+    assert client.post(url("login"), data, secure=secure, HTTP_ORIGIN=origin).status_code == 302
+    response = client.get(url("home"), secure=secure)
+    assert response["Referrer-Policy"] == "same-origin"
+    csrf = client.cookies["csrftoken"].value
+    # HTTPS clients without Origin must still supply a matching Referer.
+    if secure:
+        assert client.post(url("logout"), {"csrfmiddlewaretoken": csrf}, secure=True).status_code == 403
+        assert client.post(
+            url("logout"), {"csrfmiddlewaretoken": csrf}, secure=True,
+            HTTP_REFERER=origin + url("home"),
+        ).status_code == 302
+    else:
+        assert client.post(
+            url("logout"), {"csrfmiddlewaretoken": csrf}, HTTP_ORIGIN=origin,
+        ).status_code == 302
+
+
+def test_reset_form_same_origin_csrf(account):
+    client = Client(enforce_csrf_checks=True)
+    response = client.get(url("password_reset"), secure=True)
+    assert response["Referrer-Policy"] == "same-origin"
+    assert 'name="referrer"' not in response.content.decode()
+    csrf = client.cookies["csrftoken"].value
+    response = client.post(
+        url("password_reset"), {"email": EMAIL, "csrfmiddlewaretoken": csrf},
+        secure=True, HTTP_ORIGIN="https://testserver",
+    )
+    assert response.url == url("password_reset_done")
+    response = client.get(reset_link(), secure=True)
+    confirm = client.get(response.url, secure=True)
+    assert confirm["Referrer-Policy"] == "same-origin"
+    assert confirm.context["validlink"]
+    csrf = client.cookies["csrftoken"].value
+    assert client.post(
+        response.url,
+        {"csrfmiddlewaretoken": csrf, "new_password1": NEW_PASSWORD, "new_password2": NEW_PASSWORD},
+        secure=True, HTTP_ORIGIN="https://testserver",
+    ).url == url("password_reset_complete")
