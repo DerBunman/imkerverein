@@ -1,0 +1,26 @@
+# Technisches Pflichtenheft
+Entwurf v0.1; technische Baseline vorbehaltlich Review. Referenz: LASTENHEFT.md.
+
+| Anforderungen | Umsetzung |
+|---|---|
+| L-01, L-12 | Django Templates, HTMX/Alpine bei Bedarf, Tailwind, responsive Komponenten, CMS mit Entwurf/Vorschau/Publizieren, Medienrechte und Migration |
+| L-02, L-03 | getrennte User/Member/Membership/Application; transaktionale Genehmigung, Einladung, CSV-Dry-run, validierter Import, rollenbasierte Exporte |
+| L-04, L-05 | Dashboard, Objektberechtigungen, geschützte Dateien, öffentliche/interne/Vorstands-Events, ICS mit Zugriffskontrolle |
+| L-06, L-08 | Campaign, CampaignProduct, Order, OrderItem; Fristen serverseitig, Preis-Snapshot, Aggregation, Abholstatus, Finanzexporte |
+| L-07 | Provider-Adapter für PayPal Orders v2, Sandbox, Capture-Verifikation, Webhook-Inbox, idempotenter Zahlungsabgleich, manuelle Zahlung und Refund-Audit |
+| L-09 | transaktionale Outbox, SMTP, Retry mit Backoff, Zustellhistorie, Vorlagen |
+| L-10, L-11 | Django Auth/allauth, MFA, serverseitige Rollen/Objektprüfungen, Audit, EU-Hosting, Backup, Security CI |
+
+## Nichtfunktionale Anforderungen
+- UI Deutsch, WCAG 2.2 AA als Ziel, Tastaturbedienung, mobile 360px, verständliche Fehlermeldungen.
+- Planungsziel 100 Mitglieder und 20 gleichzeitige Sessions; p95 < 1s für gewöhnliche serverseitige Views unter dieser Testlast (externe Provider ausgenommen).
+- PostgreSQL in Integrationstests; UTC-Speicherung, Anzeige Europe/Berlin; EUR, exakte Dezimalarithmetik/Minor Units.
+- Keine produktiven Daten in Tests. Secure defaults, minimale privilegierte Rollen, revisionsfähige fachliche Historie.
+- RPO 24h / RTO 4h als vorgeschlagene Betriebsziele; Restore vor Go-live testen.
+- Konfigurierbare Vereinsidentität, keine Multi-Tenant-Komplexität im MVP.
+
+## Definition of Done
+Anforderung und Issue verknüpft; fachliche Akzeptanzkriterien erfüllt; Unit-, Integrations- und negative Zugriffstests; E2E für kritische Pfade; dokumentierte Migrationen, Betrieb und Datenschutz; CI grün; unabhängiges Review bei Auth, Payment, personenbezogenen Daten; keine bekannten unbehandelten kritischen Schwachstellen. Produktivfreigabe separat.
+
+## Abgrenzung
+Kein öffentliches Shop-System, keine native App, keine vollwertige Buchhaltungssoftware, keine produktiven Zahlungsdaten vor Freigabe, keine automatischen SEPA-Lastschriften im MVP.

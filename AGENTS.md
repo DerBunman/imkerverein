@@ -1,0 +1,27 @@
+# Agent development instructions
+
+## Source of truth
+Read README.md, docs/LASTENHEFT.md, docs/PFLICHTENHEFT.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/DATA_MODEL.md, relevant ADRs and the assigned issue. Escalate contradictions; do not silently change approved requirements.
+
+## Workflow
+- Work on exactly one issue per branch (feature/<issue>-<slug>); open a focused PR linked to the issue. Never push to main after initial documentation bootstrap.
+- Verify dependencies are merged and acceptance criteria are clear. Keep unrelated work out of scope.
+- First inspect the repository, write a short implementation plan, implement, test, review the diff and report residual risks.
+- Use German UI and business-facing docs; English code, identifiers and commit messages (Conventional Commits).
+- Update docs and migration notes with changes. Record architectural decisions in ADRs.
+- Never claim tests were run if they were not. No self-approval of payment/auth/security changes.
+- Agents may parallelize separate modules only after shared interfaces and migration ownership are agreed; do not edit the same migrations simultaneously.
+- Do not copy unlicensed website images or import personal information. Use synthetic fixtures only.
+
+## Security and quality
+- Deny by default; server-side role and object authorization, including exports, media, APIs and feeds.
+- No secrets, production data, credentials or full payment payloads in logs, source control, fixtures or agent prompts.
+- Use framework security features; never disable CSRF, TLS, webhook verification, tests or scanners to make CI pass.
+- Use integer minor units or exact Decimal for money, positive quantities, transaction boundaries, unique provider IDs, immutable order price snapshots and idempotent payment processing.
+- Never trust browser-submitted price, payment success or role. Verify PayPal webhook signatures and authoritative capture details.
+- Unit, integration and negative authorization tests per feature; E2E for core flows; PostgreSQL for integration.
+- Dependency pins/lockfile, minimal containers, SBOM, documented security exceptions with owner and expiry.
+- Ensure accessible mobile UI, semantic HTML, keyboard access and error messages in German.
+
+## Human approval gates
+No autonomous production deployment, real payments, member imports, data deletion, public repository/license changes or destructive migrations. PayPal Sandbox only until explicit sign-off. Never change repo permissions without authorization. If credentials or decisions are missing, implement safe local/test alternatives and document the blocker.

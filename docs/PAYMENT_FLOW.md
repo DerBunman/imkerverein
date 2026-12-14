@@ -1,0 +1,21 @@
+# Payment and collective orders
+Sandbox only until human approval. Official references: https://developer.paypal.com/docs/api/orders/v2/ and https://developer.paypal.com/api/rest/webhooks/.
+
+1. Admin drafts campaign, products, price mode, dates and rules; publish only validated data.
+2. Member or authorized offline operator submits quantities. Backend checks eligibility, deadline and quantity limits inside transaction.
+3. Fixed price: confirm order with immutable price snapshot and create receivable. Variable price: reserve quantities, close campaign, publish final price, request explicit confirmation before receivable and checkout.
+4. Backend creates PayPal order with server-computed EUR total, unique internal reference and idempotency key. Browser approval is not payment confirmation.
+5. Backend captures after approval; validate authoritative capture ID, amount, currency, merchant/payee and order mapping. Verify webhook signatures using official mechanism, persist unique event ID, process transactionally. Duplicate and out-of-order events must be safe.
+6. Reconcile scheduled against provider; manual transfers/cash require authorization, reference and reason. Keep gross, fee, net and refund distinct. Never mark paid from redirect or unverified payload.
+7. Close ordering, aggregate confirmed quantities per supplier/product (policy for unpaid orders agreed), track received and handed-over goods, export reconciliation.
+8. Refunds/disputes/reversals: separate immutable records and audit, derive outstanding balance; partial refund and multiple attempts supported.
+
+## State machines
+Campaign: DRAFT -> OPEN -> CLOSED -> FULFILLING -> COMPLETED; CANCELLED under policy.
+Order: RESERVED -> CONFIRMED -> FULFILLED; CANCELLED under policy; fixed-price may start CONFIRMED.
+Payment attempt: PENDING -> PROCESSING -> PAID or FAILED/CANCELLED. PAID -> PARTIALLY_REFUNDED / REFUNDED / DISPUTED / REVERSED; authoritative reconciliation handles late events. Receivable balance derived from successful allocations minus reversals/refunds.
+Pickup: NOT_READY -> READY -> COLLECTED; exceptions recorded.
+Do not conflate states. Idempotency at provider requests, webhook inbox and ledger allocation. Invalid amount/payee/currency quarantined for review.
+
+## Acceptance
+Sandbox success/cancel/failure, invalid signature, duplicates, replay, out-of-order, concurrent capture, wrong amount/payee/currency, partial/full refunds, disputes and reconciliation discrepancy tested. No card data, secrets or production payment payloads logged. Verify actual fees and club account terms before activation.

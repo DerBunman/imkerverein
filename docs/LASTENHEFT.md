@@ -1,0 +1,34 @@
+# Lastenheft – Imkerverein Brohltal 2.0
+Stand: 2026-12-14 | Entwurf v0.1 | Vorstandsbeschluss ausstehend
+
+## Ausgangslage und Ziele
+Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal. Die bisherige Website soll durch einen modernen, mobil nutzbaren, selbst pflegbaren Auftritt ergänzt bzw. nach Freigabe ersetzt werden. Mitgliederverwaltung, Termine, Sammelbestellungen und Zahlungen sollen auf einer gemeinsamen Datenbasis zusammengeführt werden. Vereinsgröße ca. 70 als Planungsannahme, nicht verbindliche Mitgliederzahl. Zielgruppen: Öffentlichkeit, Interessierte, Mitglieder (auch ohne Onlinekonto), Vorstand, Kassierer, Redaktion, Bestellwart, technischer Betrieb.
+
+## Muss-Anforderungen (MVP)
+| ID | Anforderung | Akzeptanz |
+|---|---|---|
+| L-01 | Öffentliche Website: Start, Geschichte, Ziele, Vorstand, News, Termine, Kontakt, Mitglied werden, Downloads, Impressum und Datenschutz | mobil und per Tastatur nutzbar; berechtigte Redaktion pflegt Inhalte ohne Code |
+| L-02 | Mitgliederverwaltung: Nummer, Name, Anschrift, Kontakt, Eintritt/Austritt, Status, Beitragsgruppe, erforderliche Verbandsdaten, jährliche Völkerzahlen | Import mit Vorschau, Dublettenprüfung, manuelle Anlage, Änderungsprotokoll; Mitgliederliste aus Datenbank, CSV/XLSX/PDF |
+| L-03 | Registrierung per Einladung oder genehmigtem Aufnahmeantrag; Konto optional | E-Mail-Verifikation, Vorstand prüft Antrag, genau ein Mitglied entsteht; kein Login-Zwang für Mitgliedschaft |
+| L-04 | Mitgliederportal mit Profil, Dokumenten, Bestell- und Zahlungshistorie, internen Terminen | ausschließlich eigene Daten; Änderungswünsche für amtliche/stabile Stammdaten genehmigbar |
+| L-05 | Öffentliche, Mitglieder- und Vorstandstermine; ICS-Export | Sichtbarkeit zuverlässig getrennt; Redaktion kann Termine pflegen |
+| L-06 | Sammelbestellungen für Winterfutter, Gläser, Mittelwände etc. | Kampagnen, Produkte, Einheiten, Fristen, positive Mengen, Mindestmengen/Staffeln, verbindliche Preise; nach Frist keine unerlaubten Änderungen |
+| L-07 | PayPal Checkout und Überweisung/Barzahlung als Alternative | Zahlung automatisch eindeutig zugeordnet; verifizierte Webhooks; manuelle Zuordnung mit Audit; Rückerstattung nachvollziehbar |
+| L-08 | Lieferantenbestellung, Wareneingang, Abholung und Abrechnung | Mengenliste pro Produkt, Abholliste pro Mitglied, offene Beträge, Gebühren und Erstattungen exportierbar |
+| L-09 | E-Mail und Benachrichtigungen | Einladungen, Bestellbestätigung, Zahlungsstatus, Fristen, Abholinfo; Versandstatus; keine Empfängerlisten offenlegen |
+| L-10 | Rollenbasierte Administration | Vorstand, Redaktion, Bestellwart, Kassierer, Systemadmin; kombiniert, aber least privilege |
+| L-11 | Datenschutz, Sicherheit, Betrieb | MFA für privilegierte Rollen, HTTPS, Backup/Restore, dokumentierte Löschfristen, keine Echt-Daten in Entwicklung |
+| L-12 | Inhaltliche Migration und Abnahme | Inhalte/Rechte geprüft, Vorstand geschult, Pilotbetrieb und dokumentierter Go-live |
+
+## Soll / Kann nach MVP
+Teilnehmeranmeldung mit Kapazität/Warteliste und Erinnerungen; private widerrufbare Kalenderfeeds; Geräteverleih mit Reservierung; freiwilliger Honigfinder; Schwarmhilfe mit Datenschutz und Moderation; Imkerpatenschaften; Einsteigerwissen und offizielle Hornissen-Meldestellen; internes Schwarzes Brett ohne Zahlungsabwicklung; PWA-Installation. Mitgliedsbeiträge automatisiert einziehen erst nach Klärung. Digitale Stockkarten nicht Bestandteil des MVP.
+
+## Fachliche Regeln
+Mitgliedschaft und Konto sind getrennt. Bestellungen sind nur für Berechtigte; Organisatoren können offline Bestellungen erfassen. Zwei Preisverfahren: Fixpreis mit sofortiger Zahlung oder unverbindliche Mengenreservierung bis verbindlicher Preisfreigabe und ausdrücklicher Bestätigung. Zahlungs-, Bestell- und Abholstatus separat. Keine Veröffentlichung privater Kontakte oder Standorte ohne spezifische Freigabe. Vereinskonto statt persönlichem PayPal-Konto.
+
+## Vorstandsentscheidungen (offen)
+- Betreiber, Domain, Logo/Bildrechte, Impressum, Datenschutz, Verantwortlichkeiten.
+- Satzung, Aufnahmeprozess, Beitragsordnung, Verbandsmeldungen und benötigte Felder/Exportformate; vorhandene Dateien noch vollständig prüfen.
+- Bestellregeln: Verbindlichkeit, Fristen, Staffelpreis, Storno, Erstattung, Nichtabholung, Preis-/Steuerbehandlung und Gebühren.
+- PayPal-Geschäftskonto, anwendbarer Tarif, Zahlungs-/Buchführungsprozesse und alternative Zahlungsmethoden.
+- Aufbewahrung, Dienstleister, Hostingbudget, Wartungszuständigkeit, Support und Lizenzentscheidung.
