@@ -2,7 +2,9 @@
 import os
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 
+from . import cms
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
 
 PREVIEW_KEY = "local_design_preset"
@@ -20,15 +22,36 @@ def local_preview_enabled():
     )
 
 
-def design(request):
-    preview = local_preview_enabled()
-    preset = request.session.get(PREVIEW_KEY, "a") if preview else "a"
-    if not isinstance(preset, str) or preset not in PRESETS:
-        preset = "a"
-    theme = resolve_theme(preset)
+def theme_context(payload, preset_override=None):
+    try:
+        payload = cms.validate("theme", payload)
+        theme = resolve_theme(
+            preset_override or payload["preset"],
+            {} if preset_override else payload["overrides"],
+        )
+    except ValidationError:
+        payload = cms.DEFAULT_THEME
+        theme = resolve_theme()
     return {
         "site_theme": theme,
+        "site_name": payload["name"],
+        "site_tagline": payload["tagline"],
         "site_menu": [(key, MENU_LABELS[key]) for key in theme.menu],
+    }
+
+
+def design(request):
+    preview = local_preview_enabled()
+    payload = cms.published_payload("theme") or cms.DEFAULT_THEME
+    preset = request.session.get(PREVIEW_KEY) if preview else None
+    if not isinstance(preset, str) or preset not in PRESETS:
+        preset = None
+    return {
+        **theme_context(payload, preset),
         "theme_options": tuple(LABELS.items()),
         "local_theme_preview": preview,
+        "show_cms": preview and request.user.is_authenticated and any(
+            cms.authorized(request, key, publish=publish)
+            for key in ("theme", "home") for publish in (False, True)
+        ),
     }
