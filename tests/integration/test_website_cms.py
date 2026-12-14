@@ -581,15 +581,26 @@ def test_news_pagination_search_and_scoped_editor(local_cms):
         Publication.objects.create(revision=revision, actor=user, effective_at=now + timedelta(seconds=index))
         keys.append(key)
     url = reverse("website:news_list")
-    assert len(Client().get(url).context["entries"]) == 10
+    first = Client().get(url)
+    assert len(first.context["entries"]) == 10
+    assert first.context["total_count"] == 26
+    assert first.context["page_count"] == 3
     assert len(Client().get(url, {"page": 2}).context["entries"]) == 10
-    assert len(Client().get(url, {"page": 3}).context["entries"]) == 6
+    last = Client().get(url, {"page": 3})
+    assert len(last.context["entries"]) == 6
+    assert last.context["first_result"] == 21
+    assert last.context["last_result"] == 26
+    assert last.context["next_url"] is None
+    assert Client().get(url, {"page": 9}).status_code == 302
     assert Client().get(url, {"q": "Nachricht 00"}).context["entries"][0]["key"] == keys[0]
     admin = reverse("website:news_admin")
     assert len(editor.get(admin).context["entries"]) == 25
     assert len(editor.get(admin, {"page": 2}).context["entries"]) == 1
     _, scoped = account("pagination-scoped", EDIT_CONTENT, scope=("content", keys[0]))
-    assert [entry["document"].pk for entry in scoped.get(admin).context["entries"]] == [keys[0]]
+    scoped_response = scoped.get(admin)
+    assert [entry["document"].pk for entry in scoped_response.context["entries"]] == [keys[0]]
+    assert scoped_response.context["total_count"] == 1
+    assert Client().get(url, {"q": "Nachricht 00"}).context["total_count"] == 1
 
 
 def test_protected_typed_link_never_resolves_publicly(local_cms):
@@ -798,3 +809,27 @@ def test_home_membership_link_is_in_contact_section_only(local_cms):
     assert f'href="{url}"' not in about
     assert f'href="{url}"' in contact
     assert "Informationen zur Mitgliedschaft folgen" not in contact
+
+
+def test_internal_news_creation_shortcut_and_private_counts(local_cms):
+    _, editor = account("internal-shortcut", EDIT_CONTENT, PUBLISH_CONTENT,
+                        PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD)
+    _, reader = account("internal-shortcut-reader", PermissionCode.CONTENT_READ_INTERNAL)
+    _, public_editor = account("internal-shortcut-public", EDIT_CONTENT)
+    internal_url = reverse("website:news_internal")
+    create_url = reverse("website:news_create")
+    assert b"Interne Nachricht verfassen" in editor.get(internal_url).content
+    assert b"Interne Nachricht verfassen" not in reader.get(internal_url).content
+    assert reader.post(create_url, {"audience": "internal"}).status_code == 403
+    assert public_editor.post(create_url, {"audience": "internal"}).status_code == 403
+    response = editor.post(create_url, {"audience": "internal"})
+    assert response.status_code == 302
+    assert editor.get(response.url).context["form"].initial["audience"] == "internal"
+    key, draft = create_news(editor, title="Intern", audience="internal")
+    assert publish(editor, key, draft).status_code == 302
+    key, draft = create_news(editor, title="Vorstand", audience="board")
+    assert publish(editor, key, draft).status_code == 302
+    assert reader.get(internal_url).context["total_count"] == 1
+    assert editor.get(internal_url).context["total_count"] == 2
+    assert Client().get(reverse("website:news_list")).context["total_count"] == 0
+    assert Client().get(reverse("website:home")).context["public_news_total"] == 0

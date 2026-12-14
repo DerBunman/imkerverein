@@ -274,11 +274,14 @@ def news_admin(request):
         documents = documents.filter(draft__payload__title__icontains=search)
     page_number = news.page_number(request)
     size = 25
+    paging = news.pagination(page_number, documents.count(), size, search)
+    if page_number > paging["page_count"]:
+        return redirect(request.path + paging["last_page_url"])
     offset = (page_number - 1) * size
     documents = documents.select_related("draft", "published", "scheduled").order_by(
         F("draft__created_at").desc(nulls_last=True), "key",
     )
-    batch = list(documents[offset:offset + size + 1])
+    batch = list(documents[offset:offset + size])
     entries = []
     now = timezone.now()
     for doc in batch[:size]:
@@ -291,7 +294,7 @@ def news_admin(request):
                         "pending": bool(doc.scheduled_for and doc.scheduled_for > now)})
     return render(request, "website/news_admin.html", {
         "entries": entries, "can_create": can_create, "search": search,
-        **news.pagination(page_number, len(batch) > size, search),
+        **paging,
     })
 
 
@@ -300,7 +303,7 @@ def news_admin(request):
 @require_POST
 def news_create(request):
     try:
-        doc = cms.create_news(request)
+        doc = cms.create_news(request, audience=request.POST.get("audience") or None)
     except ValidationError as error:
         return render(request, "website/news_admin.html", {
             "message": " ".join(error.messages),

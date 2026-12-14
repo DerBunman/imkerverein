@@ -23,7 +23,7 @@
   </section>
   {% elif section == "news" %}
   <section class="section" id="news"><div class="wrap">
-    <div class="section-heading"><h2>Aktuelles</h2>{% if public_news %}<a class="button secondary" href="{% url 'website:news_list' %}">Alle Nachrichten</a>{% endif %}</div>
+    <div class="section-heading"><h2>Aktuelles</h2>{% if public_news %}<a class="button secondary" href="{% url 'website:news_list' %}">Alle {% if public_news_total %}{{ public_news_total }} {% endif %}Nachrichten anzeigen</a>{% endif %}</div>
     {% if public_news %}
       <div class="news-featured{% if public_news|length == 1 %} news-featured-single{% endif %}">
         {% for entry in public_news|slice:":2" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True featured=True %}{% endfor %}

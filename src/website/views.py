@@ -25,12 +25,13 @@ def home(request):
         payload = cms.published_payload(key)
         if payload:
             pages.append((key, payload["title"]))
+    public_news, public_news_total = news.visible(request, limit=6, summary=True, teasers=True, include_total=True)
     return render(request, "website/home.html", {
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
         "join_page": cms.published_payload("join"),
         "published_pages": pages,
-        "public_news": news.visible(request, limit=6, summary=True, teasers=True),
+        "public_news": public_news, "public_news_total": public_news_total,
     })
 
 
@@ -86,11 +87,16 @@ def news_list(request, internal=False):
     number = news.page_number(request)
     search = request.GET.get("q", "")[:120].strip()
     size = 10
-    entries = news.visible(request, internal=internal, limit=size + 1, offset=(number - 1) * size,
-                           search=search, summary=True, teasers=True)
+    entries, total = news.visible(request, internal=internal, limit=size, offset=(number - 1) * size,
+                                  search=search, summary=True, teasers=True, include_total=True)
+    paging = news.pagination(number, total, size, search)
+    if number > paging["page_count"]:
+        return redirect(request.path + paging["last_page_url"])
     return render(request, "website/news_internal.html" if internal else "website/news_list.html", {
-        "entries": entries[:size], "show_internal_news": internal, "search": search,
-        **news.pagination(number, len(entries) > size, search),
+        "entries": entries, "show_internal_news": internal, "search": search,
+        "can_create_internal": internal and cms.authorized(request, "news")
+        and cms.has_permission(request, "news", cms.READ_CODES["internal"]),
+        **paging,
     })
 
 

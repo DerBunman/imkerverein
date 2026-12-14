@@ -1,1 +1,13 @@
-{% if previous_url or next_url %}<nav class="actions" aria-label="Nachrichtenseiten">{% if previous_url %}<a class="button secondary" href="{{ previous_url }}">Zurück</a>{% endif %}<span>Seite {{ page_number }}</span>{% if next_url %}<a class="button secondary" href="{{ next_url }}">Weiter</a>{% endif %}</nav>{% endif %}
+{% if pagination_enabled %}
+<div class="news-pagination">
+  <p class="muted" role="status">{% if not total_count %}Keine Nachrichten{% elif page_count == 1 %}{% if total_count == 1 %}Die einzige Nachricht wird angezeigt.{% else %}Alle {{ total_count }} Nachrichten werden angezeigt.{% endif %}{% else %}Nachrichten {{ first_result }}–{{ last_result }} von {{ total_count }}{% endif %}</p>
+  {% if page_count > 1 %}
+  <nav class="actions" aria-label="Nachrichtenseiten">
+    {% if previous_url %}<a class="button secondary" href="{{ previous_url }}">Zurück</a>{% endif %}
+    {% for item in page_links %}{% if item.ellipsis %}<span aria-hidden="true">…</span>{% elif item.current %}<span class="button" aria-current="page">{{ item.number }}</span>{% else %}<a class="button secondary" href="{{ item.url }}" aria-label="Seite {{ item.number }}">{{ item.number }}</a>{% endif %}{% endfor %}
+    {% if next_url %}<a class="button secondary" href="{{ next_url }}">Weiter</a>{% endif %}
+  </nav>
+  {% if not next_url %}<p class="muted">Ende der Nachrichtenliste.</p>{% endif %}
+  {% endif %}
+</div>
+{% endif %}

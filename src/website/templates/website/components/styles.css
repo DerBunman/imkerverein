@@ -212,3 +212,6 @@ img,svg { max-width:100%; }
 [data-selected-image][hidden] { display:none; }
 .editor-surface figure.ProseMirror-selectednode { outline:2px solid var(--primary); outline-offset:3px; border-radius:var(--radius); }
 .rich-editor button:disabled { opacity:.55; cursor:not-allowed; }
+
+.news-pagination { text-align:center; margin-block:1.5rem; }
+.news-pagination .actions { justify-content:center; align-items:center; }

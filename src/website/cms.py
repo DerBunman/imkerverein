@@ -311,13 +311,17 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
 
 
 @transaction.atomic
-def create_news(request):
+def create_news(request, *, audience=None):
     role_admin.lock_control()
     require_access(request, "news", write=True)
     actor = mfa.current_account(request, lock=True)
     if actor is None:
         raise PermissionDenied
     require_access(request, "news", write=True)
+    if audience is not None:
+        if audience not in AUDIENCES:
+            raise PermissionDenied
+        require_audience(request, "news", audience, write=True)
     if Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
         raise ValidationError("Maximalzahl der Nachrichten erreicht.")
     return Document.objects.create(key=f"news-{uuid4().hex[:24]}")

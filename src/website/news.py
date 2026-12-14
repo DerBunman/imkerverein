@@ -55,11 +55,26 @@ def page_number(request):
     return min(10000, max(1, value))
 
 
-def pagination(number, more, search=""):
+def pagination(number, total, size, search=""):
     def query(page):
         return "?" + urlencode({"page": page, **({"q": search} if search else {})})
-    return {"previous_url": query(number - 1) if number > 1 else None,
-            "next_url": query(number + 1) if more else None, "page_number": number}
+    last = max(1, (total + size - 1) // size)
+    number = min(number, last)
+    links = []
+    previous = 0
+    for page in sorted({1, last, *range(max(1, number - 2), min(last, number + 2) + 1)}):
+        if previous and page > previous + 1:
+            links.append({"ellipsis": True})
+        links.append({"number": page, "url": query(page), "current": page == number})
+        previous = page
+    return {
+        "pagination_enabled": True, "total_count": total, "page_number": number,
+        "page_count": last, "first_result": (number - 1) * size + 1 if total else 0,
+        "last_result": min(number * size, total),
+        "previous_url": query(number - 1) if number > 1 else None,
+        "next_url": query(number + 1) if number < last else None,
+        "page_links": links, "last_page_url": query(last),
+    }
 
 
 def teaser(payload):
@@ -104,11 +119,11 @@ def add_teaser_images(results, *, internal):
             }
 
 
-def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False, teasers=False):
+def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False, teasers=False, include_total=False):
     if not role_admin.local_enabled() or (key is not None and not cms.is_news(key)):
-        return []
+        return ([], 0) if include_total else []
     if internal and (request is None or not request.user.is_authenticated):
-        return []
+        return ([], 0) if include_total else []
     now = timezone.now()
     if internal:
         # Direct detail/media access runs the object policy below; no list snapshot needed.
@@ -138,7 +153,7 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
         docs = docs.filter((due & Q(scheduled__payload__title__icontains=search))
                            | (~due & Q(published__payload__title__icontains=search)))
     results = []
-    skipped = 0
+    total = 0
     for doc in docs.iterator(chunk_size=10):
         try:
             revision = effective(doc, now)
@@ -152,8 +167,8 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
             payload = cms.validate(doc.pk, revision.payload)
         except ValidationError:
             continue
-        if skipped < offset:
-            skipped += 1
+        total += 1
+        if total <= offset or len(results) >= limit:
             continue
         entry = {"key": doc.pk, "published_at": doc.effective_created}
         if teasers:
@@ -162,8 +177,8 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
             payload = {name: payload[name] for name in ("title", "description", "audience")}
         entry["page"] = payload
         results.append(entry)
-        if len(results) >= limit:
+        if len(results) >= limit and not include_total:
             break
     if teasers:
         add_teaser_images(results, internal=internal)
-    return results
+    return (results, total) if include_total else results
