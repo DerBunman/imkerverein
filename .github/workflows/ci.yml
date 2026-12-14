@@ -165,6 +165,17 @@ jobs:
           export POSTGRES_DB=imkerverein_ci POSTGRES_USER=imkerverein_ci POSTGRES_PASSWORD=ci-only
           export DJANGO_SECRET_KEY=ci-only-not-production
           docker compose -f compose.production.yaml config --quiet
+          # Compensating controls for the reviewed SQL/XML and Caddy PKI risks.
+          docker compose -f compose.production.yaml config --format json | jq -e '
+            (.services.db.ports // [] | length == 0) and
+            (.services.app.ports // [] | length == 0) and
+            (.networks.backend.internal == true) and
+            (.services.db.networks | keys == ["backend"]) and
+            (.services.caddy.networks | keys == ["frontend"]) and
+            (.services.app.cap_drop | index("ALL") != null) and
+            (.services.app.security_opt | index("no-new-privileges:true") != null)
+          '
+          python3 deploy/ci/check_reviewed_surface.py
           if sh deploy/production/preflight.sh; then echo "Missing external volumes accepted"; exit 1; fi
           docker volume create imkerverein-ci-empty-pg
           if docker run --rm -v imkerverein-ci-empty-pg:/var/lib/postgresql/data -v "$PWD/deploy/production/postgres-guard.sh:/guard.sh:ro" -e POSTGRES_SYSTEM_IDENTIFIER=0 --entrypoint /bin/sh imkerverein-ci:postgres /guard.sh postgres; then
@@ -221,12 +232,13 @@ jobs:
             if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
               echo "::error::Vulnerability scanner failed for $name"
               failed=1
-            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json" --mode development; then
+            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
               echo "::error::Remote/adjacent or unresolved high-risk findings, or invalid scan report for $name"
               failed=1
             fi
             if ! jq -e '.release_ready == true' "reports/$name.context.json" >/dev/null; then
               release_ready=false
+              failed=1
             fi
             if [ -s "reports/$name.vulnerabilities.json" ]; then
               echo "TRIVY SUMMARY $name"
@@ -238,7 +250,7 @@ jobs:
           if [ "$failed" -ne 0 ]; then release_ready=false; fi
           echo "release_ready=$release_ready" >> "$GITHUB_OUTPUT"
           if [ "$release_ready" != true ]; then
-            echo "::warning::Release blocked: unresolved runtime findings; synthetic development only"
+            echo "::error::Common vulnerability gate failed; publication blocked"
           fi
           exit "$failed"
       - name: Retain scan reports

@@ -14,3 +14,5 @@ Fixed server-side permission catalog (e.g. members.read/export, equipment.invent
 
 ## Runtime vulnerability prioritization
 Use contextual remote reachability rather than package count. Internet-facing Caddy/Django and SQL/data paths to PostgreSQL are in scope. Pure local privilege escalation is reported and patched through supported updates; do not treat existing local compromise as permission to expose host/backup credentials. Unknown or possible remote parser paths require review. Full scan reports and security tests remain mandatory; see CI_SECURITY.md and SECURITY_FINDINGS_REVIEW.md.
+
+Use the same contextual runtime CVE gate for development and release candidates; explicitly assessed, expiring residual risks may pass it. No user-controlled SQL/XML, JWK/PKI configuration or public database access under the reviewed scope. Reassess relevant changes and verify production controls before go-live.

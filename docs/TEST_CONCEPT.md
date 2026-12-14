@@ -23,4 +23,5 @@ Low-cost deployment acceptance: clean clone and local init/up/update/test with D
 
 - Test contextual Trivy gate with local privilege escalation, network/adjacent vectors, vendor disagreement, local parser paths, absent metadata, invalid reports and exact scoped review expiry/version/fix mismatch. Re-evaluate remote-input paths when adding uploads, imports, SQL/XML or authentication. Full reports remain available; independent source/dependency/secret checks remain strict.
 
-- Test development-only vulnerability deferrals separately from strict release mode; verify any deferred/unknown/failed/missing scan makes publication impossible. Test scope expiration and new CVE/fix/version changes. Synthetic development acceptance never implies production or GHCR release acceptance.
+
+- Common CVE gate for PR and publication: accepted risk must be exact, documented and expiring; verify new/changed/expired CVEs and scanner/report failures block both. Verify the reviewed Caddyfile and private DB network; test production non-superuser DB role, no arbitrary SQL/XML inputs and actual TLS configuration before go-live. CI success permits an artifact, not automatic production authorization.
