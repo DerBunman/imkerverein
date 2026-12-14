@@ -1,8 +1,9 @@
 {% extends "website/base.html" %}
+{% load static %}
 {% block theme_id %}portal{% endblock %}
 {% block extra_styles %}{% include "website/components/portal_styles.css" %}{% endblock %}
 {% block layout %}
-<div class="portal" data-navigation="sidebar">
+<div class="portal" data-navigation="sidebar" data-account="{{ request.user.pk }}">
   <aside class="portal-nav dark">
     <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
     <details class="portal-menu" open>
@@ -47,3 +48,4 @@
   </main>
 </div>
 {% endblock %}
+{% block portal_scripts %}<script src="{% static 'website/portal.js' %}" defer></script>{% endblock %}
