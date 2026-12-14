@@ -3,7 +3,7 @@
 set -eu
 : "${APP_IMAGE:?Missing approved image reference}"
 : "${IMKERVEREIN_INSTANCE_ID:?Missing deployment identity}"
-if ! printf '%s\n' "$APP_IMAGE" | grep -Eq '^ghcr\.io/derbunman/imkerverein([:-][^@ ]+)?@sha256:[0-9a-f]{64}$'; then
+if ! printf '%s\n' "$APP_IMAGE" | grep -Eq '^ghcr\.io/derbunman/imkerverein(:[^@ ]+)?@sha256:[0-9a-f]{64}$'; then
     echo "Refusing deployment: application image must be approved and digest-pinned." >&2
     exit 1
 fi
