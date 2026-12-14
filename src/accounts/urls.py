@@ -13,6 +13,8 @@ from .views import (
 app_name = "accounts"
 urlpatterns = [
     path("", home, name="home"),
+    path("profil/", home, {"section": "profile"}, name="profile"),
+    path("sicherheit/", home, {"section": "security"}, name="security"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
     path("rollen/", role_admin_views.overview, name="role_admin"),
