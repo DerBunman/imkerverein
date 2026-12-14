@@ -16,3 +16,6 @@ accounts, members, website, events, orders, payments, documents, notifications, 
 src/config and per-module Django apps; templates/static; tests/{integration,security,e2e}; deploy/{caddy,backup,production}; docs/adr. No Kubernetes/microservices required.
 
 Annual fees module owns year-specific schedules, member assessment and remittance liability. It uses membership and colony revision snapshots, and publishes receivables via shared finance contract; payments remain provider-independent. Do not equate collected member funds with remitted association funds.
+
+## Low-cost deployment profile
+Target netcup VPS pico in Germany (1 vCPU, 1 GiB RAM, 30 GB SSD), Debian 13 minimal; portable Compose deployment. Keep existing Django/Tailwind/HTMX/PostgreSQL stack; no Kubernetes, separate SPA, Redis or Celery by default. Run DB-backed inbox/outbox using a lightweight timer and bounded, locked jobs. Caddy, Gunicorn (start with one worker, tune up to two), PostgreSQL with conservative connection/memory settings. Build static assets and OCI images in CI, not on the VPS; publish versioned artifacts to GHCR. Local Compose uses same application and PostgreSQL, source mounts/hot reload, Mailpit, mocked payment provider and synthetic data; sandbox opt-in. Production profile excludes dev-only services. See OPERATIONS.md and adr/ADR-hosting-pico.md.
