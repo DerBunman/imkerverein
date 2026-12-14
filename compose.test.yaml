@@ -1,0 +1,42 @@
+name: imkerverein-dev-test
+services:
+  test-db:
+    image: imkerverein-postgres:dev
+    environment:
+      POSTGRES_DB: imkerverein_test
+      POSTGRES_USER: imkerverein_test
+      POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Run make init first}
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U imkerverein_test -d imkerverein_test"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks: [test]
+  test:
+    image: imkerverein-app:dev
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings_test
+      TEST_POSTGRES_DB: imkerverein_test
+      TEST_POSTGRES_DATABASE_NAME: test_imkerverein_local
+      TEST_POSTGRES_USER: imkerverein_test
+      TEST_POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Run make init first}
+      TEST_POSTGRES_HOST: test-db
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - ./devtools:/app/devtools:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro
+    networks: [test]
+    depends_on:
+      test-db:
+        condition: service_healthy
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    command: ["pytest", "-p", "no:cacheprovider"]
+networks:
+  test:
+    internal: true
