@@ -1,0 +1,7 @@
+{% extends "accounts/base.html" %}
+{% block title %}Zu viele Anfragen{% endblock %}
+{% block content %}
+<h1>Zu viele Anfragen</h1>
+<p>Bitte versuche es in einigen Minuten erneut.</p>
+<p><a href="{% url 'accounts:login' %}">Zur Anmeldung</a></p>
+{% endblock %}

@@ -152,3 +152,20 @@ class DirectPermissionGrant(ScopedGrant):
                 name="accounts_direct_permission_known",
             ),
         ]
+
+
+class AuthRateBucket(models.Model):
+    """Bounded, pseudonymous fixed-window authentication attempt counter."""
+
+    action = models.CharField(max_length=16)
+    key = models.CharField(max_length=64)
+    window_start = models.PositiveBigIntegerField()
+    attempts = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["action", "key"], name="accounts_auth_bucket_unique"),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["action", "window_start"], name="accounts_auth_window_idx"),
+        ]

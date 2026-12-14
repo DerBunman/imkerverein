@@ -63,6 +63,46 @@ DATABASES = {
 }
 
 AUTH_USER_MODEL = "accounts.User"
+# Django's Argon2id defaults; retain old hashers for transparent upgrades.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
+]
+LOGIN_URL = "accounts:login"
+LOGIN_REDIRECT_URL = "accounts:home"
+LOGOUT_REDIRECT_URL = "accounts:login"
+PASSWORD_RESET_TIMEOUT = 1800
+SESSION_COOKIE_AGE = 8 * 60 * 60
+SESSION_EXPIRE_AT_BROWSER_CLOSE = True
+SESSION_COOKIE_HTTPONLY = True
+SESSION_COOKIE_SAMESITE = "Lax"
+CSRF_COOKIE_SAMESITE = "Lax"
+# Preserve same-origin form Origin/Referer for Django CSRF; omit cross-origin referrers.
+SECURE_REFERRER_POLICY = "same-origin"
+AUTH_TRUST_PROXY = os.environ.get("DJANGO_TRUST_PROXY") == "1"
+AUTH_LOCAL_RESET_ORIGIN = False
+AUTH_RESET_ORIGIN = os.environ.get("DJANGO_AUTH_RESET_ORIGIN", "")
+# Live SMTP/outbox and origin validation must be explicitly qualified in EPIC-06.
+AUTH_RESET_EMAIL_ENABLED = False
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "redact_reset": {"()": "accounts.logging.RedactResetPath"},
+    },
+    "handlers": {
+        "auth_request_console": {
+            "class": "logging.StreamHandler",
+            "filters": ["redact_reset"],
+        },
+    },
+    "loggers": {
+        "django.server": {"handlers": ["auth_request_console"], "propagate": False},
+        "django.request": {"handlers": ["auth_request_console"], "propagate": False},
+    },
+}
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
