@@ -5,6 +5,7 @@ description = "Digital club platform for Imkerverein Brohltal"
 requires-python = ">=3.13,<3.14"
 dependencies = [
     "django>=5.2,<5.3",
+    "gunicorn>=23,<26",
     "psycopg[binary]>=3.2,<4",
 ]
 
