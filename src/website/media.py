@@ -11,7 +11,7 @@ from django.db import transaction
 from django.db.models import Sum
 from django.http import FileResponse, Http404, HttpResponse
 from django.urls import reverse
-from PIL import Image, PngImagePlugin
+from PIL import Image, ImageOps, PngImagePlugin
 
 from accounts import mfa, role_admin
 
@@ -39,12 +39,18 @@ class UploadLimitMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        if request.method == "POST" and request.path_info.startswith("/verwaltung/medien/"):
+        if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             raw = request.META.get("CONTENT_LENGTH", "")
-            if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
-                return HttpResponse("Dateigröße fehlt.", status=411)
-            if int(raw) > MAX_INPUT + 65536:
-                return HttpResponse("Datei zu groß.", status=413)
+            upload = request.method == "POST" and request.path_info.startswith("/verwaltung/medien/") and request.path_info.endswith("/hochladen/")
+            if raw:
+                if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+                    return HttpResponse("Ungültige Anfragegröße.", status=400)
+                if int(raw) > (MAX_INPUT + 65536 if upload else 1024 * 1024):
+                    return HttpResponse("Anfrage zu groß.", status=413)
+            elif upload or request.META.get("HTTP_TRANSFER_ENCODING"):
+                return HttpResponse("Anfragegröße fehlt.", status=411)
+            if not upload and request.content_type == "multipart/form-data":
+                return HttpResponse("Dateiupload hier nicht zulässig.", status=415)
         return self.get_response(request)
 
 
@@ -79,11 +85,17 @@ def validate_references(key, payload):
     if len(ids) > MAX_DOCUMENT_ASSETS:
         raise ValidationError("Zu viele Bilder.")
     audience = payload.get("audience", "public")
-    count = MediaAsset.objects.filter(
+    assets = list(MediaAsset.objects.filter(
         pk__in=ids, document_id=key, audience=audience, suffix__in=MIMES,
-    ).count()
-    if count != len(ids):
+    ))
+    if len(assets) != len(ids):
         raise ValidationError("Bild gehört nicht zu diesem Dokument oder dieser Sichtbarkeit.")
+    backend = storage()
+    try:
+        if any(not backend.exists(storage_name(asset)) or backend.size(storage_name(asset)) != asset.size for asset in assets):
+            raise ValidationError("Mindestens eine Bilddatei fehlt oder ist beschädigt.")
+    except OSError as error:
+        raise ValidationError("Bilddatei konnte nicht geprüft werden.") from error
 
 
 def encode_image(upload):
@@ -103,6 +115,7 @@ def encode_image(upload):
                 source.verify()
             with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
                 source.load()
+                ImageOps.exif_transpose(source, in_place=True)
                 alpha = "A" in source.getbands() or "transparency" in source.info
                 source.thumbnail((1600, 1600))
                 mode = "RGBA" if alpha else "RGB"
@@ -132,6 +145,14 @@ def storage_name(asset):
     return f"cms/{asset.pk.hex}.{asset.suffix}"
 
 
+def check_quota(key, *, additional=0):
+    total = MediaAsset.objects.aggregate(total=Sum("size"))["total"] or 0
+    if (total + additional > MAX_STORAGE or total >= MAX_STORAGE
+            or MediaAsset.objects.count() >= MAX_ASSETS
+            or MediaAsset.objects.filter(document_id=key).count() >= MAX_DOCUMENT_ASSETS):
+        raise ValidationError("Medienkontingent ausgeschöpft.")
+
+
 def create(request, key, upload, *, alt, caption, audience):
     from . import cms
 
@@ -142,6 +163,7 @@ def create(request, key, upload, *, alt, caption, audience):
         raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
     alt = cms.text(alt, 240)
     caption = cms.text(caption, 240)
+    check_quota(key)
     suffix, width, height, data = encode_image(upload)
     backend = storage()
     name = None
@@ -153,10 +175,7 @@ def create(request, key, upload, *, alt, caption, audience):
                 raise PermissionDenied
             cms.require_access(request, key, write=True)
             doc = Document.objects.select_for_update().get(pk=key)
-            total = MediaAsset.objects.aggregate(total=Sum("size"))["total"] or 0
-            if (total + len(data) > MAX_STORAGE or MediaAsset.objects.count() >= MAX_ASSETS
-                    or doc.media_assets.count() >= MAX_DOCUMENT_ASSETS):
-                raise ValidationError("Medienkontingent ausgeschöpft.")
+            check_quota(key, additional=len(data))
             asset = MediaAsset(
                 document=doc, author=actor, audience=audience, suffix=suffix,
                 width=width, height=height, size=len(data), alt=alt, caption=caption,

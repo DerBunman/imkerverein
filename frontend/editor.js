@@ -65,11 +65,14 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     // Only the server-validated initial document, never raw invalid bound POST JSON.
     const stored = JSON.parse(root.querySelector('#rich-editor-initial').textContent);
     const initial = stored ?? plainDocument(fallback.value);
-    const sync = () => {
-      hidden.value = JSON.stringify(editor.getJSON());
+    const syncToolbar = () => {
       for (const button of root.querySelectorAll('button[aria-pressed]')) {
         button.setAttribute('aria-pressed', String(editor.isActive(button.dataset.command)));
       }
+    };
+    const sync = () => {
+      hidden.value = JSON.stringify(editor.getJSON());
+      syncToolbar();
     };
     editor = new Editor({
       element: root.querySelector('[data-editor-surface]'),
@@ -92,15 +95,26 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         attributes: { role: 'textbox', 'aria-label': 'Formatierter Seiteninhalt', 'aria-multiline': 'true', tabindex: '0' },
       },
       onUpdate: () => { if (editor) sync(); },
-      onSelectionUpdate: () => { if (editor) sync(); },
+      onSelectionUpdate: () => { if (editor) syncToolbar(); },
     });
     sync();
     ui.hidden = false;
     root.querySelector('[data-editor-fallback]').hidden = true;
     fallback.readOnly = true;
     status.textContent = 'Änderungen werden mit „Entwurf speichern“ gesichert.';
+    const form = root.closest('form');
+    const snapshot = () => JSON.stringify([...new FormData(form)].filter(([name]) => name !== 'csrfmiddlewaretoken'));
+    const initialSnapshot = snapshot();
+    let saving = false;
+    let saved = false;
     let uploading = false;
-    const upload = async file => {
+    window.addEventListener('beforeunload', event => {
+      if (!saved && (uploading || saving || snapshot() !== initialSnapshot)) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+    const upload = async (file, position = editor.state.selection.from) => {
       if (uploading || !file) return;
       const alt = root.querySelector('#editor-image-alt').value.trim();
       const caption = root.querySelector('#editor-image-caption').value.trim();
@@ -108,7 +122,6 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         status.textContent = 'Nur JPEG/PNG bis 4 MiB sind zulässig.';
         return;
       }
-      const form = root.closest('form');
       const data = new FormData();
       data.append('csrfmiddlewaretoken', form.querySelector('input[name=csrfmiddlewaretoken]').value);
       data.append('image', file);
@@ -116,6 +129,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       data.append('caption', caption);
       data.append('audience', form.querySelector('select[name=audience]')?.value || 'public');
       uploading = true;
+      editor.setEditable(false);
       status.textContent = 'Bild wird geprüft und hochgeladen.';
       try {
         const response = await fetch(root.dataset.uploadUrl, {
@@ -127,13 +141,19 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         }
         const result = await response.json();
         if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.id)) throw new Error('Ungültige Bildreferenz.');
-        editor.chain().focus().insertContent({ type: 'mediaImage', attrs: result }).run();
+        editor.setEditable(true);
+        if (!editor.chain().focus().insertContentAt(Math.min(position, editor.state.doc.content.size), { type: 'mediaImage', attrs: result }).run()) {
+          throw new Error('Bild gespeichert, konnte aber nicht eingefügt werden.');
+        }
         sync();
         root.querySelector('#editor-image').value = '';
+        root.querySelector('#editor-image-alt').value = '';
+        root.querySelector('#editor-image-caption').value = '';
         status.textContent = 'Bild eingefügt. Entwurf speichern, um die Änderung zu behalten.';
       } catch (error) {
         status.textContent = error.message || 'Upload fehlgeschlagen.';
       } finally {
+        editor.setEditable(true);
         uploading = false;
       }
     };
@@ -141,7 +161,10 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       if (event.dataTransfer?.files.length) {
         event.preventDefault();
         event.stopPropagation();
-        if (event.dataTransfer.files.length === 1) upload(event.dataTransfer.files[0]);
+        if (event.dataTransfer.files.length === 1) {
+          const position = editor.view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+          upload(event.dataTransfer.files[0], position);
+        }
         else status.textContent = 'Bitte jeweils ein Bild hochladen.';
       }
     }, true);
@@ -163,12 +186,14 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       table: chain => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
       row: chain => chain.addRowAfter(),
       column: chain => chain.addColumnAfter(),
+      deleteRow: chain => chain.deleteRow(),
+      deleteColumn: chain => chain.deleteColumn(),
       deleteTable: chain => chain.deleteTable(),
       unlink: chain => chain.unsetLink(),
     };
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
-      if (!button) return;
+      if (!button || uploading || saving) return;
       const command = button.dataset.command;
       if (command === 'upload') {
         upload(root.querySelector('#editor-image').files[0]);
@@ -198,9 +223,35 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       sync();
       status.textContent = 'Änderungen werden mit „Entwurf speichern“ gesichert.';
     });
-    root.closest('form').addEventListener('submit', event => {
-      if (uploading) { event.preventDefault(); status.textContent = 'Bild-Upload läuft noch.'; }
-      else sync();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (uploading || saving) { status.textContent = 'Ein Vorgang läuft noch.'; return; }
+      sync();
+      saving = true;
+      editor.setEditable(false);
+      const data = new URLSearchParams(new FormData(form));
+      const fields = [...form.querySelectorAll('input:not([type=hidden]), select, textarea, button')].filter(field => !field.disabled);
+      fields.forEach(field => { field.disabled = true; });
+      try {
+        const response = await fetch(form.action || window.location.href, {
+          method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body: data,
+        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.url) {
+          const errors = Object.values(result.errors || {}).flat().map(error => error.message).join(' ');
+          throw new Error(errors || result.error || 'Speichern fehlgeschlagen. Berechtigungen/MFA prüfen. Eingaben bleiben erhalten.');
+        }
+        const target = new URL(result.url, window.location.origin);
+        if (target.origin !== window.location.origin) throw new Error('Ungültiges Speicherziel.');
+        saved = true;
+        window.location.assign(target.href);
+      } catch (error) {
+        status.textContent = error.message || 'Speichern fehlgeschlagen. Eingaben bleiben erhalten.';
+      } finally {
+        saving = false;
+        fields.forEach(field => { field.disabled = false; });
+        editor.setEditable(true);
+      }
     });
   } catch {
     if (editor) editor.destroy();

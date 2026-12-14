@@ -75,3 +75,10 @@ def test_node_depth_and_text_limits_and_normalized_empty_document():
         with pytest.raises(ValidationError):
             richtext.validate_document(value)
     assert richtext.validate_document(doc()) == doc({"type": "paragraph"})
+
+
+def test_internal_link_count_is_bounded():
+    node = {"type": "clubLink", "attrs": {"target": "action:account", "label": "Konto", "button": False}}
+    value = doc(para(*([node] * (richtext.MAX_CLUB_LINKS + 1))))
+    with pytest.raises(ValidationError):
+        richtext.validate_document(value)

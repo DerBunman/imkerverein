@@ -1,5 +1,6 @@
 """Bounded ProseMirror JSON allowlist; never render client HTML."""
 import re
+from functools import lru_cache
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
@@ -12,6 +13,7 @@ from . import media
 MAX_TEXT = 20000
 MAX_NODES = 1200
 MAX_DEPTH = 10
+MAX_CLUB_LINKS = 32
 PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "imprint", "privacy"})
 TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
 NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
@@ -74,6 +76,7 @@ class Validator:
     def __init__(self):
         self.nodes = 0
         self.text_length = 0
+        self.club_links = 0
 
     def node(self, value, allowed, depth=0):
         self.nodes += 1
@@ -115,6 +118,9 @@ class Validator:
                 invalid()
             return {"type": kind, "attrs": {"id": asset_id, "alt": alt, "caption": caption}}
         if kind == "clubLink":
+            self.club_links += 1
+            if self.club_links > MAX_CLUB_LINKS:
+                invalid()
             exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
             target = attrs["target"]
             if not valid_target(target) or type(attrs["button"]) is not bool:
@@ -234,7 +240,7 @@ def join(parts):
     return format_html_join("", "{}", ((part,) for part in parts))
 
 
-def render_node(node, *, key, preview_id=None, internal=False):
+def render_node(node, *, key, preview_id=None, internal=False, resolve_target=target_url):
     kind = node["type"]
     if kind == "text":
         output = conditional_escape(node["text"])
@@ -254,7 +260,7 @@ def render_node(node, *, key, preview_id=None, internal=False):
         return format_html('<figure><img src="{}" alt="{}" loading="lazy">{}</figure>', src, attrs["alt"], caption)
     if kind == "clubLink":
         attrs = node["attrs"]
-        url = target_url(attrs["target"])
+        url = resolve_target(attrs["target"])
         if url is None:
             return format_html('<span class="muted">{}</span>', "Link nicht verfügbar")
         return format_html('<a class="{}" href="{}">{}</a>', "button secondary" if attrs["button"] else "internal-link", url, attrs["label"])
@@ -262,7 +268,7 @@ def render_node(node, *, key, preview_id=None, internal=False):
         return SafeString("<br>")
     if kind == "horizontalRule":
         return SafeString("<hr>")
-    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal) for child in node.get("content", []))
+    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal, resolve_target=resolve_target) for child in node.get("content", []))
     if kind == "doc":
         return children
     if kind == "table":
@@ -277,4 +283,6 @@ def render_node(node, *, key, preview_id=None, internal=False):
 
 
 def render_document(value, *, key=None, preview_id=None, internal=False):
-    return render_node(validate_document(value), key=key, preview_id=preview_id, internal=internal)
+    # Cache only within this render, never across requests or permission changes.
+    resolver = lru_cache(maxsize=MAX_CLUB_LINKS)(target_url)
+    return render_node(validate_document(value), key=key, preview_id=preview_id, internal=internal, resolve_target=resolver)
