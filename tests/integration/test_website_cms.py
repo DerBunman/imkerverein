@@ -14,7 +14,7 @@ from django.utils import timezone
 from PIL import Image, PngImagePlugin
 
 from accounts import mfa
-from accounts.models import DirectPermissionGrant, MFADevice, RoleControl, User
+from accounts.models import DirectPermissionGrant, MFADevice, RoleAdministration, RoleControl, User
 from accounts.permissions import PermissionCode
 from website import cms
 from website.models import Document, MediaAsset, Publication, Revision
@@ -526,7 +526,7 @@ def test_valid_rich_text_survives_invalid_title_and_expired_recent_mfa(local_cms
     response = client.post(path("edit", "history"), data)
     assert response.context["editor_initial"] == value
     assert response.context["form"].errors
-    assert Document.objects.get(pk="history").draft_id is None
+    assert not Document.objects.filter(pk="history", draft__isnull=False).exists()
 
 
 def test_stale_publication_cannot_reactivate_archived_news(local_cms):
@@ -663,3 +663,35 @@ def test_media_audit_and_publication_reject_missing_file(local_cms, tmp_path, ca
             call_command("audit_cms_media", check=True)
         assert MediaAsset.objects.filter(pk=asset.pk).exists()
         assert publish(client, "history", Document.objects.get(pk="history").draft).status_code == 409
+
+
+def test_portal_navigation_consistent_and_permission_filtered(local_cms):
+    user, both = account("both-navigation", EDIT_THEME)
+    authority = RoleAdministration.objects.create(user=user, can_manage=True)
+    _, cms_only = account("cms-navigation", EDIT_THEME)
+    roles_user, roles_only = account("role-navigation")
+    RoleAdministration.objects.create(user=roles_user, can_assign=True)
+    _, ordinary = account("ordinary-navigation")
+    role_url = reverse("accounts:role_admin")
+    cms_url = reverse("website:cms")
+    home_url = reverse("accounts:home")
+
+    def assert_navigation(client, urls, *, roles, website):
+        for url in urls:
+            response = client.get(url)
+            assert response.status_code == 200
+            nav = response.content.decode().split('<nav class="nav" aria-label="Kontonavigation">', 1)[1].split("</nav>", 1)[0]
+            assert (f'href="{role_url}"' in nav) == roles
+            assert (f'href="{cms_url}"' in nav) == website
+            assert nav.count('aria-current="page"') == 1
+
+    assert_navigation(both, (home_url, role_url, cms_url, path("edit")), roles=True, website=True)
+    assert_navigation(cms_only, (home_url, cms_url, path("edit")), roles=False, website=True)
+    assert_navigation(roles_only, (home_url, role_url), roles=True, website=False)
+    assert_navigation(ordinary, (home_url,), roles=False, website=False)
+    assert cms_only.get(role_url).status_code == 403
+    assert roles_only.get(cms_url).status_code == 403
+    authority.revoked_at = timezone.now()
+    authority.save(update_fields=["revoked_at"])
+    assert_navigation(both, (home_url, cms_url, path("edit")), roles=False, website=True)
+    assert both.get(role_url).status_code == 403

@@ -43,29 +43,42 @@ def theme_context(payload, preset_override=None, *, preview_id=None):
     }
 
 
+def portal_navigation(request):
+    match = request.resolver_match
+    is_portal = match and (
+        match.namespace == "accounts"
+        or (match.namespace == "website" and (
+            match.url_name == "cms" or match.url_name.startswith("cms_")
+            or match.url_name.startswith("news_admin") or match.url_name.startswith("news_internal")
+        ))
+    )
+    if not is_portal or not request.user.is_authenticated:
+        return {"show_role_admin": False, "show_cms": False, "show_internal_news": False}
+    try:
+        role_admin.current_authority(request)
+        show_role_admin = True
+    except PermissionDenied:
+        show_role_admin = False
+    return {
+        "show_role_admin": show_role_admin,
+        "show_cms": any(
+            cms.authorized(request, key, publish=publish)
+            for key in (*cms.KEYS, "news") for publish in (False, True)
+        ) or cms.editor_documents(request).exists(),
+        "show_internal_news": news.has_reader_access(request),
+    }
+
+
 def design(request):
     preview = local_preview_enabled()
     payload = cms.published_payload("theme") or cms.DEFAULT_THEME
     preset = request.session.get(PREVIEW_KEY) if preview else None
     if not isinstance(preset, str) or preset not in PRESETS:
         preset = None
-    portal = preview and request.user.is_authenticated
-    show_role_admin = False
-    if portal:
-        try:
-            role_admin.current_authority(request)
-            show_role_admin = True
-        except PermissionDenied:
-            pass
     return {
         **theme_context(payload, preset),
         "theme_options": tuple(LABELS.items()),
         "local_theme_preview": preview,
         "temporary_preset": preset,
-        "show_role_admin": show_role_admin,
-        "show_cms": portal and (any(
-            cms.authorized(request, key, publish=publish)
-            for key in (*cms.KEYS, "news") for publish in (False, True)
-        ) or cms.editor_documents(request).exists()),
-        "show_internal_news": portal and news.has_reader_access(request),
+        **portal_navigation(request),
     }

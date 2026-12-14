@@ -8,14 +8,14 @@ from django.contrib.auth.views import (
     PasswordResetConfirmView,
     PasswordResetView,
 )
-from django.core.exceptions import ImproperlyConfigured, PermissionDenied
+from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from . import mfa, role_admin
+from . import mfa
 from .forms import ClubPasswordResetForm, EmailLoginForm
 from .rate_limits import retry_after
 
@@ -126,11 +126,6 @@ def home(request):
     enabled = mfa.has_device(user)
     if mfa.requires_mfa(user) and not mfa.verified_for(request, user):
         return redirect("accounts:mfa_challenge" if enabled else "accounts:mfa_setup")
-    try:
-        role_admin.current_authority(request)
-        show_role_admin = True
-    except PermissionDenied:
-        show_role_admin = False
     return render(request, "accounts/home.html", {
-        "mfa_enabled": enabled, "show_role_admin": show_role_admin,
+        "mfa_enabled": enabled,
     })

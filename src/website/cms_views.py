@@ -89,7 +89,7 @@ def editor_context(request, key, *, form=None, message=None):
         ]
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
     return {
-        "show_cms": True, "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
+        "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
         "effective_revision": news.effective(doc, timezone.now()) if doc and cms.is_news(key) else (doc.published if doc else None),
@@ -117,7 +117,7 @@ def overview(request):
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
     for entry in entries:
         entry["document"] = docs.get(entry["key"])
-    return render(request, "website/cms_overview.html", {"entries": entries, "show_cms": True, "can_news": can_news})
+    return render(request, "website/cms_overview.html", {"entries": entries, "can_news": can_news})
 
 
 @never_cache
@@ -211,7 +211,7 @@ def preview(request, key, revision_id, layout="public"):
             raise Http404
         context = {
             **theme_context(payload, preview_id=revision.pk), "local_theme_preview": False, "draft_preview": True,
-            "show_cms": True, "preview_revision": revision,
+            "preview_revision": revision,
         }
         if layout == "public":
             context.update({
@@ -279,7 +279,7 @@ def news_admin(request):
         entries.append({"document": doc, "title": title, "effective": news.effective(doc, now),
                         "pending": bool(doc.scheduled_for and doc.scheduled_for > now)})
     return render(request, "website/news_admin.html", {
-        "entries": entries, "can_create": can_create, "show_cms": True, "search": search,
+        "entries": entries, "can_create": can_create, "search": search,
         **news.pagination(page_number, len(batch) > size, search),
     })
 
@@ -292,7 +292,7 @@ def news_create(request):
         doc = cms.create_news(request)
     except ValidationError as error:
         return render(request, "website/news_admin.html", {
-            "message": " ".join(error.messages), "show_cms": True,
+            "message": " ".join(error.messages),
         }, status=409)
     return redirect("website:cms_edit", key=doc.pk)
 
