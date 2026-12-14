@@ -3,7 +3,7 @@
 Status: selected by project requester on 2026-12-14; formal board and G0 review pending.
 
 ## Context
-Approximately 60 members, EUR 12 annual local membership fee, honorary exemptions. Prior VPS planning budget EUR 94–308/year is disproportionate. Public website and protected portal require dynamic Django and durable data.
+Approximately 60–100 members, EUR 12 annual local membership fee, honorary exemptions. Prior VPS planning budget EUR 94–308/year is disproportionate. Public website and protected portal require dynamic Django and durable data.
 
 ## Decision
 Develop locally with Compose, PostgreSQL, Make, synthetic fixtures, Mailpit and mocked payments; optional PayPal Sandbox. Target netcup VPS pico in Germany (1 vCPU, 1 GiB RAM, 30 GB SSD), Debian 13, Caddy, Gunicorn, PostgreSQL; portable single-host Compose. Build in GitHub Actions, publish versioned OCI images to GHCR, deploy only after approval. Use DB-backed jobs and lightweight scheduling, not Redis/Celery or a separate monitoring stack by default. Retain all security and privacy controls and encrypted offsite backups.
