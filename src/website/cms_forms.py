@@ -1,7 +1,17 @@
 from django import forms
 
 from . import cms
-from .theme import ASSETS, COLOR_FIELDS, FONTS, LABELS, MENU_LABELS, PRESETS, RADII, SECTIONS, resolve_theme
+from .theme import (
+    ASSETS,
+    COLOR_FIELDS,
+    FONTS,
+    LABELS,
+    MENU_LABELS,
+    PRESETS,
+    RADII,
+    SECTIONS,
+    resolve_theme,
+)
 
 COLOR_LABELS = {
     "paper": "Seitenhintergrund", "surface": "Karten und Formulare",
