@@ -5,6 +5,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
 
+from accounts import mfa
+
 from . import cms, news
 from .context import PREVIEW_KEY, local_preview_enabled
 from .theme import PRESETS
@@ -64,9 +66,20 @@ def favicon(request):
     return HttpResponse(FAVICON, content_type="image/svg+xml")
 
 
+def internal_mfa_redirect(request):
+    actor = mfa.current_account(request)
+    if actor is not None and mfa.requires_mfa(actor) and not mfa.verified_for(request, actor):
+        return redirect("accounts:mfa_challenge" if mfa.has_device(actor) else "accounts:mfa_setup")
+    return None
+
+
 @never_cache
 @require_safe
 def news_list(request, internal=False):
+    if internal:
+        challenge = internal_mfa_redirect(request)
+        if challenge is not None:
+            return challenge
     if internal and not news.has_reader_access(request):
         raise Http404
     number = news.page_number(request)
@@ -83,6 +96,10 @@ def news_list(request, internal=False):
 @never_cache
 @require_safe
 def news_detail(request, key, internal=False):
+    if internal:
+        challenge = internal_mfa_redirect(request)
+        if challenge is not None:
+            return challenge
     entries = news.visible(request, internal=internal, key=key, limit=1)
     if not entries:
         raise Http404

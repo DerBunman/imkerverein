@@ -79,7 +79,7 @@ def editor_context(request, key, *, form=None, message=None):
         if candidate is not None:
             initial_rich = candidate
     try:
-        initial_rich = richtext.validate_document(initial_rich) if initial_rich is not None else None
+        initial_rich = richtext.validate_document(initial_rich, enforce_link_limit=False) if initial_rich is not None else None
     except ValidationError:
         initial_rich = None
     if edit and cms.is_news(key) and form is not None:
@@ -239,6 +239,9 @@ def preview(request, key, revision_id, layout="public"):
 def editor_asset(request, licenses=False):
     actor = mfa.current_account(request)
     if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
+        raise PermissionDenied
+    if not (any(cms.authorized(request, key) for key in (*cms.PAGES, "news"))
+            or cms.editor_documents(request).exists()):
         raise PermissionDenied
     path = Path("/opt/editor-assets/LICENSES.txt" if licenses else "/opt/editor-assets/editor.js")
     try:

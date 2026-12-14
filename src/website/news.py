@@ -67,7 +67,11 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
     if internal and (request is None or not request.user.is_authenticated):
         return []
     now = timezone.now()
-    scopes = reader_scopes(request) if internal else {"public": None}
+    if internal:
+        # Direct detail/media access runs the object policy below; no list snapshot needed.
+        scopes = reader_scopes(request) if key is None else dict.fromkeys(cms.READ_CODES)
+    else:
+        scopes = {"public": None}
     due = Q(scheduled__isnull=False, scheduled_for__lte=now)
     allowed_filter = Q(pk__in=[])
     for audience, object_scopes in scopes.items():
@@ -98,7 +102,7 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
             if revision is None:
                 continue
             audience = revision.payload.get("audience") if isinstance(revision.payload, dict) else None
-            if audience not in scopes or (scopes[audience] is not None and doc.pk not in scopes[audience]):
+            if not isinstance(audience, str) or audience not in scopes or (scopes[audience] is not None and doc.pk not in scopes[audience]):
                 continue
             if key is not None and not allowed(request, doc.pk, audience, internal=internal):
                 continue

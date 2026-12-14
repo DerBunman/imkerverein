@@ -1,6 +1,5 @@
 """Bounded ProseMirror JSON allowlist; never render client HTML."""
 import re
-from functools import lru_cache
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
@@ -73,7 +72,8 @@ def validate_mark(mark):
 
 
 class Validator:
-    def __init__(self):
+    def __init__(self, *, enforce_link_limit=True):
+        self.enforce_link_limit = enforce_link_limit
         self.nodes = 0
         self.text_length = 0
         self.club_links = 0
@@ -119,7 +119,7 @@ class Validator:
             return {"type": kind, "attrs": {"id": asset_id, "alt": alt, "caption": caption}}
         if kind == "clubLink":
             self.club_links += 1
-            if self.club_links > MAX_CLUB_LINKS:
+            if self.enforce_link_limit and self.club_links > MAX_CLUB_LINKS:
                 invalid()
             exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
             target = attrs["target"]
@@ -204,8 +204,8 @@ def plain_text(node):
     return sep.join(plain_text(child) for child in node.get("content", []))
 
 
-def validate_document(value):
-    doc = Validator().node(value, {"doc"})
+def validate_document(value, *, enforce_link_limit=True):
+    doc = Validator(enforce_link_limit=enforce_link_limit).node(value, {"doc"})
     if not doc.get("content"):
         doc["content"] = [{"type": "paragraph"}]
     if len(plain_text(doc)) > MAX_TEXT:
@@ -287,8 +287,16 @@ def render_node(node, *, key, preview_id=None, internal=False, resolve_target=ta
 
 
 def render_document(value, *, key=None, preview_id=None, internal=False, request=None, source_audience="public"):
-    # Cache only within this render, never across requests or permission changes.
-    resolver = lru_cache(maxsize=MAX_CLUB_LINKS)(
-        lambda target: target_url(target, request=request, source_audience=source_audience),
-    )
-    return render_node(validate_document(value), key=key, preview_id=preview_id, internal=internal, resolve_target=resolver)
+    # Never discard an older document solely because of the newly introduced
+    # link budget. Resolve at most MAX_CLUB_LINKS distinct targets per render.
+    cache = {}
+
+    def resolver(target):
+        if target not in cache:
+            if len(cache) >= MAX_CLUB_LINKS:
+                return None
+            cache[target] = target_url(target, request=request, source_audience=source_audience)
+        return cache[target]
+
+    return render_node(validate_document(value, enforce_link_limit=False), key=key, preview_id=preview_id,
+                       internal=internal, resolve_target=resolver)

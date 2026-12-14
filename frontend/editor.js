@@ -26,10 +26,19 @@ const ClubLink = Node.create({
       button: { default: false },
     };
   },
-  // No arbitrary HTML import for internal references. Copy/paste uses text.
-  parseHTML() { return []; },
+  // Copy/paste preserves only bounded typed references; never trusts HTML URLs.
+  parseHTML() {
+    return [{ tag: 'span[data-club-link][data-club-target]', getAttrs: el => {
+      const target = el.getAttribute('data-club-target') || '';
+      const label = el.textContent || '';
+      if (!/^(action:account|page:(home|history|goals|board|join|contact|imprint|privacy)|news:news-[0-9a-f]{24})$/.test(target) ||
+          !label.trim() || label.length > 120) return false;
+      return { target, label, button: el.getAttribute('data-club-button') === 'true' };
+    } }];
+  },
   renderHTML({ node }) {
-    return ['span', mergeAttributes({ 'data-club-link': '', contenteditable: 'false' }), node.attrs.label];
+    return ['span', mergeAttributes({ 'data-club-link': '', contenteditable: 'false',
+      'data-club-target': node.attrs.target, 'data-club-button': String(node.attrs.button) }), node.attrs.label];
   },
 });
 
@@ -40,12 +49,21 @@ const MediaImage = Node.create({
   draggable: true,
   addOptions() { return { template: '' }; },
   addAttributes() { return { id: { default: '' }, alt: { default: '' }, caption: { default: '' } }; },
-  parseHTML() { return []; },
+  parseHTML() {
+    return [{ tag: 'figure[data-media-id]', getAttrs: el => {
+      const id = el.getAttribute('data-media-id') || '';
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return false;
+      const alt = el.querySelector('img')?.getAttribute('alt') || '';
+      const caption = el.querySelector('figcaption')?.textContent || '';
+      if (alt.length > 240 || caption.length > 240) return false;
+      return { id, alt, caption };
+    } }];
+  },
   renderHTML({ node }) {
     const { id, alt, caption } = node.attrs;
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return ['p', {}, 'Bild nicht verfügbar'];
     const src = this.options.template.replace('00000000-0000-0000-0000-000000000000', id);
-    return ['figure', {}, ['img', { src, alt }], ...(caption ? [['figcaption', {}, caption]] : [])];
+    return ['figure', { 'data-media-id': id }, ['img', { src, alt }], ...(caption ? [['figcaption', {}, caption]] : [])];
   },
 });
 
@@ -82,6 +100,30 @@ async function prepareImage(file) {
   }
 }
 
+function checkEditorLimits(doc) {
+  let nodes = 0;
+  let links = 0;
+  function walk(node, depth) {
+    if (++nodes > 1200 || depth > 10) throw new Error('Der Inhalt ist zu groß oder zu tief verschachtelt.');
+    if (node.type === 'clubLink' && ++links > 32) throw new Error('Maximal 32 interne Links pro Artikel.');
+    if (node.type === 'table') {
+      const rows = node.content || [];
+      if (rows.length > 30 || rows.some(row => (row.content || []).length > 12)) {
+        throw new Error('Tabellen dürfen höchstens 30 Zeilen und 12 Spalten haben.');
+      }
+      if (new Set(rows.map(row => (row.content || []).length)).size > 1) throw new Error('Tabellen müssen rechteckig sein.');
+    }
+    if (['tableCell', 'tableHeader'].includes(node.type)) {
+      if ((node.attrs?.rowspan ?? 1) !== 1 || (node.attrs?.colspan ?? 1) !== 1 ||
+          node.attrs?.colwidth != null || node.attrs?.align != null) {
+        throw new Error('Verbundene, individuell breite oder ausgerichtete Tabellenzellen werden nicht unterstützt.');
+      }
+    }
+    for (const child of node.content || []) walk(child, depth + 1);
+  }
+  walk(doc, 0);
+}
+
 function plainDocument(text) {
   return { type: 'doc', content: text.split(/\r?\n/).map(line => ({
     type: 'paragraph', ...(line ? { content: [{ type: 'text', text: line }] } : {}),
@@ -103,8 +145,8 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       const node = editor.state.selection.node;
       if (node?.type.name === 'mediaImage') {
         if (node.attrs.id !== selectedImage) {
-          root.querySelector('#editor-image-alt').value = node.attrs.alt;
-          root.querySelector('#editor-image-caption').value = node.attrs.caption;
+          root.querySelector('#editor-selected-alt').value = node.attrs.alt;
+          root.querySelector('#editor-selected-caption').value = node.attrs.caption;
           selectedImage = node.attrs.id;
         }
       } else {
@@ -260,8 +302,8 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
           status.textContent = 'Bitte zuerst das Bild im Editor auswählen.';
           return;
         }
-        const alt = root.querySelector('#editor-image-alt').value.trim();
-        const caption = root.querySelector('#editor-image-caption').value.trim();
+        const alt = root.querySelector('#editor-selected-alt').value.trim();
+        const caption = root.querySelector('#editor-selected-caption').value.trim();
         editor.chain().focus().updateAttributes('mediaImage', { alt, caption }).run();
         status.textContent = 'Bildtexte geändert. Entwurf speichern.';
         return;
@@ -293,6 +335,12 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (uploading || saving) { status.textContent = 'Ein Vorgang läuft noch.'; return; }
+      try {
+        checkEditorLimits(editor.getJSON());
+      } catch (error) {
+        status.textContent = error.message;
+        return;
+      }
       sync();
       saving = true;
       editor.setEditable(false);

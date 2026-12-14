@@ -79,12 +79,24 @@ def require_audience(request, key, audience, *, write=False):
 def permission_scopes(request, code):
     if not role_admin.local_enabled() or request is None:
         return frozenset()
+    # Read-only snapshot for lists/navigation on this request. Mutations never use it.
+    cache = None
+    if request.method in {"GET", "HEAD"}:
+        cache = getattr(request, "_cms_scope_cache", None)
+        if cache is None:
+            cache = request._cms_scope_cache = {}
+        if code in cache:
+            return cache[code]
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor):
-        return frozenset()
-    return object_scopes_request(request, code, context=AccessContext(
-        user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
-    ))
+        result = frozenset()
+    else:
+        result = object_scopes_request(request, code, context=AccessContext(
+            user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+        ))
+    if cache is not None:
+        cache[code] = result
+    return result
 
 
 def scope_q(scopes):
@@ -139,7 +151,7 @@ def text(value, maximum, *, required=False):
     return value.strip()
 
 
-def validate(key, payload):
+def validate(key, payload, *, enforce_link_limit=False):
     if not isinstance(payload, dict) or (key not in KEYS and not is_news(key)):
         raise ValidationError("Ungültiges Dokument.")
     if key == "theme":
@@ -166,7 +178,7 @@ def validate(key, payload):
         "description": text(payload["description"], 160),
     }
     if "rich" in payload:
-        result["rich"] = richtext.validate_document(payload["rich"])
+        result["rich"] = richtext.validate_document(payload["rich"], enforce_link_limit=enforce_link_limit)
         result["body"] = richtext.plain_text(result["rich"])
     if is_news(key):
         if not isinstance(payload["audience"], str) or payload["audience"] not in AUDIENCES:
@@ -236,7 +248,7 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
                 if restored is None:
                     raise PermissionDenied
                 payload = restored.payload
-            payload = validate(key, payload)
+            payload = validate(key, payload, enforce_link_limit=restore_id is None)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)
                 if rebind_media and restore_id is None:
@@ -269,7 +281,7 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    media.validate_references(key, validate(key, draft.payload))
+    media.validate_references(key, validate(key, draft.payload, enforce_link_limit=True))
     now = timezone.now()
     if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
         raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
