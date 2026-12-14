@@ -29,6 +29,7 @@ FROM dependencies AS production-deps
 RUN uv sync --locked --no-default-groups --no-install-project
 
 FROM base AS production
+LABEL org.opencontainers.image.source="https://github.com/DerBunman/imkerverein"
 # The application only needs its locked virtualenv. No uv, pip or ensurepip in runtime.
 RUN python -m pip uninstall --yes pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip

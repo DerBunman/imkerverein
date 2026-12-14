@@ -149,6 +149,13 @@ jobs:
           docker run --rm --entrypoint sh imkerverein-ci:local -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
           docker run --rm --entrypoint sh imkerverein-ci:postgres -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
           docker build -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
+      - name: Verify runtime image repository association
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in local postgres caddy; do
+            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "imkerverein-ci:$name")" = "https://github.com/$GITHUB_REPOSITORY"
+          done
       - name: Validate Caddy image and configuration as non-root
         run: |
           docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy imkerverein-ci:caddy version
@@ -293,6 +300,11 @@ jobs:
           set -euo pipefail
           docker load -i "$RUNNER_TEMP/runtime-images.tar.gz"
           version="sha-$GITHUB_SHA"
+          export DOCKER_CONFIG="$(mktemp -d)"
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          for name in local postgres caddy; do
+            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "imkerverein-ci:$name")" = "https://github.com/$GITHUB_REPOSITORY"
+          done
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           for entry in "local=" "postgres=-postgres" "caddy=-caddy"; do
             source="${entry%%=*}"
@@ -302,4 +314,3 @@ jobs:
             docker push "$image"
             docker buildx imagetools inspect "$image"
           done
-          docker logout ghcr.io
