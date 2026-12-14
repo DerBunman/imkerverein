@@ -118,14 +118,25 @@ class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
 @never_cache
 @require_safe
 @login_required(login_url="accounts:login")
-def home(request):
-    # Authentication only. No club data, role management or implied membership.
+def home(request, section="dashboard"):
+    # Authentication alone does not grant access to protected club data.
     user = mfa.current_account(request)
     if user is None:
         return redirect("accounts:login")
     enabled = mfa.has_device(user)
     if mfa.requires_mfa(user) and not mfa.verified_for(request, user):
         return redirect("accounts:mfa_challenge" if enabled else "accounts:mfa_setup")
+    if section == "security":
+        return render(request, "accounts/security.html", {"mfa_enabled": enabled})
+    if section == "profile":
+        return render(request, "accounts/profile.html", {"account": user})
+
+    from website import news
+
+    can_read_internal = news.has_reader_access(request)
     return render(request, "accounts/home.html", {
         "mfa_enabled": enabled,
+        "dashboard_internal_news": news.visible(request, internal=True, limit=5, summary=True)
+        if can_read_internal else [],
+        "dashboard_public_news": news.visible(request, limit=5, summary=True),
     })
