@@ -148,7 +148,11 @@ jobs:
           if make restore BACKUP="$backup"; then echo "Unconfirmed restore accepted"; exit 1; fi
           make restore BACKUP="$backup" CONFIRM=local-dev
           dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; assert get_user_model().objects.filter(email="persist@example.invalid").exists(); assert Path("/app/media/private/ci-fixture").read_text() == "persistent"'
-          if POSTGRES_DB=production make reset; then echo "Unconfirmed reset accepted"; exit 1; fi
+          sed 's/^POSTGRES_DB=imkerverein_dev$/POSTGRES_DB=production/' "$RUNNER_TEMP/local-env-before" > .env
+          if make reset CONFIRM=local-dev; then echo "Non-local DB identity accepted"; exit 1; fi
+          cp "$RUNNER_TEMP/local-env-before" .env
+          docker volume inspect imkerverein-dev_pgdata >/dev/null
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(email="persist@example.invalid").exists()'
           make reset CONFIRM=local-dev
           test -z "$(docker volume ls -q --filter name=imkerverein-dev_pgdata)"
       - name: Build production image and inspect user
