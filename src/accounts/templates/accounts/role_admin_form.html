@@ -1,0 +1,13 @@
+{% extends "accounts/base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<h1>{{ heading }}</h1>
+<p>Nur lokaler Testbetrieb. Änderungen erfordern eine in den letzten fünf Minuten bestätigte MFA. <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.</p>
+<p>Vereinsfunktion ist nur ein Hinweis und erzeugt keine Rechte. Rechte aus dem festen Katalog; keine eigene Rechtevergabe.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Speichern</button>
+</form>
+<p><a href="{% url 'accounts:role_admin' %}">Zur Rollenverwaltung</a></p>
+{% endblock %}

@@ -1,0 +1,56 @@
+{% extends "accounts/base.html" %}
+{% block title %}Rollenverwaltung{% endblock %}
+{% block content %}
+<h1>Rollen und Berechtigungen</h1>
+<p>Lokaler Testbetrieb mit synthetischen Konten. Keine produktive Rechtevergabe.</p>
+{% if not recent %}<p>Für Änderungen bitte <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.</p>{% endif %}
+<section>
+<h2>Rollen</h2>
+{% if authority.recovery or authority.can_manage %}<p><a href="{% url 'accounts:role_create' %}">Rolle anlegen</a></p>{% endif %}
+{% for role in roles %}
+<h3>{{ role.name }} {% if not role.is_active %}(inaktiv){% endif %}</h3>
+<p>{{ role.description }}</p>
+{% if role.office_hint %}<p>Vereinsfunktion: {{ role.office_hint }}</p>{% endif %}
+<ul>
+{% for permission in role.permissions.all %}<li>{{ permission.get_permission_display }}</li>{% empty %}<li>Keine Berechtigungen</li>{% endfor %}
+</ul>
+{% if authority.recovery or authority.can_manage %}<p><a href="{% url 'accounts:role_edit' role.pk %}">Bearbeiten</a></p>{% endif %}
+{% empty %}<p>Keine Rollen im eigenen Vergaberahmen.</p>{% endfor %}
+</section>
+<section>
+<h2>Zuordnungen</h2>
+<p>Bis zu 50 aktuelle oder zukünftige Zuordnungen je Kategorie im eigenen Vergaberahmen.</p>
+{% if authority.recovery or authority.can_assign %}<p><a href="{% url 'accounts:role_grant' %}">Rolle oder Einzelrecht zuweisen</a></p>{% endif %}
+{% for grant in role_grants %}
+<p>{{ grant.user.email }} – {{ grant.role.name }}{% if grant.valid_until %} (bis {{ grant.valid_until }}){% endif %}</p>
+{% if authority.recovery or authority.can_assign %}
+<form method="post" action="{% url 'accounts:role_revoke' 'role' grant.pk %}">{% csrf_token %}<button type="submit">Rolle entziehen</button></form>
+{% endif %}
+{% empty %}<p>Keine Rollenzuordnungen.</p>{% endfor %}
+{% for grant in permission_grants %}
+<p>{{ grant.user.email }} – {{ grant.get_permission_display }}{% if grant.valid_until %} (bis {{ grant.valid_until }}){% endif %}</p>
+{% if authority.recovery or authority.can_assign %}
+<form method="post" action="{% url 'accounts:role_revoke' 'permission' grant.pk %}">{% csrf_token %}<button type="submit">Einzelrecht entziehen</button></form>
+{% endif %}
+{% empty %}<p>Keine Einzelrechte.</p>{% endfor %}
+</section>
+{% if authority.recovery %}
+<section>
+<h2>Verwaltungsdelegation</h2>
+<p><a href="{% url 'accounts:role_authority' %}">Verwaltungsrechte festlegen</a></p>
+{% for item in administrators %}
+<p>{{ item.user.email }} – {% if item.recovery %}Recovery{% else %}{% if item.can_manage %}Rollenpflege {% endif %}{% if item.can_assign %}Rechtevergabe{% endif %}{% endif %}</p>
+{% if not item.recovery %}<p>{{ item.delegable_codes|join:", " }}</p>{% endif %}
+{% if item.user_id != authority.user_id %}
+<form method="post" action="{% url 'accounts:role_authority_revoke' item.user_id %}">{% csrf_token %}<button type="submit">Verwaltung entziehen</button></form>
+{% endif %}
+{% endfor %}
+</section>
+<section>
+<h2>Änderungsprotokoll</h2>
+<p>Letzte 50 Ereignisse.</p>
+{% for event in events %}<p>{{ event.created_at }} · {{ event.actor.email }} · {{ event.action }}{% if event.target_user %} · {{ event.target_user.email }}{% endif %}{% if event.role %} · {{ event.role.name }}{% endif %}</p>{% empty %}<p>Keine Änderungen.</p>{% endfor %}
+</section>
+{% endif %}
+<p><a href="{% url 'accounts:home' %}">Zu meinem Konto</a></p>
+{% endblock %}

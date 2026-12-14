@@ -33,3 +33,5 @@ Authentication #26: PostgreSQL integration tests for login/logout/reset, token r
 MFA #27: PostgreSQL tests for password-confirmed enrollment, replay rejection, expired or cross-account pending enrollment, hashed single-use recovery, session revocation, privileged account/HTTP policy refusal without MFA, CSRF and rate limits. Actual browser authenticator setup, concurrent replay tests, key rotation/recovery drill and business endpoint checks remain required before G4.
 
 Invitations #28: PostgreSQL tests for hashed token, expiry, replay, revocation/reissue, existing accounts, CSRF, no client-controlled rights, email proof, local issuer guard and concurrent redemption. Real SMTP, approved member binding, delegation/audit, browser acceptance and log review before G4.
+
+Role administration #85: PostgreSQL tests for fixed catalog, independent role/office, delegation and capability boundaries, explicit bootstrap, self/indirect escalation, MFA freshness, last recovery administrator, revocation, expired grants, rollback/audit and local-only HTTP access. Actual membership and real business endpoints remain #39/#29/G4 acceptance.

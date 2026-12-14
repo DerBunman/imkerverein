@@ -49,3 +49,12 @@ docker compose exec app python src/manage.py demo_invitation demo.neu@example.in
 ```
 
 Öffne Mailpit (http://127.0.0.1:8025/), melde dich ggf. im Browser ab und öffne den Einladungslink. Passwort selbst festlegen; der Link gilt 48 Stunden und kann nur einmal zur Kontoanlage genutzt werden. Verwende bei erneutem Test eine neue synthetische Adresse oder stelle eine noch nicht angenommene Einladung erneut aus. Bei abweichendem DEV_PORT `--port <Port>` angeben. Bestehende Konten werden nicht überschrieben; keine automatische Vereinsmitgliedschaft oder Rolle, keine echten E-Mails. Links nicht teilen. Vorstandseinladungen folgen der abgesicherten Rollen-/Mitgliederverwaltung und SMTP-Freigabe.
+
+## Rollenverwaltung (#85)
+Nur im isolierten Entwicklungsstack mit synthetischen Konten. Das erste Recovery-Konto muss bereits ein verwendbares Passwort und einen eingerichteten Authenticator haben:
+
+```sh
+docker compose exec app python src/manage.py demo_role_admin demo.anna@example.invalid
+```
+
+Einmalige Initialisierung; keine automatische Rolle oder produktive Berechtigung. Danach anmelden, MFA bestätigen und auf „Mein Konto“ die Rollenverwaltung öffnen. Änderungen verlangen MFA innerhalb der letzten fünf Minuten. Rollen bearbeiten oder neue Rollen anlegen, Rollen/Einzelrechte mit optionalem Ablaufdatum anderen Testkonten zuweisen, Zuordnungen widerrufen. Recovery-Administration kann andere MFA-Konten mit ausdrücklich begrenzten Verwaltungsrechten ausstatten. Keine Selbstzuweisung; keine Änderung von Rollen, die aktiven Administratoren zugeordnet sind. Fünf Amtsvorlagen beginnen ohne Rechte. Die Übersicht zeigt jeweils die ersten 50 Zuordnungen/Ereignisse. Produktiv bleibt die Verwaltung gesperrt, bis Mitgliedschaftsadapter und Freigabe vorliegen.
