@@ -23,10 +23,8 @@
   </section>
   {% elif section == "news" %}
   <section class="section" id="news"><div class="wrap"><h2>Aktuelles</h2><div class="card-grid">
-    <article class="card"><span class="tag">In Vorbereitung</span><h3>Vereinsnachrichten</h3><p>Veröffentlichte Meldungen erscheinen nach der redaktionellen Freigabe.</p></article>
-    <article class="card"><span class="tag">In Vorbereitung</span><h3>Imkerwissen</h3><p>Platz für Informationen zur Bienenhaltung.</p></article>
-    <article class="card"><span class="tag">In Vorbereitung</span><h3>Mitmachen</h3><p>Informationen zum Einstieg in die Imkerei folgen.</p></article>
-  </div></div></section>
+    {% for entry in public_news %}<article class="card"><h3>{{ entry.page.title }}</h3><p>{{ entry.page.description }}</p><a href="{% url 'website:news_detail' entry.key %}">Nachricht lesen</a></article>{% empty %}<article class="card"><h3>Vereinsnachrichten</h3><p>Noch keine veröffentlichten Meldungen.</p></article>{% endfor %}
+      </div>{% if public_news %}<p><a class="button secondary" href="{% url 'website:news_list' %}">Alle Nachrichten</a></p>{% endif %}</div></section>
   {% elif section == "events" %}
   <section class="section" id="events"><div class="wrap"><h2>Termine</h2><div class="card"><p>Es sind noch keine freigegebenen Termine veröffentlicht.</p></div></div></section>
   {% elif section == "about" %}

@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Nachrichten verwalten{% endblock %}
+{% block content %}
+<p><a href="{% url 'website:cms' %}">← Webseite verwalten</a></p>
+<header class="admin-heading"><div><h1>Nachrichten verwalten</h1><p class="muted">Entwürfe, geplante und veröffentlichte Meldungen sowie Archiv.</p></div>
+{% if can_create %}<form method="post" action="{% url 'website:news_create' %}">{% csrf_token %}<button type="submit">+ Nachricht anlegen</button></form>{% endif %}</header>
+{% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<div class="role-grid">
+{% for entry in entries %}<article class="card role-card"><h2>{{ entry.title }}</h2>
+<p>{% if entry.document.archived_at %}Archiviert{% elif entry.document.scheduled_id %}Geplant · {{ entry.document.scheduled_for }}{% elif entry.document.published_id %}Veröffentlicht{% else %}Entwurf{% endif %}</p>
+{% if entry.document.draft %}<p>Sichtbarkeit: {{ entry.document.draft.payload.audience }}</p>{% endif %}
+<div class="role-actions"><a class="button secondary" href="{% url 'website:cms_edit' entry.document.pk %}">Öffnen</a></div></article>
+{% empty %}<p>Keine Nachrichten vorhanden.</p>{% endfor %}
+</div>
+{% endblock %}

@@ -1,14 +1,14 @@
 {% extends "website/portal_base.html" %}
 {% block title %}{{ heading }} – Webseitenverwaltung{% endblock %}
 {% block content %}
-<p><a href="{% url 'website:cms' %}">← Webseite verwalten</a></p>
+<p>{% if is_news %}<a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a>{% else %}<a href="{% url 'website:cms' %}">← Webseite verwalten</a>{% endif %}</p>
 <header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen erfordern aktuelle MFA.</p></div>
 {% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a>{% if key == "theme" %}<a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'portal' %}">Portalvorschau</a>{% endif %}</div>{% endif %}</header>
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
 <div class="admin-columns">
   <section class="card"><h2>Entwurf</h2>{% if draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
-  <section class="card"><h2>Veröffentlicht</h2>{% if document.published_id %}<p>Version {{ document.published_id }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}</section>
+  <section class="card"><h2>Veröffentlicht</h2>{% if document.archived_at %}<p>Archiviert.</p>{% elif document.published_id %}<p>Version {{ document.published_id }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}{% if document.scheduled_id %}<p>Geplant: Version {{ document.scheduled_id }} · {{ document.scheduled_for }}</p>{% endif %}</section>
 </div>
 {% if can_edit %}
 <form class="card cms-editor" method="post">
@@ -25,15 +25,19 @@
   <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% include "website/components/rich_editor.html" %}{% endif %}
+  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
   <div class="admin-actions"><button type="submit">Entwurf speichern</button><a class="button secondary" href="{% url 'website:cms' %}">Zur Übersicht</a></div>
 </form>
 {% endif %}
-{% if can_publish and draft and not restricted and document.published_id != draft.pk %}
+{% if can_publish and draft and not restricted %}
+{% if document.archived_at or document.published_id != draft.pk and document.scheduled_id != draft.pk %}
 <section class="card"><h2>Veröffentlichung</h2>
 <form method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}">
+{% if is_news %}<p><label for="publish-at">Geplante Veröffentlichung (optional, Ortszeit)</label><input id="publish-at" type="datetime-local" name="publish_at"></p>{% endif %}
 <p><label><input type="checkbox" name="confirm" required> Version {{ expected }} ausdrücklich veröffentlichen</label></p>
 <button type="submit">Veröffentlichen</button></form></section>
+{% endif %}
+{% if is_news and not document.archived_at %}{% if document.published_id or document.scheduled_id %}<section class="card"><h2>Archivieren</h2><form method="post" action="{% url 'website:news_archive' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><p><label><input type="checkbox" name="confirm" required> Veröffentlichung und geplanten Termin zurücknehmen</label></p><button class="button secondary" type="submit">Archivieren</button></form></section>{% endif %}{% endif %}
 {% endif %}
 <section class="card"><h2>Versionshistorie</h2><p class="muted">Letzte 50 gespeicherte Versionen. Wiederherstellen erzeugt einen neuen Entwurf.</p>
 {% for revision in history %}
@@ -43,7 +47,7 @@
 {% empty %}<p>Keine Versionen vorhanden.</p>{% endfor %}
 </section>
 <section class="card"><h2>Veröffentlichungsprotokoll</h2>
-{% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
+{% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>{{ entry.get_action_display }} · Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}{% if entry.effective_at %} · Wirksam ab {{ entry.effective_at }}{% endif %}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
 </section>
 {% endblock %}
 {% block scripts %}{% if can_edit and key != "theme" %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endblock %}

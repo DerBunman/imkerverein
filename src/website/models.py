@@ -12,6 +12,11 @@ class Document(models.Model):
     published = models.ForeignKey(
         "Revision", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
     )
+    scheduled = models.ForeignKey(
+        "Revision", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    scheduled_for = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
 
 
 class Revision(models.Model):
@@ -23,6 +28,8 @@ class Revision(models.Model):
 
 
 class Publication(models.Model):
+    action = models.CharField(max_length=16, default="publish", choices=[("publish", "Veröffentlichung"), ("archive", "Archivierung")])
+    effective_at = models.DateTimeField(null=True, blank=True)
     revision = models.ForeignKey(Revision, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)

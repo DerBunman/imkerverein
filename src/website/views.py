@@ -5,7 +5,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
 
-from . import cms
+from . import cms, news
 from .context import PREVIEW_KEY, local_preview_enabled
 from .theme import PRESETS
 
@@ -27,6 +27,7 @@ def home(request):
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
         "published_pages": pages,
+        "public_news": news.visible(request, limit=6),
     })
 
 
@@ -61,3 +62,26 @@ def preview(request):
 @require_safe
 def favicon(request):
     return HttpResponse(FAVICON, content_type="image/svg+xml")
+
+
+@never_cache
+@require_safe
+def news_list(request, internal=False):
+    if internal and not any(
+        cms.has_permission(request, "news", news.read_code(audience)) for audience in ("internal", "board")
+    ):
+        raise Http404
+    return render(request, "website/news_internal.html" if internal else "website/news_list.html", {
+        "entries": news.visible(request, internal=internal), "show_internal_news": internal,
+    })
+
+
+@never_cache
+@require_safe
+def news_detail(request, key, internal=False):
+    entries = news.visible(request, internal=internal, key=key, limit=1)
+    if not entries:
+        raise Http404
+    return render(request, "website/news_internal_detail.html" if internal else "website/page.html", {
+        "page": entries[0]["page"], "show_internal_news": internal,
+    })

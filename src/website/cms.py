@@ -1,8 +1,11 @@
 """Revision-based CMS; synthetic local adapter only until real membership/G1."""
+import re
 from types import MappingProxyType
+from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.utils import timezone
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
@@ -17,14 +20,29 @@ PAGES = MappingProxyType({
     "board": "Vorstand", "join": "Mitglied werden", "contact": "Kontakt",
     "imprint": "Impressum", "privacy": "Datenschutz",
 })
+NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
+AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
+NEWS_LIMIT = 500
 KEYS = MappingProxyType({"theme": "Erscheinungsbild", **PAGES})
 RESTRICTED = frozenset({"board", "imprint", "privacy"})
 DEFAULT_IDENTITY = {"name": "Imkerverein Brohltal", "tagline": "Bienen · Natur · Gemeinschaft"}
 DEFAULT_THEME = {"preset": "a", "overrides": {}, **DEFAULT_IDENTITY}
 
 
+def is_news(key):
+    return isinstance(key, str) and NEWS_KEY.fullmatch(key) is not None
+
+
+def known_key(key):
+    return key in KEYS or (is_news(key) and Document.objects.filter(pk=key).exists())
+
+
+def heading(key):
+    return "Nachricht bearbeiten" if is_news(key) else KEYS[key]
+
+
 def permission(key, *, publish=False):
-    if key not in KEYS:
+    if key not in KEYS and key != "news" and not is_news(key):
         raise PermissionDenied
     if key == "theme":
         return PermissionCode.WEBSITE_PUBLISH_THEME if publish else PermissionCode.WEBSITE_MANAGE_THEME
@@ -32,7 +50,13 @@ def permission(key, *, publish=False):
 
 
 def authorized(request, key, *, publish=False, write=False):
-    if not role_admin.local_enabled() or key not in KEYS:
+    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
+        return False
+    return has_permission(request, key, permission(key, publish=publish), write=write)
+
+
+def has_permission(request, key, code, *, write=False):
+    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
         return False
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor):
@@ -45,7 +69,7 @@ def authorized(request, key, *, publish=False, write=False):
         resource="website" if key == "theme" else "content",
         object_id=key, object_allowed=True,
     )
-    return allows_request(request, permission(key, publish=publish), context=ctx)
+    return allows_request(request, code, context=ctx)
 
 
 def require_access(request, key, *, publish=False, write=False):
@@ -62,7 +86,7 @@ def text(value, maximum, *, required=False):
 
 
 def validate(key, payload):
-    if not isinstance(payload, dict) or key not in KEYS:
+    if not isinstance(payload, dict) or (key not in KEYS and not is_news(key)):
         raise ValidationError("Ungültiges Dokument.")
     if key == "theme":
         if set(payload) != {"preset", "overrides", "name", "tagline"}:
@@ -75,7 +99,10 @@ def validate(key, payload):
             "name": text(payload["name"], 100, required=True),
             "tagline": text(payload["tagline"], 140),
         }
-    if set(payload) not in ({"title", "body", "description"}, {"title", "body", "description", "rich"}):
+    required = {"title", "body", "description"}
+    if is_news(key):
+        required.add("audience")
+    if set(payload) not in (required, required | {"rich"}):
         raise ValidationError("Ungültige Seitenfelder.")
     result = {
         "title": text(payload["title"], 120, required=True),
@@ -85,12 +112,18 @@ def validate(key, payload):
     if "rich" in payload:
         result["rich"] = richtext.validate_document(payload["rich"])
         result["body"] = richtext.plain_text(result["rich"])
+    if is_news(key):
+        if not isinstance(payload["audience"], str) or payload["audience"] not in AUDIENCES:
+            raise ValidationError("Ungültige Sichtbarkeit.")
+        result["audience"] = payload["audience"]
     return result
 
 
 def default_payload(key):
     if key == "theme":
         return {**DEFAULT_THEME, "overrides": {}}
+    if is_news(key):
+        return {"title": "", "body": "", "description": "", "audience": "internal"}
     return {"title": PAGES[key], "body": "", "description": ""}
 
 
@@ -104,7 +137,7 @@ def checked_revision(document, revision):
 
 def published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
-    if not role_admin.local_enabled() or key in RESTRICTED:
+    if not role_admin.local_enabled() or key in RESTRICTED or key not in KEYS:
         return None
     doc = Document.objects.filter(pk=key).select_related("published").first()
     if doc is None or doc.published is None:
@@ -117,6 +150,8 @@ def published_payload(key):
 
 
 def locked_document(request, key, *, publish=False):
+    if key == "news" or not known_key(key):
+        raise PermissionDenied
     # Same lock order as role mutation, to serialize revocation and writes.
     role_admin.lock_control()
     require_access(request, key, publish=publish, write=True)
@@ -152,7 +187,7 @@ def save_draft(request, key, payload, expected, *, restore_id=None):
 
 
 @transaction.atomic
-def publish_revision(request, key, expected):
+def publish_revision(request, key, expected, *, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
     if key in RESTRICTED:
@@ -161,8 +196,52 @@ def publish_revision(request, key, expected):
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
     validate(key, draft.payload)
-    if doc.published_id == draft.pk:
-        raise ValidationError("Diese Version ist bereits veröffentlicht.")
-    Publication.objects.create(revision=draft, actor=actor)
-    doc.published = draft
-    doc.save(update_fields=["published"])
+    now = timezone.now()
+    if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
+        raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
+    if doc.archived_at is None and draft.pk in (doc.published_id, doc.scheduled_id):
+        raise ValidationError("Diese Version ist bereits veröffentlicht oder eingeplant.")
+    if doc.archived_at is not None:
+        doc.published = None
+    elif doc.scheduled_id and doc.scheduled_for and doc.scheduled_for <= now:
+        doc.published = checked_revision(doc, doc.scheduled)
+    Publication.objects.create(revision=draft, actor=actor, effective_at=publish_at or now)
+    if publish_at is None:
+        doc.published = draft
+        doc.scheduled = None
+        doc.scheduled_for = None
+    else:
+        doc.scheduled = draft
+        doc.scheduled_for = publish_at
+    doc.archived_at = None
+    doc.save(update_fields=["published", "scheduled", "scheduled_for", "archived_at"])
+
+
+@transaction.atomic
+def create_news(request):
+    role_admin.lock_control()
+    require_access(request, "news", write=True)
+    actor = mfa.current_account(request, lock=True)
+    if actor is None:
+        raise PermissionDenied
+    require_access(request, "news", write=True)
+    if Document.objects.filter(key__startswith="news-").count() >= NEWS_LIMIT:
+        raise ValidationError("Maximalzahl der Nachrichten erreicht.")
+    return Document.objects.create(key=f"news-{uuid4().hex[:24]}")
+
+
+@transaction.atomic
+def archive_news(request, key, expected):
+    if not is_news(key):
+        raise PermissionDenied
+    doc, actor = locked_document(request, key, publish=True)
+    check_expected(doc, expected)
+    revision = checked_revision(doc, doc.scheduled or doc.published)
+    if revision is None or doc.archived_at is not None:
+        raise ValidationError("Keine aktive oder geplante Veröffentlichung.")
+    now = timezone.now()
+    Publication.objects.create(revision=revision, actor=actor, action="archive", effective_at=now)
+    doc.archived_at = now
+    doc.scheduled = None
+    doc.scheduled_for = None
+    doc.save(update_fields=["archived_at", "scheduled", "scheduled_for"])

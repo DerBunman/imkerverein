@@ -36,6 +36,8 @@ EXPECTED = {
     "roles.assign": ("roles", True, True, False),
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
+    "content.read_internal": ("content", True, True, False),
+    "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),
     "content.publish": ("content", True, True, False),
     "events.manage": ("events", True, True, False),

@@ -4,7 +4,7 @@ import os
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
-from . import cms
+from . import cms, news
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
 
 PREVIEW_KEY = "local_design_preset"
@@ -53,6 +53,9 @@ def design(request):
         "temporary_preset": preset,
         "show_cms": preview and request.user.is_authenticated and request.path.startswith("/konto/") and any(
             cms.authorized(request, key, publish=publish)
-            for key in cms.KEYS for publish in (False, True)
+            for key in (*cms.KEYS, "news") for publish in (False, True)
+        ),
+        "show_internal_news": preview and request.user.is_authenticated and request.path.startswith("/konto/") and any(
+            cms.has_permission(request, "news", code) for code in (news.read_code("internal"), news.read_code("board"))
         ),
     }

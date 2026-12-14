@@ -1,4 +1,5 @@
 from django import forms
+from django.core.exceptions import ValidationError
 
 from . import cms, richtext
 from .theme import (
@@ -104,6 +105,16 @@ class ThemeForm(RevisionForm):
         return data
 
 
+class BoundedJSONField(forms.JSONField):
+    def to_python(self, value):
+        if isinstance(value, str) and len(value) > 256000:
+            raise ValidationError("Formatierter Inhalt ist zu groß.")
+        try:
+            return super().to_python(value)
+        except RecursionError as error:
+            raise ValidationError("Formatierter Inhalt ist zu tief verschachtelt.") from error
+
+
 class PageForm(RevisionForm):
     title = forms.CharField(label="Seitentitel", max_length=120)
     description = forms.CharField(label="SEO-Kurzbeschreibung", max_length=160, required=False)
@@ -113,7 +124,7 @@ class PageForm(RevisionForm):
         help_text="Einfacher Text, falls der formatierte Editor nicht geladen wird.",
     )
 
-    rich = forms.JSONField(required=False, widget=forms.HiddenInput)
+    rich = BoundedJSONField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, payload, expected, **kwargs):
         super().__init__(*args, **kwargs)
@@ -135,7 +146,21 @@ class PageForm(RevisionForm):
         return data
 
 
+class NewsForm(PageForm):
+    audience = forms.ChoiceField(label="Sichtbarkeit", choices=list(cms.AUDIENCES.items()))
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors:
+            data["payload"]["audience"] = data["audience"]
+        return data
+
+
 class PublishForm(RevisionForm):
+    publish_at = forms.DateTimeField(
+        label="Veröffentlichen am (optional, Ortszeit)", required=False,
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+    )
     confirm = forms.BooleanField(label="Diese gespeicherte Version ausdrücklich veröffentlichen")
 
 
