@@ -774,7 +774,7 @@ def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, t
         assert entries[0]["image"]["url"] == media_url("public", first_key, asset)
         assert "image" not in entries[1]
         html = response.content.decode()
-        assert html.count("news-teaser-featured") == 2
+        assert html.count('<article class="card news-teaser news-teaser-featured') == 2
         assert "Weitere Nachrichten" in html
         older_html = html.split('<div class="news-list">', 1)[1]
         assert f'src="{media_url("public", older_key, older_asset)}"' in older_html
