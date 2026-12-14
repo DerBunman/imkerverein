@@ -39,7 +39,7 @@ def page(request, key):
     payload = cms.published_payload(key)
     if payload is None:
         raise Http404
-    return render(request, "website/page.html", {"page": payload})
+    return render(request, "website/page.html", {"page": payload, "content_key": key})
 
 
 @never_cache
@@ -83,5 +83,5 @@ def news_detail(request, key, internal=False):
     if not entries:
         raise Http404
     return render(request, "website/news_internal_detail.html" if internal else "website/page.html", {
-        "page": entries[0]["page"], "show_internal_news": internal,
+        "page": entries[0]["page"], "show_internal_news": internal, "content_key": key, "internal_content": internal,
     })

@@ -6,17 +6,17 @@
 {% for section in site_theme.sections %}
   {% if section == "hero" %}
   <section class="hero" id="hero">
-    <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' %} no-illustration{% endif %}">
+    <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' and not theme_media.hero %} no-illustration{% endif %}">
       <div>
         <p class="eyebrow">Imkern im Brohltal</p>
         <h1>{% if home_page %}{{ home_page.title }}{% else %}Gemeinsam für Bienen und Natur.{% endif %}</h1>
-        {% if home_page %}<div class="rich-content">{% render_content home_page %}</div>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
+        {% if home_page %}<div class="rich-content">{% render_content home_page "home" %}</div>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
         <div class="actions">
           <a class="button" href="{% url 'accounts:home' %}">Zum Mitgliederbereich</a>
           {% if "about" in site_theme.sections %}<a class="button secondary" href="#about">Verein entdecken</a>{% endif %}
         </div>
       </div>
-      {% if site_theme.hero_asset == "illustration" %}
+      {% if theme_media.hero %}<div class="scene"><img src="{{ theme_media.hero.url }}" alt="{{ theme_media.hero.alt }}"></div>{% elif site_theme.hero_asset == "illustration" %}
       <div><div class="scene">{% include "website/components/landscape.html" %}</div><small>Illustration · Platzhalter für Vereinsfotografie</small></div>
       {% endif %}
     </div>
@@ -30,7 +30,7 @@
   {% elif section == "about" %}
   <section class="section" id="about"><div class="wrap"><div class="callout dark"><h2>Unser Verein</h2><p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% if published_pages %}<div class="actions">{% for key, title in published_pages %}<a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% endfor %}</div>{% endif %}</div></div></section>
   {% elif section == "contact" %}
-  <section class="section" id="contact"><div class="wrap"><h2>Kontakt und Mitglied werden</h2><div class="card">{% if contact_page %}<h3>{{ contact_page.title }}</h3><div class="rich-content">{% render_content contact_page %}</div>{% else %}<p>Kontaktdaten und Informationen zur Mitgliedschaft folgen mit der Inhaltsfreigabe.</p>{% endif %}</div></div></section>
+  <section class="section" id="contact"><div class="wrap"><h2>Kontakt und Mitglied werden</h2><div class="card">{% if contact_page %}<h3>{{ contact_page.title }}</h3><div class="rich-content">{% render_content contact_page "contact" %}</div>{% else %}<p>Kontaktdaten und Informationen zur Mitgliedschaft folgen mit der Inhaltsfreigabe.</p>{% endif %}</div></div></section>
   {% endif %}
 {% endfor %}
 {% endblock %}

@@ -6,12 +6,14 @@ from django.urls import reverse
 from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.safestring import SafeString
 
+from . import media
+
 MAX_TEXT = 20000
 MAX_NODES = 1200
 MAX_DEPTH = 10
 PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "imprint", "privacy"})
 TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
-BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table"})
+BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
 INLINE = frozenset({"text", "hardBreak", "clubLink"})
 MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
 
@@ -95,6 +97,17 @@ class Validator:
         if not isinstance(attrs, dict):
             invalid()
         result = {"type": kind}
+        if kind == "mediaImage":
+            exact(attrs, {"id", "alt", "caption"}, {"id", "alt", "caption"})
+            asset_id = media.valid_id(attrs["id"])
+            alt = checked_text(attrs["alt"], 240, nonempty=True)
+            caption = checked_text(attrs["caption"], 240)
+            if value.get("content", []) != []:
+                invalid()
+            self.text_length += len(alt) + len(caption)
+            if self.text_length > MAX_TEXT:
+                invalid()
+            return {"type": kind, "attrs": {"id": asset_id, "alt": alt, "caption": caption}}
         if kind == "clubLink":
             exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
             target = attrs["target"]
@@ -164,6 +177,8 @@ class Validator:
 def plain_text(node):
     if node["type"] == "text":
         return node["text"]
+    if node["type"] == "mediaImage":
+        return node["attrs"]["caption"] or node["attrs"]["alt"]
     if node["type"] == "clubLink":
         return node["attrs"]["label"]
     if node["type"] == "hardBreak":
@@ -200,7 +215,7 @@ def join(parts):
     return format_html_join("", "{}", ((part,) for part in parts))
 
 
-def render_node(node):
+def render_node(node, *, key, preview_id=None, internal=False):
     kind = node["type"]
     if kind == "text":
         output = conditional_escape(node["text"])
@@ -211,6 +226,13 @@ def render_node(node):
                 tag = MARKS[mark["type"]]
                 output = format_html("<{}>{}</{}>", tag, output, tag)
         return output
+    if kind == "mediaImage":
+        if key is None:
+            return SafeString("")
+        attrs = node["attrs"]
+        src = media.url(key, attrs["id"], preview_id=preview_id, internal=internal)
+        caption = format_html("<figcaption>{}</figcaption>", attrs["caption"]) if attrs["caption"] else SafeString("")
+        return format_html('<figure><img src="{}" alt="{}" loading="lazy">{}</figure>', src, attrs["alt"], caption)
     if kind == "clubLink":
         attrs = node["attrs"]
         url = target_url(attrs["target"])
@@ -221,7 +243,7 @@ def render_node(node):
         return SafeString("<br>")
     if kind == "horizontalRule":
         return SafeString("<hr>")
-    children = join(render_node(child) for child in node.get("content", []))
+    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal) for child in node.get("content", []))
     if kind == "doc":
         return children
     if kind == "table":
@@ -235,5 +257,5 @@ def render_node(node):
     return format_html("<{}>{}</{}>", tag, children, tag)
 
 
-def render_document(value):
-    return render_node(validate_document(value))
+def render_document(value, *, key=None, preview_id=None, internal=False):
+    return render_node(validate_document(value), key=key, preview_id=preview_id, internal=internal)

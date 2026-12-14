@@ -8,11 +8,14 @@ from website import richtext
 register = template.Library()
 
 
-@register.simple_tag
-def render_content(payload):
+@register.simple_tag(takes_context=True)
+def render_content(context, payload, key=None):
+    key = key or context.get("content_key")
+    revision = context.get("preview_revision")
+    preview_id = revision.pk if revision and revision.document_id == key else None
     if "rich" in payload:
         try:
-            return richtext.render_document(payload["rich"])
+            return richtext.render_document(payload["rich"], key=key, preview_id=preview_id, internal=context.get("internal_content", False))
         except ValidationError:
             return format_html("<p>{}</p>", "Inhalt nicht verfügbar.")
     return format_html("<p>{}</p>", linebreaksbr(payload["body"], autoescape=True))

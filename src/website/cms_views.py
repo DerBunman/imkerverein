@@ -148,7 +148,7 @@ def preview(request, key, revision_id, layout="public"):
         if layout not in ("public", "portal"):
             raise Http404
         context = {
-            **theme_context(payload), "local_theme_preview": False, "draft_preview": True,
+            **theme_context(payload, preview_id=revision.pk), "local_theme_preview": False, "draft_preview": True,
             "show_cms": True, "preview_revision": revision,
         }
         if layout == "public":
@@ -164,7 +164,7 @@ def preview(request, key, revision_id, layout="public"):
         )
     if layout != "public":
         raise Http404
-    context = {"page": payload, "local_theme_preview": False, "draft_preview": True,
+    context = {"page": payload, "content_key": key, "local_theme_preview": False, "draft_preview": True,
                "preview_revision": revision}
     if key == "home":
         context["home_page"] = payload

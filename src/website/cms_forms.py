@@ -2,6 +2,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 
 from . import cms, richtext
+from .models import MediaAsset
 from .theme import (
     ASSETS,
     COLOR_FIELDS,
@@ -84,6 +85,11 @@ class ThemeForm(RevisionForm):
                     choices=[("", "Nicht anzeigen")] + list(labels.items()),
                 )
                 self.initial[name] = values[index] if index < len(values) else ""
+        assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
+        choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt) for asset in assets]
+        for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
+            self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):
         data = super().clean()
@@ -101,6 +107,7 @@ class ThemeForm(RevisionForm):
         data["payload"] = cms.validate("theme", {
             "preset": data["preset"], "overrides": overrides,
             "name": data["name"], "tagline": data["tagline"],
+            "media": {name: data[f"media_{name}"] for name in ("logo", "favicon", "hero") if not data["reset"] and data[f"media_{name}"]},
         })
         return data
 

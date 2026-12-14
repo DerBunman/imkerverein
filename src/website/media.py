@@ -1,0 +1,202 @@
+"""Local CMS image pipeline: bounded decoding, metadata removal, scoped delivery."""
+import re
+import warnings
+from io import BytesIO
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.files.base import ContentFile
+from django.core.files.storage import FileSystemStorage
+from django.db import transaction
+from django.db.models import Sum
+from django.http import FileResponse, Http404, HttpResponse
+from django.urls import reverse
+from PIL import Image, PngImagePlugin
+
+from accounts import mfa, role_admin
+
+from .models import Document, MediaAsset
+
+MAX_INPUT = 4 * 1024 * 1024
+MAX_OUTPUT = 6 * 1024 * 1024
+MAX_PIXELS = 4_000_000
+MAX_ASSETS = 1000
+MAX_DOCUMENT_ASSETS = 40
+MAX_STORAGE = 512 * 1024 * 1024
+ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+THEME_FIELDS = frozenset({"logo", "favicon", "hero"})
+MIMES = {"jpg": "image/jpeg", "png": "image/png"}
+
+# Bounds apply before PNG text chunks or pixel buffers can be expanded.
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
+PngImagePlugin.MAX_TEXT_CHUNK = 64 * 1024
+PngImagePlugin.MAX_TEXT_MEMORY = 256 * 1024
+
+
+class UploadLimitMiddleware:
+    """Reject oversized upload requests before CSRF/form parsing."""
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.method == "POST" and request.path_info.startswith("/verwaltung/medien/"):
+            raw = request.META.get("CONTENT_LENGTH", "")
+            if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+                return HttpResponse("Dateigröße fehlt.", status=411)
+            if int(raw) > MAX_INPUT + 65536:
+                return HttpResponse("Datei zu groß.", status=413)
+        return self.get_response(request)
+
+
+def valid_id(value):
+    if not isinstance(value, str) or ID.fullmatch(value) is None:
+        raise ValidationError("Ungültige Bildreferenz.")
+    return value
+
+
+def theme_refs(value):
+    if not isinstance(value, dict) or not set(value) <= THEME_FIELDS:
+        raise ValidationError("Ungültige Gestaltungsmedien.")
+    return {key: valid_id(asset_id) for key, asset_id in value.items()}
+
+
+def reference_ids(payload):
+    ids = set(payload.get("media", {}).values())
+    def visit(node):
+        if node["type"] == "mediaImage":
+            ids.add(node["attrs"]["id"])
+        for child in node.get("content", []):
+            visit(child)
+    if "rich" in payload:
+        visit(payload["rich"])
+    return ids
+
+
+def validate_references(key, payload):
+    ids = reference_ids(payload)
+    if not ids:
+        return
+    if len(ids) > MAX_DOCUMENT_ASSETS:
+        raise ValidationError("Zu viele Bilder.")
+    audience = payload.get("audience", "public")
+    count = MediaAsset.objects.filter(
+        pk__in=ids, document_id=key, audience=audience, suffix__in=MIMES,
+    ).count()
+    if count != len(ids):
+        raise ValidationError("Bild gehört nicht zu diesem Dokument oder dieser Sichtbarkeit.")
+
+
+def encode_image(upload):
+    if upload.size > MAX_INPUT or upload.content_type not in MIMES.values():
+        raise ValidationError("Nur JPEG/PNG bis 4 MiB sind zulässig.")
+    raw = upload.read(MAX_INPUT + 1)
+    if not raw or len(raw) > MAX_INPUT:
+        raise ValidationError("Bilddatei zu groß oder leer.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
+                if MIMES["jpg" if source.format == "JPEG" else "png"] != upload.content_type:
+                    raise ValidationError("Dateiinhalt stimmt nicht mit dem Bildtyp überein.")
+                if source.width * source.height > MAX_PIXELS or max(source.size) > 4096 or getattr(source, "is_animated", False):
+                    raise ValidationError("Bildabmessungen zu groß oder Animation nicht zulässig.")
+                source.verify()
+            with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
+                source.load()
+                alpha = "A" in source.getbands() or "transparency" in source.info
+                source.thumbnail((1600, 1600))
+                mode = "RGBA" if alpha else "RGB"
+                with source.convert(mode) as converted, Image.new(mode, converted.size) as clean:
+                    clean.paste(converted)
+                    buffer = BytesIO()
+                    suffix = "png" if alpha else "jpg"
+                    if alpha:
+                        clean.save(buffer, format="PNG")
+                    else:
+                        clean.save(buffer, format="JPEG", quality=86)
+                    data = buffer.getvalue()
+                    if not data or len(data) > MAX_OUTPUT:
+                        raise ValidationError("Aufbereitetes Bild ist zu groß.")
+                    return suffix, clean.width, clean.height, data
+    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
+        raise ValidationError("Ungültige oder beschädigte Bilddatei.") from error
+
+
+def storage():
+    return FileSystemStorage(location=settings.MEDIA_ROOT)
+
+
+def storage_name(asset):
+    if asset.suffix not in MIMES:
+        raise Http404
+    return f"cms/{asset.pk.hex}.{asset.suffix}"
+
+
+def create(request, key, upload, *, alt, caption, audience):
+    from . import cms
+
+    cms.require_access(request, key, write=True)
+    if key == "news" or not cms.known_key(key) or audience not in cms.AUDIENCES:
+        raise PermissionDenied
+    if not cms.is_news(key) and audience != "public":
+        raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
+    alt = cms.text(alt, 240, required=True)
+    caption = cms.text(caption, 240)
+    suffix, width, height, data = encode_image(upload)
+    backend = storage()
+    name = None
+    try:
+        with transaction.atomic():
+            role_admin.lock_control()
+            actor = mfa.current_account(request, lock=True)
+            if actor is None:
+                raise PermissionDenied
+            cms.require_access(request, key, write=True)
+            doc = Document.objects.select_for_update().get(pk=key)
+            total = MediaAsset.objects.aggregate(total=Sum("size"))["total"] or 0
+            if (total + len(data) > MAX_STORAGE or MediaAsset.objects.count() >= MAX_ASSETS
+                    or doc.media_assets.count() >= MAX_DOCUMENT_ASSETS):
+                raise ValidationError("Medienkontingent ausgeschöpft.")
+            asset = MediaAsset(
+                document=doc, author=actor, audience=audience, suffix=suffix,
+                width=width, height=height, size=len(data), alt=alt, caption=caption,
+            )
+            expected = storage_name(asset)
+            name = backend.save(expected, ContentFile(data))
+            if name != expected:
+                raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
+            asset.save(force_insert=True)
+            return asset
+    except Exception:
+        if name is not None:
+            backend.delete(name)
+        raise
+
+
+def url(key, asset_id, *, preview_id=None, internal=False):
+    if preview_id is not None:
+        return reverse("website:media_preview", kwargs={"key": key, "revision_id": preview_id, "asset_id": asset_id})
+    return reverse("website:media_internal" if internal else "website:media_public", kwargs={"key": key, "asset_id": asset_id})
+
+
+def theme_assets(payload, preview_id=None):
+    if not role_admin.local_enabled() or not payload.get("media"):
+        return {}
+    assets = {str(asset.pk): asset for asset in MediaAsset.objects.filter(
+        pk__in=payload["media"].values(), document_id="theme", audience="public", suffix__in=MIMES,
+    )}
+    return {
+        name: {"url": url("theme", asset_id, preview_id=preview_id), "alt": assets[asset_id].alt, "mime": MIMES[assets[asset_id].suffix]}
+        for name, asset_id in payload["media"].items() if asset_id in assets
+    }
+
+
+def file_response(asset):
+    try:
+        stream = storage().open(storage_name(asset), "rb")
+    except FileNotFoundError as error:
+        raise Http404 from error
+    response = FileResponse(stream, content_type=MIMES[asset.suffix])
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Content-Disposition"] = f'inline; filename="bild.{asset.suffix}"'
+    return response

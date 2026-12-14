@@ -11,7 +11,7 @@ from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
 from accounts.policy import AccessContext, allows_request
 
-from . import richtext
+from . import media, richtext
 from .models import Document, Publication, Revision
 from .theme import resolve_theme
 
@@ -89,7 +89,8 @@ def validate(key, payload):
     if not isinstance(payload, dict) or (key not in KEYS and not is_news(key)):
         raise ValidationError("Ungültiges Dokument.")
     if key == "theme":
-        if set(payload) != {"preset", "overrides", "name", "tagline"}:
+        required = {"preset", "overrides", "name", "tagline"}
+        if set(payload) not in (required, required | {"media"}):
             raise ValidationError("Unbekannte Gestaltungseinstellung.")
         if not isinstance(payload["preset"], str) or not isinstance(payload["overrides"], dict):
             raise ValidationError("Ungültiges Design.")
@@ -98,6 +99,7 @@ def validate(key, payload):
             "preset": payload["preset"], "overrides": payload["overrides"],
             "name": text(payload["name"], 100, required=True),
             "tagline": text(payload["tagline"], 140),
+            **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
         }
     required = {"title", "body", "description"}
     if is_news(key):
@@ -178,8 +180,10 @@ def save_draft(request, key, payload, expected, *, restore_id=None):
         if restored is None:
             raise PermissionDenied
         payload = restored.payload
+    payload = validate(key, payload)
+    media.validate_references(key, payload)
     revision = Revision.objects.create(
-        document=doc, payload=validate(key, payload), author=actor, restored_from=restored,
+        document=doc, payload=payload, author=actor, restored_from=restored,
     )
     doc.draft = revision
     doc.save(update_fields=["draft"])
@@ -195,7 +199,7 @@ def publish_revision(request, key, expected, *, publish_at=None):
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    validate(key, draft.payload)
+    media.validate_references(key, validate(key, draft.payload))
     now = timezone.now()
     if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
         raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")

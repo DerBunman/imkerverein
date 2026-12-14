@@ -4,7 +4,7 @@ import os
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
-from . import cms, news
+from . import cms, media, news
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
 
 PREVIEW_KEY = "local_design_preset"
@@ -22,7 +22,7 @@ def local_preview_enabled():
     )
 
 
-def theme_context(payload, preset_override=None):
+def theme_context(payload, preset_override=None, *, preview_id=None):
     try:
         payload = cms.validate("theme", payload)
         theme = resolve_theme(
@@ -36,6 +36,7 @@ def theme_context(payload, preset_override=None):
         "site_theme": theme,
         "site_name": payload["name"],
         "site_tagline": payload["tagline"],
+        "theme_media": {} if preset_override else media.theme_assets(payload, preview_id=preview_id),
         "site_menu": [(key, MENU_LABELS[key]) for key in theme.menu],
     }
 

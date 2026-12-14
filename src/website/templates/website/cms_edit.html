@@ -24,11 +24,13 @@
   <h2>Schriften, Formen und Medienplatzhalter</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:30" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Eigene Vereinsbilder</h2><p class="muted">Bilder zunächst unten hochladen, danach hier auswählen. Entwurf und Veröffentlichung bleiben getrennt.</p><div class="cms-fields">{% for field in form.visible_fields|slice:"30:" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
   <div class="admin-actions"><button type="submit">Entwurf speichern</button><a class="button secondary" href="{% url 'website:cms' %}">Zur Übersicht</a></div>
 </form>
 {% endif %}
+{% if can_edit and key == "theme" %}<section class="card"><h2>Vereinsbild hochladen</h2><form method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' key %}">{% csrf_token %}<input type="hidden" name="audience" value="public"><p><label for="theme-image">JPEG oder PNG (max. 4 MiB)</label><input id="theme-image" name="image" type="file" accept="image/jpeg,image/png" required></p><p><label for="theme-image-alt">Alternativtext / Bezeichnung</label><input id="theme-image-alt" name="alt" maxlength="240" required></p><p><label for="theme-image-caption">Bildunterschrift (optional)</label><input id="theme-image-caption" name="caption" maxlength="240"></p><button type="submit">Bild hochladen</button></form></section>{% endif %}
 {% if can_publish and draft and not restricted %}
 {% if document.archived_at or document.published_id != draft.pk and document.scheduled_id != draft.pk %}
 <section class="card"><h2>Veröffentlichung</h2>
