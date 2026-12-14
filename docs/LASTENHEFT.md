@@ -2,7 +2,7 @@
 Stand: 2026-12-14 | Entwurf v0.1 | Vorstandsbeschluss ausstehend
 
 ## Ausgangslage und Ziele
-Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal. Die bisherige Website soll durch einen modernen, mobil nutzbaren, selbst pflegbaren Auftritt ergänzt bzw. nach Freigabe ersetzt werden. Mitgliederverwaltung, Termine, Sammelbestellungen und Zahlungen sollen auf einer gemeinsamen Datenbasis zusammengeführt werden. Vereinsgröße ca. 70 als Planungsannahme, nicht verbindliche Mitgliederzahl. Zielgruppen: Öffentlichkeit, Interessierte, Mitglieder (auch ohne Onlinekonto), Vorstand, Kassierer, Redaktion, Bestellwart, technischer Betrieb.
+Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal. Die bisherige Website soll durch einen modernen, mobil nutzbaren, selbst pflegbaren Auftritt ergänzt bzw. nach Freigabe ersetzt werden. Mitgliederverwaltung, Termine, Sammelbestellungen und Zahlungen sollen auf einer gemeinsamen Datenbasis zusammengeführt werden. Vereinsgröße ca. 60 laut Projektauftraggeber; technisch mit Wachstumsspielraum planen. Zielgruppen: Öffentlichkeit, Interessierte, Mitglieder (auch ohne Onlinekonto), Vorstand, Kassierer, Redaktion, Bestellwart, technischer Betrieb.
 
 ## Muss-Anforderungen (MVP)
 | ID | Anforderung | Akzeptanz |
@@ -36,8 +36,13 @@ Mitgliedschaftsart (ordentlich/passiv/Ehrenmitglied), Mitgliedschaftsstatus, Ver
 - Satzung, Aufnahmeprozess, Beitragsordnung, Verbandsmeldungen und benötigte Felder/Exportformate; vorhandene Dateien noch vollständig prüfen.
 - Bestellregeln: Verbindlichkeit, Fristen, Staffelpreis, Storno, Erstattung, Nichtabholung, Preis-/Steuerbehandlung und Gebühren.
 - PayPal-Geschäftskonto, anwendbarer Tarif, Zahlungs-/Buchführungsprozesse und alternative Zahlungsmethoden.
-- Aufbewahrung, Dienstleister, Hostingbudget, Wartungszuständigkeit, Support und Lizenzentscheidung.
+- Aufbewahrung, Dienstleister, Wartungszuständigkeit, Support und Lizenzentscheidung; formelle Freigabe des Hostingbudgets und der Bestellung durch den Vorstand.
 
 ## Beitragswesen
 Siehe MEMBERSHIP_FEES.md. Aktueller Ortsvereinsjahresbeitrag laut Projektauftraggeber 12 EUR (vormals 5 EUR ab 2020; Änderungsdatum noch offen). Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit; keine rückwirkende Übernahme. Vorstand bzw. explizit Berechtigte pflegen Tarife, Zusatzposten und Freigaben.
 Mitgliedschaftstypen sind im Adminbereich durch ausdrücklich Berechtigte anlegbar, umbenennbar, konfigurierbar und deaktivierbar; die drei bekannten Typen werden initial angelegt. Pro Typ sind fachliche Flags und Regeln (Ortsvereinsbeitrag befreit, Völkermeldung erforderlich, Stimmrecht, Zulässigkeit von Sammelbestellungen und Geräteausleihe, optionale Standard-Verbandsgruppe) pflegbar. Ungeklärte Regeln als offen kennzeichnen, nicht automatisch erlauben. Keine automatische Befreiung von Verbandsabgaben; Mitgliedschaftstypen ersetzen keine Rollen/Rechte und keine Einwilligung in öffentliche Profile. Änderungen versionieren, mit Gültigkeit und Audit; historische Abrechnungen unverändert.
+
+## Wirtschaftlichkeit und Entwicklungsbetrieb (Muss)
+- Zielplattform netcup VPS pico (1 vCPU, 1 GiB RAM, 30 GB SSD, deutscher Standort), vorbehaltlich Angebots- und Vertragsprüfung vor Bestellung. Zielbudget maximal 35 EUR/Jahr brutto für VPS und .de-Domain (Planwert 31,56 EUR); zusätzliche Backup-, SMTP- und Zahlungsgebühren separat transparent ausweisen und genehmigen lassen. Keine kostenpflichtige Infrastruktur während der Entwicklung voraussetzen.
+- Vollständige lokale Entwicklung nach Git-Clone/Pull mit Docker Compose, synthetischen Testdaten, lokalem E-Mail-Fänger und simulierten Zahlungen; PayPal Sandbox optional. Keine produktiven Daten, Konten oder Cloud-Abhängigkeiten für Standardtests.
+- Öffentliche Website und geschütztes Mitgliederportal gemeinsam auf einer kleinen, portablen Instanz; Sicherheit, Datenschutz, verschlüsselte externe Backups und Wiederherstellbarkeit nicht aus Kostengründen reduzieren. Keine Bestellung vor Produktivfreigabe.
