@@ -1,0 +1,34 @@
+name: Foundation bootstrap
+on:
+  push:
+    branches:
+      - feature/20-django-foundation
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  bootstrap:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+      - name: Resolve dependencies
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked
+      - name: Check migrations
+        run: uv run --locked python src/manage.py makemigrations --check --dry-run
+      - name: Validate application
+        run: |
+          uv run --locked python src/manage.py check
+          uv run --locked ruff check .
+          uv run --locked pytest
