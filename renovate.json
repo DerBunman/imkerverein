@@ -17,7 +17,11 @@
     "automerge": false,
     "schedule": [],
     "groupName": null,
-    "dependencyDashboardApproval": false
+    "dependencyDashboardApproval": false,
+    "vulnerabilityFixStrategy": "lowest",
+    "addLabels": [
+      "security"
+    ]
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -64,5 +68,7 @@
         "database-migration"
       ]
     }
-  ]
+  ],
+  "platformAutomerge": false,
+  "rebaseWhen": "behind-base-branch"
 }

@@ -6,7 +6,7 @@ Trivy generates CycloneDX SBOMs and scans the application, PostgreSQL and Caddy 
 
 Only a successful push to main can publish the exact tested application, PostgreSQL and Caddy images to private GHCR using the commit SHA tag. The publish job has package-write permission; PR jobs have only read permission. No latest release tag, no production secrets, no deployment. The three digests recorded by the publish job are the deployment identities. GHCR access and visibility must be checked before using it. The transferred runtime image archive is retained for one day; scan reports for seven days. Monitor Actions minutes, artifacts and private package storage; never enable paid overages without approval. Before routine releases implement a reviewed cleanup policy retaining rollback images. No package or repo visibility changes.
 
-Hosted Renovate remains the only dependency update bot. Validate its config and check actual dependency-dashboard/PR behavior separately; security alert delivery depends on GitHub dependency graph/alerts support. The strict validator cannot prove bot scheduling or permissions. No automerge or live deployments.
+Hosted Renovate remains the only dependency update bot. Validate its config and check actual dependency-dashboard/PR behavior separately; security alert delivery depends on GitHub dependency graph/alerts support. The strict validator cannot prove bot scheduling or permissions. Automerge remains disabled until a separately validated fail-closed merge gate; the approved target is compatible verified security updates first. No live deployments or auto-rollout activation here. See ADR-0007.
 
 Commands for local source scans (after uv sync --locked --group security):
 - uv run --locked --group security bandit -r src

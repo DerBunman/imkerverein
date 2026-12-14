@@ -19,7 +19,7 @@ Status: **Technische Entwicklung (EPIC-01)**. Kein produktiver Betrieb, keine ec
 - [Agentenregeln](AGENTS.md)
 
 ## Entwicklung
-Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. Die erste Implementierung erfolgt in EPIC-01 nach Prüfung der grundlegenden Entscheidungen. Keine produktiven Deployments oder Live-Zahlungen ohne menschliche Freigabe. Ziel: vollständige lokale Entwicklung mit Docker Compose, Makefile, synthetischen Daten, Mailpit und simulierten Zahlungen. Geplant (noch nicht implementiert): `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor Produktivfreigabe.
+Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. Die erste Implementierung erfolgt in EPIC-01 nach Prüfung der grundlegenden Entscheidungen. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Ziel: vollständige lokale Entwicklung mit Docker Compose, Makefile, synthetischen Daten, Mailpit und simulierten Zahlungen. Geplant (noch nicht implementiert): `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor Produktivfreigabe.
 
 Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal
 
@@ -64,4 +64,4 @@ docker compose down
 Django mit Source-Mount und Hot Reload auf localhost, Datenbank ohne veröffentlichten Port, getrennte lokale DB-/Medienvolumes. Normales `down` erhält die Daten. Mailpit, Test-Compose und Make-Kommandos folgen in #24. Produktionsentwurf und Schutzmechanismen: [deploy/production/README.md](deploy/production/README.md); keine Produktivfreigabe.
 
 ## CI und Security
-Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und baut/scant Images vor der Veröffentlichung in GHCR. Keine automatische Produktivbereitstellung. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.
+Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und baut/scant Images vor der Veröffentlichung in GHCR. Automatische Produktivupdates sind ein späteres Ziel für vorab freigegebene Updateklassen; aktuell deaktiviert. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.
