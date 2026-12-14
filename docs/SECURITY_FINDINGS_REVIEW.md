@@ -17,3 +17,6 @@ Date: 2026-12-14. CI #6 / run 49265137838, artifact 16740806432. All three build
 4. Keep base images updated and re-scan on dependency changes; consider a scheduled weekly rebuild/scan within free quotas. Track findings in the existing security backlog. No automatic exception, no automatically extending expiry, no suppression in full reports.
 
 This proposal changes no gate behavior and grants no exception. The technical owner and reviewer must be assigned by the project owner. Actual go-jose call-graph evidence and production XML reachability review are outstanding.
+
+## Secret scanner false positive
+CI #7 (49266911868) identified generic-api-key at deploy/images/caddy-security.patch line 77, original commit 9e99b9b97e3bfbe8daa43b8e447bab6ea138798b. This is the unchanged public go.sum h1 checksum for golang.org/x/oauth2 v0.37.0, byte-for-byte identical to the patch generated in CI 49264372934. It is not a credential. The rule-specific allowlist requires the exact path AND the exact public checksum line, retains all default rules, and must be removed when the patch is retired. This is not a CVE exception; the history scan still fails on any other finding. Revalidation pending.

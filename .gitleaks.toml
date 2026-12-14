@@ -1,0 +1,13 @@
+# Exact, verified public Go checksum; not a credential.
+# CI dependency review 49264372934 generated this unchanged go.sum context line.
+# Remove when the Caddy security patch is retired. All default rules remain active.
+[extend]
+useDefault = true
+
+[[allowlists]]
+targetRules = ["generic-api-key"]
+description = "Verified public oauth2 v0.37.0 module checksum in Caddy patch"
+condition = "AND"
+paths = ['''^deploy/images/caddy-security\.patch$''']
+regexTarget = "line"
+regexes = ['''^[ +\-]?golang\.org/x/oauth2 v0\.37\.0 h1:(JUlcxA8oAtauLfiH8FX2/F)(kAWHAdi0QtGCGc\+hofE98=)$''']
