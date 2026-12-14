@@ -33,3 +33,6 @@ FeeRecipient; FeeItem (stable key, label, active, purpose); FeeSchedule (year, v
 | Membership | references configurable type; effective-dated membership periods; type version selected at relevant date |
 
 Seed honorary local_fee_exempt=true; ordinary/passive=false (passive 12 EUR still draft pending confirmation). Other flags unresolved unless confirmed. FeeAssessmentLine records policy version and exemption reason; 0 cents explicit, never missing. Default association group is a proposal, not proof of eligibility. No permissions or public visibility derived from type name.
+
+## Implemented authorization foundation (#25, ADR-0009)
+Role (stable PK, editable case-insensitively unique name, description, active), RolePermission (fixed code), RoleAssignment and DirectPermissionGrant (User FK, optional exact resource/ID pair, validity interval, revocation timestamp). No implicit role from office, membership type or technical superuser. Catalog lives in accounts.permissions; explicit read-only accounts.policy checks trusted membership, MFA, object and ownership facts; no HTTP entrypoints or assignment services in #25. Audited/delegated writes and role templates follow #85, session/MFA #27, membership adapter #39, full negative endpoint tests #29.

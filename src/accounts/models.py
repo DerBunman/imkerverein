@@ -3,6 +3,9 @@ from typing import ClassVar
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils import timezone
+
+from .permissions import PermissionCode
 
 
 class UserManager(BaseUserManager):
@@ -67,3 +70,85 @@ class User(AbstractUser):
     def save(self, *args, **kwargs):
         self.email = self.__class__.objects.normalize_email(self.email)
         return super().save(*args, **kwargs)
+
+
+class Role(models.Model):
+    """Editable club role; neither its name nor a club office grants access."""
+
+    name = models.CharField(max_length=120, unique=True)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(Lower("name"), name="accounts_role_name_ci_unique"),
+            models.CheckConstraint(condition=~models.Q(name=""), name="accounts_role_name_not_empty"),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class RolePermission(models.Model):
+    role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="permissions")
+    permission = models.CharField(max_length=64, choices=PermissionCode.choices)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["role", "permission"], name="accounts_role_permission_unique"),
+            models.CheckConstraint(
+                condition=models.Q(permission__in=PermissionCode.values),
+                name="accounts_role_permission_known",
+            ),
+        ]
+
+
+class ScopedGrant(models.Model):
+    """A global capability or a resource-scoped grant; never an object-policy bypass."""
+
+    scope_resource = models.CharField(max_length=64, blank=True, default="")
+    scope_id = models.CharField(max_length=128, blank=True, default="")
+    valid_from = models.DateTimeField(default=timezone.now)
+    valid_until = models.DateTimeField(blank=True, null=True)
+    revoked_at = models.DateTimeField(blank=True, null=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        abstract = True
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(scope_resource="", scope_id="")
+                    | (~models.Q(scope_resource="") & ~models.Q(scope_id=""))
+                ),
+                name="%(app_label)s_%(class)s_scope_pair",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(valid_until__isnull=True)
+                | models.Q(valid_until__gt=models.F("valid_from")),
+                name="%(app_label)s_%(class)s_valid_interval",
+            ),
+        ]
+
+
+class RoleAssignment(ScopedGrant):
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="club_roles")
+    role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="assignments")
+
+    class Meta(ScopedGrant.Meta):
+        pass
+
+
+class DirectPermissionGrant(ScopedGrant):
+    user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="club_direct_grants")
+    permission = models.CharField(max_length=64, choices=PermissionCode.choices)
+
+    class Meta(ScopedGrant.Meta):
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            *ScopedGrant.Meta.constraints,
+            models.CheckConstraint(
+                condition=models.Q(permission__in=PermissionCode.values),
+                name="accounts_direct_permission_known",
+            ),
+        ]

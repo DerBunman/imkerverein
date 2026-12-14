@@ -1,0 +1,81 @@
+"""Read-only authorization policy; never derive trust from request fields."""
+from dataclasses import dataclass
+
+from django.db.models import Q
+from django.utils import timezone
+
+from .models import DirectPermissionGrant, RoleAssignment, User
+from .permissions import CATALOG
+
+
+@dataclass(frozen=True)
+class AccessContext:
+    """Trusted server-side facts for ONE principal and target.
+
+    The membership, MFA and object adapters are future work. Missing facts deny.
+    Never construct this from client-submitted booleans, user IDs or object IDs.
+    """
+
+    user_id: int
+    active_membership: bool = False
+    mfa_verified: bool = False
+    resource: str = ""
+    object_id: str = ""
+    object_allowed: bool = False
+    is_owner: bool = False
+
+
+def allows(user, permission: str, *, context: AccessContext | None = None) -> bool:
+    """Check a catalog code, current account/grants, time, scope and trusted facts.
+
+    This is not Django's has_perm. No framework superuser/staff/group shortcut.
+    The future calling service must construct the context after independent
+    membership, session/MFA and object authorization checks.
+    """
+    rule = CATALOG.get(permission)
+    if (
+        rule is None
+        or not isinstance(context, AccessContext)
+        or not isinstance(user, User)
+        or user.pk is None
+        or not user.is_authenticated
+        or context.user_id != user.pk
+        or context.active_membership is not True
+        or (rule.privileged and context.mfa_verified is not True)
+        or not User.objects.filter(pk=user.pk, is_active=True).exists()
+    ):
+        return False
+
+    if rule.object_required:
+        if (
+            context.resource != rule.resource
+            or not isinstance(context.object_id, str)
+            or not context.object_id
+            or context.object_allowed is not True
+            or (rule.owner_only and context.is_owner is not True)
+        ):
+            return False
+    elif context.resource or context.object_id:
+        # Collection-level permissions are not reusable for object actions.
+        return False
+
+    now = timezone.now()
+    active = (
+        Q(valid_from__lte=now, revoked_at__isnull=True)
+        & (Q(valid_until__isnull=True) | Q(valid_until__gt=now))
+    )
+    scope = Q(scope_resource="", scope_id="")
+    if rule.object_required:
+        scope |= Q(scope_resource=context.resource, scope_id=context.object_id)
+
+    return (
+        RoleAssignment.objects.filter(
+            active & scope,
+            user_id=user.pk,
+            role__is_active=True,
+            role__permissions__permission=permission,
+        ).exists()
+        or DirectPermissionGrant.objects.filter(
+            active & scope, user_id=user.pk, permission=permission
+        ).exists()
+    )
