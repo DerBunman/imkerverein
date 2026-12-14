@@ -11,3 +11,8 @@ Threats: account takeover, IDOR, private document/feed leaks, privilege escalati
 
 ## Configurable roles and equipment
 Fixed server-side permission catalog (e.g. members.read/export, equipment.inventory.manage, equipment.loan.issue/return, roles.manage/assign); editable role templates, multiple roles and direct grants. Permission assignment requires explicitly delegated scope; no self-elevation or last-admin removal; privileged actions require MFA, changes audited and effective immediately. Role names and club office assignments never imply privileges. Public projection only allowlisted opted-in fields; revoke and invalidate application caches; private media never leaked. Members see their own loans and anonymized availability only; equipment steward sees necessary borrower details with object-level permissions. Test cross-role and revoked access.
+
+## Runtime vulnerability prioritization
+Use contextual remote reachability rather than package count. Internet-facing Caddy/Django and SQL/data paths to PostgreSQL are in scope. Pure local privilege escalation is reported and patched through supported updates; do not treat existing local compromise as permission to expose host/backup credentials. Unknown or possible remote parser paths require review. Full scan reports and security tests remain mandatory; see CI_SECURITY.md and SECURITY_FINDINGS_REVIEW.md.
+
+Use the same contextual runtime CVE gate for development and release candidates; explicitly assessed, expiring residual risks may pass it. No user-controlled SQL/XML, JWK/PKI configuration or public database access under the reviewed scope. Reassess relevant changes and verify production controls before go-live.

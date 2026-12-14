@@ -19,14 +19,14 @@ Status: **Technische Entwicklung (EPIC-01)**. Kein produktiver Betrieb, keine ec
 - [Agentenregeln](AGENTS.md)
 
 ## Entwicklung
-Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. Die erste Implementierung erfolgt in EPIC-01 nach Prüfung der grundlegenden Entscheidungen. Keine produktiven Deployments oder Live-Zahlungen ohne menschliche Freigabe. Ziel: vollständige lokale Entwicklung mit Docker Compose, Makefile, synthetischen Daten, Mailpit und simulierten Zahlungen. Geplant (noch nicht implementiert): `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor Produktivfreigabe.
+Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. Die erste Implementierung erfolgt in EPIC-01 nach Prüfung der grundlegenden Entscheidungen. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Ziel: vollständige lokale Entwicklung mit Docker Compose, Makefile, synthetischen Daten, Mailpit und simulierten Zahlungen. Geplant (noch nicht implementiert): `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor Produktivfreigabe.
 
 Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal
 
 Fachsprache Deutsch; Code, technische Bezeichner und Commit-Messages Englisch.
 
 ## Lokaler Quickstart (EPIC-01 in Arbeit)
-Python 3.13 und uv erforderlich. PostgreSQL 17 ist die technische Baseline für Entwicklung und CI; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
+Python 3.13 und uv erforderlich. PostgreSQL 17 auf Debian Trixie ist die technische Baseline für Entwicklung und CI; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
 
 ```bash
 export DJANGO_DEBUG=1
@@ -52,7 +52,7 @@ Für Tests einen separaten lokalen PostgreSQL-Benutzer mit CREATEDB und eine eig
 Docker Engine und Compose v2 genügen. Nur synthetische Daten. `cp .env.example .env`, anschließend unabhängige lokale Werte für `DJANGO_SECRET_KEY` und `POSTGRES_PASSWORD` in .env setzen (z. B. jeweils mit `openssl rand -hex 32` erzeugen). Keine echten Zugangsdaten.
 
 ```bash
-docker compose build app
+docker compose build app db
 docker compose up -d --wait db
 docker compose run --rm app python src/manage.py migrate --noinput
 docker compose up -d --wait app
@@ -62,3 +62,6 @@ docker compose down
 ```
 
 Django mit Source-Mount und Hot Reload auf localhost, Datenbank ohne veröffentlichten Port, getrennte lokale DB-/Medienvolumes. Normales `down` erhält die Daten. Mailpit, Test-Compose und Make-Kommandos folgen in #24. Produktionsentwurf und Schutzmechanismen: [deploy/production/README.md](deploy/production/README.md); keine Produktivfreigabe.
+
+## CI und Security
+Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und baut/scant Images vor der Veröffentlichung in GHCR. Automatische Produktivupdates sind ein späteres Ziel für vorab freigegebene Updateklassen; aktuell deaktiviert. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.

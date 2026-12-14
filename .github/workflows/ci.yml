@@ -1,0 +1,305 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+jobs:
+  foundation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+        env:
+          POSTGRES_DB: imkerverein_ci
+          POSTGRES_USER: imkerverein_ci
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432/tcp
+        options: >-
+          --health-cmd "pg_isready -U imkerverein_ci -d imkerverein_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings_test
+      TEST_POSTGRES_DB: imkerverein_ci
+      TEST_POSTGRES_DATABASE_NAME: test_imkerverein_ci
+      TEST_POSTGRES_USER: imkerverein_ci
+      TEST_POSTGRES_PASSWORD: local-ci-only
+      TEST_POSTGRES_HOST: 127.0.0.1
+    steps:
+      - name: Configure isolated database port
+        env:
+          SERVICE_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: echo "TEST_POSTGRES_PORT=$SERVICE_PORT" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+      - name: Resolve dependencies
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked
+      - name: Check and apply migrations to disposable CI database
+        run: |
+          uv run --locked python src/manage.py makemigrations --check --dry-run
+          uv run --locked python src/manage.py migrate --noinput
+          uv run --locked python src/manage.py migrate --check
+      - name: Validate application
+        run: |
+          uv run --locked python src/manage.py check
+          uv run --locked ruff check .
+          uv run --locked pytest
+  security:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+      - name: Install locked security tools
+        id: install
+        run: |
+          uv python install 3.13
+          uv sync --locked --group security
+      - name: Bandit static analysis
+        run: uv run --locked --group security bandit -r src
+      - name: Audit locked Python dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
+          uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
+      - name: Gitleaks history scan
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          report_dir="$(mktemp -d)"
+          trap 'rm -rf "$report_dir"' EXIT
+          status=0
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/out" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --report-format json --report-path /out/gitleaks.json || status=$?
+          if [ -s "$report_dir/gitleaks.json" ]; then
+            # Print only diagnostic metadata; never print Secret, Match or source lines.
+            jq -e 'type == "array"' "$report_dir/gitleaks.json" >/dev/null
+            jq -c '.[] | {RuleID,File,StartLine,EndLine,Commit,Fingerprint}' "$report_dir/gitleaks.json"
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Gitleaks failed without a diagnostic report"
+          fi
+          exit "$status"
+      - name: Validate Renovate configuration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
+  compose:
+    outputs:
+      release_ready: ${{ steps.runtime_scan.outputs.release_ready }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Configure disposable development environment
+        run: |
+          cat > .env <<'EOF'
+          DJANGO_SECRET_KEY=ci-only-not-a-production-secret
+          POSTGRES_DB=imkerverein_dev
+          POSTGRES_USER=imkerverein_dev
+          POSTGRES_PASSWORD=ci-only-not-a-production-password
+          DEV_PORT=8000
+          EOF
+      - name: Build and verify local stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          dc() { docker compose --project-name imkerverein-ci-dev "$@"; }
+          dc config --quiet
+          dc build app db
+          docker tag imkerverein-postgres:dev imkerverein-ci:postgres
+          dc up -d --wait db
+          dc run --rm app python src/manage.py migrate --noinput
+          dc up -d --wait app
+          curl -fsS http://127.0.0.1:8000/healthz/
+          curl -fsS http://127.0.0.1:8000/readyz/
+          test "$(dc exec -T app id -u)" = 10001
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; get_user_model().objects.create_user("persist@example.invalid"); Path("/app/media/private/ci-fixture").write_text("persistent")'
+          dc down
+          dc up -d --wait
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; assert get_user_model().objects.filter(email="persist@example.invalid").exists(); assert Path("/app/media/private/ci-fixture").read_text() == "persistent"'
+      - name: Build production image and inspect user
+        run: |
+          docker build --target production -t imkerverein-ci:local .
+          test "$(docker run --rm --entrypoint id imkerverein-ci:local -u)" = 10001
+          docker run --rm --entrypoint sh imkerverein-ci:local -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
+          docker run --rm --entrypoint sh imkerverein-ci:postgres -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
+          docker build -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
+      - name: Validate Caddy image and configuration as non-root
+        run: |
+          docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy imkerverein-ci:caddy version
+          docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy imkerverein-ci:caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+      - name: Validate production configuration and fail-closed guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Dummy image reference used ONLY for rendering the configuration, never pulled.
+          export APP_IMAGE=ghcr.io/derbunman/imkerverein@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          export POSTGRES_IMAGE=ghcr.io/derbunman/imkerverein-postgres@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          export CADDY_IMAGE=ghcr.io/derbunman/imkerverein-caddy@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          export DOMAIN=example.invalid IMKERVEREIN_INSTANCE_ID=ci-only POSTGRES_SYSTEM_IDENTIFIER=0
+          export POSTGRES_DB=imkerverein_ci POSTGRES_USER=imkerverein_ci POSTGRES_PASSWORD=ci-only
+          export DJANGO_SECRET_KEY=ci-only-not-production
+          docker compose -f compose.production.yaml config --quiet
+          # Compensating controls for the reviewed SQL/XML and Caddy PKI risks.
+          docker compose -f compose.production.yaml config --format json | jq -e '
+            (.services.db.ports // [] | length == 0) and
+            (.services.app.ports // [] | length == 0) and
+            (.networks.backend.internal == true) and
+            (.services.db.networks | keys == ["backend"]) and
+            (.services.caddy.networks | keys == ["frontend"]) and
+            (.services.app.cap_drop | index("ALL") != null) and
+            (.services.app.security_opt | index("no-new-privileges:true") != null)
+          '
+          python3 deploy/ci/check_reviewed_surface.py
+          if sh deploy/production/preflight.sh; then echo "Missing external volumes accepted"; exit 1; fi
+          docker volume create imkerverein-ci-empty-pg
+          if docker run --rm -v imkerverein-ci-empty-pg:/var/lib/postgresql/data -v "$PWD/deploy/production/postgres-guard.sh:/guard.sh:ro" -e POSTGRES_SYSTEM_IDENTIFIER=0 --entrypoint /bin/sh imkerverein-ci:postgres /guard.sh postgres; then
+            echo "Empty database volume accepted"; exit 1
+          fi
+          docker run --rm -v imkerverein-ci-empty-pg:/var/lib/postgresql/data:ro --entrypoint /bin/sh imkerverein-ci:postgres -c 'test ! -e /var/lib/postgresql/data/PG_VERSION'
+          if docker run --rm -v "$PWD/deploy/production/state-guard.sh:/guard.sh:ro" -e IMKERVEREIN_INSTANCE_ID=ci-only --entrypoint /bin/sh imkerverein-ci:local /guard.sh /app/media/private -- true; then
+            echo "Missing media identity accepted"; exit 1
+          fi
+      - name: Cleanup disposable CI development stack
+        if: always()
+        run: |
+          docker compose --project-name imkerverein-ci-dev down --volumes --remove-orphans
+          docker volume rm imkerverein-ci-empty-pg 2>/dev/null || true
+      - name: Test production image under provisional pico limits
+        shell: bash
+        run: |
+          set -euo pipefail
+          dc() { docker compose -f deploy/ci/compose.resource.yaml "$@"; }
+          dc up -d --wait db
+          dc run --rm app python src/manage.py migrate --noinput
+          dc up -d --wait
+          for i in $(seq 1 20); do
+            curl -fsS http://127.0.0.1:8080/healthz/ >/dev/null && curl -fsS http://127.0.0.1:8080/readyz/ >/dev/null
+          done
+          dc exec -T app test -f /app/staticfiles/admin/css/base.css
+          docker stats --no-stream $(dc ps -q)
+          for id in $(dc ps -q); do
+            test "$(docker inspect --format '{{.State.OOMKilled}}' "$id")" = false
+            test "$(docker inspect --format '{{.State.Running}}' "$id")" = true
+          done
+      - name: Remove disposable resource test stack
+        if: always()
+        run: docker compose -f deploy/ci/compose.resource.yaml down --volumes --remove-orphans
+      - name: Test contextual vulnerability gate
+        run: python3 -m unittest discover -s deploy/ci -p 'test_vulnerability_gate.py'
+      - name: Scan runtime images and generate CycloneDX SBOMs
+        id: runtime_scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy-cache" reports
+          trivy() {
+            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/reports:/reports" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 "$@"
+          }
+          trivy version
+          failed=0
+          release_ready=true
+          for entry in "app=imkerverein-ci:local" "postgres=imkerverein-ci:postgres" "caddy=imkerverein-ci:caddy"; do
+            name="${entry%%=*}"
+            image="${entry#*=}"
+            docker save "$image" -o "$RUNNER_TEMP/scan/$name.tar"
+            trivy image --input "/scan/$name.tar" --format cyclonedx --output "/reports/$name.cdx.json"
+            if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
+              echo "::error::Vulnerability scanner failed for $name"
+              failed=1
+            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
+              echo "::error::Remote/adjacent or unresolved high-risk findings, or invalid scan report for $name"
+              failed=1
+            fi
+            if ! jq -e '.release_ready == true' "reports/$name.context.json" >/dev/null; then
+              release_ready=false
+              failed=1
+            fi
+            if [ -s "reports/$name.vulnerabilities.json" ]; then
+              echo "TRIVY SUMMARY $name"
+              jq -r '[.Results[]?.Vulnerabilities[]?] | group_by(.Severity) | map({severity: .[0].Severity, count: length})' "reports/$name.vulnerabilities.json"
+              jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL") | [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "-")] | @tsv' "reports/$name.vulnerabilities.json"
+            fi
+            rm "$RUNNER_TEMP/scan/$name.tar"
+          done
+          if [ "$failed" -ne 0 ]; then release_ready=false; fi
+          echo "release_ready=$release_ready" >> "$GITHUB_OUTPUT"
+          if [ "$release_ready" != true ]; then
+            echo "::error::Common vulnerability gate failed; publication blocked"
+          fi
+          exit "$failed"
+      - name: Retain scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Export validated runtime images
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.runtime_scan.outputs.release_ready == 'true'
+        run: docker save imkerverein-ci:local imkerverein-ci:postgres imkerverein-ci:caddy | gzip -1 > "$RUNNER_TEMP/runtime-images.tar.gz"
+      - name: Transfer validated images to publishing job
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.runtime_scan.outputs.release_ready == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-images
+          path: ${{ runner.temp }}/runtime-images.tar.gz
+          retention-days: 1
+          compression-level: 0
+  publish:
+    needs: [foundation, security, compose]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.compose.outputs.release_ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: runtime-images
+          path: ${{ runner.temp }}
+      - name: Publish only the validated runtime images
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/runtime-images.tar.gz"
+          version="sha-$GITHUB_SHA"
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for entry in "local=" "postgres=-postgres" "caddy=-caddy"; do
+            source="${entry%%=*}"
+            suffix="${entry#*=}"
+            image="ghcr.io/${GITHUB_REPOSITORY,,}$suffix:$version"
+            docker tag "imkerverein-ci:$source" "$image"
+            docker push "$image"
+            docker buildx imagetools inspect "$image"
+          done
+          docker logout ghcr.io
