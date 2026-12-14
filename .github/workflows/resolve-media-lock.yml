@@ -1,0 +1,26 @@
+name: Resolve media lock (temporary)
+on:
+  push:
+    branches: [feature/33-rich-content]
+    paths: [pyproject.toml]
+permissions:
+  contents: read
+jobs:
+  resolve:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+        with:
+          version: "0.13.9"
+          require-checksums: true
+      - run: |
+          set -euo pipefail
+          uv lock
+          uv lock --check
+          echo BEGIN_MEDIA_LOCK
+          cat uv.lock
+          echo END_MEDIA_LOCK
