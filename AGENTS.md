@@ -43,3 +43,6 @@ Production target is netcup VPS pico (1 vCPU, 1 GiB RAM, 30 GB SSD, Debian 13); 
 
 
 - Use one common contextual CVE gate for development and release candidates. Exact, evidence-based and expiring non-reachability or conditional residual-risk decisions may pass both; record accepted_risk separately, never claim a CVE is fixed. Reassess when inputs, SQL/XML, database privileges/network, Caddy/ACME/PKI configuration or dependency evidence changes. No autonomous risk acceptance or production activation; owner review remains mandatory. Release requires release_ready=true and all CI checks.
+
+## Temporary development CI cadence (ADR-0008, #140)
+Use quick application CI on PRs and merged main; documentation-only changes retain secret and CI-policy tests. Infrastructure/dependency/settings/unknown changes automatically run full CI. Manually request full CI for relevant security/reachability, migration or integration changes even if the classifier selects fast. No ordinary CI publishes images. Release workflow is the only publisher and forces all tests, scans and exact artifact transfer. No reduction of vulnerability gate policy, human security reviews or production gates; #141 is a mandatory blocker before G4 and automerge stays disabled until #138/#141 qualify it. Do not trigger redundant release builds for every feature.

@@ -54,3 +54,7 @@ Hosting gate: use local development and synthetic staging until go-live approval
 
 
 Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/config (#98), persistent Compose state and migration/seed regression tests. EPIC-11 proves populated-data upgrades, backup-failure abort, rollback/restore and state preservation; EPIC-12 delivers approved deployment/rollback runbooks and automation, stable external volumes, backup destination and monitoring. EPIC-01 specifies a fail-closed dependency automerge gate (security first); EPIC-11/12 qualify automated updates after synthetic upgrade/restore tests and a successful pilot. Explicit activation by the project owner is required; until then no automatic production release. See ADR-0007. No live deployment before G4/G5 and no new recurring cost without approval.
+
+## Temporary development CI budget (#140)
+- Quick PR/main CI; full infrastructure checks on dependency, build, deployment, settings, CI or unknown changes. Separate complete Release workflow on explicit main dispatch or version tag from main history. No publishing on normal development merges.
+- #141 is a mandatory EPIC-11 prerequisite to G4: qualify complete release-candidate checks, restore the appropriate mandatory cadence and verify #138 fail-closed automerge. No production or autonomous release approval implied. ADR-0008.
