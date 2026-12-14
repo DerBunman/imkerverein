@@ -11,6 +11,11 @@ Entwurf v0.1; technische Baseline vorbehaltlich Review. Referenz: LASTENHEFT.md.
 | L-09 | transaktionale Outbox, SMTP, Retry mit Backoff, Zustellhistorie, Vorlagen |
 | L-10, L-11 | Django Auth/allauth, MFA, serverseitige Rollen/Objektprüfungen, Audit, EU-Hosting, Backup, Security CI |
 
+| L-13 | EquipmentType, EquipmentAsset, Reservation, Loan, LoanEvent; transaktionale Verfügbarkeits- und Doppelbelegungsprüfung, Gerätewart-Dashboard, Rückgabe/Überfälligkeit und Erinnerungen |
+| L-14 | PublicProfilePreference und Feldfreigaben, gemeinsame serverseitige Allowlist-Projektion für öffentliche Website und Honigfinder; Cache-Invalidierung bei Widerruf |
+
+Mitgliedschaftsart mit zeitlicher Historie, jährliche Völkerzählung mit unveränderlichen Revisionen. Rollen werden über eine administrierbare Matrix aus einem festen Permission-Katalog konfiguriert; direkte zusätzliche Rechte und mehrere Rollen möglich. Rechtevergabe nur innerhalb ausdrücklich delegierbarer Berechtigungen; keine Selbstprivilegierung, kein MFA-Bypass. Amt und Berechtigung getrennt; Amtsinhaber und Zuordnungen historisierbar.
+
 ## Nichtfunktionale Anforderungen
 - UI Deutsch, WCAG 2.2 AA als Ziel, Tastaturbedienung, mobile 360px, verständliche Fehlermeldungen.
 - Planungsziel 100 Mitglieder und 20 gleichzeitige Sessions; p95 < 1s für gewöhnliche serverseitige Views unter dieser Testlast (externe Provider ausgenommen).

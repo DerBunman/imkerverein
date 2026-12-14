@@ -3,10 +3,10 @@ Provisional, refine via ADR before implementing migrations.
 
 | Entity | Relationships / invariants |
 |---|---|
-| User, Role, Invitation | custom User from first migration; roles many-to-many; invitation token hashed, expiring, single-use |
+| User, Role, Invitation | custom User from first migration; roles many-to-many; fixed Permission catalog, editable Role/RolePermission, RoleAssignment, DirectPermissionGrant with scope/validity and audit; invitation token hashed, expiring, single-use |
 | Member | optional unique User link; stable unique member number; contact data; archive status |
-| Membership, Application | member 1:n membership history; application pending/approved/rejected; unique approved member link |
-| ColonyCount | unique member + reporting year, nonnegative count |
+| Membership, Application | member 1:n membership history; MembershipType initially ORDINARY/PASSIVE, effective date ranges non-overlapping, independent of status; application pending/approved/rejected; unique approved member link |
+| ColonyCount | unique annual report per member + reporting year; append-only ColonyCountRevision (count >= 0, reporting date, author, reason); current revision pointer; missing report != zero |
 | MembershipFee, Receivable | member, period, amount EUR, due date; source uniquely identifies liability |
 | Campaign, Product, CampaignProduct | campaign visibility, ordering/payment windows, price mode, units, quantity limits |
 | Order, OrderItem | member/campaign; immutable item name/unit/price/quantity snapshot after confirmation; total calculated server-side |
@@ -16,6 +16,9 @@ Provisional, refine via ADR before implementing migrations.
 | Page, Article, Media, Document, DocumentVersion | publication and ACL; protected files via authorized endpoint |
 | Notification, EmailDelivery | outbox deduplication key; status, retry, template version |
 | AuditEvent | actor, action, target, time, reason, minimal redacted changes; append-only access |
-| Equipment, Reservation | future module; overlap rules and state transitions |
+| PublicProfilePreference, PublicFieldGrant | member opt-in defaults false, explicit allowlisted fields, revision/withdrawal timestamps; no private address or financial data in public projection |
+| ClubOffice, OfficeAssignment | configurable office titles, member, valid-from/to; office assignment does not inherently grant access |
+| EquipmentType, EquipmentAsset | category/model and individual inventory number, condition, accessories, availability/maintenance/retirement |
+| Reservation, Loan, LoanEvent | asset, member, requested/confirmed interval, due date, actual issue/return, condition, actor; overlap and active-loan exclusion, append-only event history |
 
 All timestamps UTC, display Europe/Berlin. Money exact Decimal or integer cents, EUR initially. DB constraints, transactional transitions with row locking where relevant. Member deletion/anonymization cannot destroy required financial records; retention policy governs. Avoid cascading deletion of booked orders/payments.
