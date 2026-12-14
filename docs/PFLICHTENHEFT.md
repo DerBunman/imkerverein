@@ -3,7 +3,7 @@ Entwurf v0.1; technische Baseline vorbehaltlich Review. Referenz: LASTENHEFT.md.
 
 | Anforderungen | Umsetzung |
 |---|---|
-| L-01, L-12 | Django Templates, HTMX/Alpine bei Bedarf, Tailwind, responsive Komponenten, CMS mit Entwurf/Vorschau/Publizieren, Medienrechte und Migration |
+| L-01, L-12 | Django Templates, HTMX/Alpine bei Bedarf, Tailwind, responsive Komponenten, CMS mit selbst gehostetem WYSIWYG, Entwurf/Vorschau/Publizieren, Medienrechte und Migration |
 | L-02, L-03 | getrennte User/Member/Membership/Application; transaktionale Genehmigung, Einladung, CSV-Dry-run, validierter Import, rollenbasierte Exporte |
 | L-04, L-05 | Dashboard, Objektberechtigungen, geschützte Dateien, öffentliche/interne/Vorstands-Events, ICS mit Zugriffskontrolle |
 | L-06, L-08 | Campaign, CampaignProduct, Order, OrderItem; Fristen serverseitig, Preis-Snapshot, Aggregation, Abholstatus, Finanzexporte |
@@ -15,6 +15,12 @@ Entwurf v0.1; technische Baseline vorbehaltlich Review. Referenz: LASTENHEFT.md.
 | L-14 | PublicProfilePreference und Feldfreigaben, gemeinsame serverseitige Allowlist-Projektion für öffentliche Website und Honigfinder; Cache-Invalidierung bei Widerruf |
 
 Administrierbare Mitgliedschaftstypen mit stabiler ID, initial ordentlich, passiv und Ehrenmitglied, versionierte Flags und zeitliche Historie; Ehrenstatus mit Verleihungsdatum und optionalem Beschlussverweis. Ortsvereinsbeitrag für Ehrenmitglieder befreit; Satzung klärt alternative oder zusätzliche Ehrenmitgliedschaft und weitere Beitrags-/Stimmrechtsregeln; Datenmodell vor Migration entsprechend bestätigen. Dazu jährliche Völkerzählung mit unveränderlichen Revisionen. Rollen werden über eine administrierbare Matrix aus einem festen Permission-Katalog konfiguriert; direkte zusätzliche Rechte und mehrere Rollen möglich. Rechtevergabe nur innerhalb ausdrücklich delegierbarer Berechtigungen; keine Selbstprivilegierung, kein MFA-Bypass. Amt und Berechtigung getrennt; Amtsinhaber und Zuordnungen historisierbar.
+
+## Redaktion und Erweiterbarkeit (#108)
+- #33/#31: Gemeinsame Rich-Text-Komponente, lokal gebündelte Assets, Editor-Auswahl anhand Wartung, Lizenz, Accessibility, Django-Kompatibilität und Dependency-Lockfile. Kein zusätzlicher Dienst, keine Cloud-Abhängigkeit. Allowlist-basierte serverseitige Sanitization bei sämtlichen Schreibpfaden; sichere URL-Schemata, Uploadlimits und Inhaltsvalidierung, private Medienzugriffe auch in Vorschau/Feeds/Cache. Kein beliebiges HTML/JS/iframe. Getrennte Bearbeitungs-/Publikationsrechte, Sichtbarkeit serverseitig, Revisionen, terminierte Publikation (zeitbasierte Sichtbarkeit oder vorhandene Scheduler-Infrastruktur), Archivierung. Negative XSS-/Upload-/Zugriffstests; Datenerhalt bei Updates. Vereinsidentität, Navigation und freigegebene Rechtstexte konfigurierbar, keine beliebigen CSS-/JS-Eingaben. #48 nutzt denselben Editor mit E-Mail-sicherer Ausgabe und Plain-Text-Alternative.
+- Nach Go-live: #109 Galerien mit begrenzten, validierten und optimierten Medien; #110 Newsletter mit bestätigtem Opt-in, Abmeldung und getrennten Empfängergruppen über bestehende Outbox; #111 XLSX-Dry-run ohne Makros/Formelausführung und dokumentierter autorisierter Daten-/Medienexport mit Roundtrip-Tests.
+- #112 Schnittstellen-ADR vor #114: Datenquelle, Zugang, Kosten, Feldmapping, Zweck/Rechtsgrundlage, Konflikte, Freigaben und Fallback klären. Adapter im Monolithen, zunächst Mock; minimale Rechte, Allowlist-Projektion, kein ungeprüftes Überschreiben, Audit, begrenzte Batches, Retry und Widerrufstests. Keine produktive Integration ohne Genehmigung.
+- #113: Eigenständige Vereinsinstanzen mit getrennten DBs, Volumes, Secrets und Domains; gemeinsame versionierte Images; Installation/Upgrade/Backup/Restore dokumentieren, zwei synthetische Instanzen testen. Kein Multi-Tenant, keine zusätzlichen Dienste oder Kosten ohne ADR/Freigabe; Lizenz und öffentliche Veröffentlichung separat entscheiden.
 
 ## Nichtfunktionale Anforderungen
 - UI Deutsch, WCAG 2.2 AA als Ziel, Tastaturbedienung, mobile 360px, verständliche Fehlermeldungen.
