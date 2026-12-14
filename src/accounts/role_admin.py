@@ -177,6 +177,12 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
     before = {}
     if role is not None:
         previous = check_role_edit(authority, role)
+        if (
+            not (authority.recovery or authority.can_assign)
+            and (selected != previous or active != role.is_active)
+            and live_grants(role.assignments.all()).exists()
+        ):
+            raise PermissionDenied
         before = {
             "name": role.name, "description": role.description, "office_hint": role.office_hint,
             "active": role.is_active, "codes": sorted(previous),
@@ -282,7 +288,7 @@ def set_authority(request, *, user_id, recovery, can_manage, can_assign, codes):
         raise ValidationError("Mindestens eine Verwaltungsberechtigung auswählen.")
     previous = RoleAdministration.objects.filter(user=target).first()
     # Recovery authority is explicitly granted, never inferred from ordinary role codes.
-    if previous and previous.recovery and not recovery:
+    if previous and previous.revoked_at is None and previous.recovery and not recovery:
         raise ValidationError("Recovery-Zuordnung zuerst ausdrücklich widerrufen.")
     before = authority_snapshot(previous)
     authority, _ = RoleAdministration.objects.update_or_create(user=target, defaults={

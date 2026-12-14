@@ -1,6 +1,7 @@
 """German role-administration screens; local synthetic environment only."""
 from django import forms
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db import IntegrityError
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
@@ -109,12 +110,16 @@ def overview(request):
     roles = visible_roles(authority)
     role_ids = [role.pk for role in roles]
     targets = accounts(authority)
-    role_grants = role_admin.live_grants(RoleAssignment.objects.filter(
+    role_grants = Paginator(role_admin.live_grants(RoleAssignment.objects.filter(
         user__in=targets, role_id__in=role_ids, scope_resource="", scope_id="",
-    )).select_related("user", "role").order_by("user__email", "pk")[:PAGE_SIZE]
-    permission_grants = role_admin.live_grants(DirectPermissionGrant.objects.filter(
+    )).select_related("user", "role").order_by("user__email", "pk"), PAGE_SIZE).get_page(
+        request.GET.get("roles")
+    )
+    permission_grants = Paginator(role_admin.live_grants(DirectPermissionGrant.objects.filter(
         user__in=targets, permission__in=allowed, scope_resource="", scope_id="",
-    )).select_related("user").order_by("user__email", "pk")[:PAGE_SIZE]
+    )).select_related("user").order_by("user__email", "pk"), PAGE_SIZE).get_page(
+        request.GET.get("permissions")
+    )
     administrators = (
         RoleAdministration.objects.filter(revoked_at__isnull=True)
         .select_related("user").order_by("user__email")[:PAGE_SIZE] if authority.recovery else []

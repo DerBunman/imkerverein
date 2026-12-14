@@ -19,7 +19,7 @@
 </section>
 <section>
 <h2>Zuordnungen</h2>
-<p>Bis zu 50 aktuelle oder zukünftige Zuordnungen je Kategorie im eigenen Vergaberahmen.</p>
+<p>Aktuelle oder zukünftige Zuordnungen im eigenen Vergaberahmen, 50 pro Seite.</p>
 {% if authority.recovery or authority.can_assign %}<p><a href="{% url 'accounts:role_grant' %}">Rolle oder Einzelrecht zuweisen</a></p>{% endif %}
 {% for grant in role_grants %}
 <p>{{ grant.user.email }} – {{ grant.role.name }}{% if grant.valid_until %} (bis {{ grant.valid_until }}){% endif %}</p>
@@ -27,12 +27,24 @@
 <form method="post" action="{% url 'accounts:role_revoke' 'role' grant.pk %}">{% csrf_token %}<button type="submit">Rolle entziehen</button></form>
 {% endif %}
 {% empty %}<p>Keine Rollenzuordnungen.</p>{% endfor %}
+{% if role_grants.paginator.num_pages > 1 %}
+<nav aria-label="Rollenzuordnungen">
+{% if role_grants.has_previous %}<a href="?roles={{ role_grants.previous_page_number }}&amp;permissions={{ permission_grants.number }}">Zurück</a>{% endif %}
+Seite {{ role_grants.number }} von {{ role_grants.paginator.num_pages }}
+{% if role_grants.has_next %}<a href="?roles={{ role_grants.next_page_number }}&amp;permissions={{ permission_grants.number }}">Weiter</a>{% endif %}
+</nav>{% endif %}
 {% for grant in permission_grants %}
 <p>{{ grant.user.email }} – {{ grant.get_permission_display }}{% if grant.valid_until %} (bis {{ grant.valid_until }}){% endif %}</p>
 {% if authority.recovery or authority.can_assign %}
 <form method="post" action="{% url 'accounts:role_revoke' 'permission' grant.pk %}">{% csrf_token %}<button type="submit">Einzelrecht entziehen</button></form>
 {% endif %}
 {% empty %}<p>Keine Einzelrechte.</p>{% endfor %}
+{% if permission_grants.paginator.num_pages > 1 %}
+<nav aria-label="Einzelrechte">
+{% if permission_grants.has_previous %}<a href="?permissions={{ permission_grants.previous_page_number }}&amp;roles={{ role_grants.number }}">Zurück</a>{% endif %}
+Seite {{ permission_grants.number }} von {{ permission_grants.paginator.num_pages }}
+{% if permission_grants.has_next %}<a href="?permissions={{ permission_grants.next_page_number }}&amp;roles={{ role_grants.number }}">Weiter</a>{% endif %}
+</nav>{% endif %}
 </section>
 {% if authority.recovery %}
 <section>

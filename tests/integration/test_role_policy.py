@@ -42,7 +42,7 @@ def test_catalog_is_complete():
 
 
 def test_deny_default_and_role_name_not_privilege(member, context):
-    role = Role.objects.create(name="Vorsitzender")
+    role, _ = Role.objects.get_or_create(name="Vorsitzender")
     RoleAssignment.objects.create(user=member, role=role)
     assert not allows(member, PermissionCode.MEMBERS_READ, context=context)
     assert not allows(member, "unknown.permission", context=context)
@@ -135,9 +135,9 @@ def test_own_profile_needs_ownership_but_not_mfa(member, context):
 
 
 def test_database_constraints(member):
-    role = role_with("Kassenwart", PermissionCode.MEMBERS_READ)
+    role = role_with("Kassenwart Testrolle", PermissionCode.MEMBERS_READ)
     for create in (
-        lambda: Role.objects.create(name="kassenwart"),
+        lambda: Role.objects.create(name="kassenwart testrolle"),
         lambda: RolePermission.objects.create(role=role, permission="invented.permission"),
         lambda: RolePermission.objects.create(role=role, permission=PermissionCode.MEMBERS_READ),
         lambda: DirectPermissionGrant.objects.create(user=member, permission="invented.permission"),
