@@ -20,6 +20,12 @@ Issues are authoritative progress; this sequence defines dependencies and releas
 | 12 | Production readiness, low-cost pico hosting, pilot, deployment | 11, board sign-off | v1.0.0 |
 | 13 | Directory extensions, swarm help, mentoring, PWA, galleries, public newsletter, XLSX import/portability | 12 | v1.1+ |
 | 13 (continued) | Federation integration and reusable club instances | 12, interface and privacy approval | v1.2+ |
+| 16 | Board/member dashboards, statistics, annual workflows, search | 02, 04, 05; adapters with respective modules; 06 for reminders | v0.3–v1.0 |
+| 17 | Bank statement import, reconciliation, auditor access | 09, 10, 15; G3 before real data | v0.6 / v1.1+ |
+| 18 | Meetings, resolutions, tasks, archive and document templates | 12, 05, 06, 07 | v1.1+ |
+| 19 | Volunteer shifts, training, surveys | 12, 07, 06 | v1.2+ |
+| 20 | Knowledge/FAQ and consumables inventory | 12, 03, 14 | v1.2–v1.3+ |
+| 21 | SEPA mandates, file export and returns | 12, 15, 17; separate approval | v1.3+ |
 
 Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; release targets in issues remain authoritative until milestones exist.
 
@@ -30,6 +36,16 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 - v1.2+: #113 wiederverwendbare getrennte Vereinsinstanzen; keine Multi-Tenant-Architektur, kein öffentlicher Repository-/Lizenzwechsel ohne separate Freigabe. Bestehende MVP-Freigaben und Ressourcenbudget bleiben unverändert.
 
 - #33/#31: v0.2.0 Linkdialog für interne/externe Links und CTA-Buttons mit stabilen Referenzen; fachliche Zieladapter zusammen mit den jeweiligen Modulen (v0.3 Mitglieder/Dokumente, v0.4 Termine/Geräte, v0.5 Bestellungen, v0.6 Beitragsübersicht, v1.1+ Honigfinder). Keine zusätzlichen Epic-Abhängigkeiten für das CMS-Grundgerüst.
+
+## Vereinsorganisation (#116)
+- EPIC-16 #117: #123 Vorstandsdashboard/Statistik, #124 Jahresablauf, #125 Suche/Benachrichtigungszentrale. #41 persönliches Dashboard, #39 Mitgliedschaftslebenszyklus und #49 Terminserien erweitern; Adapter mit dem jeweiligen Modul, keine zyklischen Abhängigkeiten.
+- EPIC-17 #118: #126 Bankumsatzimport CSV/CAMT (v0.6), #127 Kassenprüfung (Lesezugriff v0.6, erweiterte Jahresübersichten v1.1+). Bestehendes Zahlungsledger wiederverwenden, keine Bank-API oder Vollbuchhaltung.
+- EPIC-18 #119: #128 Sitzungen/Beschlüsse, #129 Aufgaben/Archiv, #130 Dokumentvorlagen/PDF/Serienbriefe (v1.1+).
+- EPIC-19 #120: #131 Helferplanung/Fortbildungen, #132 unverbindliche Umfragen (v1.2+).
+- EPIC-20 #121: #133 Wissen/FAQ/offizielle Warnhinweise (v1.2+), #134 Verbrauchsmaterial (v1.3+).
+- EPIC-21 #122: #135 SEPA-Mandate/Dateiexport/Rücklastschriften (v1.3+, separate fachliche, rechtliche und Bankfreigabe).
+- Vor G4/G5 MVP-Teile aus EPIC-16/17 in UAT aufnehmen; #71 Datenschutzprozesse und #77 Amts-/Betriebsübergabe/technische Zustandsübersicht konkretisiert. Spätere Ausbaustufen blockieren den Go-live nicht. Kein neuer Serverdienst; Druckansichten, zugängliche mobile UI, Datenerhalt und pico-Budget beachten.
+- Versicherungsschadensmeldungen und digitale Stockkarten sind nicht im Scope. Bestehende Versicherungsbeiträge/Verbandsabgaben (EPIC-15) bleiben unverändert.
 
 ## Human gates
 G0 technical baseline reviewed; G1 public content/rights approved; G2 membership/exports and privacy approved; G3 real payment rules/account/finance reviewed; G4 restore, security and UAT approved; G5 pilot and release authorized.
