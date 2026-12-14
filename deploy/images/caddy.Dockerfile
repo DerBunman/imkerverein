@@ -17,7 +17,7 @@ RUN git apply --unidiff-zero --check /tmp/caddy-security.patch \
     && grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' /tmp/build-info \
     && grep -E 'golang.org/x/net[[:space:]]+v0\.62\.0[[:space:]]' /tmp/build-info
 
-FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0 AS caddy-runtime
 LABEL org.opencontainers.image.source="https://github.com/DerBunman/imkerverein"
 RUN apk upgrade --no-cache
 COPY --from=caddy-builder /out/caddy /usr/bin/caddy
