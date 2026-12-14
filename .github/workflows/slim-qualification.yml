@@ -1,0 +1,81 @@
+name: Slim qualification (temporary)
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/slim-qualification.yml'
+      - 'deploy/ci/slim-qualification.sh'
+permissions:
+  contents: read
+concurrency:
+  group: slim-qualification-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  experiment:
+    if: github.head_ref == 'feature/156-slim-qualification'
+    runs-on: ubuntu-slim
+    timeout-minutes: 14
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings_test
+      TEST_POSTGRES_DB: imkerverein_ci
+      TEST_POSTGRES_DATABASE_NAME: test_imkerverein_ci
+      TEST_POSTGRES_USER: imkerverein_ci
+      TEST_POSTGRES_PASSWORD: local-ci-only
+      TEST_POSTGRES_HOST: 127.0.0.1
+      TEST_POSTGRES_PORT: '55432'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Record environment and validate CI policies
+        run: |
+          set -euo pipefail
+          cat /etc/os-release
+          test "$(uname -m)" = x86_64
+          nproc
+          free -m
+          df -h "$RUNNER_TEMP"
+          python3 -m unittest discover -s deploy/ci -p 'test_*.py'
+      - name: Install PostgreSQL 17 and initialize an isolated cluster
+        run: bash deploy/ci/slim-qualification.sh postgres
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+          cache-suffix: slim-qualification-156
+          cache-dependency-glob: uv.lock
+      - name: Install locked application and security dependencies
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked --group security
+      - name: Check and apply migrations
+        run: |
+          uv run --locked python src/manage.py makemigrations --check --dry-run
+          uv run --locked python src/manage.py migrate --noinput
+          uv run --locked python src/manage.py migrate --check
+      - name: Validate application
+        run: |
+          uv run --locked python src/manage.py check
+          uv run --locked ruff check .
+          uv run --locked pytest
+      - name: Bandit static analysis
+        run: uv run --locked --group security bandit -r src
+      - name: Audit locked Python dependencies
+        run: |
+          uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
+          uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
+      - name: Native Gitleaks history scan
+        if: ${{ !cancelled() }}
+        run: bash deploy/ci/slim-qualification.sh gitleaks
+      - name: Native Renovate validator feasibility (experimental)
+        if: ${{ !cancelled() }}
+        run: |
+          node --version
+          npm --version
+          npm exec --yes --package renovate@45.35.0 -- renovate-config-validator --strict renovate.json
+      - name: Stop disposable PostgreSQL and record resource counters
+        if: always()
+        run: bash deploy/ci/slim-qualification.sh cleanup
