@@ -752,12 +752,15 @@ def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, t
         html = response.content.decode()
         assert html.count("news-teaser-featured") == 2
         assert "Weitere Nachrichten" in html
-        older_html = html.split('<div class="card-grid news-older">', 1)[1]
+        older_html = html.split('<div class="news-list">', 1)[1]
         assert f'src="{media_url("public", older_key, older_asset)}"' in older_html
         assert "news-teaser-with-image" in older_html
+        older_article = older_html.split("<article", 1)[1].split("</article>", 1)[0]
+        assert "<h2>" in older_article
         assert "Vertraulicher Titel" not in html
         archive = Client().get(reverse("website:news_list"))
         assert b'class="news-list"' in archive.content
+        assert older_article in archive.content.decode()
         assert [entry["key"] for entry in archive.context["entries"]] == [first_key, second_key, older_key]
         protected = editor.get(reverse("website:news_internal"))
         assert b'class="news-list"' in protected.content
