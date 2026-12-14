@@ -2,7 +2,7 @@
 
 Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
 
-Status: **Technische Entwicklung (EPIC-02)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
+Status: **Technische Entwicklung (EPIC-03 / Portal und CMS; EPIC-02 lokal abgeschlossen)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
 
 ## Projektgrundlagen
 - [Lastenheft](docs/LASTENHEFT.md)
@@ -17,9 +17,11 @@ Status: **Technische Entwicklung (EPIC-02)**. Kein produktiver Betrieb, keine ec
 - [Betrieb](docs/OPERATIONS.md)
 - [Tests](docs/TEST_CONCEPT.md)
 - [Agentenregeln](AGENTS.md)
+- [Fachregeln](docs/BUSINESS_RULES.md) · [Berechtigungen](docs/PERMISSION_MODEL.md) · [UI](docs/UI_GUIDELINES.md)
+- [Modulverträge](docs/MODULE_CONTRACTS.md) · [Freigaben](docs/RELEASE_GATES.md) · [Anforderungsnachweis](docs/REQUIREMENTS_TRACEABILITY.md)
 
 ## Entwicklung
-Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. Die erste Implementierung erfolgt in EPIC-01 nach Prüfung der grundlegenden Entscheidungen. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor Produktivfreigabe.
+Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. EPIC-01 und EPIC-02 sind im lokalen Entwicklungsumfang abgeschlossen; aktuelle Reihenfolge und Teilmeilensteine siehe Roadmap. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor expliziter Pilot-/Hostingfreigabe G5a.
 
 Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal
 
@@ -35,7 +37,7 @@ make up
 make test
 ```
 
-Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8025/. Hot Reload, private DB, separate flüchtige PostgreSQL-Testinstanz, lokale Demo-Konten. Login: http://127.0.0.1:8000/konto/anmelden/. Testpasswort interaktiv setzen (siehe lokale Entwicklung). Keine echten Mitgliedsdaten, Zahlungsintegration oder privilegierten Admin-URLs in diesem Schritt. `make help` listet die Befehle; Details und Schutzmechanismen: [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md). Produktionsentwurf separat: [deploy/production/README.md](deploy/production/README.md).
+Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8025/. Hot Reload, private DB, separate flüchtige PostgreSQL-Testinstanz, lokale Demo-Konten. Login: http://127.0.0.1:8000/konto/anmelden/. Testpasswort interaktiv setzen (siehe lokale Entwicklung). Keine echten Mitgliedsdaten, Zahlungsintegration ; privilegierte lokale Verwaltungsfunktionen bleiben synthetisch und geschützt. `make help` listet die Befehle; Details und Schutzmechanismen: [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md). Produktionsentwurf separat: [deploy/production/README.md](deploy/production/README.md).
 
 ## CI und Security
 Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und main mit einer schlanken Entwicklungs-CI; Infrastrukturänderungen lösen die vollständigen Builds/Scans aus. Nur der separate Release-Workflow (manuell auf main oder Versionstag aus main) veröffentlicht vollständig geprüfte Images in GHCR. Manuelle CI-Ausführung prüft vollständig ohne Veröffentlichung. #141 qualifiziert die verschärfte CI vor G4. Automatische Produktivupdates sind ein späteres Ziel für vorab freigegebene Updateklassen; aktuell deaktiviert. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.

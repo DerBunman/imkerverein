@@ -26,7 +26,7 @@ Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahr
 | L-15 | Jahresbeiträge und Verbandsabgaben | Pflegbare Jahres- und Völkerbeiträge, Beitragsgruppen, optionale Versicherungen, jährliche Freigabe und Abrechnung mit Historie, Nachmeldungen und Abgabenübersicht; Mitglied sieht eigene Forderungen und Zahlungen |
 
 ## Soll / Kann nach MVP
-Teilnehmeranmeldung mit Kapazität/Warteliste und Erinnerungen; private widerrufbare Kalenderfeeds; freiwilliger Honigfinder; Schwarmhilfe mit Datenschutz und Moderation; Imkerpatenschaften; Einsteigerwissen und offizielle Hornissen-Meldestellen; internes Schwarzes Brett ohne Zahlungsabwicklung; PWA-Installation. Jahresbeiträge berechnen und verwalten im MVP; automatisierter SEPA-Lastschrifteinzug erst nach gesonderter Klärung. Digitale Stockkarten nicht Bestandteil des MVP.
+Teilnehmeranmeldung mit Kapazität/Warteliste und Erinnerungen sowie private widerrufbare Kalenderfeeds sind MVP (EPIC-07). Nach MVP: freiwilliger Honigfinder; Schwarmhilfe mit Datenschutz und Moderation; Imkerpatenschaften; Einsteigerwissen und offizielle Hornissen-Meldestellen; internes Schwarzes Brett ohne Zahlungsabwicklung; PWA-Installation. Jahresbeiträge berechnen und verwalten im MVP; automatisierter SEPA-Lastschrifteinzug erst nach gesonderter Klärung. Digitale Stockkarten nicht Bestandteil des MVP.
 
 ## Erweiterung redaktioneller und späterer Anforderungen (#108)
 - MVP (L-01/L-12): News und Seiten über einen komfortablen WYSIWYG-Editor mit Überschriften, Formatierung, Listen, Tabellen, Links, Bildern (Drag-and-drop, Alternativtext, Bildunterschrift), Titelbild und Anhängen pflegen. Entwurf, Vorschau, Veröffentlichung (auch terminiert), Archivierung, Historie/Wiederherstellung; öffentliche, Mitglieder- und Vorstandsinhalte getrennt. Rechte zur Bearbeitung und Veröffentlichung unabhängig vergeben. Vereinsname, Logo, Farben, Navigation, Kontaktdaten und Rechtstexte administrierbar; Rechtstexte nur nach Freigabe. Redaktion und spätere Rundschreiben nutzen denselben Editor.
@@ -53,7 +53,7 @@ Mitgliedschaftstypen sind im Adminbereich durch ausdrücklich Berechtigte anlegb
 ## Wirtschaftlichkeit und Entwicklungsbetrieb (Muss)
 - Zielplattform netcup VPS pico (1 vCPU, 1 GiB RAM, 30 GB SSD, deutscher Standort), vorbehaltlich Angebots- und Vertragsprüfung vor Bestellung. Zielbudget maximal 35 EUR/Jahr brutto für VPS und .de-Domain (Planwert 31,56 EUR); zusätzliche Backup-, SMTP- und Zahlungsgebühren separat transparent ausweisen und genehmigen lassen. Keine kostenpflichtige Infrastruktur während der Entwicklung voraussetzen.
 - Vollständige lokale Entwicklung nach Git-Clone/Pull mit Docker Compose, synthetischen Testdaten, lokalem E-Mail-Fänger und simulierten Zahlungen; PayPal Sandbox optional. Keine produktiven Daten, Konten oder Cloud-Abhängigkeiten für Standardtests.
-- Öffentliche Website und geschütztes Mitgliederportal gemeinsam auf einer kleinen, portablen Instanz; Sicherheit, Datenschutz, verschlüsselte externe Backups und Wiederherstellbarkeit nicht aus Kostengründen reduzieren. Keine Bestellung vor Produktivfreigabe.
+- Öffentliche Website und geschütztes Mitgliederportal gemeinsam auf einer kleinen, portablen Instanz; Sicherheit, Datenschutz, verschlüsselte externe Backups und Wiederherstellbarkeit nicht aus Kostengründen reduzieren. Keine Bestellung vor expliziter Pilot-/Hostingfreigabe G5a.
 
 ## Wartbarkeit und Datenerhalt (Muss)
 - Reguläre Anwendungs-, Container- und Datenbank-Patchupdates sowie Neustarts dürfen bestehende Vereinsdaten, Medien, Historien und administrativ gepflegte Einstellungen nicht zurücksetzen. Updates müssen mit einem bestehenden repräsentativen synthetischen Datenbestand nachweislich funktionieren; notwendige Migrationen sind kontrolliert durchzuführen.
@@ -74,3 +74,6 @@ Mitgliedschaftstypen sind im Adminbereich durch ausdrücklich Berechtigte anlegb
 - Helferschichten, Lehrgänge und Teilnahmehistorie (#131), unverbindliche interne Umfragen (#132), Fachwissen/FAQ und redaktionell geprüfte offizielle Warnhinweise (#133), Verbrauchsmaterialverwaltung (#134).
 - SEPA-Mandate und Dateiexport (#135) nur nach gesonderter fachlicher, rechtlicher und Bankfreigabe; keine automatische Live-Übermittlung.
 - Versicherungsschadensmeldungen und digitale Stockkarten ausdrücklich außerhalb des Scopes; Versicherungsbeiträge und Verbandsabgaben bleiben Bestandteil des MVP.
+
+## Konsolidierte Referenzen
+MVP gemäß ROADMAP.md/roadmap.json; Portal gemäß UI_GUIDELINES.md, Fachregeln und offene Entscheidungen gemäß BUSINESS_RULES.md. #111 XLSX-Import und vollständige Portabilität nach MVP, bestehende CSV/XLSX/PDF-Exporte bleiben MVP. Offline-Mitglieder durch Berechtigte in allen fachlichen Modulen berücksichtigen. Keine digitalen Stockkarten oder Versicherungsschadensmeldungen.

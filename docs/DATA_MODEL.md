@@ -1,5 +1,5 @@
 # Conceptual data model
-Provisional, refine via ADR before implementing migrations.
+Provisional, refine via ADR before implementing migrations. B01 in BUSINESS_RULES.md must be resolved before #36/#89 schema/migrations; no assumption about concurrent honorary status. #36 owns membership schema and versioned type invariants, #89 owns admin policy UI and integration. #61 owns shared provider-neutral finance schema before #94/#54. See MODULE_CONTRACTS.md.
 
 | Entity | Relationships / invariants |
 |---|---|

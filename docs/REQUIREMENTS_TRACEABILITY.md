@@ -1,0 +1,26 @@
+# Anforderungsnachweis
+
+Maschinenlesbarer Plan: [roadmap.json](roadmap.json). Issues sind Fortschrittsnachweis; der Graph definiert Umsetzungsvoraussetzungen, Teilmeilensteine und Release-Scope. Teilmeilensteine (z.B. 31-core, 127-core) sind explizite Abnahmepunkte innerhalb eines bestehenden Issues, keine neuen Tickets. G0/147-choice sind bereits dokumentierte Entscheidungen; B01 und G1–G5 bleiben offen. Historische abgeschlossene Tasks/Issue #32 (Duplikat) und optionale Experimente sind kein neuer Go-live-Blocker.
+
+| Anforderung | Issues | Mindestnachweis |
+|---|---|---|
+| L-01 | #30, #31, #33, #34, #49, #166 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-02 | #36, #89, #37, #39, #40, #43 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-03 | #28, #38, #39, #45, #47 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-04 | #41, #42, #44, #57, #95 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-05 | #49, #51 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-06 | #53, #54, #55, #56 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-07 | #61, #58, #59, #60, #62, #63 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-08 | #64, #65, #66, #67 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-09 | #45, #46, #47, #48, #52 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-10 | #25, #27, #85, #29, #39 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-11 | #69, #70, #71, #72, #141, #73 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-12 | #35, #74, #76, #77 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-13 | #78, #87, #88 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-14 | #86 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-15 | #92, #93, #94, #95, #96, #61 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| ORG-01 | #123, #124, #125 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| ORG-02 | #126, #127 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| ORG-03 | #39, #71, #77 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+
+Lokal: `python3 docs/tools/validate_roadmap.py` (stdlib, offline). Prüft Schema, eindeutige IDs/Anforderungen, referenzierte Graphknoten, Zyklen, Releases, MVP-Abhängigkeiten und Pflichtpfad bis Go-live. Prüft nicht live GitHub-Issue-Bodies, tatsächliche Akzeptanz, CI oder Freigaben; bei Änderung Graph und Issues gemeinsam abgleichen. Optionale GitHub-Metadatenprüfung separat, keine Netzpflicht. Testfälle mit `python3 docs/tools/validate_roadmap.py --self-test`. 

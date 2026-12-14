@@ -67,3 +67,6 @@ Einheitliches, kontextbasiertes CVE-Gate für alle Runtime-Image-Builds und Rele
 - EPIC-20 (#121): vorhandenes CMS für Wissen/FAQ/offizielle Quellen (#133); Bestandsbewegungen und Inventur für Verbrauchsmaterial getrennt von Leihgeräten (#134), keine automatische Einkaufsfreigabe. Keine Versicherungsschadensmeldungen oder digitalen Stockkarten.
 - EPIC-21 (#122): nach gesonderter Freigabe Mandatsreferenzen, Nachweise, Widerrufe, minimaler IBAN-Zugriff, bankkompatibler Dateiexport, Vorabinformation, Rücklastschriftprozess und eindeutige IDs (#135); synthetische Tests, keine Live-Übermittlung oder Lastschrift ohne separate Genehmigung.
 - Alle Erweiterungen im modularen Monolithen mit vorhandener DB/Outbox, serverseitigen Rechten, Audit, Ressourcenlimits und negativen Tests; keine neue kostenpflichtige Infrastruktur ohne Freigabe. MVP-Teile EPIC-16/17 in G4/G5 abnehmen, spätere Erweiterungen erst nach Priorisierung.
+
+## Verbindliche Querschnittsverträge
+PERMISSION_MODEL.md (Recovery/MFA), UI_GUIDELINES.md (öffentliche Themes getrennt vom Portal), MODULE_CONTRACTS.md (AuthZ, Finanzbasis #61, Jobs #45/#47, Dashboard), BUSINESS_RULES.md (offene Fachfragen) und RELEASE_GATES.md (G5a/G5b). Diese Präzisierungen ersetzen widersprüchliche ältere Kurzformulierungen. #61 v0.3 vor #94/#54; #45/#47 v0.3 vor #38, #48 nach #33. Kein neuer Serverdienst.
