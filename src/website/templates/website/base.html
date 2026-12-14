@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="de" data-theme="{{ site_theme.preset }}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{% block title %}Imkerverein Brohltal{% endblock %}</title>
+  {% if site_theme.favicon == "monogram" %}<link rel="icon" type="image/svg+xml" href="{% url 'website:favicon' %}">{% endif %}
+  <style>
+    :root {
+      --paper: {{ site_theme.paper }};
+      --surface: {{ site_theme.surface }};
+      --ink: {{ site_theme.ink }};
+      --muted: {{ site_theme.muted }};
+      --primary: {{ site_theme.primary }};
+      --on-primary: {{ site_theme.on_primary }};
+      --accent: {{ site_theme.accent }};
+      --on-accent: {{ site_theme.on_accent }};
+      --line: {{ site_theme.border }};
+      --focus: {{ site_theme.focus }};
+      --heading: {{ site_theme.heading_css }};
+      --body: {{ site_theme.body_css }};
+      --radius: {{ site_theme.radius_css }};
+    }
+    {% include "website/components/styles.css" %}
+  </style>
+</head>
+<body>
+  <a class="skip" href="#main-content">Zum Inhalt springen</a>
+  {% block layout %}{% endblock %}
+</body>
+</html>

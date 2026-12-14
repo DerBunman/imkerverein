@@ -1,0 +1,17 @@
+{% extends "website/base.html" %}
+{% block layout %}
+<header class="site-header">
+  <div class="wrap header-inner">
+    {% include "website/components/brand.html" %}
+    <nav class="nav" aria-label="Öffentliche Navigation">
+      {% for key, label in site_menu %}<a href="{% url 'website:home' %}#{{ key }}">{{ label }}</a>{% endfor %}
+      <a class="button" href="{% url 'accounts:home' %}">Mitgliederbereich</a>
+    </nav>
+  </div>
+</header>
+<main id="main-content" tabindex="-1">
+  <div class="wrap">{% include "website/components/preview.html" with preview_target="public" %}</div>
+  {% block content %}{% endblock %}
+</main>
+<footer class="footer"><div class="wrap"><span>Imkerverein Brohltal · Entwicklungsstand</span><span>Inhalte und Rechtstexte noch nicht freigegeben.</span></div></footer>
+{% endblock %}

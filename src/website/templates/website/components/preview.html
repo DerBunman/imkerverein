@@ -1,0 +1,14 @@
+{% if local_theme_preview %}
+<div class="preview-panel">
+  <form method="post" action="{% url 'website:preview' %}">
+    {% csrf_token %}
+    <input type="hidden" name="return_to" value="{{ preview_target }}">
+    <label for="theme-preset">Designvorschau (lokal)</label>
+    <select name="preset" id="theme-preset">
+      {% for key, label in theme_options %}<option value="{{ key }}"{% if site_theme.preset == key %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <button type="submit">Ansehen</button>
+  </form>
+  <small>Nur diese Browsersitzung; keine Veröffentlichung.</small>
+</div>
+{% endif %}

@@ -38,3 +38,5 @@ Role administration #85: PostgreSQL tests for fixed catalog, independent role/of
 
 ## EPIC-02 Abschlussprüfung (#29)
 Siehe [Berechtigungs-Testmatrix](AUTHORIZATION_TEST_MATRIX.md): vollständige Policy-Matrix, reale Verwaltungsrouten, paralleler Faktor-Replay und Audit-Rollback. Die noch nicht implementierten fachlichen Endpunkte/Adapter sind verpflichtende modulbezogene Integrationsprüfungen und G4-Blocker; kein Produktiv-Go und keine erfundene Abnahme.
+
+Designsystem #30: independent contrast-pair checks, strict theme config allowlists, local-only CSRF-protected session preview, shared public/auth/portal rendering and access-control regression. Browser/keyboard/360px/zoom/assistive technology review of all presets and real approved assets remains required; no WCAG certification. #31 persistent revisions/publication and #33 CMS assets/CSP remain separate.

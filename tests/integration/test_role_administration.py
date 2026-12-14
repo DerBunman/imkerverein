@@ -323,3 +323,24 @@ def test_archive_unused_role_preserves_history_and_rejects_assigned(root):
     assert RoleAuditEvent.objects.filter(actor=actor, role=role, action="role.archive").exists()
     assert role.pk not in [item.pk for item in client.get(url("role_admin")).context["roles"]]
     assert client.get(url("role_edit", role_id=role.pk)).status_code == 403
+
+
+def test_responsive_management_sections_keep_authorized_post_actions(root):
+    _, client = root
+    role = Role.objects.create(name="Layout role")
+    RolePermission.objects.create(role=role, permission=READ)
+    response = client.get(url("role_admin"))
+    assert response.status_code == 200
+    html = response.content.decode()
+    for marker in ('id="roles"', 'id="assignments"', 'id="delegation"', 'id="audit"'):
+        assert marker in html
+    assert 'class="role-grid"' in html
+    assert "Berechtigungen anzeigen" in html
+    assert "Protokoll anzeigen" in html
+    assert f'action="{url("role_archive", role_id=role.pk)}"' in html
+    assert "Archivieren bestätigen" in html
+    assert 'name="csrfmiddlewaretoken"' in html
+    assert client.get(url("role_archive", role_id=role.pk)).status_code == 405
+    assert client.get(url("role_edit", role_id=role.pk)).status_code == 200
+    assert client.post(url("role_archive", role_id=role.pk)).status_code == 302
+    assert "Layout role" not in [item.name for item in client.get(url("role_admin")).context["roles"]]
