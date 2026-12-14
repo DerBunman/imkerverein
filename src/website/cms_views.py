@@ -116,18 +116,22 @@ def editor_context(request, key, *, form=None, message=None):
 @require_safe
 def overview(request):
     entries = []
-    for key, label in cms.KEYS.items():
+    for key, label in cms.PAGES.items():
         edit = cms.authorized(request, key)
         publish = cms.authorized(request, key, publish=True)
         if edit or publish:
             entries.append({"key": key, "label": label})
     can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True) or cms.editor_documents(request).exists()
-    if not entries and not can_news:
+    if not entries:
+        if cms.authorized(request, "theme") or cms.authorized(request, "theme", publish=True):
+            return redirect("website:cms_edit", key="theme")
+        if can_news:
+            return redirect("website:news_admin")
         raise PermissionDenied
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
     for entry in entries:
         entry["document"] = docs.get(entry["key"])
-    return render(request, "website/cms_overview.html", {"entries": entries, "can_news": can_news})
+    return render(request, "website/cms_overview.html", {"entries": entries})
 
 
 @never_cache
