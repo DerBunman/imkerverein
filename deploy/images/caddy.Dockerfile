@@ -1,2 +1,23 @@
+# Build standard upstream Caddy with reviewed, locked dependency security updates.
+FROM golang:1.27-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS caddy-builder
+ENV GOTOOLCHAIN=local CGO_ENABLED=0
+WORKDIR /src
+RUN git clone --depth 1 --branch v2.11.9 https://github.com/caddyserver/caddy.git . \
+    && test "$(git rev-parse HEAD)" = "0d98caea58f794f88e709b1bef2880996a471bca"
+COPY caddy-security.patch /tmp/caddy-security.patch
+RUN git apply --check /tmp/caddy-security.patch \
+    && git apply /tmp/caddy-security.patch \
+    && sha256sum go.mod go.sum > /tmp/locked-modules.sha256 \
+    && go mod download \
+    && go mod verify \
+    && go build -mod=readonly -trimpath -ldflags="-s -w" -o /out/caddy ./cmd/caddy \
+    && sha256sum -c /tmp/locked-modules.sha256 \
+    && go version -m /out/caddy > /tmp/build-info \
+    && cat /tmp/build-info \
+    && grep -E 'github.com/klauspost/compress[[:space:]]+v1\.20\.2[[:space:]]' /tmp/build-info \
+    && grep -E 'golang.org/x/net[[:space:]]+v0\.62\.0[[:space:]]' /tmp/build-info
+
 FROM caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
 RUN apk upgrade --no-cache
+COPY --from=caddy-builder /out/caddy /usr/bin/caddy
+RUN caddy version && caddy list-modules
