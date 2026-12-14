@@ -80,6 +80,7 @@ def test_public_and_login_theme_with_independent_portal(client, local_preview, p
     assert reverse("accounts:security") in portal.links
     assert b"<h1>Dashboard</h1>" in client.get(reverse("accounts:home")).content
     assert b"Designvorschau" not in client.get(reverse("accounts:home")).content
+    assert b"--paper:#f5f7f6" in client.get(reverse("accounts:home")).content
     assert b"Zwei-Faktor-Authentifizierung" in client.get(reverse("accounts:security")).content
     assert user.email.encode() in client.get(reverse("accounts:profile")).content
     assert client.get(reverse("accounts:logout")).status_code == 405

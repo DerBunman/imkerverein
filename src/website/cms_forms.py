@@ -33,7 +33,7 @@ class ThemeForm(RevisionForm):
     name = forms.CharField(label="Vereinsname", max_length=100)
     tagline = forms.CharField(label="Untertitel", max_length=140, required=False)
     reset = forms.BooleanField(
-        label="Alle individuellen Designwerte auf die ausgewählte Vorlage zurücksetzen",
+        label="Individuelle öffentliche Designwerte auf die ausgewählte Vorlage zurücksetzen",
         required=False,
         help_text="Vereinsname, Untertitel und Seiteninhalte bleiben erhalten.",
     )
@@ -46,6 +46,7 @@ class ThemeForm(RevisionForm):
             "name": payload["name"], "tagline": payload["tagline"],
         })
         overrides = payload["overrides"]
+        self.legacy_portal_nav = overrides.get("portal_nav")
         for name in COLOR_FIELDS:
             self.fields[name] = forms.CharField(
                 label=COLOR_LABELS[name], required=False, max_length=7,
@@ -73,6 +74,7 @@ class ThemeForm(RevisionForm):
                 choices=[("", "Wie Vorlage")] + [(value, labels[value]) for value in options],
             )
             self.initial[name] = overrides.get(name, "")
+        self.fields["portal_nav"].disabled = True
         for prefix, values, labels in (
             ("section", theme.sections, SECTION_LABELS),
             ("menu", theme.menu, MENU_LABELS),
@@ -95,9 +97,10 @@ class ThemeForm(RevisionForm):
         data = super().clean()
         if self.errors:
             return data
-        overrides = {}
+        # Historical portal overrides are inert, not deleted or changed by public design edits.
+        overrides = {"portal_nav": self.legacy_portal_nav} if self.legacy_portal_nav is not None else {}
         if not data["reset"]:
-            for name in (*COLOR_FIELDS, "heading_font", "body_font", "radius", "portal_nav", *ASSETS):
+            for name in (*COLOR_FIELDS, "heading_font", "body_font", "radius", *ASSETS):
                 if data[name]:
                     overrides[name] = data[name]
             for prefix, name, size in (("section", "sections", len(SECTIONS)), ("menu", "menu", len(MENU_LABELS))):

@@ -5,7 +5,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
 
-from accounts import mfa
+from accounts import mfa, portal_redirect
 
 from . import cms, news
 from .context import PREVIEW_KEY, local_preview_enabled
@@ -75,6 +75,7 @@ def favicon(request):
 def internal_mfa_redirect(request):
     actor = mfa.current_account(request)
     if actor is not None and mfa.requires_mfa(actor) and not mfa.verified_for(request, actor):
+        portal_redirect.remember_destination(request, request.get_full_path())
         return redirect("accounts:mfa_challenge" if mfa.has_device(actor) else "accounts:mfa_setup")
     return None
 

@@ -854,3 +854,50 @@ def test_internal_news_creation_shortcut_and_private_counts(local_cms):
     assert editor.get(internal_url).context["total_count"] == 2
     assert Client().get(reverse("website:news_list")).context["total_count"] == 0
     assert Client().get(reverse("website:home")).context["public_news_total"] == 0
+
+
+def test_legacy_portal_override_survives_public_theme_save_and_reset(local_cms):
+    _, editor = account("legacy-portal-theme", EDIT_THEME)
+    request = editor.get(path("edit")).wsgi_request
+    legacy = cms.save_draft(request, "theme", {
+        **cms.DEFAULT_THEME, "overrides": {"portal_nav": "top"},
+    }, 0)
+    changed = draft_theme(editor, "b", legacy.pk, portal_nav="sidebar")
+    assert changed.payload["overrides"]["portal_nav"] == "top"
+    reset = draft_theme(editor, "a", changed.pk, reset="on")
+    assert reset.payload["overrides"]["portal_nav"] == "top"
+
+
+def test_portal_navigation_adapter_and_dashboard_use_authorized_data(local_cms):
+    from website import portal
+
+    _, ordinary = account("adapter-ordinary")
+    _, editor = account("adapter-editor", EDIT_CONTENT)
+
+    def authorized(request):
+        return cms.authorized(request, "history")
+
+    def section(request):
+        if not authorized(request):
+            return None
+        return portal.DashboardSection(
+            "Synthetischer Handlungsbedarf",
+            (portal.DashboardItem("Synthetischer Eintrag", path("edit", "history"),
+                                  status="Überfällig", priority=1),),
+            "Keine offenen Aufgaben", priority=1,
+        )
+
+    with patch.dict(portal.NAVIGATION), patch.dict(portal.DASHBOARD):
+        portal.register_navigation(portal.NavigationAdapter(
+            "test-module", "club", "website:cms_edit", "Synthetisches Modul",
+            authorized, lambda match: False, (("key", "history"),),
+        ))
+        portal.register_dashboard("test-module", section)
+        denied = ordinary.get(reverse("accounts:home")).content.decode()
+        allowed = editor.get(reverse("accounts:home")).content.decode()
+        assert "Vereinsverwaltung" not in denied
+        assert "Synthetischer Eintrag" not in denied
+        assert "Vereinsverwaltung" in allowed
+        assert "Synthetisches Modul" in allowed
+        assert "Synthetischer Eintrag" in allowed
+        assert allowed.index("Synthetischer Handlungsbedarf") < allowed.index("Öffentliche Nachrichten")

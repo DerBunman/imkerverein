@@ -7,5 +7,5 @@
 {% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
 </ul>
 <p>Andere Sitzungen wurden abgemeldet. Vorherige Wiederherstellungscodes sind ungültig.</p>
-<p><a href="{% url 'accounts:home' %}">Weiter zu meinem Konto</a></p>
+<p><a href="{{ continue_url }}">Weiter zum Vereinsportal</a></p>
 {% endblock %}
