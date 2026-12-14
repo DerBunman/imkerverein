@@ -4,7 +4,7 @@
   "status": "DRAFT",
   "currency": "EUR",
   "notes": [
-    "Local fee 1200 cents confirmed by project owner on 2026-12-14; effective date of increase from 500 cents unknown. Ordinary/passive applicability carried forward from 2020 rules, verify current resolution; honorary unknown.",
+    "Local fee 1200 cents confirmed by project owner on 2026-12-14; effective date of increase from 500 cents unknown. Ordinary/passive applicability carried forward from 2020 rules, verify current resolution; honorary local fee exemption confirmed by project owner on 2026-12-14; no association waiver implied.",
     "IVR values verified in 2026 schedule and reported unchanged for 2027 by Eschweiler Bienenfreunde. Verify official 2027 schedule, exact eligibility and deadlines before activation.",
     "Recipient denotes economic beneficiary; actual remittance channel must be configured. Null means unknown; no automatic zero."
   ],
@@ -33,11 +33,12 @@
     "annual_cents": {
       "ORDINARY": 1200,
       "PASSIVE": 1200,
-      "HONORARY": null
+      "HONORARY": 0
     },
     "source": "local_owner",
     "historical_2020_cents": 500,
-    "increase_effective_date": null
+    "increase_effective_date": null,
+    "exemption_policy_source": "local_owner"
   },
   "association_groups": {
     "FULL": {

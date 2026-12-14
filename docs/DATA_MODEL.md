@@ -5,7 +5,7 @@ Provisional, refine via ADR before implementing migrations.
 |---|---|
 | User, Role, Invitation | custom User from first migration; roles many-to-many; fixed Permission catalog, editable Role/RolePermission, RoleAssignment, DirectPermissionGrant with scope/validity and audit; invitation token hashed, expiring, single-use |
 | Member | optional unique User link; stable unique member number; contact data; archive status |
-| Membership, Application | member 1:n membership history; MembershipType initially ORDINARY/PASSIVE/HONORARY (subject to statutes; if honorary is concurrent with ordinary/passive membership, model separate effective-dated HonoraryMembership/Award with award date and optional resolution reference), effective date ranges non-overlapping, independent of status; application pending/approved/rejected; unique approved member link |
+| Membership, Application | member 1:n membership history; configurable MembershipType rows seeded ORDINARY/PASSIVE/HONORARY, versioned policy (subject to statutes; if honorary is concurrent with ordinary/passive membership, model separate effective-dated HonoraryMembership/Award with award date and optional resolution reference), effective date ranges non-overlapping, independent of status; application pending/approved/rejected; unique approved member link |
 | ColonyCount | unique annual report per member + reporting year; append-only ColonyCountRevision (count >= 0, reporting date, author, reason); current revision pointer; missing report != zero |
 | MembershipFee, Receivable | member, period, amount EUR, due date; source uniquely identifies liability |
 | Campaign, Product, CampaignProduct | campaign visibility, ordering/payment windows, price mode, units, quantity limits |
@@ -25,3 +25,11 @@ All timestamps UTC, display Europe/Berlin. Money exact Decimal or integer cents,
 
 ## Annual membership fees
 FeeRecipient; FeeItem (stable key, label, active, purpose); FeeSchedule (year, version, status, reporting date, deadlines, sources, approval); FeeRate (item, schedule, annual cents and/or cents per colony, applicability/option group); AssociationFeeGroup and effective-dated MemberFeeGroup; MemberFeeOption (year, choice, evidence); FeeAssessment (member/year, revision, status, due date, unique base assessment); FeeAssessmentLine (immutable tariff, recipient, group, colony revision/count, unit rate, quantity and amount snapshot); FeeAdjustment (reason, author, linked prior line, signed delta); FeeRemittance (recipient/year, liability vs paid, evidence). Use Receivable/Payment/Allocation for collection. Historical tariff and assessment versions remain immutable after approval; missing count distinct from zero; no duplicate base assessment or adjustment.
+
+| Entity | Membership type configuration |
+|---|---|
+| MembershipType | stable unique key, editable display name, description, active/retired; no deletion if referenced |
+| MembershipTypeVersion | type FK, effective date interval, approval, local_fee_exempt, colony_reporting_required, voting_eligible, collective_orders_eligible, equipment_loans_eligible (nullable pending policy), optional default association group; non-overlapping approved intervals |
+| Membership | references configurable type; effective-dated membership periods; type version selected at relevant date |
+
+Seed honorary local_fee_exempt=true; ordinary/passive=false (passive 12 EUR still draft pending confirmation). Other flags unresolved unless confirmed. FeeAssessmentLine records policy version and exemption reason; 0 cents explicit, never missing. Default association group is a proposal, not proof of eligibility. No permissions or public visibility derived from type name.
