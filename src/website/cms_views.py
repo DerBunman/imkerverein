@@ -45,14 +45,16 @@ def editor_context(request, key, *, form=None, message=None):
 @require_safe
 def overview(request):
     entries = []
-    docs = {doc.pk: doc for doc in Document.objects.select_related("draft", "published")}
     for key, label in cms.KEYS.items():
         edit = cms.authorized(request, key)
         publish = cms.authorized(request, key, publish=True)
         if edit or publish:
-            entries.append({"key": key, "label": label, "document": docs.get(key)})
+            entries.append({"key": key, "label": label})
     if not entries:
         raise PermissionDenied
+    docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
+    for entry in entries:
+        entry["document"] = docs.get(entry["key"])
     return render(request, "website/cms_overview.html", {"entries": entries, "show_cms": True})
 
 
@@ -136,13 +138,22 @@ def preview(request, key, revision_id, layout="public"):
             **theme_context(payload), "local_theme_preview": False, "draft_preview": True,
             "show_cms": True, "preview_revision": revision,
         }
+        if layout == "public":
+            context.update({
+                "home_page": cms.published_payload("home"),
+                "contact_page": cms.published_payload("contact"),
+                "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals", "join")
+                                    if (page := cms.published_payload(page_key))],
+            })
         return render(
             request, "website/cms_portal_preview.html" if layout == "portal" else "website/home.html",
             context,
         )
     if layout != "public":
         raise Http404
-    return render(request, "website/page.html", {
-        "page": payload, "local_theme_preview": False, "draft_preview": True,
-        "preview_revision": revision,
-    })
+    context = {"page": payload, "local_theme_preview": False, "draft_preview": True,
+               "preview_revision": revision}
+    if key == "home":
+        context["home_page"] = payload
+        return render(request, "website/home.html", context)
+    return render(request, "website/page.html", context)

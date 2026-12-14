@@ -51,7 +51,7 @@ def design(request):
         "theme_options": tuple(LABELS.items()),
         "local_theme_preview": preview,
         "temporary_preset": preset,
-        "show_cms": preview and request.user.is_authenticated and any(
+        "show_cms": preview and request.user.is_authenticated and request.path.startswith("/konto/") and any(
             cms.authorized(request, key, publish=publish)
             for key in cms.KEYS for publish in (False, True)
         ),
