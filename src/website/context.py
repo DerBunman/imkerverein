@@ -49,7 +49,8 @@ def portal_navigation(request):
         match.namespace == "accounts"
         or (match.namespace == "website" and (
             match.url_name == "cms" or match.url_name.startswith("cms_")
-            or match.url_name.startswith("news_admin") or match.url_name.startswith("news_internal")
+            or match.url_name in {"news_admin", "news_create", "news_archive", "news_discard"}
+            or match.url_name.startswith("news_internal")
         ))
     )
     if not is_portal or not request.user.is_authenticated:
@@ -59,13 +60,45 @@ def portal_navigation(request):
         show_role_admin = True
     except PermissionDenied:
         show_role_admin = False
+    show_pages = any(
+        cms.authorized(request, key, publish=publish)
+        for key in cms.PAGES for publish in (False, True)
+    )
+    show_theme = any(cms.authorized(request, "theme", publish=publish) for publish in (False, True))
+    show_news_admin = (
+        any(cms.authorized(request, "news", publish=publish) for publish in (False, True))
+        or cms.editor_documents(request).exists()
+    )
+    name = match.url_name
+    key = match.kwargs.get("key")
+    active = ""
+    if match.namespace == "accounts":
+        if name.startswith("role_"):
+            active = "roles"
+        elif name == "home":
+            active = "dashboard"
+        elif name == "profile":
+            active = "profile"
+        elif name == "security" or name.startswith("mfa_"):
+            active = "security"
+    elif name.startswith("news_internal"):
+        active = "internal"
+    elif name == "cms":
+        active = "pages"
+    elif key == "theme":
+        active = "theme"
+    elif name.startswith("news_") or cms.is_news(key):
+        active = "news"
+    elif key in cms.PAGES:
+        active = "pages"
     return {
         "show_role_admin": show_role_admin,
-        "show_cms": any(
-            cms.authorized(request, key, publish=publish)
-            for key in (*cms.KEYS, "news") for publish in (False, True)
-        ) or cms.editor_documents(request).exists(),
+        "show_pages": show_pages,
+        "show_theme": show_theme,
+        "show_news_admin": show_news_admin,
+        "show_cms": show_pages or show_theme or show_news_admin,
         "show_internal_news": news.has_reader_access(request),
+        "portal_active": active,
     }
 
 
