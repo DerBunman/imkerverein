@@ -11,6 +11,17 @@ RUN groupadd --gid 10001 app && useradd --uid 10001 --gid 10001 --no-create-home
     && chown -R app:app /app
 WORKDIR /app
 
+FROM node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 AS editor-build
+WORKDIR /build
+COPY frontend/package.json frontend/package-lock.json ./
+RUN npm ci --ignore-scripts --no-fund --no-audit \
+    && npm audit --audit-level=high
+COPY frontend/editor.js ./
+RUN npm run build \
+    && cp package-lock.json dist/package-lock.json \
+    && test -s dist/editor.js \
+    && test -s dist/editor.js.LEGAL.txt
+
 FROM base AS dependencies
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
@@ -19,6 +30,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 COPY pyproject.toml uv.lock ./
 
 FROM dependencies AS development
+COPY --from=editor-build /build/dist /opt/editor-assets
 RUN uv sync --locked --no-install-project
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
@@ -34,6 +46,7 @@ LABEL org.opencontainers.image.source="https://github.com/DerBunman/imkerverein"
 RUN python -m pip uninstall --yes pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 COPY --from=production-deps /opt/venv /opt/venv
+COPY --from=editor-build /build/dist /opt/editor-assets
 COPY --chown=10001:10001 src/ src/
 USER 10001:10001
 RUN DJANGO_SECRET_KEY=build-only-not-for-runtime python src/manage.py collectstatic --noinput
