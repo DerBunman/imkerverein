@@ -34,6 +34,8 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 - Reihenfolge: Designvarianten und Entscheidung (#147), Design-Tokens und Komponenten (#30), öffentliche Seiten (#31), News/Editor (#33), anschließend rollen- und modulbezogene Portalansichten (#41 und jeweilige Fachmodule). Die vorhandenen Abhängigkeiten und Releases bleiben unverändert; #30 setzt weiterhin #4 voraus.
 - Bis zur Designfreigabe keine Änderung an produktiven Templates, Auth, Datenmodell oder Migrationen. UI-Kontrakte gemeinsam abstimmen, keine parallelen Änderungen derselben Dateien. Django/Tailwind/HTMX, WCAG 2.2 AA als Ziel, 360px, lokale Assets, Vereinsidentität konfigurierbar (#31), Bildrechte G1 und pico-Budget bleiben verbindlich.
 
+- Designentscheidung #147: A Natur & Heimat als initialer Standard; B/C als dauerhaft umschaltbare Presets. #30 liefert gemeinsame Design-Tokens und Komponenten; #31 persistente, berechtigungsgeschützte Theme-Verwaltung mit individuellen Overrides, Vorschau, Publikation, Kontrastvalidierung und Versionshistorie. Bestandteil v0.2.0; keine Änderung der Epic-Abhängigkeiten, kein zusätzlicher Serverdienst.
+
 ## Scope-Erweiterung (#108)
 - v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. Keine Änderung der bestehenden Epic-Abhängigkeiten; #31/#33 gemeinsame Editor-Schnittstelle abstimmen.
 - v1.1+: #109 Galerien, #110 öffentlicher Opt-in-Newsletter, #111 XLSX-Import und Datenportabilität. Vorhandene #79 Honigfinder und #82 Marktplatz nicht duplizieren.
