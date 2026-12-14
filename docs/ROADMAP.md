@@ -26,3 +26,6 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 G0 technical baseline reviewed; G1 public content/rights approved; G2 membership/exports and privacy approved; G3 real payment rules/account/finance reviewed; G4 restore, security and UAT approved; G5 pilot and release authorized.
 
 Hosting gate: use local development and synthetic staging until go-live approval; verify VPS/domain <= EUR 35/year and separately approve external backup/SMTP/payment costs. Validate the 1 GiB target in EPIC-11 before purchasing or releasing production; no paid infrastructure needed for EPIC-01.
+
+
+Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/config (#98), persistent Compose state and migration/seed regression tests. EPIC-11 proves populated-data upgrades, backup-failure abort, rollback/restore and state preservation; EPIC-12 delivers approved deployment/rollback runbooks and automation, stable external volumes, backup destination and monitoring. No live deployment before G4/G5 and no new recurring cost without approval.
