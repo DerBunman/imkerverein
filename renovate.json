@@ -7,11 +7,11 @@
   ],
   "timezone": "Europe/Berlin",
   "schedule": [
-    "* * * * 1"
+    "* 0-3 * * *"
   ],
   "dependencyDashboard": true,
   "automerge": false,
-  "prConcurrentLimit": 5,
+  "prConcurrentLimit": 2,
   "vulnerabilityAlerts": {
     "enabled": true,
     "automerge": false,
@@ -25,13 +25,13 @@
   "lockFileMaintenance": {
     "enabled": true,
     "schedule": [
-      "* * * * 1"
+      "* 0-3 * * 1"
     ],
     "automerge": false
   },
   "packageRules": [
     {
-      "description": "Bundle routine non-major dependency updates weekly",
+      "description": "Bundle routine non-major dependency updates in the daily development window",
       "matchUpdateTypes": [
         "minor",
         "patch",
@@ -69,5 +69,7 @@
     }
   ],
   "platformAutomerge": false,
-  "rebaseWhen": "behind-base-branch"
+  "rebaseWhen": "conflicted",
+  "updateNotScheduled": false,
+  "prHourlyLimit": 1
 }
