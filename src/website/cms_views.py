@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import F
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -54,6 +55,11 @@ def editor_context(request, key, *, form=None, message=None):
         initial_rich = richtext.validate_document(initial_rich) if initial_rich is not None else None
     except ValidationError:
         initial_rich = None
+    if edit and cms.is_news(key) and form is not None:
+        form.fields["audience"].choices = [("", "Bitte Sichtbarkeit wählen")] + [
+            (audience, label) for audience, label in cms.AUDIENCES.items()
+            if audience not in cms.READ_CODES or cms.has_permission(request, key, cms.READ_CODES[audience])
+        ]
     targets = []
     if edit and key != "theme":
         targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
@@ -80,7 +86,7 @@ def overview(request):
         publish = cms.authorized(request, key, publish=True)
         if edit or publish:
             entries.append({"key": key, "label": label})
-    can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True)
+    can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True) or cms.editor_documents(request).exists()
     if not entries and not can_news:
         raise PermissionDenied
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
@@ -219,22 +225,33 @@ def editor_asset(request, licenses=False):
 @never_cache
 @require_safe
 def news_admin(request):
-    if not (cms.authorized(request, "news") or cms.authorized(request, "news", publish=True)):
+    documents = cms.editor_documents(request)
+    can_create = cms.authorized(request, "news")
+    if not (can_create or cms.authorized(request, "news", publish=True) or documents.exists()):
         raise PermissionDenied
-    documents = Document.objects.filter(key__startswith="news-").select_related(
-        "draft", "published", "scheduled",
-    ).order_by("-draft__created_at", "key")[:100]
+    search = request.GET.get("q", "")[:120].strip()
+    if search:
+        documents = documents.filter(draft__payload__title__icontains=search)
+    page_number = news.page_number(request)
+    size = 25
+    offset = (page_number - 1) * size
+    documents = documents.select_related("draft", "published", "scheduled").order_by(
+        F("draft__created_at").desc(nulls_last=True), "key",
+    )
+    batch = list(documents[offset:offset + size + 1])
     entries = []
-    for doc in documents:
-        if cms.authorized(request, doc.pk) or cms.authorized(request, doc.pk, publish=True):
-            try:
-                draft = cms.checked_revision(doc, doc.draft)
-                title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
-            except ValidationError:
-                title = "Ungültiger Entwurf"
-            entries.append({"document": doc, "title": title})
+    now = timezone.now()
+    for doc in batch[:size]:
+        try:
+            draft = cms.checked_revision(doc, doc.draft)
+            title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
+        except ValidationError:
+            title = "Ungültiger Entwurf"
+        entries.append({"document": doc, "title": title, "effective": news.effective(doc, now),
+                        "pending": bool(doc.scheduled_for and doc.scheduled_for > now)})
     return render(request, "website/news_admin.html", {
-        "entries": entries, "can_create": cms.authorized(request, "news"), "show_cms": True,
+        "entries": entries, "can_create": can_create, "show_cms": True, "search": search,
+        **news.pagination(page_number, len(batch) > size, search),
     })
 
 

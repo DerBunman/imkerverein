@@ -45,12 +45,10 @@ class UploadLimitMiddleware:
             if raw:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
-                if int(raw) > (MAX_INPUT + 65536 if upload else 1024 * 1024):
+                if int(raw) > (MAX_INPUT + 65536 if upload else 2560 * 1024):
                     return HttpResponse("Anfrage zu groß.", status=413)
             elif upload or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
-            if not upload and request.content_type == "multipart/form-data":
-                return HttpResponse("Dateiupload hier nicht zulässig.", status=415)
         return self.get_response(request)
 
 
@@ -161,6 +159,8 @@ def create(request, key, upload, *, alt, caption, audience):
         raise PermissionDenied
     if not cms.is_news(key) and audience != "public":
         raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
+    if cms.is_news(key):
+        cms.require_audience(request, key, audience, write=True)
     alt = cms.text(alt, 240)
     caption = cms.text(caption, 240)
     check_quota(key)
@@ -174,6 +174,8 @@ def create(request, key, upload, *, alt, caption, audience):
             if actor is None:
                 raise PermissionDenied
             cms.require_access(request, key, write=True)
+            if cms.is_news(key):
+                cms.require_audience(request, key, audience, write=True)
             doc = Document.objects.select_for_update().get(pk=key)
             check_quota(key, additional=len(data))
             asset = MediaAsset(

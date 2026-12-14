@@ -27,7 +27,7 @@ def home(request):
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
         "published_pages": pages,
-        "public_news": news.visible(request, limit=6),
+        "public_news": news.visible(request, limit=6, summary=True),
     })
 
 
@@ -67,13 +67,16 @@ def favicon(request):
 @never_cache
 @require_safe
 def news_list(request, internal=False):
-    entries = news.visible(request, internal=internal)
-    if internal and not entries and not any(
-        cms.has_permission(request, "news", news.read_code(audience)) for audience in ("internal", "board")
-    ):
+    if internal and not news.has_reader_access(request):
         raise Http404
+    number = news.page_number(request)
+    search = request.GET.get("q", "")[:120].strip()
+    size = 25
+    entries = news.visible(request, internal=internal, limit=size + 1, offset=(number - 1) * size,
+                           search=search, summary=True)
     return render(request, "website/news_internal.html" if internal else "website/news_list.html", {
-        "entries": entries, "show_internal_news": internal,
+        "entries": entries[:size], "show_internal_news": internal, "search": search,
+        **news.pagination(number, len(entries) > size, search),
     })
 
 
@@ -84,5 +87,5 @@ def news_detail(request, key, internal=False):
     if not entries:
         raise Http404
     return render(request, "website/news_internal_detail.html" if internal else "website/page.html", {
-        "page": entries[0]["page"], "show_internal_news": internal, "content_key": key, "internal_content": internal,
+        "page": entries[0]["page"], "published_at": entries[0]["published_at"], "show_internal_news": internal, "content_key": key, "internal_content": internal,
     })

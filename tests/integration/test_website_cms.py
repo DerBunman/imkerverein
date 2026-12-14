@@ -273,15 +273,24 @@ def test_rich_content_pages_preserve_legacy_revisions_and_reject_invalid_json(lo
 
 
 def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
-    _, editor = account("news-editor", EDIT_CONTENT)
-    _, publisher = account("news-publisher", PUBLISH_CONTENT)
+    _, editor = account("news-editor", EDIT_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
+    _, public_editor = account("public-editor", EDIT_CONTENT)
+    _, board_editor = account("board-editor", EDIT_CONTENT, PermissionCode.CONTENT_READ_BOARD)
+    _, board_publisher = account("board-publisher", PUBLISH_CONTENT, PermissionCode.CONTENT_READ_BOARD)
+    _, publisher = account("news-publisher", PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
     _, member = account("news-member", PermissionCode.CONTENT_READ_INTERNAL, EDIT_CONTENT)
     _, board = account("news-board", PermissionCode.CONTENT_READ_BOARD)
     _, ordinary = account("news-ordinary")
     public_key, public = create_news(editor, title="Öffentliche Nachricht", audience="public")
     private_key, private = create_news(editor, title="Internes Geheimnis", audience="internal")
-    board_key, board_draft = create_news(editor, title="Vorstand vertraulich", audience="board")
-    for key, draft in ((public_key, public), (private_key, private), (board_key, board_draft)):
+    board_key, board_draft = create_news(board_editor, title="Vorstand vertraulich", audience="board")
+    assert publish(board_editor, board_key, board_draft).status_code == 403
+    assert publish(publisher, board_key, board_draft).status_code == 403
+    assert publish(board_publisher, board_key, board_draft).status_code == 302
+    assert editor.get(path("edit", board_key)).status_code == 403
+    assert public_editor.get(path("edit", private_key)).status_code == 403
+    assert b"Vorstand vertraulich" not in editor.get(reverse("website:news_admin")).content
+    for key, draft in ((public_key, public), (private_key, private)):
         assert publish(editor, key, draft).status_code == 403
         assert publish(publisher, key, draft).status_code == 302
     public_list = Client().get(reverse("website:news_list"))
@@ -297,7 +306,7 @@ def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
     assert internal_url in member.get(reverse("website:cms")).content
     assert internal_url in member.get(path("edit", private_key)).content
     assert internal_url not in ordinary.get(reverse("accounts:home")).content
-    assert internal_url not in editor.get(reverse("website:cms")).content
+    assert internal_url not in public_editor.get(reverse("website:cms")).content
     assert b"Internes Geheimnis" in member.get(reverse("website:news_internal")).content
     assert b"Vorstand vertraulich" not in member.get(reverse("website:news_internal")).content
     assert b"Vorstand vertraulich" in board.get(reverse("website:news_internal")).content
@@ -305,6 +314,8 @@ def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
     assert board.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 404
     _, scoped = account("news-scoped", PermissionCode.CONTENT_READ_INTERNAL, scope=("content", private_key))
     assert scoped.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 200
+    assert internal_url in scoped.get(reverse("accounts:home")).content
+    assert b"Internes Geheimnis" in scoped.get(reverse("website:news_internal")).content
     assert scoped.get(reverse("website:news_internal_detail", kwargs={"key": board_key})).status_code == 404
     archive = reverse("website:news_archive", kwargs={"key": private_key})
     assert editor.post(archive, {"expected": private.pk, "confirm": "on", "publication_version": 1}).status_code == 403
@@ -428,7 +439,7 @@ def test_media_private_until_revision_published_and_metadata_removed(local_cms, 
 
 def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
-        _, client = account("upload-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+        _, client = account("upload-editor", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
         assert upload_image(Client(), "history").status_code == 403
         assert upload_image(client, "history", image=image_upload(data=b"<svg onload='x'/>")).status_code == 400
         assert upload_image(client, "history", image=image_upload(mime="image/jpeg")).status_code == 400
@@ -457,7 +468,7 @@ def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):
 
 def test_image_upload_without_optional_metadata(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
-        _, client = account("optional-image", EDIT_CONTENT, PUBLISH_CONTENT)
+        _, client = account("optional-image", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
         key, draft = create_news(client, title="Bildnachricht", audience="internal")
         response = client.post(reverse("website:media_upload", kwargs={"key": key}), {
             "image": image_upload(), "audience": "internal",
@@ -525,3 +536,12 @@ def test_stale_publication_cannot_reactivate_archived_news(local_cms):
     assert client.post(archive, {**old_action, "publication_version": 1}).status_code == 302
     assert client.post(path("publish", key), old_action).status_code == 409
     assert Document.objects.get(pk=key).archived_at is not None
+
+
+def test_editor_cannot_create_protected_news_without_read_grant(local_cms):
+    _, client = account("public-only-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+    response = client.post(reverse("website:news_create"))
+    key = response.url.rstrip("/").split("/")[-1]
+    data = {"expected": 0, "title": "Vertraulich", "description": "", "body": "Text", "audience": "board"}
+    assert client.post(path("edit", key), data).status_code == 403
+    assert Document.objects.get(pk=key).draft_id is None

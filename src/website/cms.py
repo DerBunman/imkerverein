@@ -5,14 +5,15 @@ from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from accounts.policy import AccessContext, allows_request
+from accounts.policy import AccessContext, allows_request, object_scopes_request
 
 from . import media, richtext
-from .models import Document, Publication, Revision
+from .models import Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
 PAGES = MappingProxyType({
@@ -23,6 +24,10 @@ PAGES = MappingProxyType({
 NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
 AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
 NEWS_LIMIT = 500
+READ_CODES = MappingProxyType({
+    "internal": PermissionCode.CONTENT_READ_INTERNAL,
+    "board": PermissionCode.CONTENT_READ_BOARD,
+})
 KEYS = MappingProxyType({"theme": "Erscheinungsbild", **PAGES})
 RESTRICTED = frozenset({"board", "imprint", "privacy"})
 DEFAULT_IDENTITY = {"name": "Imkerverein Brohltal", "tagline": "Bienen · Natur · Gemeinschaft"}
@@ -52,7 +57,56 @@ def permission(key, *, publish=False):
 def authorized(request, key, *, publish=False, write=False):
     if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
         return False
-    return has_permission(request, key, permission(key, publish=publish), write=write)
+    if not has_permission(request, key, permission(key, publish=publish), write=write):
+        return False
+    if is_news(key):
+        # The editor exposes all revisions and its media library. Require access
+        # to every protected audience ever present, not merely the current draft.
+        for audience, code in READ_CODES.items():
+            protected = (Revision.objects.filter(document_id=key, payload__audience=audience).exists()
+                         or MediaAsset.objects.filter(document_id=key, audience=audience).exists())
+            if protected and not has_permission(request, key, code, write=write):
+                return False
+    return True
+
+
+def require_audience(request, key, audience, *, write=False):
+    code = READ_CODES.get(audience)
+    if code is not None and not has_permission(request, key, code, write=write):
+        raise PermissionDenied
+
+
+def permission_scopes(request, code):
+    if not role_admin.local_enabled() or request is None:
+        return frozenset()
+    actor = mfa.current_account(request)
+    if actor is None or not role_admin.eligible_account(actor):
+        return frozenset()
+    return object_scopes_request(request, code, context=AccessContext(
+        user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+    ))
+
+
+def scope_q(scopes):
+    return Q() if scopes is None else Q(pk__in=scopes)
+
+
+def editor_documents(request):
+    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
+    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    docs = Document.objects.filter(key__startswith="news-")
+    if edit is not None and publish is not None:
+        docs = docs.filter(pk__in=edit | publish)
+    for audience, code in READ_CODES.items():
+        scopes = permission_scopes(request, code)
+        if scopes is None:
+            continue
+        docs = docs.annotate(**{
+            f"protected_{audience}": Exists(Revision.objects.filter(
+                document_id=OuterRef("pk"), payload__audience=audience,
+            )) | Exists(MediaAsset.objects.filter(document_id=OuterRef("pk"), audience=audience)),
+        }).filter(Q(**{f"protected_{audience}": False}) | scope_q(scopes))
+    return docs
 
 
 def has_permission(request, key, code, *, write=False):
@@ -181,6 +235,8 @@ def save_draft(request, key, payload, expected, *, restore_id=None):
             raise PermissionDenied
         payload = restored.payload
     payload = validate(key, payload)
+    if is_news(key):
+        require_audience(request, key, payload["audience"], write=True)
     media.validate_references(key, payload)
     revision = Revision.objects.create(
         document=doc, payload=payload, author=actor, restored_from=restored,
