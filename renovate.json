@@ -18,7 +18,6 @@
     "schedule": [],
     "groupName": null,
     "dependencyDashboardApproval": false,
-    "vulnerabilityFixStrategy": "lowest",
     "addLabels": [
       "security"
     ]

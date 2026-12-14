@@ -5,8 +5,8 @@ WORKDIR /src
 RUN git clone --depth 1 --branch v2.11.9 https://github.com/caddyserver/caddy.git . \
     && test "$(git rev-parse HEAD)" = "0d98caea58f794f88e709b1bef2880996a471bca"
 COPY caddy-security.patch /tmp/caddy-security.patch
-RUN git apply --check /tmp/caddy-security.patch \
-    && git apply /tmp/caddy-security.patch \
+RUN git apply --unidiff-zero --check /tmp/caddy-security.patch \
+    && git apply --unidiff-zero /tmp/caddy-security.patch \
     && sha256sum go.mod go.sum > /tmp/locked-modules.sha256 \
     && go mod download \
     && go mod verify \

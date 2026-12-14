@@ -1,0 +1,2 @@
+# Historical false positive: unchanged public Go module checksum, verified CI #5/#7.
+9e99b9b97e3bfbe8daa43b8e447bab6ea138798b:deploy/images/caddy-security.patch:generic-api-key:77
