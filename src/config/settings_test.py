@@ -1,17 +1,30 @@
 """Isolated test settings; never use for deployment."""
 import os
 
-from . import settings as base_settings
+from django.core.exceptions import ImproperlyConfigured
+
 from .settings import *  # noqa: F403
 
 SECRET_KEY = "test-only-not-a-production-secret"
 DEBUG = False
 ALLOWED_HOSTS = ["testserver", "localhost"]
+test_db = os.environ.get("TEST_POSTGRES_DB", "imkerverein_test")
+test_runner_db = os.environ.get("TEST_POSTGRES_DATABASE_NAME", "test_imkerverein")
+if (
+    not (test_db.endswith("_test") or test_db.endswith("_ci"))
+    or not test_runner_db.startswith("test_")
+    or test_db == test_runner_db
+):
+    raise ImproperlyConfigured("Test databases must be explicitly isolated.")
 DATABASES = {
     "default": {
-        **base_settings.DATABASES["default"],
-        "NAME": os.environ.get("TEST_POSTGRES_DB", "imkerverein_test"),
-        "TEST": {"NAME": os.environ.get("TEST_POSTGRES_DATABASE_NAME", "test_imkerverein")},
+        "ENGINE": "django.db.backends.postgresql",
+        "NAME": test_db,
+        "USER": os.environ.get("TEST_POSTGRES_USER", "imkerverein_test"),
+        "PASSWORD": os.environ.get("TEST_POSTGRES_PASSWORD", ""),
+        "HOST": os.environ.get("TEST_POSTGRES_HOST", "127.0.0.1"),
+        "PORT": os.environ.get("TEST_POSTGRES_PORT", "5432"),
+        "TEST": {"NAME": test_runner_db},
     }
 }
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
