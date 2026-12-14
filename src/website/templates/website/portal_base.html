@@ -10,31 +10,14 @@
       <summary>Menü</summary>
       <nav class="nav" aria-label="Kontonavigation">
         <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>Dashboard</a>
-        {% if show_internal_news %}
-        <details class="portal-group" data-group="member" open>
-          <summary>Mitgliederbereich</summary>
-          <a href="{% url 'website:news_internal' %}"{% if portal_active == "internal" %} aria-current="page"{% endif %}>Nachrichten</a>
+        {% for group in portal_groups %}
+        <details class="portal-group" data-group="{{ group.key }}" open>
+          <summary>{{ group.label }}</summary>
+          {% for item in group.items %}
+          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+          {% endfor %}
         </details>
-        {% endif %}
-        {% if show_pages or show_news_admin %}
-        <details class="portal-group" data-group="website" open>
-          <summary>Webseitenverwaltung</summary>
-          {% if show_pages %}<a href="{% url 'website:cms' %}"{% if portal_active == "pages" %} aria-current="page"{% endif %}>Seiteninhalte</a>{% endif %}
-          {% if show_news_admin %}<a href="{% url 'website:news_admin' %}"{% if portal_active == "news" %} aria-current="page"{% endif %}>Nachrichten verwalten</a>{% endif %}
-        </details>
-        {% endif %}
-        {% if show_role_admin or show_theme %}
-        <details class="portal-group" data-group="administration" open>
-          <summary>Administration</summary>
-          {% if show_theme %}<a href="{% url 'website:cms_edit' 'theme' %}"{% if portal_active == "theme" %} aria-current="page"{% endif %}>Erscheinungsbild</a>{% endif %}
-          {% if show_role_admin %}<a href="{% url 'accounts:role_admin' %}"{% if portal_active == "roles" %} aria-current="page"{% endif %}>Rollen und Rechte</a>{% endif %}
-        </details>
-        {% endif %}
-        <details class="portal-group" data-group="account" open>
-          <summary>Mein Konto</summary>
-          <a href="{% url 'accounts:profile' %}"{% if portal_active == "profile" %} aria-current="page"{% endif %}>Persönliche Daten</a>
-          <a href="{% url 'accounts:security' %}"{% if portal_active == "security" %} aria-current="page"{% endif %}>Passwort und Sicherheit</a>
-        </details>
+        {% endfor %}
         <a href="{% url 'website:home' %}">Öffentliche Webseite</a>
       </nav>
     </details>

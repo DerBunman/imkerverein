@@ -1,9 +1,11 @@
 /* The signed-in portal is independent of the public theme presets. */
-.portal {
+:root {
   --paper:#f5f7f6; --surface:#fff; --ink:#21332b; --muted:#52645a;
   --primary:#294638; --on-primary:#fff; --accent:#f0e2b9; --on-accent:#352b13;
   --line:#d5ded8; --focus:#805600; --heading:system-ui,sans-serif;
   --body:system-ui,sans-serif; --radius:.5rem;
+}
+.portal {
   background:var(--paper); color:var(--ink); font:1rem/1.5 var(--body);
   grid-template-columns:16rem minmax(0,1fr);
 }
@@ -20,7 +22,7 @@
 .portal-menu > summary { display:none; }
 .portal-menu:not([open]) > summary { display:list-item; cursor:pointer; padding:.6rem; }
 .portal-nav .nav { display:flex; flex-direction:column; align-items:stretch; gap:.15rem; margin:0; }
-.portal-nav .nav a { min-height:40px; padding:.45rem .65rem; font-size:.9rem; text-decoration:none; }
+.portal-nav .nav a { min-height:44px; padding:.45rem .65rem; font-size:.9rem; text-decoration:none; }
 .portal-nav .nav a:hover,.portal-nav .nav a[aria-current=page] { background:#446454; }
 .portal-nav .nav a[aria-current=page] { box-shadow:inset 3px 0 #e5ac36; }
 .portal-group { margin-top:.6rem; padding-top:.35rem; border-top:1px solid #587467; }
@@ -52,4 +54,11 @@
   .page-list-row { grid-template-columns:minmax(0,1fr) auto; gap:.5rem; }
   .page-list-row h2 { grid-column:1/-1; }
   .portal-main .card { padding:.85rem; }
+}
+
+@media print {
+  .portal-nav,.skip,.admin-actions,.role-actions,.portal-main form { display:none !important; }
+  .portal { display:block; min-height:0; background:#fff; }
+  .portal-main { max-width:none; padding:0; }
+  .portal-main .card { break-inside:avoid; }
 }

@@ -131,11 +131,8 @@ def home(request, section="dashboard"):
     if section == "profile":
         return render(request, "accounts/profile.html", {"account": user})
 
-    from website import news
+    from website.portal import dashboard_sections
 
-    can_read_internal = news.has_reader_access(request)
     return render(request, "accounts/home.html", {
-        "dashboard_internal_news": news.visible(request, internal=True, limit=5, summary=True)
-        if can_read_internal else [],
-        "dashboard_public_news": news.visible(request, limit=5, summary=True),
+        "dashboard_sections": dashboard_sections(request),
     })

@@ -3,27 +3,19 @@
 {% block content %}
 <header class="admin-heading"><div><h1>Dashboard</h1><p class="muted">Dein persönlicher Überblick über den Verein.</p></div></header>
 <div class="dashboard-sections">
-  {% if show_internal_news %}
+  {% for section in dashboard_sections %}
   <section class="card dashboard-panel">
-    <header class="section-heading"><h2>Interne Nachrichten</h2><a href="{% url 'website:news_internal' %}">Alle internen Nachrichten</a></header>
-    {% for entry in dashboard_internal_news %}
+    <header class="section-heading"><h2>{{ section.title }}</h2>{% if section.archive_url %}<a href="{{ section.archive_url }}">{{ section.archive_label }}</a>{% endif %}</header>
+    {% for item in section.items|dictsort:"priority" %}
     <article class="admin-row">
-      <div class="row-copy"><h3><a href="{% url 'website:news_internal_detail' entry.key %}">{{ entry.page.title }}</a></h3>
-      <small>{{ entry.published_at|date:"d.m.Y" }} · {% if entry.page.audience == "board" %}Vorstand{% else %}Mitglieder{% endif %}</small>
-      {% if entry.page.description %}<p>{{ entry.page.description }}</p>{% endif %}</div>
+      <div class="row-copy"><h3><a href="{{ item.url }}">{{ item.title }}</a></h3>
+      {% if item.published_at or item.detail %}<small>{{ item.published_at|date:"d.m.Y" }}{% if item.published_at and item.detail %} · {% endif %}{{ item.detail }}</small>{% endif %}
+      {% if item.due_at %}<small>Fällig am {{ item.due_at|date:"d.m.Y" }}</small>{% endif %}
+      {% if item.description %}<p>{{ item.description }}</p>{% endif %}</div>
+      {% if item.status %}<span class="status-label">{{ item.status }}</span>{% endif %}
     </article>
-    {% empty %}<p class="empty-state">Keine freigegebenen internen Nachrichten vorhanden.</p>{% endfor %}
+    {% empty %}<p class="empty-state">{{ section.empty_message }}</p>{% endfor %}
   </section>
-  {% endif %}
-  <section class="card dashboard-panel">
-    <header class="section-heading"><h2>Öffentliche Nachrichten</h2><a href="{% url 'website:news_list' %}">Alle öffentlichen Nachrichten</a></header>
-    {% for entry in dashboard_public_news %}
-    <article class="admin-row">
-      <div class="row-copy"><h3><a href="{% url 'website:news_detail' entry.key %}">{{ entry.page.title }}</a></h3>
-      <small>{{ entry.published_at|date:"d.m.Y" }}</small>
-      {% if entry.page.description %}<p>{{ entry.page.description }}</p>{% endif %}</div>
-    </article>
-    {% empty %}<p class="empty-state">Keine veröffentlichten Nachrichten vorhanden.</p>{% endfor %}
-  </section>
+  {% endfor %}
 </div>
 {% endblock %}
