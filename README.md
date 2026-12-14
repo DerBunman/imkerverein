@@ -2,7 +2,7 @@
 
 Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
 
-Status: **Planungsphase**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
+Status: **Technische Entwicklung (EPIC-01)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
 
 ## Projektgrundlagen
 - [Lastenheft](docs/LASTENHEFT.md)
@@ -38,7 +38,7 @@ uv run --locked python src/manage.py runserver 127.0.0.1:8000
 Liveness: http://127.0.0.1:8000/healthz/ (keine DB-Bereitschaftsaussage). Eine lokale PostgreSQL-Instanz mit synthetischen Daten und das Anwenden der ersten Migration sind vor vollständiger Nutzung erforderlich. Keine realen Konten oder Admin-URLs in diesem Schritt. Docker Compose und Make folgen in #22/#24.
 
 ### PostgreSQL und Tests
-Lokale PostgreSQL-Instanz mit separater Entwicklungsdatenbank und Benutzer vorbereiten (Compose folgt in #22). Zugangsdaten ausschließlich als Umgebungsvariablen setzen: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`. Keine produktiven Daten verwenden.
+Lokale PostgreSQL-Instanz mit separater Entwicklungsdatenbank und Benutzer vorbereiten (Compose siehe unten). Zugangsdaten ausschließlich als Umgebungsvariablen setzen: `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_HOST`, `POSTGRES_PORT`. Keine produktiven Daten verwenden.
 
 ```bash
 uv run --locked python src/manage.py migrate --noinput
@@ -47,3 +47,18 @@ uv run --locked python src/manage.py makemigrations --check --dry-run
 ```
 
 Für Tests einen separaten lokalen PostgreSQL-Benutzer mit CREATEDB und eine eigene Test-Basisdatenbank (Name endet auf `_test` oder `_ci`) einrichten. `TEST_POSTGRES_DB`, `TEST_POSTGRES_USER`, `TEST_POSTGRES_PASSWORD`, `TEST_POSTGRES_HOST`, `TEST_POSTGRES_PORT` und optional `TEST_POSTGRES_DATABASE_NAME` (beginnt mit `test_`, nicht gleich Basisdatenbank) setzen. Testsettings lesen keine normalen POSTGRES-Zugangsdaten. `uv run --locked pytest` erstellt und entfernt die separate Testdatenbank. GitHub Actions stellt hierfür einen kurzlebigen PostgreSQL-Service bereit. Keine SQLite-Ausweichlösung. Tests gegen ein echtes Vorgängerrelease ergänzen, sobald es existiert; aktuell wird Wiederholung des Migrationsziels mit befüllter Test-DB geprüft.
+
+### Lokaler Docker-Start
+Docker Engine und Compose v2 genügen. Nur synthetische Daten. `cp .env.example .env`, anschließend unabhängige lokale Werte für `DJANGO_SECRET_KEY` und `POSTGRES_PASSWORD` in .env setzen (z. B. jeweils mit `openssl rand -hex 32` erzeugen). Keine echten Zugangsdaten.
+
+```bash
+docker compose build app
+docker compose up -d --wait db
+docker compose run --rm app python src/manage.py migrate --noinput
+docker compose up -d --wait app
+curl -fsS http://localhost:8000/healthz/
+curl -fsS http://localhost:8000/readyz/
+docker compose down
+```
+
+Django mit Source-Mount und Hot Reload auf localhost, Datenbank ohne veröffentlichten Port, getrennte lokale DB-/Medienvolumes. Normales `down` erhält die Daten. Mailpit, Test-Compose und Make-Kommandos folgen in #24. Produktionsentwurf und Schutzmechanismen: [deploy/production/README.md](deploy/production/README.md); keine Produktivfreigabe.

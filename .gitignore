@@ -16,3 +16,6 @@ dist/
 media/
 backups/
 local-data/
+
+!.env.production.example
+staticfiles/
