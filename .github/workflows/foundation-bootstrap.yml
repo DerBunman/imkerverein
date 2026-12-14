@@ -35,8 +35,11 @@ jobs:
       TEST_POSTGRES_USER: imkerverein_ci
       TEST_POSTGRES_PASSWORD: local-ci-only
       TEST_POSTGRES_HOST: 127.0.0.1
-      TEST_POSTGRES_PORT: ${{ job.services.postgres.ports[5432] }}
     steps:
+      - name: Configure isolated database port
+        env:
+          SERVICE_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: echo "TEST_POSTGRES_PORT=$SERVICE_PORT" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
