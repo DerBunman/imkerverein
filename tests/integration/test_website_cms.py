@@ -1,17 +1,21 @@
+import json
 from datetime import timedelta
+from io import BytesIO
 from unittest.mock import patch
 
 import pyotp
 import pytest
-from django.test import Client
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from PIL import Image, PngImagePlugin
 
 from accounts import mfa
 from accounts.models import DirectPermissionGrant, MFADevice, RoleControl, User
 from accounts.permissions import PermissionCode
 from website import cms
-from website.models import Document, Publication, Revision
+from website.models import Document, MediaAsset, Publication, Revision
 from website.theme import MENU_LABELS, SECTIONS
 
 pytestmark = pytest.mark.django_db
@@ -222,3 +226,242 @@ def test_seed_keeps_existing_revisions_and_publish_rolls_back(local_cms):
             cms.publish_revision(request, "theme", draft.pk)
     assert Document.objects.get(pk="theme").published_id is None
     assert Document.objects.get(pk="theme").draft_id == draft.pk
+
+
+def create_news(client, *, title, audience, rich=None):
+    response = client.post(reverse("website:news_create"))
+    assert response.status_code == 302
+    key = response.url.rstrip("/").split("/")[-1]
+    data = {"expected": 0, "title": title, "description": "Zusammenfassung", "body": "Nachricht", "audience": audience}
+    if rich is not None:
+        data["rich"] = json.dumps(rich)
+    assert client.post(path("edit", key), data).status_code == 302
+    return key, Document.objects.get(pk=key).draft
+
+
+def rich_document(*nodes):
+    return {"type": "doc", "content": list(nodes)}
+
+
+def paragraph(text):
+    return {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+
+
+def test_rich_content_pages_preserve_legacy_revisions_and_reject_invalid_json(local_cms):
+    _, client = account("rich-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+    assert client.post(path("edit", "history"), page_data(body="Legacy\nText")).status_code == 302
+    old = Document.objects.get(pk="history").draft
+    data = page_data(old.pk)
+    data["rich"] = json.dumps(rich_document({"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "<script>"}]}))
+    assert client.post(path("edit", "history"), data).status_code == 302
+    draft = Document.objects.get(pk="history").draft
+    assert draft.payload["rich"]["content"][0]["type"] == "heading"
+    assert draft.payload["body"] == "<script>"
+    old.refresh_from_db()
+    assert old.payload["body"] == "Legacy\nText" and "rich" not in old.payload
+    assert publish(client, "history", draft).status_code == 302
+    html = Client().get(reverse("website:page", kwargs={"key": "history"})).content
+    assert b"<h2>&lt;script&gt;</h2>" in html and b"<script>" not in html
+    data = page_data(draft.pk)
+    data["rich"] = json.dumps(rich_document({"type": "script"}))
+    response = client.post(path("edit", "history"), data)
+    assert response.status_code == 200 and response.context["form"].errors
+    assert response.context["editor_initial"] == draft.payload["rich"]
+    assert client.post(path("edit", "history"), page_data(draft.pk)).context["form"].errors
+    assert Document.objects.get(pk="history").draft_id == draft.pk
+
+
+def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
+    _, editor = account("news-editor", EDIT_CONTENT)
+    _, publisher = account("news-publisher", PUBLISH_CONTENT)
+    _, member = account("news-member", PermissionCode.CONTENT_READ_INTERNAL)
+    _, board = account("news-board", PermissionCode.CONTENT_READ_BOARD)
+    _, ordinary = account("news-ordinary")
+    public_key, public = create_news(editor, title="Öffentliche Nachricht", audience="public")
+    private_key, private = create_news(editor, title="Internes Geheimnis", audience="internal")
+    board_key, board_draft = create_news(editor, title="Vorstand vertraulich", audience="board")
+    for key, draft in ((public_key, public), (private_key, private), (board_key, board_draft)):
+        assert publish(editor, key, draft).status_code == 403
+        assert publish(publisher, key, draft).status_code == 302
+    public_list = Client().get(reverse("website:news_list"))
+    assert "Öffentliche Nachricht" in public_list.content.decode()
+    assert b"Internes Geheimnis" not in public_list.content and b"Vorstand vertraulich" not in public_list.content
+    assert b"Internes Geheimnis" not in Client().get("/").content
+    for key in (private_key, board_key):
+        assert Client().get(reverse("website:news_detail", kwargs={"key": key})).status_code == 404
+    assert Client().get(reverse("website:news_internal")).status_code == 404
+    assert ordinary.get(reverse("website:news_internal")).status_code == 404
+    assert b"Internes Geheimnis" in member.get(reverse("website:news_internal")).content
+    assert b"Vorstand vertraulich" not in member.get(reverse("website:news_internal")).content
+    assert b"Vorstand vertraulich" in board.get(reverse("website:news_internal")).content
+    assert member.get(reverse("website:news_internal_detail", kwargs={"key": board_key})).status_code == 404
+    assert board.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 404
+    _, scoped = account("news-scoped", PermissionCode.CONTENT_READ_INTERNAL, scope=("content", private_key))
+    assert scoped.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 200
+    assert scoped.get(reverse("website:news_internal_detail", kwargs={"key": board_key})).status_code == 404
+    archive = reverse("website:news_archive", kwargs={"key": private_key})
+    assert editor.post(archive, {"expected": private.pk, "confirm": "on"}).status_code == 403
+    assert publisher.post(archive, {"expected": private.pk, "confirm": "on"}).status_code == 302
+    assert member.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 404
+    assert Publication.objects.filter(revision=private, action="archive").count() == 1
+
+
+def test_scheduled_news_keeps_previous_publication_until_due(local_cms):
+    _, client = account("news-scheduler", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
+    key, old = create_news(client, title="Alter öffentlicher Stand", audience="public")
+    assert publish(client, key, old).status_code == 302
+    data = {"expected": old.pk, "title": "Geheimer Folgestand", "description": "", "body": "Text", "audience": "internal"}
+    assert client.post(path("edit", key), data).status_code == 302
+    new = Document.objects.get(pk=key).draft
+    now = timezone.now()
+    future = now + timedelta(hours=2)
+    future_text = timezone.localtime(future).strftime("%Y-%m-%dT%H:%M")
+    assert client.post(path("publish", key), {"expected": new.pk, "confirm": "on", "publish_at": future_text}).status_code == 302
+    doc = Document.objects.get(pk=key)
+    assert doc.published_id == old.pk and doc.scheduled_id == new.pk
+    url = reverse("website:news_detail", kwargs={"key": key})
+    internal = reverse("website:news_internal_detail", kwargs={"key": key})
+    assert "Alter öffentlicher Stand" in Client().get(url).content.decode()
+    assert client.get(internal).status_code == 404
+    with patch("website.news.timezone.now", return_value=future + timedelta(minutes=1)):
+        assert Client().get(url).status_code == 404
+        assert b"Geheimer Folgestand" in client.get(internal).content
+    doc.refresh_from_db()
+    assert doc.published_id == old.pk  # GET did not write state
+
+
+def test_typed_news_link_disappears_when_target_is_archived(local_cms):
+    _, client = account("links", EDIT_CONTENT, PUBLISH_CONTENT)
+    key, target = create_news(client, title="Ziel", audience="public")
+    value = rich_document({"type": "paragraph", "content": [
+        {"type": "clubLink", "attrs": {"target": f"news:{key}", "label": "Weiterlesen", "button": True}},
+    ]})
+    data = page_data()
+    data["rich"] = json.dumps(value)
+    assert client.post(path("edit", "history"), data).status_code == 302
+    draft = Document.objects.get(pk="history").draft
+    assert publish(client, "history", draft).status_code == 302
+    page = reverse("website:page", kwargs={"key": "history"})
+    assert b"Link nicht verf" in Client().get(page).content
+    assert publish(client, key, target).status_code == 302
+    assert reverse("website:news_detail", kwargs={"key": key}).encode() in Client().get(page).content
+    assert client.post(reverse("website:news_archive", kwargs={"key": key}), {"expected": target.pk, "confirm": "on"}).status_code == 302
+    html = Client().get(page).content
+    assert b"Link nicht verf" in html and b"Weiterlesen" not in html
+
+
+def image_upload(*, mime="image/png", data=None):
+    if data is None:
+        buffer = BytesIO()
+        metadata = PngImagePlugin.PngInfo()
+        metadata.add_text("secret", "private synthetic metadata")
+        with Image.new("RGBA", (30, 20), (100, 120, 40, 200)) as image:
+            image.save(buffer, format="PNG", pnginfo=metadata)
+        data = buffer.getvalue()
+    return SimpleUploadedFile("untrusted-name.png", data, content_type=mime)
+
+
+def upload_image(client, key, audience="public", image=None):
+    return client.post(reverse("website:media_upload", kwargs={"key": key}), {
+        "image": image or image_upload(), "alt": "Testbild", "caption": "Bildunterschrift", "audience": audience,
+    }, HTTP_ACCEPT="application/json")
+
+
+def media_url(name, key, asset, **kwargs):
+    return reverse("website:media_" + name, kwargs={"key": key, "asset_id": asset.pk, **kwargs})
+
+
+def image_node(asset):
+    return {"type": "mediaImage", "attrs": {"id": str(asset.pk), "alt": "Testbild", "caption": "Bildunterschrift"}}
+
+
+def test_media_private_until_revision_published_and_metadata_removed(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("media-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+        upload = upload_image(client, "history")
+        assert upload.status_code == 201
+        asset = MediaAsset.objects.get(pk=upload.json()["id"])
+        assert asset.document_id == "history" and asset.audience == "public"
+        assert not list(tmp_path.glob("**/untrusted-name.png"))
+        public_url = media_url("public", "history", asset)
+        assert Client().get(public_url).status_code == 404
+        assert Client().get(media_url("editor", "history", asset)).status_code == 404
+        editor_response = client.get(media_url("editor", "history", asset))
+        assert editor_response.status_code == 200
+        data = b"".join(editor_response.streaming_content)
+        assert b"private synthetic metadata" not in data
+        with Image.open(BytesIO(data)) as decoded:
+            assert decoded.size == (30, 20)
+            assert "secret" not in decoded.info
+        form = page_data()
+        form["rich"] = json.dumps(rich_document(image_node(asset)))
+        assert client.post(path("edit", "history"), form).status_code == 302
+        draft = Document.objects.get(pk="history").draft
+        assert Client().get(public_url).status_code == 404
+        preview_url = media_url("preview", "history", asset, revision_id=draft.pk)
+        assert Client().get(preview_url).status_code == 404
+        preview = client.get(preview_url)
+        assert preview.status_code == 200 and "no-store" in preview["Cache-Control"]
+        preview.close()
+        assert publish(client, "history", draft).status_code == 302
+        response = Client().get(public_url)
+        assert response.status_code == 200 and response["Content-Type"] == "image/png"
+        assert response["X-Content-Type-Options"] == "nosniff"
+        response.close()
+        assert client.post(path("edit", "goals"), form).context["form"].errors
+        assert Client().get(media_url("public", "goals", asset)).status_code == 404
+        replacement = page_data(draft.pk)
+        replacement["rich"] = json.dumps(rich_document(paragraph("Ohne Bild")))
+        assert client.post(path("edit", "history"), replacement).status_code == 302
+        assert publish(client, "history", Document.objects.get(pk="history").draft).status_code == 302
+        assert Client().get(public_url).status_code == 404
+
+
+def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("upload-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+        assert upload_image(Client(), "history").status_code == 403
+        assert upload_image(client, "history", image=image_upload(data=b"<svg onload='x'/>")).status_code == 400
+        assert upload_image(client, "history", image=image_upload(mime="image/jpeg")).status_code == 400
+        assert upload_image(client, "history", audience="internal").status_code == 400
+        strict = Client(enforce_csrf_checks=True)
+        strict.cookies = client.cookies
+        assert upload_image(strict, "history").status_code == 403
+        assert upload_image(client, "history", image=image_upload(data=b"x" * (4 * 1024 * 1024 + 65537))).status_code == 413
+        assert MediaAsset.objects.count() == 0
+        key, draft = create_news(client, title="Internes Bild", audience="internal")
+        result = upload_image(client, key, audience="internal")
+        assert result.status_code == 201
+        asset = MediaAsset.objects.get(pk=result.json()["id"])
+        form = {"expected": draft.pk, "title": "Internes Bild", "body": "", "description": "", "audience": "public", "rich": json.dumps(rich_document(image_node(asset)))}
+        assert client.post(path("edit", key), form).context["form"].errors
+        form["audience"] = "internal"
+        assert client.post(path("edit", key), form).status_code == 302
+        assert publish(client, key, Document.objects.get(pk=key).draft).status_code == 302
+        assert Client().get(media_url("public", key, asset)).status_code == 404
+        assert Client().get(media_url("internal", key, asset)).status_code == 404
+        _, reader = account("internal-image-reader", PermissionCode.CONTENT_READ_INTERNAL)
+        response = reader.get(media_url("internal", key, asset))
+        assert response.status_code == 200
+        response.close()
+
+
+def test_theme_image_selection_requires_publish(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("design-media", EDIT_THEME, PUBLISH_THEME)
+        result = upload_image(client, "theme")
+        assert result.status_code == 201
+        asset = MediaAsset.objects.get(pk=result.json()["id"])
+        draft = draft_theme(client, media_logo=str(asset.pk), media_favicon=str(asset.pk), media_hero=str(asset.pk))
+        url = media_url("public", "theme", asset)
+        assert Client().get(url).status_code == 404
+        assert publish(client, "theme", draft).status_code == 302
+        html = Client().get("/").content
+        assert url.encode() in html and b"brand-logo" in html
+        response = Client().get(url)
+        assert response.status_code == 200
+        response.close()
+        reset = draft_theme(client, expected=draft.pk, reset="on")
+        assert publish(client, "theme", reset).status_code == 302
+        assert Client().get(url).status_code == 404
+        assert MediaAsset.objects.filter(pk=asset.pk).exists()

@@ -18,6 +18,7 @@ const ClubLink = Node.create({
   inline: true,
   atom: true,
   selectable: true,
+  marks: '',
   addAttributes() {
     return {
       target: { default: 'action:account' },
@@ -42,7 +43,7 @@ const MediaImage = Node.create({
   parseHTML() { return []; },
   renderHTML({ node }) {
     const { id, alt, caption } = node.attrs;
-    if (!/^[0-9a-f-]{36}$/.test(id)) return ['p', {}, 'Bild nicht verfügbar'];
+    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return ['p', {}, 'Bild nicht verfügbar'];
     const src = this.options.template.replace('00000000-0000-0000-0000-000000000000', id);
     return ['figure', {}, ['img', { src, alt }], ['figcaption', {}, caption]];
   },
@@ -61,7 +62,9 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
   const ui = root.querySelector('[data-editor-ui]');
   let editor;
   try {
-    const initial = hidden.value ? JSON.parse(hidden.value) : plainDocument(fallback.value);
+    // Only the server-validated initial document, never raw invalid bound POST JSON.
+    const stored = JSON.parse(root.querySelector('#rich-editor-initial').textContent);
+    const initial = stored ?? plainDocument(fallback.value);
     const sync = () => {
       hidden.value = JSON.stringify(editor.getJSON());
       for (const button of root.querySelectorAll('button[aria-pressed]')) {
@@ -127,7 +130,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
           throw new Error(result.error || 'Upload fehlgeschlagen. MFA und Datei prüfen.');
         }
         const result = await response.json();
-        if (!/^[0-9a-f-]{36}$/.test(result.id)) throw new Error('Ungültige Bildreferenz.');
+        if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.id)) throw new Error('Ungültige Bildreferenz.');
         editor.chain().focus().insertContent({ type: 'mediaImage', attrs: result }).run();
         sync();
         root.querySelector('#editor-image').value = '';

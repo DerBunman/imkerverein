@@ -28,4 +28,8 @@ class Migration(migrations.Migration):
             model_name="publication", name="effective_at",
             field=models.DateTimeField(blank=True, null=True),
         ),
+        migrations.AddConstraint(
+            model_name="document",
+            constraint=models.CheckConstraint(condition=models.Q(scheduled__isnull=True, scheduled_for__isnull=True) | models.Q(scheduled__isnull=False, scheduled_for__isnull=False, archived_at__isnull=True), name="website_schedule_pair"),
+        ),
     ]

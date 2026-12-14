@@ -68,7 +68,10 @@ def preview(request, key, revision_id, asset_id):
     revision = Revision.objects.filter(pk=revision_id, document_id=key).first()
     if revision is None:
         raise Http404
-    payload = cms.validate(key, revision.payload)
+    try:
+        payload = cms.validate(key, revision.payload)
+    except ValidationError as error:
+        raise Http404 from error
     return referenced_asset(key, asset_id, payload)
 
 

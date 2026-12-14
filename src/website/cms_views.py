@@ -9,7 +9,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import mfa, role_admin
 
-from . import cms, richtext
+from . import cms, news, richtext
 from .cms_forms import NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
@@ -43,13 +43,26 @@ def editor_context(request, key, *, form=None, message=None):
     publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
     if edit and form is None:
         form = form_class(key)(payload=current, expected=expected)
+    initial_rich = current.get("rich")
+    if edit and form is not None and form.is_bound:
+        candidate = getattr(form, "cleaned_data", {}).get("payload", {}).get("rich")
+        if candidate is not None:
+            initial_rich = candidate
+    try:
+        initial_rich = richtext.validate_document(initial_rich) if initial_rich is not None else None
+    except ValidationError:
+        initial_rich = None
+    targets = []
+    if edit and key != "theme":
+        targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
+                   for target in sorted(richtext.TARGETS) if richtext.target_url(target)]
+        targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in news.visible(None, limit=30))
     return {
         "show_cms": True, "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
-        "editor_targets": [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
-                           for target in sorted(richtext.TARGETS) if richtext.target_url(target)],
+        "editor_targets": targets, "editor_initial": initial_rich,
     }
 
 
@@ -174,16 +187,16 @@ def preview(request, key, revision_id, layout="public"):
 
 @never_cache
 @require_safe
-def editor_asset(request):
+def editor_asset(request, licenses=False):
     actor = mfa.current_account(request)
     if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
         raise PermissionDenied
-    path = Path("/opt/editor-assets/editor.js")
+    path = Path("/opt/editor-assets/LICENSES.txt" if licenses else "/opt/editor-assets/editor.js")
     try:
         stream = path.open("rb")
     except FileNotFoundError as error:
         raise Http404 from error
-    return FileResponse(stream, content_type="text/javascript; charset=utf-8")
+    return FileResponse(stream, content_type="text/plain; charset=utf-8" if licenses else "text/javascript; charset=utf-8")
 
 
 @never_cache
@@ -197,8 +210,12 @@ def news_admin(request):
     entries = []
     for doc in documents:
         if cms.authorized(request, doc.pk) or cms.authorized(request, doc.pk, publish=True):
-            draft = cms.checked_revision(doc, doc.draft)
-            entries.append({"document": doc, "title": draft.payload.get("title", "Nachricht") if draft else "Neuer Entwurf"})
+            try:
+                draft = cms.checked_revision(doc, doc.draft)
+                title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
+            except ValidationError:
+                title = "Ungültiger Entwurf"
+            entries.append({"document": doc, "title": title})
     return render(request, "website/news_admin.html", {
         "entries": entries, "can_create": cms.authorized(request, "news"), "show_cms": True,
     })

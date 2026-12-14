@@ -2,6 +2,7 @@
   <legend>Seiteninhalt</legend>
   <div data-editor-fallback>{{ form.body.as_field_group }}</div>
   {{ form.rich }}{{ form.rich.errors }}
+  {{ editor_initial|json_script:"rich-editor-initial" }}
   <div data-editor-ui hidden>
     <div class="editor-toolbar" aria-label="Textformatierung">
       <button type="button" class="button secondary" data-command="paragraph">Absatz</button>
@@ -27,4 +28,5 @@
     <div class="editor-surface" data-editor-surface></div>
   </div>
   <p data-editor-status role="status" class="muted">Editor wird geladen. Einfacher Text bleibt als Rückfall verfügbar.</p>
+  <p><a href="{% url 'website:editor_licenses' %}">Editor-Lizenzen</a></p>
 </fieldset>

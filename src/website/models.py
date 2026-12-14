@@ -1,3 +1,4 @@
+from typing import ClassVar
 from uuid import uuid4
 
 from django.conf import settings
@@ -19,6 +20,11 @@ class Document(models.Model):
     )
     scheduled_for = models.DateTimeField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=(models.Q(scheduled__isnull=True, scheduled_for__isnull=True) | models.Q(scheduled__isnull=False, scheduled_for__isnull=False, archived_at__isnull=True)), name="website_schedule_pair"),
+        ]
 
 
 class Revision(models.Model):

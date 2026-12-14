@@ -1,4 +1,5 @@
 """Bounded ProseMirror JSON allowlist; never render client HTML."""
+import re
 from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
@@ -13,6 +14,7 @@ MAX_NODES = 1200
 MAX_DEPTH = 10
 PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "imprint", "privacy"})
 TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
+NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
 BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
 INLINE = frozenset({"text", "hardBreak", "clubLink"})
 MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
@@ -30,9 +32,13 @@ def exact(value, allowed, required=()):
 def checked_text(value, maximum, *, nonempty=False):
     if not isinstance(value, str) or len(value) > maximum or (nonempty and not value.strip()):
         invalid()
-    if any(ord(char) < 32 and char not in "\n\r\t" for char in value):
+    if any((ord(char) < 32 and char not in "\n\r\t") or 0xD800 <= ord(char) <= 0xDFFF for char in value):
         invalid()
     return value
+
+
+def valid_target(value):
+    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None)
 
 
 def external_url(value):
@@ -41,7 +47,7 @@ def external_url(value):
         invalid()
     try:
         url = urlsplit(value)
-        if url.scheme != "https" or not url.hostname or url.username or url.password or url.port not in (None, 443):
+        if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.port not in (None, 443):
             invalid()
     except ValueError:
         invalid()
@@ -92,7 +98,7 @@ class Validator:
             if len({mark["type"] for mark in marks}) != len(marks):
                 invalid()
             return {"type": "text", "text": text, **({"marks": marks} if marks else {})}
-        exact(value, {"type", "attrs", "content"}, {"type"})
+        exact(value, {"type", "attrs", "content", "marks"} if kind == "clubLink" else {"type", "attrs", "content"}, {"type"})
         attrs = value.get("attrs", {})
         if not isinstance(attrs, dict):
             invalid()
@@ -111,8 +117,13 @@ class Validator:
         if kind == "clubLink":
             exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
             target = attrs["target"]
-            if not isinstance(target, str) or target not in TARGETS or type(attrs["button"]) is not bool:
+            if not valid_target(target) or type(attrs["button"]) is not bool:
                 invalid()
+            marks = value.get("marks", [])
+            if not isinstance(marks, list) or len(marks) > 5:
+                invalid()
+            for mark in marks:
+                validate_mark(mark)
             label = checked_text(attrs["label"], 120, nonempty=True)
             if value.get("content", []) != []:
                 invalid()
@@ -189,6 +200,8 @@ def plain_text(node):
 
 def validate_document(value):
     doc = Validator().node(value, {"doc"})
+    if not doc.get("content"):
+        doc["content"] = [{"type": "paragraph"}]
     if len(plain_text(doc)) > MAX_TEXT:
         invalid()
     return doc
@@ -199,9 +212,15 @@ def target_url(target):
     # are included at this stage. Future modules supply their own adapters.
     if target == "action:account":
         return reverse("accounts:home")
-    if target not in TARGETS:
+    if not valid_target(target):
         return None
-    from . import cms
+    from . import cms, news
+
+    if target.startswith("news:"):
+        key = target.split(":", 1)[1]
+        if news.visible(None, key=key, limit=1):
+            return reverse("website:news_detail", kwargs={"key": key})
+        return None
 
     key = target.split(":", 1)[1]
     if key == "home":

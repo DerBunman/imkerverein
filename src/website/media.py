@@ -41,7 +41,7 @@ class UploadLimitMiddleware:
     def __call__(self, request):
         if request.method == "POST" and request.path_info.startswith("/verwaltung/medien/"):
             raw = request.META.get("CONTENT_LENGTH", "")
-            if not raw.isascii() or not raw.isdigit() or len(raw) > 10:
+            if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                 return HttpResponse("Dateigröße fehlt.", status=411)
             if int(raw) > MAX_INPUT + 65536:
                 return HttpResponse("Datei zu groß.", status=413)

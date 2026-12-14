@@ -16,11 +16,12 @@ WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit \
     && npm audit --audit-level=high
-COPY frontend/editor.js ./
+COPY frontend/editor.js frontend/collect-licenses.mjs ./
 RUN npm run build \
+    && node collect-licenses.mjs \
     && cp package-lock.json dist/package-lock.json \
     && test -s dist/editor.js \
-    && test -s dist/editor.js.LEGAL.txt
+    && test -s dist/LICENSES.txt
 
 FROM base AS dependencies
 COPY --from=uv /uv /usr/local/bin/uv

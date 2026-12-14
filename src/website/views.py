@@ -67,12 +67,13 @@ def favicon(request):
 @never_cache
 @require_safe
 def news_list(request, internal=False):
-    if internal and not any(
+    entries = news.visible(request, internal=internal)
+    if internal and not entries and not any(
         cms.has_permission(request, "news", news.read_code(audience)) for audience in ("internal", "board")
     ):
         raise Http404
     return render(request, "website/news_internal.html" if internal else "website/news_list.html", {
-        "entries": news.visible(request, internal=internal), "show_internal_news": internal,
+        "entries": entries, "show_internal_news": internal,
     })
 
 
