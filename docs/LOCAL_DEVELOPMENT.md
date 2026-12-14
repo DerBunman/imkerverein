@@ -77,3 +77,5 @@ Im lokalen Stack per Rollenverwaltung einem zweiten synthetischen Testkonto (z. 
 - Medienkonsistenz rein lesend prüfen: `docker compose exec app python src/manage.py audit_cms_media --check`. Nicht verwendete Dateien werden gemeldet, nicht gelöscht. Backup/Restore bricht bei inkonsistenten Referenzen ab; bei einem fehlgeschlagenen Restore vor erneutem Start Ursache prüfen und gesicherte Ausgangslage verwenden.
 
 Bestehende Artikel mit mehr als 32 internen Links bleiben gespeichert und lesbar; zusätzliche unterschiedliche Ziele werden bei der Darstellung neutral behandelt. Beim erneuten Bearbeiten/Publizieren gelten die neuen Linkgrenzen. Vor einem expliziten Restore wird auch ein inkonsistenter Ausgangsbestand separat gesichert; nach dem Restore ist eine erfolgreiche Konsistenzprüfung erforderlich.
+
+Nachrichtendetails nutzen die verfügbare Breite; Fließtext bleibt lesefreundlich begrenzt, Bilder behalten ihr Seitenverhältnis. Die Auswahl der Sichtbarkeit nennt fehlende Zielgruppen-Leserechte ausdrücklich. Ohne interne Rechte wird bei neuen Entwürfen nicht automatisch auf öffentlich gewechselt.

@@ -136,6 +136,13 @@ img,svg { max-width:100%; }
 @media(max-width:520px) { .wrap { padding-inline:1rem; } .role-grid { grid-template-columns:minmax(0,1fr); } .admin-heading .admin-actions { width:100%; } .admin-heading .admin-actions .button { flex:1 1 auto; } .portal-main > .admin-section { margin-block:1.5rem; } }
 
 .readable { max-width:76ch; }
+/* Detail cards use the available responsive layout; prose remains comfortable
+   to read, while tables and media can use the wider content area. */
+.content-detail { width:100%; min-width:0; }
+.content-detail .rich-content > p,
+.content-detail .rich-content > ul,
+.content-detail .rich-content > ol,
+.content-detail .rich-content > blockquote { max-width:90ch; }
 .cms-editor h2 { margin-top:1.6rem; }
 .cms-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr)); gap:1rem; margin-block:1rem; }
 .cms-field { display:grid; gap:.3rem; align-content:start; min-width:0; }

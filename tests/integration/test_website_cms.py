@@ -544,6 +544,11 @@ def test_editor_cannot_create_protected_news_without_read_grant(local_cms):
     _, client = account("public-only-editor", EDIT_CONTENT, PUBLISH_CONTENT)
     response = client.post(reverse("website:news_create"))
     key = response.url.rstrip("/").split("/")[-1]
+    form = client.get(path("edit", key)).context["form"]
+    assert dict(form.fields["audience"].choices) == {"": "Bitte Sichtbarkeit wählen", "public": "Öffentlich"}
+    assert form.initial["audience"] == ""
+    assert "Interne Nachrichten lesen" in form.fields["audience"].help_text
+    assert "Vorstandsnachrichten lesen" in form.fields["audience"].help_text
     data = {"expected": 0, "title": "Vertraulich", "description": "", "body": "Text", "audience": "board"}
     assert client.post(path("edit", key), data).status_code == 403
     assert Document.objects.get(pk=key).draft_id is None
@@ -695,3 +700,16 @@ def test_portal_navigation_consistent_and_permission_filtered(local_cms):
     authority.save(update_fields=["revoked_at"])
     assert_navigation(both, (home_url, cms_url, path("edit")), roles=False, website=True)
     assert both.get(role_url).status_code == 403
+
+
+def test_news_audience_choices_and_full_width_detail(local_cms):
+    _, editor = account("full-width-editor", EDIT_CONTENT, PUBLISH_CONTENT,
+                        PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD)
+    key, draft = create_news(editor, title="Breite Nachricht", audience="public")
+    form = editor.get(path("edit", key)).context["form"]
+    assert set(dict(form.fields["audience"].choices)) == {"", "public", "internal", "board"}
+    assert "Fehlende Rechte" not in form.fields["audience"].help_text
+    assert publish(editor, key, draft).status_code == 302
+    response = Client().get(reverse("website:news_detail", kwargs={"key": key}))
+    assert b'class="card content-detail"' in response.content
+    assert b'class="card readable"' not in response.content

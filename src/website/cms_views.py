@@ -83,10 +83,20 @@ def editor_context(request, key, *, form=None, message=None):
     except ValidationError:
         initial_rich = None
     if edit and cms.is_news(key) and form is not None:
-        form.fields["audience"].choices = [("", "Bitte Sichtbarkeit wählen")] + [
+        field = form.fields["audience"]
+        choices = [
             (audience, label) for audience, label in cms.AUDIENCES.items()
             if audience not in cms.READ_CODES or cms.has_permission(request, key, cms.READ_CODES[audience])
         ]
+        field.choices = [("", "Bitte Sichtbarkeit wählen")] + choices
+        available = {audience for audience, _ in choices}
+        missing = [cms.READ_CODES[audience].label for audience in cms.READ_CODES if audience not in available]
+        field.help_text = "Nur Zielgruppen mit passendem Leserecht stehen zur Auswahl."
+        if missing:
+            field.help_text += " Fehlende Rechte: " + ", ".join(missing) + ". Bitte über die Rollenverwaltung zuweisen lassen."
+        if not form.is_bound and current.get("audience") not in available:
+            # Never silently change a private default to public.
+            form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
