@@ -2,7 +2,9 @@
 import os
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
+
+from accounts import role_admin
 
 from . import cms
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
@@ -40,6 +42,28 @@ def theme_context(payload, preset_override=None):
     }
 
 
+def portal_navigation(request):
+    match = request.resolver_match
+    is_portal = match and (
+        match.namespace == "accounts"
+        or (match.namespace == "website" and (match.url_name == "cms" or match.url_name.startswith("cms_")))
+    )
+    if not is_portal or not request.user.is_authenticated:
+        return {"show_role_admin": False, "show_cms": False}
+    try:
+        role_admin.current_authority(request)
+        show_role_admin = True
+    except PermissionDenied:
+        show_role_admin = False
+    return {
+        "show_role_admin": show_role_admin,
+        "show_cms": any(
+            cms.authorized(request, key, publish=publish)
+            for key in cms.KEYS for publish in (False, True)
+        ),
+    }
+
+
 def design(request):
     preview = local_preview_enabled()
     payload = cms.published_payload("theme") or cms.DEFAULT_THEME
@@ -51,8 +75,5 @@ def design(request):
         "theme_options": tuple(LABELS.items()),
         "local_theme_preview": preview,
         "temporary_preset": preset,
-        "show_cms": preview and request.user.is_authenticated and request.path.startswith("/konto/") and any(
-            cms.authorized(request, key, publish=publish)
-            for key in cms.KEYS for publish in (False, True)
-        ),
+        **portal_navigation(request),
     }
