@@ -31,7 +31,7 @@
       {% if public_news|length > 2 %}
         <h3 class="news-older-heading">Weitere Nachrichten</h3>
         <div class="card-grid news-older">
-          {% for entry in public_news|slice:"2:" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" %}{% endfor %}
+          {% for entry in public_news|slice:"2:" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True %}{% endfor %}
         </div>
       {% endif %}
     {% else %}<article class="card"><h3>Vereinsnachrichten</h3><p>Noch keine veröffentlichten Meldungen.</p></article>{% endif %}

@@ -721,6 +721,14 @@ def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, t
         _, editor = account("news-layout", EDIT_CONTENT, PUBLISH_CONTENT,
                             PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD)
         older_key, older = create_news(editor, title="Ältere Meldung", audience="public")
+        older_upload = upload_image(editor, older_key)
+        assert older_upload.status_code == 201
+        older_asset = MediaAsset.objects.get(pk=older_upload.json()["id"])
+        older_data = {"expected": older.pk, "title": "Ältere Meldung", "description": "Zusammenfassung",
+                      "body": "", "audience": "public",
+                      "rich": json.dumps(rich_document(paragraph("Älterer Text"), image_node(older_asset)))}
+        assert editor.post(path("edit", older_key), older_data).status_code == 302
+        older = Document.objects.get(pk=older_key).draft
         assert publish(editor, older_key, older).status_code == 302
         second_key, second = create_news(editor, title="Zweite Meldung", audience="public")
         assert publish(editor, second_key, second).status_code == 302
@@ -744,6 +752,9 @@ def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, t
         html = response.content.decode()
         assert html.count("news-teaser-featured") == 2
         assert "Weitere Nachrichten" in html
+        older_html = html.split('<div class="card-grid news-older">', 1)[1]
+        assert f'src="{media_url("public", older_key, older_asset)}"' in older_html
+        assert "news-teaser-with-image" in older_html
         assert "Vertraulicher Titel" not in html
         archive = Client().get(reverse("website:news_list"))
         assert b'class="news-list"' in archive.content

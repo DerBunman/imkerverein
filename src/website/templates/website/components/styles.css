@@ -187,7 +187,7 @@ img,svg { max-width:100%; }
 .news-read-more { margin-top:auto; padding-block:.4rem; display:inline-block; font-weight:700; }
 .news-teaser-media { display:flex; align-items:center; justify-content:center; min-width:0; background:var(--paper); border-radius:var(--radius); overflow:hidden; }
 .news-teaser-media img { display:block; width:100%; height:100%; object-fit:contain; }
-.news-featured .news-teaser-media { aspect-ratio:16/9; }
+.news-featured .news-teaser-media,.news-older .news-teaser-media { aspect-ratio:16/9; }
 .news-featured-single .news-teaser-with-image { flex-direction:row; align-items:center; }
 .news-featured-single .news-teaser-media { flex:0 0 42%; }
 .news-older-heading { margin-top:1.8rem; }
