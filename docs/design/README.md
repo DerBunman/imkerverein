@@ -30,3 +30,6 @@ Design und Ansicht sind unabhängig umschaltbar. Alle Varianten verwenden identi
 - Kein neues Hosting, keine Abhängigkeiten, keine Migrationen. Dieses Labor liegt ausschließlich in docs/; #30 wartet weiterhin auf #4.
 
 Status: erste visuelle Entwürfe; manuelle Browser-/Accessibility-Abnahme und Designentscheidung offen.
+
+## Designentscheidung (14.12.2026)
+A Natur & Heimat ist der gewählte Standard (weiche Abrundung, Seitenleiste im Portal). B/C bleiben als alternative Themes erhalten. #30 implementiert das gemeinsame Designsystem mit typisierten Tokens; #31 die persistente Administration mit Presetwechsel, individuellen Einstellungen, Vorschau, Kontrastvalidierung, Publikation und Historie. Kein Neustart oder Deployment bei Designwechsel. Die HTML-Vorschau bleibt ein isolierter Prototyp, keine produktive Konfigurationsoberfläche.
