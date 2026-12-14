@@ -1,0 +1,16 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Webseite verwalten{% endblock %}
+{% block content %}
+<h1>Webseite verwalten</h1>
+<p class="muted">Lokaler Testbetrieb. Änderungen an Entwürfen werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p>
+<div class="role-grid">
+{% for entry in entries %}
+<article class="card role-card">
+  <h2>{{ entry.label }}</h2>
+  {% if entry.document.published_id %}<span class="status-label">Veröffentlicht</span>{% else %}<span class="status-label inactive">Nicht veröffentlicht</span>{% endif %}
+  {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<p>Unveröffentlichter Entwurf vorhanden.</p>{% endif %}
+  <div class="role-actions"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}">Öffnen</a></div>
+</article>
+{% endfor %}
+</div>
+{% endblock %}

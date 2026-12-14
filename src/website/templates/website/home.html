@@ -1,5 +1,6 @@
 {% extends "website/public_base.html" %}
-{% block title %}Imkerverein Brohltal – Bienen, Natur und Gemeinschaft{% endblock %}
+{% block title %}{% if home_page %}{{ home_page.title }} – {% endif %}{{ site_name }}{% endblock %}
+{% block metadata %}{% if home_page.description %}<meta name="description" content="{{ home_page.description }}">{% endif %}{% endblock %}
 {% block content %}
 {% for section in site_theme.sections %}
   {% if section == "hero" %}
@@ -7,8 +8,8 @@
     <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' %} no-illustration{% endif %}">
       <div>
         <p class="eyebrow">Imkern im Brohltal</p>
-        <h1>Gemeinsam für Bienen und Natur.</h1>
-        <p>Die neue Webseite des Imkervereins Brohltal entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>
+        <h1>{% if home_page %}{{ home_page.title }}{% else %}Gemeinsam für Bienen und Natur.{% endif %}</h1>
+        {% if home_page %}<p>{{ home_page.body|linebreaksbr }}</p>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
         <div class="actions">
           <a class="button" href="{% url 'accounts:home' %}">Zum Mitgliederbereich</a>
           {% if "about" in site_theme.sections %}<a class="button secondary" href="#about">Verein entdecken</a>{% endif %}
@@ -28,9 +29,9 @@
   {% elif section == "events" %}
   <section class="section" id="events"><div class="wrap"><h2>Termine</h2><div class="card"><p>Es sind noch keine freigegebenen Termine veröffentlicht.</p></div></div></section>
   {% elif section == "about" %}
-  <section class="section" id="about"><div class="wrap"><div class="callout dark"><h2>Unser Verein</h2><p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p></div></div></section>
+  <section class="section" id="about"><div class="wrap"><div class="callout dark"><h2>Unser Verein</h2><p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% if published_pages %}<div class="actions">{% for key, title in published_pages %}<a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% endfor %}</div>{% endif %}</div></div></section>
   {% elif section == "contact" %}
-  <section class="section" id="contact"><div class="wrap"><h2>Kontakt und Mitglied werden</h2><div class="card"><p>Kontaktdaten und Informationen zur Mitgliedschaft folgen mit der Inhaltsfreigabe.</p></div></div></section>
+  <section class="section" id="contact"><div class="wrap"><h2>Kontakt und Mitglied werden</h2><div class="card">{% if contact_page %}<h3>{{ contact_page.title }}</h3><p>{{ contact_page.body|linebreaksbr }}</p>{% else %}<p>Kontaktdaten und Informationen zur Mitgliedschaft folgen mit der Inhaltsfreigabe.</p>{% endif %}</div></div></section>
   {% endif %}
 {% endfor %}
 {% endblock %}

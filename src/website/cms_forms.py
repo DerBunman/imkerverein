@@ -1,0 +1,122 @@
+from django import forms
+
+from . import cms
+from .theme import ASSETS, COLOR_FIELDS, FONTS, LABELS, MENU_LABELS, PRESETS, RADII, SECTIONS, resolve_theme
+
+COLOR_LABELS = {
+    "paper": "Seitenhintergrund", "surface": "Karten und Formulare",
+    "ink": "Text", "muted": "Sekundärer Text", "primary": "Primärfarbe",
+    "on_primary": "Text auf Primärfarbe", "accent": "Akzentfarbe",
+    "on_accent": "Text auf Akzentfarbe", "border": "Rahmen", "focus": "Tastaturfokus",
+}
+SECTION_LABELS = {"hero": "Einstieg", **MENU_LABELS}
+
+
+class RevisionForm(forms.Form):
+    expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+
+
+class ThemeForm(RevisionForm):
+    preset = forms.ChoiceField(label="Designvorlage", choices=list(LABELS.items()))
+    name = forms.CharField(label="Vereinsname", max_length=100)
+    tagline = forms.CharField(label="Untertitel", max_length=140, required=False)
+    reset = forms.BooleanField(
+        label="Alle individuellen Designwerte auf die ausgewählte Vorlage zurücksetzen",
+        required=False,
+        help_text="Vereinsname, Untertitel und Seiteninhalte bleiben erhalten.",
+    )
+
+    def __init__(self, *args, payload, expected, **kwargs):
+        super().__init__(*args, **kwargs)
+        theme = resolve_theme(payload["preset"], payload["overrides"])
+        self.initial.update({
+            "expected": expected, "preset": theme.preset,
+            "name": payload["name"], "tagline": payload["tagline"],
+        })
+        overrides = payload["overrides"]
+        for name in COLOR_FIELDS:
+            self.fields[name] = forms.CharField(
+                label=COLOR_LABELS[name], required=False, max_length=7,
+                help_text="Leer = Farbe der gewählten Vorlage.",
+                widget=forms.TextInput(attrs={"placeholder": getattr(theme, name), "spellcheck": "false"}),
+            )
+            self.initial[name] = overrides.get(name, "")
+        for name, label, options in (
+            ("heading_font", "Überschriftenschrift", FONTS),
+            ("body_font", "Textschrift", FONTS),
+            ("radius", "Rundung", RADII),
+            ("portal_nav", "Portalnavigation", {"sidebar": "Seitenleiste", "top": "Oben"}),
+            ("logo", "Logo-Platzhalter", ASSETS["logo"]),
+            ("favicon", "Favicon-Platzhalter", ASSETS["favicon"]),
+            ("hero_asset", "Titelbild-Platzhalter", ASSETS["hero_asset"]),
+        ):
+            labels = {
+                "system": "Systemschrift", "serif": "Georgia",
+                "compact": "Kompakt", "soft": "Weich", "round": "Rund",
+                "sidebar": "Seitenleiste", "top": "Oben",
+                "monogram": "Monogramm", "none": "Ausblenden", "illustration": "Illustration",
+            }
+            self.fields[name] = forms.ChoiceField(
+                label=label, required=False,
+                choices=[("", "Wie Vorlage")] + [(value, labels[value]) for value in options],
+            )
+            self.initial[name] = overrides.get(name, "")
+        for prefix, values, labels in (
+            ("section", theme.sections, SECTION_LABELS),
+            ("menu", theme.menu, MENU_LABELS),
+        ):
+            for index in range(len(labels)):
+                name = f"{prefix}_{index}"
+                self.fields[name] = forms.ChoiceField(
+                    label=f"{'Startseitenbereich' if prefix == 'section' else 'Menüpunkt'} {index + 1}",
+                    required=False,
+                    choices=[("", "Nicht anzeigen")] + list(labels.items()),
+                )
+                self.initial[name] = values[index] if index < len(values) else ""
+
+    def clean(self):
+        data = super().clean()
+        if self.errors:
+            return data
+        overrides = {}
+        if not data["reset"]:
+            for name in (*COLOR_FIELDS, "heading_font", "body_font", "radius", "portal_nav", *ASSETS):
+                if data[name]:
+                    overrides[name] = data[name]
+            for prefix, name, size in (("section", "sections", len(SECTIONS)), ("menu", "menu", len(MENU_LABELS))):
+                sequence = [data[f"{prefix}_{index}"] for index in range(size) if data[f"{prefix}_{index}"]]
+                if tuple(sequence) != getattr(PRESETS[data["preset"]], name):
+                    overrides[name] = sequence
+        data["payload"] = cms.validate("theme", {
+            "preset": data["preset"], "overrides": overrides,
+            "name": data["name"], "tagline": data["tagline"],
+        })
+        return data
+
+
+class PageForm(RevisionForm):
+    title = forms.CharField(label="Seitentitel", max_length=120)
+    description = forms.CharField(label="SEO-Kurzbeschreibung", max_length=160, required=False)
+    body = forms.CharField(
+        label="Seiteninhalt", required=False, max_length=20000,
+        widget=forms.Textarea(attrs={"rows": 12}),
+        help_text="Text und Absätze; der gemeinsame WYSIWYG-Editor folgt in #33.",
+    )
+
+    def __init__(self, *args, payload, expected, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial.update({**payload, "expected": expected})
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors:
+            data["payload"] = {name: data[name] for name in ("title", "body", "description")}
+        return data
+
+
+class PublishForm(RevisionForm):
+    confirm = forms.BooleanField(label="Diese gespeicherte Version ausdrücklich veröffentlichen")
+
+
+class RestoreForm(RevisionForm):
+    revision = forms.IntegerField(min_value=1)

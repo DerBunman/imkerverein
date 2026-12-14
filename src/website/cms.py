@@ -66,6 +66,8 @@ def validate(key, payload):
     if key == "theme":
         if set(payload) != {"preset", "overrides", "name", "tagline"}:
             raise ValidationError("Unbekannte Gestaltungseinstellung.")
+        if not isinstance(payload["preset"], str) or not isinstance(payload["overrides"], dict):
+            raise ValidationError("Ungültiges Design.")
         resolve_theme(payload["preset"], payload["overrides"])
         return {
             "preset": payload["preset"], "overrides": payload["overrides"],
@@ -97,7 +99,7 @@ def checked_revision(document, revision):
 
 def published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
-    if not role_admin.local_enabled():
+    if not role_admin.local_enabled() or key in RESTRICTED:
         return None
     doc = Document.objects.filter(pk=key).select_related("published").first()
     if doc is None or doc.published is None:

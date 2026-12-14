@@ -4,7 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex,nofollow">
-  <title>{% block title %}Imkerverein Brohltal{% endblock %}</title>
+  {% block metadata %}{% endblock %}
+  <title>{% block title %}{{ site_name }}{% endblock %}</title>
   {% if site_theme.favicon == "monogram" %}<link rel="icon" type="image/svg+xml" href="{% url 'website:favicon' %}">{% endif %}
   <style>
     :root {

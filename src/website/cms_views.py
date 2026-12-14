@@ -1,0 +1,148 @@
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404
+from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from . import cms
+from .cms_forms import PageForm, PublishForm, RestoreForm, ThemeForm
+from .context import PREVIEW_KEY, theme_context
+from .models import Document, Publication, Revision
+
+
+def rights(request, key):
+    edit = cms.authorized(request, key)
+    publish = cms.authorized(request, key, publish=True)
+    if not (edit or publish):
+        raise PermissionDenied
+    return edit, publish
+
+
+def current_document(key):
+    return Document.objects.filter(pk=key).select_related("draft", "published").first()
+
+
+def editor_context(request, key, *, form=None, message=None):
+    edit, publish = rights(request, key)
+    doc = current_document(key)
+    draft = cms.checked_revision(doc, doc.draft) if doc else None
+    current = draft.payload if draft else cms.default_payload(key)
+    expected = draft.pk if draft else 0
+    history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
+    publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
+    if edit and form is None:
+        form = (ThemeForm if key == "theme" else PageForm)(payload=current, expected=expected)
+    return {
+        "show_cms": True, "key": key, "heading": cms.KEYS[key], "document": doc,
+        "draft": draft, "expected": expected, "history": history, "publications": publications,
+        "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
+        "form": form, "message": message,
+    }
+
+
+@never_cache
+@require_safe
+def overview(request):
+    entries = []
+    docs = {doc.pk: doc for doc in Document.objects.select_related("draft", "published")}
+    for key, label in cms.KEYS.items():
+        edit = cms.authorized(request, key)
+        publish = cms.authorized(request, key, publish=True)
+        if edit or publish:
+            entries.append({"key": key, "label": label, "document": docs.get(key)})
+    if not entries:
+        raise PermissionDenied
+    return render(request, "website/cms_overview.html", {"entries": entries, "show_cms": True})
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def edit(request, key):
+    can_edit, _ = rights(request, key)
+    form = None
+    if request.method == "POST":
+        if not can_edit:
+            raise PermissionDenied
+        doc = current_document(key)
+        draft = cms.checked_revision(doc, doc.draft) if doc else None
+        form = (ThemeForm if key == "theme" else PageForm)(
+            request.POST, payload=draft.payload if draft else cms.default_payload(key),
+            expected=draft.pk if draft else 0,
+        )
+        if form.is_valid():
+            try:
+                cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"])
+            except ValidationError as error:
+                form.add_error(None, error)
+            else:
+                return redirect("website:cms_edit", key=key)
+    return render(request, "website/cms_edit.html", editor_context(request, key, form=form))
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def publish(request, key):
+    cms.require_access(request, key, publish=True, write=True)
+    form = PublishForm(request.POST)
+    if form.is_valid():
+        try:
+            cms.publish_revision(request, key, form.cleaned_data["expected"])
+        except ValidationError as error:
+            message = " ".join(error.messages)
+        else:
+            if key == "theme":
+                request.session.pop(PREVIEW_KEY, None)
+            return redirect("website:cms_edit", key=key)
+    else:
+        message = "Bitte die Veröffentlichung ausdrücklich bestätigen."
+    return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def restore(request, key):
+    cms.require_access(request, key, write=True)
+    form = RestoreForm(request.POST)
+    if form.is_valid():
+        try:
+            cms.save_draft(
+                request, key, None, form.cleaned_data["expected"], restore_id=form.cleaned_data["revision"],
+            )
+        except ValidationError as error:
+            message = " ".join(error.messages)
+        else:
+            return redirect("website:cms_edit", key=key)
+    else:
+        message = "Ungültige Revisionsauswahl."
+    return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
+
+
+@never_cache
+@require_safe
+def preview(request, key, revision_id, layout="public"):
+    rights(request, key)
+    revision = Revision.objects.filter(document_id=key, pk=revision_id).first()
+    if revision is None:
+        raise Http404
+    payload = cms.validate(key, revision.payload)
+    if key == "theme":
+        if layout not in ("public", "portal"):
+            raise Http404
+        context = {
+            **theme_context(payload), "local_theme_preview": False, "draft_preview": True,
+            "show_cms": True, "preview_revision": revision,
+        }
+        return render(
+            request, "website/cms_portal_preview.html" if layout == "portal" else "website/home.html",
+            context,
+        )
+    if layout != "public":
+        raise Http404
+    return render(request, "website/page.html", {
+        "page": payload, "local_theme_preview": False, "draft_preview": True,
+        "preview_revision": revision,
+    })

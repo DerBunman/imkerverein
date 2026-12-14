@@ -50,8 +50,9 @@ def design(request):
         **theme_context(payload, preset),
         "theme_options": tuple(LABELS.items()),
         "local_theme_preview": preview,
+        "temporary_preset": preset,
         "show_cms": preview and request.user.is_authenticated and any(
             cms.authorized(request, key, publish=publish)
-            for key in ("theme", "home") for publish in (False, True)
+            for key in cms.KEYS for publish in (False, True)
         ),
     }
