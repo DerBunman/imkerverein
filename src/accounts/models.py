@@ -91,6 +91,9 @@ class Role(models.Model):
 
     name = models.CharField(max_length=120, unique=True)
     description = models.TextField(blank=True)
+    office_hint = models.CharField(max_length=120, blank=True)
+    template_key = models.CharField(max_length=32, unique=True, null=True, blank=True, editable=False)
+    archived_at = models.DateTimeField(null=True, blank=True, editable=False)
     is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -98,6 +101,10 @@ class Role(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(Lower("name"), name="accounts_role_name_ci_unique"),
             models.CheckConstraint(condition=~models.Q(name=""), name="accounts_role_name_not_empty"),
+            models.CheckConstraint(
+                condition=models.Q(archived_at__isnull=True) | models.Q(is_active=False),
+                name="accounts_archived_role_inactive",
+            ),
         ]
 
     def __str__(self):
@@ -240,3 +247,37 @@ class Invitation(models.Model):
                 name="accounts_invite_acceptance_pair",
             ),
         ]
+
+
+class RoleControl(models.Model):
+    """Singleton row serializes all role administration mutations."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    initialized = models.BooleanField(default=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=models.Q(id=1), name="accounts_role_control_singleton"),
+        ]
+
+
+class RoleAdministration(models.Model):
+    """Explicit administrative authority, independent of club office or staff."""
+
+    user = models.OneToOneField(User, on_delete=models.PROTECT, related_name="role_administration")
+    recovery = models.BooleanField(default=False)
+    can_manage = models.BooleanField(default=False)
+    can_assign = models.BooleanField(default=False)
+    delegable_codes = models.JSONField(default=list)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+
+class RoleAuditEvent(models.Model):
+    actor = models.ForeignKey(User, on_delete=models.PROTECT, related_name="role_audit_events")
+    action = models.CharField(max_length=48)
+    target_user = models.ForeignKey(
+        User, on_delete=models.PROTECT, null=True, blank=True, related_name="role_audit_targets",
+    )
+    role = models.ForeignKey(Role, on_delete=models.PROTECT, null=True, blank=True)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)

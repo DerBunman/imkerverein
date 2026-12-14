@@ -1,7 +1,7 @@
 from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDoneView
 from django.urls import path
 
-from . import invitation_views, mfa_views
+from . import invitation_views, mfa_views, role_admin_views
 from .views import (
     ClubLoginView,
     ClubLogoutView,
@@ -15,6 +15,14 @@ urlpatterns = [
     path("", home, name="home"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
+    path("rollen/", role_admin_views.overview, name="role_admin"),
+    path("rollen/neu/", role_admin_views.role_edit, name="role_create"),
+    path("rollen/<int:role_id>/bearbeiten/", role_admin_views.role_edit, name="role_edit"),
+    path("rollen/<int:role_id>/archivieren/", role_admin_views.role_archive, name="role_archive"),
+    path("rollen/zuweisen/", role_admin_views.grant_create, name="role_grant"),
+    path("rollen/entziehen/<str:kind>/<int:grant_id>/", role_admin_views.grant_revoke, name="role_revoke"),
+    path("rollen/delegieren/", role_admin_views.authority_edit, name="role_authority"),
+    path("rollen/delegation-entziehen/<int:user_id>/", role_admin_views.authority_revoke, name="role_authority_revoke"),
     path("einladung/link/<str:token>/", invitation_views.open_link, name="invitation_link"),
     path("einladung/annehmen/", invitation_views.accept, name="invitation_accept"),
     path("einladung/abgeschlossen/", invitation_views.complete, name="invitation_complete"),

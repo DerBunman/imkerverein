@@ -4,6 +4,10 @@
 <h1>Mein Konto</h1>
 <p>Du bist angemeldet.</p>
 <p>Der Mitgliederbereich befindet sich noch in Entwicklung. Die Anmeldung allein gewährt keine Vereinsberechtigungen.</p>
+{% if show_role_admin %}
+<section><h2>Vereinsverwaltung (lokaler Testbetrieb)</h2>
+<p><a href="{% url 'accounts:role_admin' %}">Rollen und Berechtigungen verwalten</a></p></section>
+{% endif %}
 <section>
 <h2>Zwei-Faktor-Authentifizierung</h2>
 {% if mfa_enabled %}

@@ -30,3 +30,6 @@ TOTP and one-use recovery codes, encrypted seeds, database-serialized replay pro
 
 ## Invitations (#28)
 Single-use 256-bit tokens, digest only, 48-hour validity, revocation on reissue, transactional locked redemption and uniqueness. GET never consumes, POST CSRF and rate limited. No account takeover, client-controlled role/email or automatic membership. Clean URL after initial bearer link, log redaction; accepted link proves mailbox possession only. No live issuer; synthetic guarded Mailpit command. Approved issuance, audit, member binding and real mail remain gated. See ADR-0012.
+
+## Role administration (#85)
+Explicit recovery/admin delegation, recent MFA and serialized writes, no self-assignment or indirect self-elevation via role edits, no transitive administrative delegation, fixed business-code envelope, protected last recovery authority and atomic audit. Local synthetic operation only; all endpoints and services fail closed outside the guarded dev profile. Role office hints and technical superuser confer no rights. Existing membership/object checks remain mandatory; production activation, account lifecycle guards and real member/target adapters remain gated. See ADR-0013.

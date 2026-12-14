@@ -40,3 +40,5 @@ Role (stable PK, editable case-insensitively unique name, description, active), 
 MFA #27: User.mfa_epoch, one MFADevice per user (encrypted seed, last accepted timecode), MFARecoveryCode (unique digest, used_at). No default devices or recovery codes. Session epoch changes invalidate other sessions, and factor replacement invalidates old codes. No plaintext credential retained in permanent storage.
 
 Invitation #28: normalized email, unique token_digest, created_at/expires_at, revoked_at, accepted_at, protected optional accepted_user. Partial case-insensitive uniqueness of open invitations; acceptance timestamp/user pair and validity constraints. Accepted invitation records are email-possession evidence only for their exact address; no Member or Role creation. See ADR-0012.
+
+Role administration #85: Role.office_hint and stable optional template_key; RoleControl singleton lock/one-time initialization; RoleAdministration explicit recovery/manage/assign and delegable code envelope, revocation; RoleAuditEvent actor/target/role/action/details/time. Five empty editable templates, no initial grants. Local-only guarded writes; see ADR-0013.

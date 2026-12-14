@@ -1,0 +1,15 @@
+{% extends "accounts/base.html" %}
+{% block title %}Änderung nicht durchgeführt{% endblock %}
+{% block content %}
+<h1>Änderung nicht durchgeführt</h1>
+{% if recent_required %}
+<p>Deine letzte MFA-Bestätigung liegt mehr als 30 Minuten zurück. Bitte bestätige sie erneut und wiederhole die Änderung.</p>
+<p><a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a></p>
+{% elif detail %}
+<p>{{ detail }}</p>
+{% else %}
+<p>Für diesen Vorgang fehlt eine gültige Anmeldung, MFA-Bestätigung oder die erforderliche Verwaltungsberechtigung. Selbstzuweisungen und Änderungen außerhalb des erlaubten Rahmens sind nicht zulässig.</p>
+{% endif %}
+<p><a href="{% url 'accounts:role_admin' %}">Zur Rollenverwaltung</a></p>
+<p><a href="{% url 'accounts:home' %}">Zu meinem Konto</a></p>
+{% endblock %}
