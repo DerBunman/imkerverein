@@ -67,8 +67,6 @@ jobs:
           test "$(docker run --rm --entrypoint id imkerverein-ci:local -u)" = 10001
           docker run --rm --entrypoint sh imkerverein-ci:local -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
           docker run --rm --entrypoint sh imkerverein-ci:postgres -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
-      # TEMPORARY qualification: allow same-repository #163 PR-scoped cache writes only.
-      # Remove feature-branch exception before merge. Never accessible to main/release.
       - name: Set up optional development BuildKit cache
         id: buildx
         if: ${{ !inputs.prepare_artifacts }}
@@ -87,7 +85,7 @@ jobs:
           push: false
           no-cache-filters: caddy-runtime
           cache-from: type=gha,scope=caddy-ci-${{ runner.arch }}-v1
-          cache-to: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.head_ref == 'feature/158-infrastructure-cache' && github.event.pull_request.head.repo.full_name == github.repository)) && 'type=gha,scope=caddy-ci-X64-v1,mode=max,ignore-error=true' || '' }}
+          cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,scope=caddy-ci-X64-v1,mode=max,ignore-error=true' || '' }}
       - name: Build Caddy without shared cache (release or fallback)
         if: ${{ inputs.prepare_artifacts || steps.cached_caddy.outcome != 'success' }}
         run: docker build --no-cache -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
@@ -221,7 +219,7 @@ jobs:
           fi
           exit "$failed"
       - name: Save verified development Trivy vulnerability database
-        if: ${{ !inputs.prepare_artifacts && (github.event_name == 'push' && github.ref == 'refs/heads/main' || (github.event_name == 'pull_request' && github.head_ref == 'feature/158-infrastructure-cache' && github.event.pull_request.head.repo.full_name == github.repository)) && steps.runtime_scan.outcome == 'success' && steps.trivy_restore.outputs.cache-hit != 'true' }}
+        if: ${{ !inputs.prepare_artifacts && github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.runtime_scan.outcome == 'success' && steps.trivy_restore.outputs.cache-hit != 'true' }}
         continue-on-error: true
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

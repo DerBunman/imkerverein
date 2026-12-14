@@ -1,10 +1,11 @@
 from django.core.exceptions import PermissionDenied
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
 
+from . import cms
 from .context import PREVIEW_KEY, local_preview_enabled
 from .theme import PRESETS
 
@@ -17,7 +18,27 @@ FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 @never_cache
 @require_safe
 def home(request):
-    return render(request, "website/home.html")
+    pages = []
+    for key in ("history", "goals", "join"):
+        payload = cms.published_payload(key)
+        if payload:
+            pages.append((key, payload["title"]))
+    return render(request, "website/home.html", {
+        "home_page": cms.published_payload("home"),
+        "contact_page": cms.published_payload("contact"),
+        "published_pages": pages,
+    })
+
+
+@never_cache
+@require_safe
+def page(request, key):
+    if key not in cms.PAGES or key == "home":
+        raise Http404
+    payload = cms.published_payload(key)
+    if payload is None:
+        raise Http404
+    return render(request, "website/page.html", {"page": payload})
 
 
 @never_cache
@@ -28,9 +49,12 @@ def preview(request):
         raise PermissionDenied
     preset = request.POST.get("preset")
     target = request.POST.get("return_to")
-    if preset not in PRESETS or target not in ("public", "account"):
+    if preset not in (*PRESETS, "published") or target not in ("public", "account"):
         return HttpResponse("Ungültige Designauswahl.", status=400)
-    request.session[PREVIEW_KEY] = preset
+    if preset == "published":
+        request.session.pop(PREVIEW_KEY, None)
+    else:
+        request.session[PREVIEW_KEY] = preset
     return redirect("accounts:home" if target == "account" else "website:home")
 
 

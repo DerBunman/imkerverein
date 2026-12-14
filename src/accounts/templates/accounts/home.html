@@ -2,6 +2,7 @@
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
 <h1>Mein Konto</h1>
+{% if show_cms %}<section class="card"><h2>Webseite</h2><p>Design und Seiten im erlaubten Umfang pflegen.</p><a class="button" href="{% url 'website:cms' %}">Webseite verwalten</a></section>{% endif %}
 {% include "website/components/preview.html" with preview_target="account" %}
 <p>Du bist angemeldet.</p>
 <p>Der Mitgliederbereich befindet sich noch in Entwicklung. Die Anmeldung allein gewährt keine Vereinsberechtigungen.</p>
