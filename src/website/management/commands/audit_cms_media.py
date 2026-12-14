@@ -1,0 +1,63 @@
+"""Read-only reconciliation of CMS metadata, historical references and storage."""
+from django.core.exceptions import ValidationError
+from django.core.management.base import BaseCommand, CommandError
+from django.http import Http404
+
+from website import cms, media
+from website.models import MediaAsset, Revision
+
+
+class Command(BaseCommand):
+    help = "Check CMS media references and files. Never deletes or changes data."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--check", action="store_true", help="Fail on missing, inconsistent or invalid references.")
+
+    def handle(self, *args, **options):
+        backend = media.storage()
+        assets = {}
+        paths = set()
+        missing = 0
+        damaged = 0
+        invalid = 0
+        for asset in MediaAsset.objects.iterator(chunk_size=100):
+            assets[str(asset.pk)] = (asset.document_id, asset.audience)
+            try:
+                name = media.storage_name(asset)
+            except Http404:
+                invalid += 1
+                continue
+            paths.add(name)
+            try:
+                if not backend.exists(name):
+                    missing += 1
+                elif backend.size(name) != asset.size:
+                    damaged += 1
+            except OSError:
+                damaged += 1
+
+        referenced = set()
+        for revision in Revision.objects.iterator(chunk_size=20):
+            try:
+                payload = cms.validate(revision.document_id, revision.payload)
+                ids = media.reference_ids(payload)
+            except (ValidationError, TypeError, KeyError):
+                invalid += 1
+                continue
+            for asset_id in ids:
+                referenced.add(asset_id)
+                if assets.get(asset_id) != (revision.document_id, payload.get("audience", "public")):
+                    invalid += 1
+
+        orphaned_files = 0
+        if backend.exists("cms"):
+            directories, files = backend.listdir("cms")
+            orphaned_files = len(directories) + sum(f"cms/{name}" not in paths for name in files)
+        unused_assets = len(assets.keys() - referenced)
+        self.stdout.write(
+            f"Assets: {len(assets)}; missing: {missing}; size mismatch: {damaged}; "
+            f"invalid references: {invalid}; unused assets: {unused_assets}; "
+            f"orphaned files/directories: {orphaned_files}"
+        )
+        if options["check"] and (missing or damaged or invalid):
+            raise CommandError("CMS media consistency check failed. No data was changed.")

@@ -6,6 +6,8 @@ from unittest.mock import patch
 import pyotp
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -643,3 +645,21 @@ def test_archive_releases_active_news_capacity_without_deleting_history(local_cm
         assert client.post(reverse("website:news_create")).status_code == 302
         assert Revision.objects.filter(pk=draft.pk).exists()
         assert publish(client, key, draft).status_code == 409
+
+
+def test_media_audit_and_publication_reject_missing_file(local_cms, tmp_path, capsys):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("audit-media", EDIT_CONTENT, PUBLISH_CONTENT)
+        upload = upload_image(client, "history")
+        assert upload.status_code == 201
+        asset = MediaAsset.objects.get(pk=upload.json()["id"])
+        form = page_data()
+        form["rich"] = json.dumps(rich_document(image_node(asset)))
+        assert client.post(path("edit", "history"), form).status_code == 302
+        call_command("audit_cms_media", check=True)
+        assert "missing: 0" in capsys.readouterr().out
+        (tmp_path / "cms" / f"{asset.pk.hex}.{asset.suffix}").unlink()
+        with pytest.raises(CommandError):
+            call_command("audit_cms_media", check=True)
+        assert MediaAsset.objects.filter(pk=asset.pk).exists()
+        assert publish(client, "history", Document.objects.get(pk="history").draft).status_code == 409

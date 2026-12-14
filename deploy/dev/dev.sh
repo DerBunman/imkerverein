@@ -60,6 +60,7 @@ backup() {
     verify_volumes
     dc up -d --wait db
     dc stop app
+    dc run --rm --no-deps -T app python src/manage.py audit_cms_media --check
     mkdir -p backups
     [ ! -L backups ] || die "Refusing a symlink backup directory."
     target="$(mktemp -d "$ROOT/backups/local-$(date -u +%Y%m%dT%H%M%SZ)-XXXXXX")"
@@ -104,6 +105,7 @@ case "$action" in
         # Replace objects from the dump, transactionally. Local-only; schema must match.
         dc exec -T db pg_restore -U imkerverein_dev -d imkerverein_dev --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges < "$source/database.dump"
         dc run --rm --no-deps -T app python devtools/media_archive.py restore < "$source/media.tar"
+        dc run --rm --no-deps -T app python src/manage.py audit_cms_media --check
         dc up -d --wait app
         ;;
     reset)
