@@ -2,6 +2,7 @@
 from functools import wraps
 
 from django import forms
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import IntegrityError
@@ -46,7 +47,7 @@ def accounts(authority, *, administrators=False):
     )
     if not administrators:
         query = query.exclude(pk__in=role_admin.managed_ids())
-    return query.exclude(password__startswith="!").order_by("email")
+    return query.exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX).order_by("email")
 
 
 class RoleForm(forms.Form):
