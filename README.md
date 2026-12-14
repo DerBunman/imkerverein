@@ -62,3 +62,6 @@ docker compose down
 ```
 
 Django mit Source-Mount und Hot Reload auf localhost, Datenbank ohne veröffentlichten Port, getrennte lokale DB-/Medienvolumes. Normales `down` erhält die Daten. Mailpit, Test-Compose und Make-Kommandos folgen in #24. Produktionsentwurf und Schutzmechanismen: [deploy/production/README.md](deploy/production/README.md); keine Produktivfreigabe.
+
+## CI und Security
+Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und baut/scant Images vor der Veröffentlichung in GHCR. Keine automatische Produktivbereitstellung. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.

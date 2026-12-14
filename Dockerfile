@@ -24,4 +24,5 @@ FROM base AS production
 RUN uv sync --locked --no-dev --no-install-project
 COPY --chown=10001:10001 src/ src/
 USER 10001:10001
+RUN DJANGO_SECRET_KEY=build-only-not-for-runtime python src/manage.py collectstatic --noinput
 CMD ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--error-logfile", "-", "config.wsgi:application"]

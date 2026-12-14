@@ -1,0 +1,65 @@
+# Synthetic CI only. No external volumes, real credentials or HTTPS certificates.
+name: imkerverein-ci-resource
+services:
+  db:
+    image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      POSTGRES_DB: imkerverein_ci
+      POSTGRES_USER: imkerverein_ci
+      POSTGRES_PASSWORD: local-ci-only
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=20", "-c", "work_mem=2MB", "-c", "maintenance_work_mem=32MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    mem_limit: 320m
+    cpus: 0.50
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U imkerverein_ci -d imkerverein_ci"]
+      interval: 3s
+      timeout: 5s
+      retries: 20
+    networks: [backend]
+  app:
+    image: imkerverein-ci:local
+    environment:
+      DJANGO_SECRET_KEY: local-ci-only-not-production
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      POSTGRES_HOST: db
+      POSTGRES_DB: imkerverein_ci
+      POSTGRES_USER: imkerverein_ci
+      POSTGRES_PASSWORD: local-ci-only
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 256m
+    cpus: 0.35
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz/', timeout=5).close()"]
+      interval: 3s
+      timeout: 8s
+      retries: 20
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [backend, frontend]
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    user: "10001:10001"
+    entrypoint: ["caddy"]
+    command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    cpus: 0.15
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [frontend]
+networks:
+  frontend:
+  backend:
+    internal: true
+volumes:
+  pgdata:
