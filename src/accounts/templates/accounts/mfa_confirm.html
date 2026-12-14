@@ -1,0 +1,14 @@
+{% extends "accounts/base.html" %}
+{% block title %}Authenticator verbinden{% endblock %}
+{% block content %}
+<h1>Authenticator verbinden</h1>
+<p>Scanne den QR-Code mit deiner Authenticator-App. Alternativ gib den Schlüssel manuell ein (zeitbasiert, sechs Stellen, 30 Sekunden).</p>
+<p><img src="data:image/svg+xml;base64,{{ qr_data }}" alt="QR-Code zur Einrichtung" width="220" height="220"></p>
+<p>Schlüssel: <code style="overflow-wrap:anywhere">{{ seed }}</code></p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Aktivieren</button>
+</form>
+<p>Die Einrichtung läuft nach zehn Minuten ab.</p>
+{% endblock %}

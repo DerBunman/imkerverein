@@ -1,0 +1,6 @@
+{% extends "accounts/base.html" %}
+{% block content %}
+<h1>Sicherheitsbestätigung erforderlich</h1>
+<p>Die Änderung wurde nicht durchgeführt. Bestätige deinen zweiten Faktor erneut und prüfe dein Passwort.</p>
+<p><a href="{% url 'accounts:mfa_challenge' %}">Zweiten Faktor bestätigen</a></p>
+{% endblock %}

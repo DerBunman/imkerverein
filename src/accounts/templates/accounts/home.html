@@ -4,6 +4,22 @@
 <h1>Mein Konto</h1>
 <p>Du bist angemeldet.</p>
 <p>Der Mitgliederbereich befindet sich noch in Entwicklung. Die Anmeldung allein gewährt keine Vereinsberechtigungen.</p>
+<section>
+<h2>Zwei-Faktor-Authentifizierung</h2>
+{% if mfa_enabled %}
+<p>Aktiviert.</p>
+<p><a href="{% url 'accounts:mfa_setup' %}">Authenticator ersetzen</a></p>
+<form method="post" action="{% url 'accounts:mfa_revoke_sessions' %}">
+  {% csrf_token %}
+  <p><label for="revoke-password">Aktuelles Passwort</label><input id="revoke-password" name="password" type="password" autocomplete="current-password" required></p>
+  <button type="submit">Andere Sitzungen abmelden</button>
+</form>
+<p>Für diese Sicherheitsänderung ist eine kürzlich erfolgte MFA-Prüfung nötig. <a href="{% url 'accounts:mfa_challenge' %}">Erneut bestätigen</a></p>
+{% else %}
+<p>Noch nicht aktiviert.</p>
+<p><a href="{% url 'accounts:mfa_setup' %}">Zwei-Faktor-Authentifizierung einrichten</a></p>
+{% endif %}
+</section>
 <form method="post" action="{% url 'accounts:logout' %}">
   {% csrf_token %}
   <button type="submit">Abmelden</button>

@@ -4,6 +4,7 @@ from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from .permissions import PermissionCode
 
@@ -49,6 +50,7 @@ class User(AbstractUser):
 
     username = None
     email = models.EmailField("email address", unique=True)
+    mfa_epoch = models.PositiveBigIntegerField(default=0, editable=False)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS: ClassVar[list[str]] = []
@@ -62,6 +64,18 @@ class User(AbstractUser):
                 condition=~models.Q(email=""), name="accounts_user_email_not_empty"
             ),
         ]
+
+    def _get_session_auth_hash(self, secret=None):
+        # Preserve pre-MFA sessions for the zero epoch. Replacing a factor,
+        # using a recovery code or revoking sessions rotates the epoch.
+        if self.mfa_epoch == 0:
+            return super()._get_session_auth_hash(secret=secret)
+        return salted_hmac(
+            "django.contrib.auth.models.AbstractBaseUser.get_session_auth_hash",
+            f"{self.password}:{self.mfa_epoch}",
+            secret=secret,
+            algorithm="sha256",
+        ).hexdigest()
 
     def clean(self):
         super().clean()
@@ -169,3 +183,18 @@ class AuthRateBucket(models.Model):
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["action", "window_start"], name="accounts_auth_window_idx"),
         ]
+
+
+class MFADevice(models.Model):
+    """One active TOTP device per account; never expose encrypted_seed in UI."""
+
+    user = models.OneToOneField(User, on_delete=models.PROTECT, related_name="mfa_device")
+    encrypted_seed = models.TextField(editable=False)
+    last_timecode = models.BigIntegerField(default=-1, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MFARecoveryCode(models.Model):
+    device = models.ForeignKey(MFADevice, on_delete=models.PROTECT, related_name="recovery_codes")
+    digest = models.CharField(max_length=64, unique=True, editable=False)
+    used_at = models.DateTimeField(blank=True, null=True, editable=False)

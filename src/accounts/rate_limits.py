@@ -22,6 +22,7 @@ LIMITS = {
     "login": Limit(300, 120, 25, 8),
     "reset": Limit(900, 60, 10, 3),
     "confirm": Limit(900, 120, 20),
+    "mfa": Limit(300, 120, 25, 10),
 }
 
 

@@ -1,0 +1,15 @@
+{% extends "accounts/base.html" %}
+{% block title %}Zwei-Faktor-Anmeldung{% endblock %}
+{% block content %}
+<h1>Zwei-Faktor-Anmeldung</h1>
+<p>Gib den aktuellen Code deiner Authenticator-App oder einen unbenutzten Wiederherstellungscode ein.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Bestätigen</button>
+</form>
+<form method="post" action="{% url 'accounts:logout' %}">
+  {% csrf_token %}
+  <button type="submit">Abmelden</button>
+</form>
+{% endblock %}

@@ -29,3 +29,5 @@ Low-cost deployment acceptance: clean clone and local init/up/update/test with D
 Local development #24: clean-clone make init/up/test/lint, idempotent demo accounts preserving edits, Mailpit SMTP smoke, persistence through update/down/up, local DB/media backup/restore and reset guard. No real data or external payment. Offline fixture is not provider integration.
 
 Authentication #26: PostgreSQL integration tests for login/logout/reset, token reuse/expiry, inactive/unusable accounts, CSRF, safe redirects, session invalidation, pseudonymous rate limits and reset URL redaction. Playwright and end-to-end TLS/proxy/SMTP/logging/Argon2 resource and abuse checks before G4. No live mail or privileged endpoints.
+
+MFA #27: PostgreSQL tests for password-confirmed enrollment, replay rejection, expired or cross-account pending enrollment, hashed single-use recovery, session revocation, privileged account/HTTP policy refusal without MFA, CSRF and rate limits. Actual browser authenticator setup, concurrent replay tests, key rotation/recovery drill and business endpoint checks remain required before G4.

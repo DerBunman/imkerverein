@@ -1,9 +1,10 @@
 """Read-only authorization policy; never derive trust from request fields."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from django.db.models import Q
 from django.utils import timezone
 
+from . import mfa
 from .models import DirectPermissionGrant, RoleAssignment, User
 from .permissions import CATALOG
 
@@ -79,3 +80,21 @@ def allows(user, permission: str, *, context: AccessContext | None = None) -> bo
             active & scope, user_id=user.pk, permission=permission
         ).exists()
     )
+
+
+def allows_request(request, permission: str, *, context: AccessContext | None = None) -> bool:
+    """Mandatory HTTP policy entry point. Derive MFA from the current session.
+
+    Membership and object facts still require trusted server-side adapters.
+    Never accept context from request.POST/JSON; low-level allows() is not an
+    endpoint authorization API.
+    """
+    if not isinstance(context, AccessContext):
+        return False
+    user = mfa.current_account(request)
+    if user is None:
+        return False
+    verified = mfa.verified_for(request, user)
+    if mfa.requires_mfa(user) and not verified:
+        return False
+    return allows(user, permission, context=replace(context, mfa_verified=verified))

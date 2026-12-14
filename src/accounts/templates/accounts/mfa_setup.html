@@ -1,0 +1,15 @@
+{% extends "accounts/base.html" %}
+{% block title %}Authenticator einrichten{% endblock %}
+{% block content %}
+<h1>Authenticator einrichten</h1>
+<p>Bestätige zunächst dein Passwort. Ein vorhandener Authenticator bleibt bis zur erfolgreichen Einrichtung des neuen Geräts gültig.</p>
+<form method="post">
+  {% csrf_token %}
+  {{ form.as_p }}
+  <button type="submit">Einrichtung starten</button>
+</form>
+<form method="post" action="{% url 'accounts:logout' %}">
+  {% csrf_token %}
+  <button type="submit">Abmelden</button>
+</form>
+{% endblock %}

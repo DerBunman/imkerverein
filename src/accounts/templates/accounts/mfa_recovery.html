@@ -1,0 +1,11 @@
+{% extends "accounts/base.html" %}
+{% block title %}Wiederherstellungscodes{% endblock %}
+{% block content %}
+<h1>Wiederherstellungscodes</h1>
+<p>Bewahre diese acht Codes sicher und getrennt vom Authenticator auf. Sie werden nur jetzt angezeigt und sind jeweils einmal nutzbar. Jeder Code ersetzt nur den zweiten Faktor, nicht dein Passwort.</p>
+<ul>
+{% for code in codes %}<li><code>{{ code }}</code></li>{% endfor %}
+</ul>
+<p>Andere Sitzungen wurden abgemeldet. Vorherige Wiederherstellungscodes sind ungültig.</p>
+<p><a href="{% url 'accounts:home' %}">Weiter zu meinem Konto</a></p>
+{% endblock %}
