@@ -1,17 +1,18 @@
 {% extends "website/portal_base.html" %}
-{% block title %}Webseite verwalten{% endblock %}
+{% block title %}Seiteninhalte{% endblock %}
 {% block content %}
-<h1>Webseite verwalten</h1>
-<p class="muted">Lokaler Testbetrieb. Änderungen an Entwürfen werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p>
-<div class="role-grid">
-{% if can_news %}<article class="card role-card"><h2>Nachrichten</h2><p>Öffentliche, interne und Vorstandsmeldungen.</p><div class="role-actions"><a class="button" href="{% url 'website:news_admin' %}">Nachrichten verwalten</a></div></article>{% endif %}
-{% for entry in entries %}
-<article class="card role-card">
-  <h2>{{ entry.label }}</h2>
-  {% if entry.document.published_id %}<span class="status-label">Veröffentlicht</span>{% else %}<span class="status-label inactive">Nicht veröffentlicht</span>{% endif %}
-  {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<p>Unveröffentlichter Entwurf vorhanden.</p>{% endif %}
-  <div class="role-actions"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}">Öffnen</a></div>
-</article>
-{% endfor %}
-</div>
+<header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div></header>
+<section class="card page-list" aria-label="Bearbeitbare Seiten">
+  <div class="page-list-header" aria-hidden="true"><span>Seite</span><span>Status</span><span>Aktion</span></div>
+  {% for entry in entries %}
+  <article class="page-list-row">
+    <h2>{{ entry.label }}</h2>
+    <div>
+      {% if entry.document.published_id %}<span class="status-label">Veröffentlicht</span>{% else %}<span class="status-label inactive">Nicht veröffentlicht</span>{% endif %}
+      {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<small>Unveröffentlichter Entwurf</small>{% endif %}
+    </div>
+    <a class="button secondary" href="{% url 'website:cms_edit' entry.key %}">Bearbeiten</a>
+  </article>
+  {% endfor %}
+</section>
 {% endblock %}
