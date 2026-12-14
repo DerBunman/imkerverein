@@ -1,14 +1,16 @@
-{% extends "accounts/base.html" %}
+{% extends "website/portal_base.html" %}
 {% block title %}{{ heading }}{% endblock %}
 {% block content %}
-<h1>{{ heading }}</h1>
-<p>Nur lokaler Testbetrieb. Änderungen erfordern eine in den letzten 30 Minuten bestätigte MFA. <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.</p>
-<p>Vereinsfunktion ist nur ein Hinweis und erzeugt keine Rechte. Rechte aus dem festen Katalog; keine eigene Rechtevergabe.</p>
-{% if no_targets %}<p role="status">{{ target_hint }}</p>{% endif %}
-<form method="post">
-  {% csrf_token %}
-  {{ form.as_p }}
-  <button type="submit"{% if no_targets %} disabled{% endif %}>Speichern</button>
-</form>
-<p><a href="{% url 'accounts:role_admin' %}">Zur Rollenverwaltung</a></p>
+<div class="admin-form">
+  <p><a href="{% url 'accounts:role_admin' %}">← Zur Rollenverwaltung</a></p>
+  <h1>{{ heading }}</h1>
+  <p class="muted">Nur lokaler Testbetrieb. Änderungen erfordern eine in den letzten 30 Minuten bestätigte MFA. <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.</p>
+  <form method="post" class="card">
+    <p class="muted">Rechte aus dem festen Katalog. Keine eigene Rechtevergabe; eine Vereinsfunktion erzeugt keine Rechte.</p>
+    {% if no_targets %}<p class="notice" role="status">{{ target_hint }}</p>{% endif %}
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="admin-actions"><button type="submit"{% if no_targets %} disabled{% endif %}>Speichern</button><a class="button secondary" href="{% url 'accounts:role_admin' %}">Abbrechen</a></div>
+  </form>
+</div>
 {% endblock %}

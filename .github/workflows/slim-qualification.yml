@@ -70,12 +70,6 @@ jobs:
       - name: Native Gitleaks history scan
         if: ${{ !cancelled() }}
         run: bash deploy/ci/slim-qualification.sh gitleaks
-      - name: Native Renovate validator feasibility (experimental)
-        if: ${{ !cancelled() }}
-        run: |
-          node --version
-          npm --version
-          npm exec --yes --package renovate@45.35.0 -- renovate-config-validator --strict renovate.json
       - name: Stop disposable PostgreSQL and record resource counters
         if: always()
         run: bash deploy/ci/slim-qualification.sh cleanup

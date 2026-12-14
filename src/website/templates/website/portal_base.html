@@ -1,0 +1,16 @@
+{% extends "website/base.html" %}
+{% block layout %}
+<div class="portal" data-navigation="{{ site_theme.portal_nav }}">
+  <aside class="portal-nav dark">
+    {% include "website/components/brand.html" %}
+    <nav class="nav" aria-label="Kontonavigation">
+      <a href="{% url 'accounts:home' %}"{% if request.resolver_match.url_name == "home" %} aria-current="page"{% endif %}>Mein Konto</a>
+      {% if show_role_admin or authority %}<a href="{% url 'accounts:role_admin' %}"{% if request.resolver_match.url_name == "role_admin" %} aria-current="page"{% endif %}>Rollenverwaltung</a>{% endif %}
+      <a href="{% url 'website:home' %}">Öffentliche Seite</a>
+    </nav>
+  </aside>
+  <main class="portal-main" id="main-content" tabindex="-1">
+    {% block content %}{% endblock %}
+  </main>
+</div>
+{% endblock %}
