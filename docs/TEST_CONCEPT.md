@@ -25,3 +25,5 @@ Low-cost deployment acceptance: clean clone and local init/up/update/test with D
 
 
 - Common CVE gate for PR and publication: accepted risk must be exact, documented and expiring; verify new/changed/expired CVEs and scanner/report failures block both. Verify the reviewed Caddyfile and private DB network; test production non-superuser DB role, no arbitrary SQL/XML inputs and actual TLS configuration before go-live. CI success permits an artifact, not automatic production authorization.
+
+Local development #24: clean-clone make init/up/test/lint, idempotent demo accounts preserving edits, Mailpit SMTP smoke, persistence through update/down/up, local DB/media backup/restore and reset guard. No real data or external payment. Offline fixture is not provider integration.

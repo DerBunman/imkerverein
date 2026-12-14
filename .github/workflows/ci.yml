@@ -115,33 +115,42 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Configure disposable development environment
-        run: |
-          cat > .env <<'EOF'
-          DJANGO_SECRET_KEY=ci-only-not-a-production-secret
-          POSTGRES_DB=imkerverein_dev
-          POSTGRES_USER=imkerverein_dev
-          POSTGRES_PASSWORD=ci-only-not-a-production-password
-          DEV_PORT=8000
-          EOF
-      - name: Build and verify local stack
+      - name: Clean-clone local Make workflow, persistence and recovery
         shell: bash
         run: |
           set -euo pipefail
-          dc() { docker compose --project-name imkerverein-ci-dev "$@"; }
-          dc config --quiet
-          dc build app db
+          test ! -e .env
+          make init
+          cp .env "$RUNNER_TEMP/local-env-before"
+          make up
+          dc() { docker compose --project-name imkerverein-dev -f compose.yaml "$@"; }
           docker tag imkerverein-postgres:dev imkerverein-ci:postgres
-          dc up -d --wait db
-          dc run --rm app python src/manage.py migrate --noinput
-          dc up -d --wait app
           curl -fsS http://127.0.0.1:8000/healthz/
           curl -fsS http://127.0.0.1:8000/readyz/
           test "$(dc exec -T app id -u)" = 10001
-          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; get_user_model().objects.create_user("persist@example.invalid"); Path("/app/media/private/ci-fixture").write_text("persistent")'
-          dc down
-          dc up -d --wait
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; u=get_user_model().objects.get(email="demo.anna@example.invalid"); u.first_name="Changed"; u.save(); assert not u.has_usable_password(); get_user_model().objects.create_user("persist@example.invalid"); Path("/app/media/private/ci-fixture").write_text("persistent")'
+          make seed
+          make update
+          cmp .env "$RUNNER_TEMP/local-env-before"
+          make down
+          make up
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; assert get_user_model().objects.filter(email="persist@example.invalid").exists(); assert get_user_model().objects.get(email="demo.anna@example.invalid").first_name == "Changed"; assert get_user_model().objects.filter(email__endswith="@example.invalid").count() == 4; assert Path("/app/media/private/ci-fixture").read_text() == "persistent"'
+          dc exec -T app python src/manage.py shell -c 'from django.core.mail import send_mail; assert send_mail("Synthetic CI mail", "Local only", "dev@example.invalid", ["demo@example.invalid"]) == 1'
+          curl -fsS http://127.0.0.1:8025/api/v1/messages | jq -e '.messages[] | select(.Subject == "Synthetic CI mail")'
+          make payment-mock | grep '"provider": "mock"'
+          make test
+          make lint
+          if make reset; then echo "Unconfirmed reset accepted"; exit 1; fi
+          make backup
+          backup="$(find backups -maxdepth 1 -type d -name 'local-*' -print -quit)"
+          test -n "$backup"
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; get_user_model().objects.filter(email="persist@example.invalid").delete(); Path("/app/media/private/ci-fixture").write_text("changed")'
+          if make restore BACKUP="$backup"; then echo "Unconfirmed restore accepted"; exit 1; fi
+          make restore BACKUP="$backup" CONFIRM=local-dev
           dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; assert get_user_model().objects.filter(email="persist@example.invalid").exists(); assert Path("/app/media/private/ci-fixture").read_text() == "persistent"'
+          if POSTGRES_DB=production make reset; then echo "Unconfirmed reset accepted"; exit 1; fi
+          make reset CONFIRM=local-dev
+          test -z "$(docker volume ls -q --filter name=imkerverein-dev_pgdata)"
       - name: Build production image and inspect user
         run: |
           docker build --target production -t imkerverein-ci:local .
@@ -195,7 +204,8 @@ jobs:
       - name: Cleanup disposable CI development stack
         if: always()
         run: |
-          docker compose --project-name imkerverein-ci-dev down --volumes --remove-orphans
+          docker compose --project-name imkerverein-dev -f compose.yaml down --volumes --remove-orphans
+          if [ -f .env ]; then docker compose --project-name imkerverein-dev-test -f compose.test.yaml down --volumes --remove-orphans; fi
           docker volume rm imkerverein-ci-empty-pg 2>/dev/null || true
       - name: Test production image under provisional pico limits
         shell: bash

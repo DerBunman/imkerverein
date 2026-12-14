@@ -17,11 +17,14 @@ services:
       timeout: 5s
       retries: 12
   app:
+    image: imkerverein-app:dev
     build:
       context: .
       target: development
     environment:
       DJANGO_DEBUG: "1"
+      DJANGO_SETTINGS_MODULE: config.settings_dev
+      IMKERVEREIN_LOCAL_DEVELOPMENT: "1"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate a local secret}
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       POSTGRES_HOST: db
@@ -35,6 +38,8 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./tests:/app/tests:ro
+      - ./devtools:/app/devtools:ro
+      - ./pyproject.toml:/app/pyproject.toml:ro
       - media_public:/app/media/public
       - media_private:/app/media/private
     depends_on:
@@ -45,6 +50,15 @@ services:
       interval: 5s
       timeout: 8s
       retries: 12
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:${MAILPIT_PORT:-8025}:8025"
+    environment:
+      MP_MAX_MESSAGES: "1000"
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

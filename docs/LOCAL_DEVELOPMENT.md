@@ -1,0 +1,30 @@
+# Lokale Entwicklung
+Voraussetzungen: Git, Make, Docker Engine mit Compose v2, POSIX-Shell und übliche Linux-Werkzeuge (od, awk, sha256sum, cmp, mktemp). Lokaler Standard-Docker-Socket /var/run/docker.sock; Remote-Docker-Kontexte werden bewusst nicht verwendet. Kein Python/uv auf dem Host, keine Cloud-Anmeldung.
+
+```sh
+make init
+make up
+make test
+```
+
+Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8025/. SMTP nur intern mailpit:1025, keine Weiterleitung. PostgreSQL hat keinen Host-Port. Source-Mount/Hot Reload. .env wird exklusiv mit drei unabhängigen Zufallswerten erstellt; bestehende Werte bleiben erhalten. Bei älterer .env mit 64-stelligen Hex-Secrets ergänzt init das fehlende Testpasswort. Andere alte Formate nicht automatisch umschreiben; lokale bestehende DB-Zugangsdaten nicht rotieren. Ports DEV_PORT/MAILPIT_PORT können geändert werden. .env nie committen.
+
+| Befehl | Wirkung |
+|---|---|
+| make init | Images bauen, lokale DB starten/migrieren, fehlende Demo-Konten erzeugen |
+| make up | Stack mit Mailpit starten |
+| make update | Aktuellen Checkout bauen, DB migrieren, fehlende Demo-Konten ergänzen und neu starten; Git pull separat |
+| make seed | Nur fehlende synthetische Konten, keine Änderung vorhandener Werte |
+| make test | Separate PostgreSQL-Testinstanz (tmpfs, eigener Benutzer/Passwort/Netz), pytest, Cleanup |
+| make lint | Ruff im lokalen App-Container |
+| make logs / down | Logs verfolgen / lokale Container stoppen, persistente Volumes behalten |
+| make backup | Lokaler DB-Dump und Medienarchiv plus SHA256-Prüfsummen; App kurz gestoppt |
+| make restore BACKUP=backups/local-... CONFIRM=local-dev | Prüft Archiv/Hashes, erstellt vorher Sicherheitskopie, ersetzt Dump-Objekte und Medien |
+| make reset CONFIRM=local-dev | Löscht ausschließlich geprüfte lokale Compose-Volumes; danach init/up |
+| make payment-mock | Deterministischer Offline-Demo-Beleg, kein echtes Geld und keine Providerintegration |
+
+Demo-Konten: demo.anna@example.invalid, demo.ben@example.invalid, demo.clara@example.invalid; normale Konten mit unbrauchbaren Passwörtern. Login, Mitgliedschaftsdatensätze, Rollenverwaltung und echte Payment-Adapter folgen ihren eigenen Issues. Der Payment-Mock ist nur ein lokales Testwerkzeug, keine Zahlungsbuchung, kein HTTP-Endpunkt und kein PayPal-Sandbox-Aufruf. Mailpit ist nur lokal/test, keine Live-Email.
+
+Backup/Restore ausschließlich für synthetische Daten. Restore ist bei gleicher Schema-Version vorgesehen: pg_restore --clean ersetzt im Dump enthaltene Objekte, nicht beliebige zusätzliche Tabellen; DB und Medien sind nicht gemeinsam atomar. Bei Fehler bleibt der App-Container gestoppt (Sicherheitskopie vorhanden, manuell prüfen). Keine echten Daten/Secrets. Die produktive verschlüsselte Offsite-Sicherung, konsistente Recovery und Freigabe bleiben getrennt. Kein make reset/restore gegen Produktion, keine Docker-Prune-Befehle.
+
+Äquivalent zu up/down: docker compose --env-file .env -p imkerverein-dev -f compose.yaml up -d --wait bzw. down. Für destructive Operationen ausschließlich die dokumentierten Make-Guards verwenden.
