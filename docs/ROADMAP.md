@@ -15,7 +15,8 @@ Issues are authoritative progress; this sequence defines dependencies and releas
 | 09 | PayPal Sandbox, manual payments, reconciliation | 08, 06 | v0.6.0 |
 | 10 | Supplier/receipt/pickup, finance exports | 08, 09 | v0.6.0 |
 | 14 | Equipment inventory, loan management, equipment steward | 02, 04, 05; 06 for reminders | v0.4.0 |
-| 11 | Integrated UAT, security, privacy, restore | 03–10, 14 | v1.0.0 |
+| 15 | Annual fees, association contributions and insurance; catalog/assessment v0.3.0, collection/remittance v0.6.0 | 02, 04, 05; 09, 10 for financial completion | v0.3.0 / v0.6.0 |
+| 11 | Integrated UAT, security, privacy, restore | 03–10, 14, 15 | v1.0.0 |
 | 12 | Production readiness, pilot, deployment | 11, board sign-off | v1.0.0 |
 | 13 | Directory extensions, swarm help, mentoring, PWA | 12 | v1.1+ |
 

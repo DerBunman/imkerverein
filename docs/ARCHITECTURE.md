@@ -14,3 +14,5 @@ accounts, members, website, events, orders, payments, documents, notifications, 
 
 ## Repository layout
 src/config and per-module Django apps; templates/static; tests/{integration,security,e2e}; deploy/{caddy,backup,production}; docs/adr. No Kubernetes/microservices required.
+
+Annual fees module owns year-specific schedules, member assessment and remittance liability. It uses membership and colony revision snapshots, and publishes receivables via shared finance contract; payments remain provider-independent. Do not equate collected member funds with remitted association funds.

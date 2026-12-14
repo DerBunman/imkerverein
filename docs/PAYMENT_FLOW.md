@@ -19,3 +19,6 @@ Do not conflate states. Idempotency at provider requests, webhook inbox and ledg
 
 ## Acceptance
 Sandbox success/cancel/failure, invalid signature, duplicates, replay, out-of-order, concurrent capture, wrong amount/payee/currency, partial/full refunds, disputes and reconciliation discrepancy tested. No card data, secrets or production payment payloads logged. Verify actual fees and club account terms before activation.
+
+## Annual fees integration
+Payment and allocation services accept approved annual fee receivables as well as orders. Stable receivable keys prevent duplicate collection. Do not mutate approved assessments when rates or colony counts change; use separately approved adjustments. Member payments and external association remittances are different transactions; no automatic outbound transfer.

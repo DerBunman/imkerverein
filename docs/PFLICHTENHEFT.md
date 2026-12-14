@@ -29,3 +29,6 @@ Anforderung und Issue verknüpft; fachliche Akzeptanzkriterien erfüllt; Unit-, 
 
 ## Abgrenzung
 Kein öffentliches Shop-System, keine native App, keine vollwertige Buchhaltungssoftware, keine produktiven Zahlungsdaten vor Freigabe, keine automatischen SEPA-Lastschriften im MVP.
+
+## L-15 – Jahresbeiträge
+Versionierter Beitragskatalog, Beitragsjahr und Tarifplan, Verbandsgruppe unabhängig von Ortsvereinsmitgliedschaft, Beitragspositionen aus Pauschale und/oder Völkerzahl, unveränderliche Abrechnungssnapshots und getrennte Korrekturen. Gemeinsame Receivable/Payment/Allocation-Schnittstelle; Forderung und Verbandsabführung getrennt. Siehe MEMBERSHIP_FEES.md und data/fee-defaults-2027.json. Keine automatische produktive Aktivierung.

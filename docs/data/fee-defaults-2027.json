@@ -1,0 +1,163 @@
+{
+  "schema_version": 1,
+  "year": 2027,
+  "status": "DRAFT",
+  "currency": "EUR",
+  "notes": [
+    "Local fee 1200 cents confirmed by project owner on 2026-12-14; effective date of increase from 500 cents unknown. Ordinary/passive applicability carried forward from 2020 rules, verify current resolution; honorary unknown.",
+    "IVR values verified in 2026 schedule and reported unchanged for 2027 by Eschweiler Bienenfreunde. Verify official 2027 schedule, exact eligibility and deadlines before activation.",
+    "Recipient denotes economic beneficiary; actual remittance channel must be configured. Null means unknown; no automatic zero."
+  ],
+  "sources": [
+    {
+      "id": "local_owner",
+      "type": "owner_confirmation",
+      "date": "2026-12-14"
+    },
+    {
+      "id": "local_2020",
+      "url": "https://drive.google.com/file/d/1II5z9dWY_-blXtvYv1uLO4GZfFaRJMPg/view",
+      "effective": "2020-01-01",
+      "historical_only": true
+    },
+    {
+      "id": "ivr_2026",
+      "url": "https://www.bzv-siegburg.de/wp-content/uploads/2025/10/Richtlinien-fuer-Beitraege-und-Beitragsordnung-2026_IVR2304.pdf"
+    },
+    {
+      "id": "ivr_2027_secondary",
+      "url": "https://eschweiler-bienenfreunde.de/jahresbeitrag-2025-26-27.html"
+    }
+  ],
+  "local": {
+    "annual_cents": {
+      "ORDINARY": 1200,
+      "PASSIVE": 1200,
+      "HONORARY": null
+    },
+    "source": "local_owner",
+    "historical_2020_cents": 500,
+    "increase_effective_date": null
+  },
+  "association_groups": {
+    "FULL": {
+      "ivr": 2750,
+      "dib": 358,
+      "legal_protection": 220,
+      "igv_per_colony": 150,
+      "dib_advertising_per_colony": 26
+    },
+    "YOUTH": {
+      "ivr": 780,
+      "dib": 0,
+      "legal_protection": 220,
+      "igv_per_colony": 150,
+      "dib_advertising_per_colony": 26
+    },
+    "HONORARY_IVR_APPROVED_NO_COLONIES": {
+      "ivr": 0,
+      "dib": 0,
+      "legal_protection": 0,
+      "igv_per_colony": 0,
+      "dib_advertising_per_colony": 0
+    },
+    "HONORARY_DIB_WITH_COLONIES": {
+      "ivr": 2750,
+      "dib": 0,
+      "legal_protection": 220,
+      "igv_per_colony": 150,
+      "dib_advertising_per_colony": 26
+    },
+    "PASSIVE_IVR": {
+      "ivr": 2550,
+      "dib": 0,
+      "legal_protection": 0,
+      "igv_per_colony": 0,
+      "dib_advertising_per_colony": 0
+    },
+    "SUPPORTER": {
+      "ivr": null,
+      "dib": null,
+      "legal_protection": null,
+      "igv_per_colony": null,
+      "dib_advertising_per_colony": null
+    }
+  },
+  "items": [
+    {
+      "key": "LOCAL_CLUB",
+      "name": "Ortsvereinsbeitrag",
+      "recipient": "Imkerverein Brohltal",
+      "basis": "annual"
+    },
+    {
+      "key": "IVR",
+      "name": "IVR-Mitgliedsbeitrag",
+      "recipient": "Imkerverband Rheinland",
+      "basis": "annual"
+    },
+    {
+      "key": "DIB",
+      "name": "DIB-Mitgliedsbeitrag",
+      "recipient": "Deutscher Imkerbund",
+      "basis": "annual"
+    },
+    {
+      "key": "LEGAL_PROTECTION",
+      "name": "Rechtsschutzversicherung",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual"
+    },
+    {
+      "key": "IGV",
+      "name": "Imkerglobalversicherung",
+      "recipient": "Versicherung via IVR",
+      "basis": "per_colony"
+    },
+    {
+      "key": "DIB_ADVERTISING",
+      "name": "DIB-Werbebeitrag",
+      "recipient": "Deutscher Imkerbund",
+      "basis": "per_colony"
+    },
+    {
+      "key": "KIV_EXTRA",
+      "name": "Zusätzlicher Kreisverbandsbeitrag Ahrweiler (falls beschlossen)",
+      "recipient": "Kreisimkerverband Ahrweiler",
+      "basis": "annual",
+      "annual_cents": null,
+      "enabled": false
+    }
+  ],
+  "district_rebate": {
+    "cents": 210,
+    "included_in_ivr": true,
+    "groups": [
+      "FULL",
+      "HONORARY_DIB_WITH_COLONIES"
+    ],
+    "charge_separately": false
+  },
+  "optional_insurance": {
+    "IGV_EXTRA": {
+      "exclusive": true,
+      "annual_cents": [
+        200,
+        450
+      ]
+    },
+    "VOLUNTARY_SUPPLEMENT": {
+      "exclusive": true,
+      "annual_cents": [
+        2000,
+        3000,
+        4000,
+        6000,
+        8000
+      ]
+    }
+  },
+  "reporting_date": null,
+  "due_date": null,
+  "late_report_deadline": null
+}
