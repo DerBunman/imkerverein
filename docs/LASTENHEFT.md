@@ -2,7 +2,7 @@
 Stand: 2026-12-14 | Entwurf v0.1 | Vorstandsbeschluss ausstehend
 
 ## Ausgangslage und Ziele
-Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal. Die bisherige Website soll durch einen modernen, mobil nutzbaren, selbst pflegbaren Auftritt ergänzt bzw. nach Freigabe ersetzt werden. Mitgliederverwaltung, Termine, Sammelbestellungen und Zahlungen sollen auf einer gemeinsamen Datenbasis zusammengeführt werden. Vereinsgröße ca. 60 laut Projektauftraggeber; technisch mit Wachstumsspielraum planen. Zielgruppen: Öffentlichkeit, Interessierte, Mitglieder (auch ohne Onlinekonto), Vorstand, Kassierer, Redaktion, Bestellwart, technischer Betrieb.
+Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal. Die bisherige Website soll durch einen modernen, mobil nutzbaren, selbst pflegbaren Auftritt ergänzt bzw. nach Freigabe ersetzt werden. Mitgliederverwaltung, Termine, Sammelbestellungen und Zahlungen sollen auf einer gemeinsamen Datenbasis zusammengeführt werden. Vereinsgröße ca. 60–100 Mitglieder als Planungsannahme laut Projektauftraggeber; technisch mit Wachstumsspielraum planen. Zielgruppen: Öffentlichkeit, Interessierte, Mitglieder (auch ohne Onlinekonto), Vorstand, Kassierer, Redaktion, Bestellwart, technischer Betrieb.
 
 ## Muss-Anforderungen (MVP)
 | ID | Anforderung | Akzeptanz |
