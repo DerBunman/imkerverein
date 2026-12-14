@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "status": "DRAFT",
+  "types": [
+    {
+      "key": "ORDINARY",
+      "label": "Ordentliches Mitglied",
+      "local_fee_exempt": false,
+      "active": true,
+      "colony_reporting_required": null,
+      "voting_eligible": null,
+      "collective_orders_eligible": null,
+      "equipment_loans_eligible": null,
+      "default_association_fee_group": null
+    },
+    {
+      "key": "PASSIVE",
+      "label": "Passives Mitglied",
+      "local_fee_exempt": false,
+      "active": true,
+      "colony_reporting_required": null,
+      "voting_eligible": null,
+      "collective_orders_eligible": null,
+      "equipment_loans_eligible": null,
+      "default_association_fee_group": null
+    },
+    {
+      "key": "HONORARY",
+      "label": "Ehrenmitglied",
+      "local_fee_exempt": true,
+      "active": true,
+      "colony_reporting_required": null,
+      "voting_eligible": null,
+      "collective_orders_eligible": null,
+      "equipment_loans_eligible": null,
+      "default_association_fee_group": null
+    }
+  ],
+  "notes": [
+    "Local fee exemption for honorary members confirmed by project owner 2026-12-14; does not exempt external fees.",
+    "Null flags require explicit policy decision. No automatic authorization, public visibility or voting rights.",
+    "Editable records; seed only absent keys, never overwrite admin changes. Approved effective dates and policies versioned."
+  ]
+}

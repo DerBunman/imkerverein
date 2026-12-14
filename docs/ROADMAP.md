@@ -5,18 +5,20 @@ Issues are authoritative progress; this sequence defines dependencies and releas
 |---|---|---|---|
 | 00 | Specs, ADR, domain model, agent rules, board decisions | – | v0.1.0 |
 | 01 | Repo foundation, Django, PostgreSQL, Compose, CI | 00 technical review | v0.1.0 |
-| 02 | Identity, role policy, invites, MFA | 01 | v0.1.0 |
+| 02 | Identity, editable roles, granular direct grants, invites, MFA | 01 | v0.1.0 |
 | 03 | Design, CMS, public website, migration | 01, 02 | v0.2.0 |
-| 04 | Member data, import, approval, exports | 02 | v0.3.0 |
-| 05 | Portal, profile, colony counts, documents | 04 | v0.3.0 |
+| 04 | Member data, configurable membership types (three seeded), flags and history, import, approval, exports | 02 | v0.3.0 |
+| 05 | Portal, profile opt-in and field visibility, colony count revisions, documents | 04 | v0.3.0 |
 | 06 | SMTP, outbox, templates, notifications | 01, 02 | v0.4.0 |
 | 07 | Public/internal events, ICS, registration | 03, 05, 06 | v0.4.0 |
 | 08 | Collective orders, campaigns, pricing, aggregation | 04, 05 | v0.5.0 |
 | 09 | PayPal Sandbox, manual payments, reconciliation | 08, 06 | v0.6.0 |
 | 10 | Supplier/receipt/pickup, finance exports | 08, 09 | v0.6.0 |
-| 11 | Integrated UAT, security, privacy, restore | 03–10 | v1.0.0 |
+| 14 | Equipment inventory, loan management, equipment steward | 02, 04, 05; 06 for reminders | v0.4.0 |
+| 15 | Annual fees, association contributions and insurance; catalog/assessment v0.3.0, collection/remittance v0.6.0 | 02, 04, 05; 09, 10 for financial completion | v0.3.0 / v0.6.0 |
+| 11 | Integrated UAT, security, privacy, restore | 03–10, 14, 15 | v1.0.0 |
 | 12 | Production readiness, pilot, deployment | 11, board sign-off | v1.0.0 |
-| 13 | Equipment, directory, swarm help, mentoring, PWA | 12 | v1.1+ |
+| 13 | Directory extensions, swarm help, mentoring, PWA | 12 | v1.1+ |
 
 Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; release targets in issues remain authoritative until milestones exist.
 

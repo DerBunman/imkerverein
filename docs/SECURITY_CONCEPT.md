@@ -8,3 +8,6 @@ Threats: account takeover, IDOR, private document/feed leaks, privilege escalati
 - Audit privilege, member changes, exports, financial corrections; redact secrets and personal payloads; restrict access and retention.
 - Secret manager or protected runtime env; no committed .env; synthetic fixtures; dependency/container scans; document approved exceptions with expiry.
 - Backup encryption, separate credentials, restore drills, patch cadence and incident response. Revoke compromised sessions and rotate keys; assess breach notification requirements with responsible club officers.
+
+## Configurable roles and equipment
+Fixed server-side permission catalog (e.g. members.read/export, equipment.inventory.manage, equipment.loan.issue/return, roles.manage/assign); editable role templates, multiple roles and direct grants. Permission assignment requires explicitly delegated scope; no self-elevation or last-admin removal; privileged actions require MFA, changes audited and effective immediately. Role names and club office assignments never imply privileges. Public projection only allowlisted opted-in fields; revoke and invalidate application caches; private media never leaked. Members see their own loans and anonymized availability only; equipment steward sees necessary borrower details with object-level permissions. Test cross-role and revoked access.

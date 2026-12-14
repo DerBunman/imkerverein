@@ -1,6 +1,6 @@
 # Imkerverein Brohltal 2.0
 
-Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen und nachvollziehbaren Zahlungen.
+Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
 
 Status: **Planungsphase**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
 
@@ -11,6 +11,7 @@ Status: **Planungsphase**. Kein produktiver Betrieb, keine echten Mitgliederdate
 - [Architektur](docs/ARCHITECTURE.md)
 - [Datenmodell](docs/DATA_MODEL.md)
 - [Zahlungsprozess](docs/PAYMENT_FLOW.md)
+- [Jahresbeiträge und Verbandsabgaben](docs/MEMBERSHIP_FEES.md)
 - [Sicherheit](docs/SECURITY_CONCEPT.md)
 - [Datenschutz](docs/PRIVACY_CONCEPT.md)
 - [Betrieb](docs/OPERATIONS.md)

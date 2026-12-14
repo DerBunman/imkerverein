@@ -8,7 +8,7 @@ Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahr
 | ID | Anforderung | Akzeptanz |
 |---|---|---|
 | L-01 | Öffentliche Website: Start, Geschichte, Ziele, Vorstand, News, Termine, Kontakt, Mitglied werden, Downloads, Impressum und Datenschutz | mobil und per Tastatur nutzbar; berechtigte Redaktion pflegt Inhalte ohne Code |
-| L-02 | Mitgliederverwaltung: Nummer, Name, Anschrift, Kontakt, Eintritt/Austritt, Status, Beitragsgruppe, erforderliche Verbandsdaten, jährliche Völkerzahlen | Import mit Vorschau, Dublettenprüfung, manuelle Anlage, Änderungsprotokoll; Mitgliederliste aus Datenbank, CSV/XLSX/PDF |
+| L-02 | Mitgliederverwaltung: Nummer, Name, Anschrift, Kontakt, Eintritt/Austritt, Status, Beitragsgruppe, erforderliche Verbandsdaten, frei pflegbare Mitgliedschaftstypen mit Historie (initial ordentlich/passiv/Ehrenmitglied), jährliche Völkerzahlen mit Korrekturhistorie | Import mit Vorschau, Dublettenprüfung, manuelle Anlage, Änderungsprotokoll; Mitgliederliste aus Datenbank, CSV/XLSX/PDF |
 | L-03 | Registrierung per Einladung oder genehmigtem Aufnahmeantrag; Konto optional | E-Mail-Verifikation, Vorstand prüft Antrag, genau ein Mitglied entsteht; kein Login-Zwang für Mitgliedschaft |
 | L-04 | Mitgliederportal mit Profil, Dokumenten, Bestell- und Zahlungshistorie, internen Terminen | ausschließlich eigene Daten; Änderungswünsche für amtliche/stabile Stammdaten genehmigbar |
 | L-05 | Öffentliche, Mitglieder- und Vorstandstermine; ICS-Export | Sichtbarkeit zuverlässig getrennt; Redaktion kann Termine pflegen |
@@ -16,15 +16,20 @@ Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahr
 | L-07 | PayPal Checkout und Überweisung/Barzahlung als Alternative | Zahlung automatisch eindeutig zugeordnet; verifizierte Webhooks; manuelle Zuordnung mit Audit; Rückerstattung nachvollziehbar |
 | L-08 | Lieferantenbestellung, Wareneingang, Abholung und Abrechnung | Mengenliste pro Produkt, Abholliste pro Mitglied, offene Beträge, Gebühren und Erstattungen exportierbar |
 | L-09 | E-Mail und Benachrichtigungen | Einladungen, Bestellbestätigung, Zahlungsstatus, Fristen, Abholinfo; Versandstatus; keine Empfängerlisten offenlegen |
-| L-10 | Rollenbasierte Administration | Vorstand, Redaktion, Bestellwart, Kassierer, Systemadmin; kombiniert, aber least privilege |
+| L-10 | Rollenbasierte Administration | Frei pflegbare Vereinsrollen (z. B. Vorsitzender, 2. Vorsitzender, Schriftführer, Kassenwart, Gerätewart), kombinierbare Rollen und individuell zugewiesene granulare Rechte; least privilege |
 | L-11 | Datenschutz, Sicherheit, Betrieb | MFA für privilegierte Rollen, HTTPS, Backup/Restore, dokumentierte Löschfristen, keine Echt-Daten in Entwicklung |
 | L-12 | Inhaltliche Migration und Abnahme | Inhalte/Rechte geprüft, Vorstand geschult, Pilotbetrieb und dokumentierter Go-live |
 
+| L-13 | Geräteinventar und Geräteverleih | Gerätewart verwaltet Einzelgeräte, Reservierung, Ausgabe, Rückgabe und Leihhistorie; keine Doppelbelegung; eigene Ausleihen und Verfügbarkeit im Portal |
+| L-14 | Öffentliche Mitgliederprofile | Standardmäßig privat; globales Opt-in und einzeln widerrufbare Feldfreigaben, öffentliche Ansicht ohne sensible Verwaltungsdaten |
+
+| L-15 | Jahresbeiträge und Verbandsabgaben | Pflegbare Jahres- und Völkerbeiträge, Beitragsgruppen, optionale Versicherungen, jährliche Freigabe und Abrechnung mit Historie, Nachmeldungen und Abgabenübersicht; Mitglied sieht eigene Forderungen und Zahlungen |
+
 ## Soll / Kann nach MVP
-Teilnehmeranmeldung mit Kapazität/Warteliste und Erinnerungen; private widerrufbare Kalenderfeeds; Geräteverleih mit Reservierung; freiwilliger Honigfinder; Schwarmhilfe mit Datenschutz und Moderation; Imkerpatenschaften; Einsteigerwissen und offizielle Hornissen-Meldestellen; internes Schwarzes Brett ohne Zahlungsabwicklung; PWA-Installation. Mitgliedsbeiträge automatisiert einziehen erst nach Klärung. Digitale Stockkarten nicht Bestandteil des MVP.
+Teilnehmeranmeldung mit Kapazität/Warteliste und Erinnerungen; private widerrufbare Kalenderfeeds; freiwilliger Honigfinder; Schwarmhilfe mit Datenschutz und Moderation; Imkerpatenschaften; Einsteigerwissen und offizielle Hornissen-Meldestellen; internes Schwarzes Brett ohne Zahlungsabwicklung; PWA-Installation. Jahresbeiträge berechnen und verwalten im MVP; automatisierter SEPA-Lastschrifteinzug erst nach gesonderter Klärung. Digitale Stockkarten nicht Bestandteil des MVP.
 
 ## Fachliche Regeln
-Mitgliedschaft und Konto sind getrennt. Bestellungen sind nur für Berechtigte; Organisatoren können offline Bestellungen erfassen. Zwei Preisverfahren: Fixpreis mit sofortiger Zahlung oder unverbindliche Mengenreservierung bis verbindlicher Preisfreigabe und ausdrücklicher Bestätigung. Zahlungs-, Bestell- und Abholstatus separat. Keine Veröffentlichung privater Kontakte oder Standorte ohne spezifische Freigabe. Vereinskonto statt persönlichem PayPal-Konto.
+Mitgliedschaftsart (ordentlich/passiv/Ehrenmitglied), Mitgliedschaftsstatus, Vereinsamt, Berechtigung und Benutzerkonto sind getrennt. Wechsel der Mitgliedschaftsart mit Gültigkeitszeitraum historisieren; Satzung bestimmt Rechte, Beiträge und Pflichten. Ehrenmitgliedschaft mit Verleihungsdatum und optionalem Beschlussverweis erfassen; Ehrenmitglieder sind laut Projektauftraggeber vom Ortsvereinsbeitrag befreit. Stimmrecht und Verhältnis zu ordentlicher/passiver Mitgliedschaft anhand der Satzung klären. Falls Ehrenmitgliedschaft zusätzlich zu einer regulären Mitgliedschaft verliehen wird, als separate historisierte Auszeichnung abbilden. Völkerzahlen pro Meldejahr inkl. Revisionen, Meldedatum, Stichtag, Autor und Korrekturgrund; fehlende Meldung ist nicht null. Historische Jahresmeldungen bleiben nachvollziehbar. Öffentliche Profile und Feldfreigaben werden vom Mitglied selbst verwaltet, Standard aus, Widerruf unmittelbar in der Anwendung wirksam. Geräteverleih ist MVP. Bestellungen sind nur für Berechtigte; Organisatoren können offline Bestellungen erfassen. Zwei Preisverfahren: Fixpreis mit sofortiger Zahlung oder unverbindliche Mengenreservierung bis verbindlicher Preisfreigabe und ausdrücklicher Bestätigung. Zahlungs-, Bestell- und Abholstatus separat. Keine Veröffentlichung privater Kontakte oder Standorte ohne spezifische Freigabe. Vereinskonto statt persönlichem PayPal-Konto.
 
 ## Vorstandsentscheidungen (offen)
 - Betreiber, Domain, Logo/Bildrechte, Impressum, Datenschutz, Verantwortlichkeiten.
@@ -32,3 +37,7 @@ Mitgliedschaft und Konto sind getrennt. Bestellungen sind nur für Berechtigte; 
 - Bestellregeln: Verbindlichkeit, Fristen, Staffelpreis, Storno, Erstattung, Nichtabholung, Preis-/Steuerbehandlung und Gebühren.
 - PayPal-Geschäftskonto, anwendbarer Tarif, Zahlungs-/Buchführungsprozesse und alternative Zahlungsmethoden.
 - Aufbewahrung, Dienstleister, Hostingbudget, Wartungszuständigkeit, Support und Lizenzentscheidung.
+
+## Beitragswesen
+Siehe MEMBERSHIP_FEES.md. Aktueller Ortsvereinsjahresbeitrag laut Projektauftraggeber 12 EUR (vormals 5 EUR ab 2020; Änderungsdatum noch offen). Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit; keine rückwirkende Übernahme. Vorstand bzw. explizit Berechtigte pflegen Tarife, Zusatzposten und Freigaben.
+Mitgliedschaftstypen sind im Adminbereich durch ausdrücklich Berechtigte anlegbar, umbenennbar, konfigurierbar und deaktivierbar; die drei bekannten Typen werden initial angelegt. Pro Typ sind fachliche Flags und Regeln (Ortsvereinsbeitrag befreit, Völkermeldung erforderlich, Stimmrecht, Zulässigkeit von Sammelbestellungen und Geräteausleihe, optionale Standard-Verbandsgruppe) pflegbar. Ungeklärte Regeln als offen kennzeichnen, nicht automatisch erlauben. Keine automatische Befreiung von Verbandsabgaben; Mitgliedschaftstypen ersetzen keine Rollen/Rechte und keine Einwilligung in öffentliche Profile. Änderungen versionieren, mit Gültigkeit und Audit; historische Abrechnungen unverändert.

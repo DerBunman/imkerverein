@@ -25,3 +25,11 @@ Read README.md, docs/LASTENHEFT.md, docs/PFLICHTENHEFT.md, docs/ROADMAP.md, docs
 
 ## Human approval gates
 No autonomous production deployment, real payments, member imports, data deletion, public repository/license changes or destructive migrations. PayPal Sandbox only until explicit sign-off. Never change repo permissions without authorization. If credentials or decisions are missing, implement safe local/test alternatives and document the blocker.
+
+## Club domain invariants
+Membership type (ordinary/passive/honorary), status, office and account permissions are independent. Retain membership, honorary award and colony report revision history. Confirm whether honorary status is concurrent with ordinary/passive membership before migrations; do not infer fees or voting rights. Configurable roles plus direct grants use a fixed permission catalog; no self-escalation or implicit rights from role names. All public member fields require explicit allowlist/opt-in and revocation enforcement. Equipment inventory and loan history are MVP; prevent overlapping reservations and concurrent active loans transactionally. Do not expose borrower identities to ordinary members.
+
+## Annual fees invariants
+Tariffs are administrable per year, never hardcoded in calculation logic. Seed drafts are idempotent and never auto-approved. Unset is not zero; missing colony count is not zero. Approved assessment lines snapshot tariff, membership/association group and colony revision; corrections are separate audited deltas. Member collection and association remittance separate. Honorary local club fee exemption is confirmed; never infer association waiver, no double district levy, no live collection without approval.
+
+Membership types are configurable records, seeded with ORDINARY, PASSIVE and HONORARY. Do not hardcode type-based behavior; resolve effective-dated approved policy flags. Honorary local_fee_exempt=true; never infer external fee exemptions, voting rights, feature permissions or public visibility. Unknown flags are not true. No retroactive mutation of approved assessments.
