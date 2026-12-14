@@ -751,3 +751,18 @@ def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, t
         protected = editor.get(reverse("website:news_internal"))
         assert b'class="news-list"' in protected.content
         assert [entry["key"] for entry in protected.context["entries"]] == [private_key]
+
+
+def test_image_upload_and_selected_image_controls_are_separate(local_cms):
+    _, editor = account("image-controls", EDIT_CONTENT)
+    response = editor.get(path("edit", "history"))
+    assert response.status_code == 200
+    html = response.content.decode()
+    upload = html.split('<details class="editor-tools" data-image-upload>', 1)[1].split(
+        '<section class="editor-tools editor-selected-image"', 1,
+    )[0]
+    assert 'data-command="upload" disabled' in upload
+    assert 'data-upload-options' in upload
+    assert 'data-command="imageText"' not in upload
+    assert 'data-selected-image hidden' in html
+    assert 'data-command="imageText"' in html

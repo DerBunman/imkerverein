@@ -203,3 +203,13 @@ img,svg { max-width:100%; }
   .news-featured-single .news-teaser-with-image,.news-list .news-teaser { flex-direction:column; align-items:stretch; }
   .news-featured-single .news-teaser-media,.news-list .news-teaser-media { flex:none; width:100%; aspect-ratio:16/9; }
 }
+
+/* Keep adding images and editing selected images visually distinct. */
+.editor-image-options { margin-block:.6rem; }
+.editor-image-options > summary { font-size:.9rem; font-weight:400; }
+.editor-image-hint { font-size:.9rem; }
+.editor-selected-image { border-color:var(--primary); }
+.editor-selected-image h3 { margin:.25rem 0; font-size:1.15rem; }
+[data-selected-image][hidden] { display:none; }
+.editor-surface figure.ProseMirror-selectednode { outline:2px solid var(--primary); outline-offset:3px; border-radius:var(--radius); }
+.rich-editor button:disabled { opacity:.55; cursor:not-allowed; }

@@ -24,7 +24,32 @@
       </div>
       <div class="editor-toolbar"><button type="button" class="button secondary" data-command="table">Tabelle (3 × 3)</button><button type="button" class="button secondary" data-command="row">Zeile hinzufügen</button><button type="button" class="button secondary" data-command="column">Spalte hinzufügen</button><button type="button" class="button secondary" data-command="deleteRow">Zeile entfernen</button><button type="button" class="button secondary" data-command="deleteColumn">Spalte entfernen</button><button type="button" class="button secondary" data-command="deleteTable">Tabelle entfernen</button></div>
     </details>
-    <details class="editor-tools"><summary>Bild einfügen</summary><p class="muted">JPEG/PNG bis 4 MiB nach lokaler Verkleinerung. Größere Fotos bis 20 MiB werden im Browser verkleinert. Datei auswählen oder auf die Schreibfläche ziehen. Alternativtext und Bildunterschrift sind optional. Aussagekräftige Alternativtexte werden für barrierefreie Inhalte empfohlen.</p><div class="cms-fields"><div class="cms-field"><label for="editor-image-alt">Alternativtext (optional)</label><input id="editor-image-alt" maxlength="240"><label for="editor-image-caption">Bildunterschrift (optional)</label><input id="editor-image-caption" maxlength="240"></div><div class="cms-field"><label for="editor-image">Bilddatei</label><input type="file" id="editor-image" accept="image/jpeg,image/png"><button type="button" class="button secondary" data-command="upload">Bild hochladen und einfügen</button><label for="editor-selected-alt">Alternativtext des ausgewählten Bildes</label><input id="editor-selected-alt" maxlength="240"><label for="editor-selected-caption">Bildunterschrift des ausgewählten Bildes</label><input id="editor-selected-caption" maxlength="240"><button type="button" class="button secondary" data-command="imageText">Texte des ausgewählten Bildes ändern</button></div></div></details>
+    <details class="editor-tools" data-image-upload>
+      <summary>Bild einfügen</summary>
+      <p class="muted">JPEG/PNG auswählen oder direkt auf die Schreibfläche ziehen. Größere Fotos bis 20 MiB werden bei Bedarf im Browser verkleinert.</p>
+      <div class="cms-field">
+        <label for="editor-image">Bilddatei</label>
+        <input type="file" id="editor-image" accept="image/jpeg,image/png">
+      </div>
+      <details class="editor-image-options" data-upload-options>
+        <summary>Optionale Bildtexte</summary>
+        <div class="cms-fields">
+          <div class="cms-field"><label for="editor-image-alt">Alternativtext (optional)</label><input id="editor-image-alt" maxlength="240"><small>Für informative Bilder empfohlen, damit sie auch mit Screenreadern verständlich sind.</small></div>
+          <div class="cms-field"><label for="editor-image-caption">Bildunterschrift (optional)</label><input id="editor-image-caption" maxlength="240"></div>
+        </div>
+      </details>
+      <button type="button" class="button" data-command="upload" disabled>Bild einfügen</button>
+    </details>
+    <p class="muted editor-image-hint">Vorhandene Bilder anklicken, um ihre Texte zu bearbeiten.</p>
+    <section class="editor-tools editor-selected-image" data-selected-image hidden aria-labelledby="selected-image-heading">
+      <h3 id="selected-image-heading">Ausgewähltes Bild bearbeiten</h3>
+      <div class="cms-fields">
+        <div class="cms-field"><label for="editor-selected-alt">Alternativtext (optional)</label><input id="editor-selected-alt" maxlength="240"></div>
+        <div class="cms-field"><label for="editor-selected-caption">Bildunterschrift (optional)</label><input id="editor-selected-caption" maxlength="240"></div>
+      </div>
+      <button type="button" class="button secondary" data-command="imageText">Bildtexte übernehmen</button>
+      <small>Wird gemeinsam mit dem Entwurf gespeichert.</small>
+    </section>
     <div class="editor-surface" data-editor-surface></div>
   </div>
   <p data-editor-status role="status" class="muted">Editor wird geladen. Einfacher Text bleibt als Rückfall verfügbar.</p>

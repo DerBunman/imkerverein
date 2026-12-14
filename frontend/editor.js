@@ -141,13 +141,21 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     const stored = JSON.parse(root.querySelector('#rich-editor-initial').textContent);
     const initial = stored ?? plainDocument(fallback.value);
     let selectedImage = null;
+    const imagePanel = root.querySelector('[data-selected-image]');
+    const uploadPanel = root.querySelector('[data-image-upload]');
+    const uploadOptions = root.querySelector('[data-upload-options]');
+    const fileInput = root.querySelector('#editor-image');
+    const uploadButton = root.querySelector('[data-command="upload"]');
     const syncToolbar = () => {
-      const node = editor.state.selection.node;
-      if (node?.type.name === 'mediaImage') {
-        if (node.attrs.id !== selectedImage) {
+      const selection = editor.state.selection;
+      const node = selection.node;
+      imagePanel.hidden = node?.type.name !== 'mediaImage';
+      if (!imagePanel.hidden) {
+        const image = JSON.stringify([selection.from, node.attrs.id, node.attrs.alt, node.attrs.caption]);
+        if (image !== selectedImage) {
           root.querySelector('#editor-selected-alt').value = node.attrs.alt;
           root.querySelector('#editor-selected-caption').value = node.attrs.caption;
-          selectedImage = node.attrs.id;
+          selectedImage = image;
         }
       } else {
         selectedImage = null;
@@ -194,6 +202,11 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     let saving = false;
     let saved = false;
     let uploading = false;
+    const syncUploadButton = () => {
+      uploadButton.disabled = uploading || saving || !fileInput.files.length;
+    };
+    fileInput.addEventListener('change', syncUploadButton);
+    syncUploadButton();
     window.addEventListener('beforeunload', event => {
       if (!saved && (uploading || saving || snapshot() !== initialSnapshot)) {
         event.preventDefault();
@@ -201,7 +214,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       }
     });
     const upload = async (file, position = editor.state.selection.from) => {
-      if (uploading || !file) return;
+      if (uploading || saving || !file) return;
       const alt = root.querySelector('#editor-image-alt').value.trim();
       const caption = root.querySelector('#editor-image-caption').value.trim();
       const data = new FormData();
@@ -210,6 +223,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       data.append('caption', caption);
       data.append('audience', form.querySelector('select[name=audience]')?.value || 'public');
       uploading = true;
+      syncUploadButton();
       editor.setEditable(false);
       status.textContent = 'Bild wird lokal vorbereitet und hochgeladen.';
       try {
@@ -228,15 +242,18 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
           throw new Error('Bild gespeichert, konnte aber nicht eingefügt werden.');
         }
         sync();
-        root.querySelector('#editor-image').value = '';
+        fileInput.value = '';
         root.querySelector('#editor-image-alt').value = '';
         root.querySelector('#editor-image-caption').value = '';
-        status.textContent = 'Bild eingefügt. Entwurf speichern, um die Änderung zu behalten.';
+        uploadOptions.open = false;
+        uploadPanel.open = false;
+        status.textContent = 'Bild eingefügt. Weitere Bilder kannst du hinzufügen oder den Entwurf speichern.';
       } catch (error) {
         status.textContent = error.message || 'Upload fehlgeschlagen.';
       } finally {
         editor.setEditable(true);
         uploading = false;
+        syncUploadButton();
       }
     };
     root.querySelector('[data-editor-surface]').addEventListener('drop', event => {
@@ -304,8 +321,12 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         }
         const alt = root.querySelector('#editor-selected-alt').value.trim();
         const caption = root.querySelector('#editor-selected-caption').value.trim();
-        editor.chain().focus().updateAttributes('mediaImage', { alt, caption }).run();
-        status.textContent = 'Bildtexte geändert. Entwurf speichern.';
+        if (!editor.chain().focus().updateAttributes('mediaImage', { alt, caption }).run()) {
+          status.textContent = 'Bildtexte konnten nicht übernommen werden.';
+          return;
+        }
+        sync();
+        status.textContent = 'Bildtexte übernommen. Entwurf speichern.';
         return;
       }
       const chain = editor.chain().focus();
@@ -365,6 +386,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       } finally {
         saving = false;
         fields.forEach(field => { field.disabled = false; });
+        syncUploadButton();
         editor.setEditable(true);
       }
     });
