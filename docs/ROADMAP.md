@@ -64,3 +64,7 @@ Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/con
 
 ### Board decision milestone
 Development releases v0.2–v0.6 and initial v0.9 synthetic integration proceed with explicit unconfirmed policies and isolated demo scenarios. Present the integrated system plus concrete open questions to the board. No B01–B09 as implementation prerequisites; final decisions and resulting policy/migration/acceptance adjustments are mandatory before affected productive gates, not before independent development.
+
+## Portal-Refactoring (#166, v0.2.0)
+
+Vor weiteren fachlichen Modulen: eigenständiges Portaldesign, Dashboard unter `/konto/`, getrennte Kontoseiten sowie berechtigungsabhängige Navigationsgruppen. Öffentliche Themes bleiben unabhängig. #41 und #123 ergänzen fachliche Dashboard-Daten mit dem jeweiligen Modul; keine Platzhalter für noch nicht verfügbare Funktionen.
