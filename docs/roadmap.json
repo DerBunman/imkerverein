@@ -1,0 +1,1412 @@
+{
+  "version": 1,
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. B01–B09 follow synthetic board-demo; board-integration before G1–G4. No gate approval inferred.",
+  "tasks": [
+    {
+      "id": "16",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [],
+      "issue": 16
+    },
+    {
+      "id": "17",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [],
+      "issue": 17
+    },
+    {
+      "id": "18",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "17",
+        "16"
+      ],
+      "issue": 18
+    },
+    {
+      "id": "19",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "17",
+        "16"
+      ],
+      "issue": 19
+    },
+    {
+      "id": "20",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "G0"
+      ],
+      "issue": 20
+    },
+    {
+      "id": "21",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "20"
+      ],
+      "issue": 21
+    },
+    {
+      "id": "22",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "21"
+      ],
+      "issue": 22
+    },
+    {
+      "id": "23",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "22"
+      ],
+      "issue": 23
+    },
+    {
+      "id": "24",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "22"
+      ],
+      "issue": 24
+    },
+    {
+      "id": "25",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "21"
+      ],
+      "issue": 25
+    },
+    {
+      "id": "26",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "25"
+      ],
+      "issue": 26
+    },
+    {
+      "id": "27",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "26"
+      ],
+      "issue": 27
+    },
+    {
+      "id": "28",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "26"
+      ],
+      "issue": 28
+    },
+    {
+      "id": "85",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "25",
+        "27",
+        "28"
+      ],
+      "issue": 85
+    },
+    {
+      "id": "29",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [
+        "85"
+      ],
+      "issue": 29
+    },
+    {
+      "id": "147",
+      "release": "v0.2.0",
+      "scope": "optional",
+      "depends": [
+        "24"
+      ],
+      "issue": 147
+    },
+    {
+      "id": "30",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "29",
+        "147-choice"
+      ],
+      "issue": 30
+    },
+    {
+      "id": "31-core",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "30"
+      ],
+      "issue": 31
+    },
+    {
+      "id": "33",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "31-core"
+      ],
+      "issue": 33
+    },
+    {
+      "id": "31",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "33"
+      ],
+      "issue": 31
+    },
+    {
+      "id": "166",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "31-core",
+        "33",
+        "85"
+      ],
+      "issue": 166
+    },
+    {
+      "id": "34",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "31",
+        "166"
+      ],
+      "issue": 34
+    },
+    {
+      "id": "35",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "31",
+        "34"
+      ],
+      "issue": 35
+    },
+    {
+      "id": "36",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "29",
+        "166",
+        "18"
+      ],
+      "issue": 36
+    },
+    {
+      "id": "89",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "36"
+      ],
+      "issue": 89
+    },
+    {
+      "id": "37",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "89"
+      ],
+      "issue": 37
+    },
+    {
+      "id": "45",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "29"
+      ],
+      "issue": 45
+    },
+    {
+      "id": "47",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "45"
+      ],
+      "issue": 47
+    },
+    {
+      "id": "38",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "89",
+        "45",
+        "47"
+      ],
+      "issue": 38
+    },
+    {
+      "id": "39",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "37",
+        "38",
+        "89",
+        "85"
+      ],
+      "issue": 39
+    },
+    {
+      "id": "40",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "39"
+      ],
+      "issue": 40
+    },
+    {
+      "id": "41",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "166"
+      ],
+      "issue": 41
+    },
+    {
+      "id": "42",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "166"
+      ],
+      "issue": 42
+    },
+    {
+      "id": "43",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "39"
+      ],
+      "issue": 43
+    },
+    {
+      "id": "44",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "166"
+      ],
+      "issue": 44
+    },
+    {
+      "id": "86",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "42",
+        "31"
+      ],
+      "issue": 86
+    },
+    {
+      "id": "61",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "36",
+        "39"
+      ],
+      "issue": 61
+    },
+    {
+      "id": "92",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "89"
+      ],
+      "issue": 92
+    },
+    {
+      "id": "93",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "92",
+        "85"
+      ],
+      "issue": 93
+    },
+    {
+      "id": "94",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "43",
+        "93",
+        "61"
+      ],
+      "issue": 94
+    },
+    {
+      "id": "123-base",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "41",
+        "40",
+        "166"
+      ],
+      "issue": 123
+    },
+    {
+      "id": "46",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "47",
+        "39"
+      ],
+      "issue": 46
+    },
+    {
+      "id": "48",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "33",
+        "46",
+        "47",
+        "39"
+      ],
+      "issue": 48
+    },
+    {
+      "id": "49",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "31",
+        "39",
+        "41"
+      ],
+      "issue": 49
+    },
+    {
+      "id": "50",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "49"
+      ],
+      "issue": 50
+    },
+    {
+      "id": "51",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "49"
+      ],
+      "issue": 51
+    },
+    {
+      "id": "52",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "49",
+        "50",
+        "47",
+        "46"
+      ],
+      "issue": 52
+    },
+    {
+      "id": "78",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "41"
+      ],
+      "issue": 78
+    },
+    {
+      "id": "87",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "78"
+      ],
+      "issue": 87
+    },
+    {
+      "id": "88",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "87",
+        "47",
+        "46"
+      ],
+      "issue": 88
+    },
+    {
+      "id": "124-base",
+      "release": "v0.4.0",
+      "scope": "core",
+      "depends": [
+        "43",
+        "94",
+        "47"
+      ],
+      "issue": 124
+    },
+    {
+      "id": "53",
+      "release": "v0.5.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "41",
+        "61"
+      ],
+      "issue": 53
+    },
+    {
+      "id": "55",
+      "release": "v0.5.0",
+      "scope": "core",
+      "depends": [
+        "53"
+      ],
+      "issue": 55
+    },
+    {
+      "id": "54",
+      "release": "v0.5.0",
+      "scope": "core",
+      "depends": [
+        "55",
+        "61"
+      ],
+      "issue": 54
+    },
+    {
+      "id": "56",
+      "release": "v0.5.0",
+      "scope": "core",
+      "depends": [
+        "54"
+      ],
+      "issue": 56
+    },
+    {
+      "id": "57",
+      "release": "v0.5.0",
+      "scope": "core",
+      "depends": [
+        "54"
+      ],
+      "issue": 57
+    },
+    {
+      "id": "58",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "54",
+        "61"
+      ],
+      "issue": 58
+    },
+    {
+      "id": "59",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "58",
+        "61"
+      ],
+      "issue": 59
+    },
+    {
+      "id": "60",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "58",
+        "61"
+      ],
+      "issue": 60
+    },
+    {
+      "id": "62",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "61",
+        "59",
+        "60"
+      ],
+      "issue": 62
+    },
+    {
+      "id": "63",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "59",
+        "60",
+        "62",
+        "47"
+      ],
+      "issue": 63
+    },
+    {
+      "id": "64",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "56",
+        "63"
+      ],
+      "issue": 64
+    },
+    {
+      "id": "65",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "64"
+      ],
+      "issue": 65
+    },
+    {
+      "id": "66",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "63",
+        "65"
+      ],
+      "issue": 66
+    },
+    {
+      "id": "67",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "66"
+      ],
+      "issue": 67
+    },
+    {
+      "id": "95",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "94",
+        "63",
+        "47"
+      ],
+      "issue": 95
+    },
+    {
+      "id": "96",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "95",
+        "67"
+      ],
+      "issue": 96
+    },
+    {
+      "id": "126",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "62",
+        "63",
+        "95"
+      ],
+      "issue": 126
+    },
+    {
+      "id": "127-core",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "66",
+        "67",
+        "95",
+        "126"
+      ],
+      "issue": 127
+    },
+    {
+      "id": "124",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "124-base",
+        "53",
+        "95",
+        "96"
+      ],
+      "issue": 124
+    },
+    {
+      "id": "123",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "123-base",
+        "88",
+        "52",
+        "57",
+        "95",
+        "96",
+        "66"
+      ],
+      "issue": 123
+    },
+    {
+      "id": "125",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "41",
+        "48",
+        "49",
+        "88",
+        "57",
+        "95",
+        "44"
+      ],
+      "issue": 125
+    },
+    {
+      "id": "138",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "23"
+      ],
+      "issue": 138
+    },
+    {
+      "id": "140",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "23"
+      ],
+      "issue": 140
+    },
+    {
+      "id": "141",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "138",
+        "140"
+      ],
+      "issue": 141
+    },
+    {
+      "id": "68",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "34",
+        "35",
+        "39",
+        "40",
+        "42",
+        "44",
+        "86",
+        "48",
+        "50",
+        "51",
+        "52",
+        "88",
+        "57",
+        "65",
+        "67",
+        "96",
+        "123",
+        "124",
+        "125",
+        "126",
+        "127-core",
+        "141"
+      ],
+      "issue": 68
+    },
+    {
+      "id": "69",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "68"
+      ],
+      "issue": 69
+    },
+    {
+      "id": "70",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "69"
+      ],
+      "issue": 70
+    },
+    {
+      "id": "71",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "69"
+      ],
+      "issue": 71
+    },
+    {
+      "id": "72",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "68"
+      ],
+      "issue": 72
+    },
+    {
+      "id": "74",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "35"
+      ],
+      "issue": 74
+    },
+    {
+      "id": "G1",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "74",
+        "board-integration"
+      ]
+    },
+    {
+      "id": "G2",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "40",
+        "71",
+        "board-integration"
+      ]
+    },
+    {
+      "id": "G3",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "63",
+        "95",
+        "96",
+        "126",
+        "127-core",
+        "board-integration"
+      ]
+    },
+    {
+      "id": "G4",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "68",
+        "69",
+        "70",
+        "71",
+        "72",
+        "141",
+        "19",
+        "board-integration"
+      ]
+    },
+    {
+      "id": "G5a",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "G1",
+        "G2",
+        "G3",
+        "G4"
+      ]
+    },
+    {
+      "id": "73",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "G5a"
+      ],
+      "issue": 73
+    },
+    {
+      "id": "75",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "73",
+        "G2",
+        "G5a"
+      ],
+      "issue": 75
+    },
+    {
+      "id": "77-prep",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "73"
+      ],
+      "issue": 77
+    },
+    {
+      "id": "76",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "75",
+        "G5a",
+        "77-prep"
+      ],
+      "issue": 76
+    },
+    {
+      "id": "G5b",
+      "release": "v1.0.0",
+      "scope": "core",
+      "depends": [
+        "76",
+        "77-prep"
+      ]
+    },
+    {
+      "id": "77",
+      "release": "v1.0.0",
+      "scope": "core",
+      "depends": [
+        "G5b"
+      ],
+      "issue": 77
+    },
+    {
+      "id": "79",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "86"
+      ],
+      "issue": 79
+    },
+    {
+      "id": "80",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77"
+      ],
+      "issue": 80
+    },
+    {
+      "id": "81",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77"
+      ],
+      "issue": 81
+    },
+    {
+      "id": "82",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77"
+      ],
+      "issue": 82
+    },
+    {
+      "id": "83",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77"
+      ],
+      "issue": 83
+    },
+    {
+      "id": "109",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "33"
+      ],
+      "issue": 109
+    },
+    {
+      "id": "110",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "48"
+      ],
+      "issue": 110
+    },
+    {
+      "id": "111",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "37",
+        "40"
+      ],
+      "issue": 111
+    },
+    {
+      "id": "127",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "127-core"
+      ],
+      "issue": 127
+    },
+    {
+      "id": "128",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "44",
+        "49"
+      ],
+      "issue": 128
+    },
+    {
+      "id": "129",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "44",
+        "48",
+        "123"
+      ],
+      "issue": 129
+    },
+    {
+      "id": "130",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "44",
+        "48",
+        "95"
+      ],
+      "issue": 130
+    },
+    {
+      "id": "112",
+      "release": "v1.1.0",
+      "scope": "later",
+      "depends": [],
+      "issue": 112
+    },
+    {
+      "id": "113",
+      "release": "v1.2.0",
+      "scope": "later",
+      "depends": [
+        "77"
+      ],
+      "issue": 113
+    },
+    {
+      "id": "114",
+      "release": "v1.2.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "112"
+      ],
+      "issue": 114
+    },
+    {
+      "id": "131",
+      "release": "v1.2.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "49",
+        "50",
+        "52",
+        "44"
+      ],
+      "issue": 131
+    },
+    {
+      "id": "132",
+      "release": "v1.2.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "41",
+        "48"
+      ],
+      "issue": 132
+    },
+    {
+      "id": "133",
+      "release": "v1.2.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "33",
+        "125"
+      ],
+      "issue": 133
+    },
+    {
+      "id": "134",
+      "release": "v1.3.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "78"
+      ],
+      "issue": 134
+    },
+    {
+      "id": "135",
+      "release": "v1.3.0",
+      "scope": "later",
+      "depends": [
+        "77",
+        "96",
+        "126",
+        "127-core"
+      ],
+      "issue": 135
+    },
+    {
+      "id": "156",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "140"
+      ],
+      "issue": 156
+    },
+    {
+      "id": "158",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "140"
+      ],
+      "issue": 158
+    },
+    {
+      "id": "157",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "156",
+        "158"
+      ],
+      "issue": 157
+    },
+    {
+      "id": "147-choice",
+      "release": "v0.2.0",
+      "scope": "core",
+      "depends": [
+        "24"
+      ],
+      "issue": 147
+    },
+    {
+      "id": "G0",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": []
+    },
+    {
+      "id": "B01",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "board-demo",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "68"
+      ]
+    },
+    {
+      "id": "B02",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B03",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B04",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B05",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B06",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B07",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B08",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B09",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "board-integration",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09"
+      ]
+    }
+  ],
+  "requirements": {
+    "L-01": [
+      "30",
+      "31",
+      "33",
+      "34",
+      "49",
+      "166"
+    ],
+    "L-02": [
+      "36",
+      "89",
+      "37",
+      "39",
+      "40",
+      "43"
+    ],
+    "L-03": [
+      "28",
+      "38",
+      "39",
+      "45",
+      "47"
+    ],
+    "L-04": [
+      "41",
+      "42",
+      "44",
+      "57",
+      "95"
+    ],
+    "L-05": [
+      "49",
+      "51"
+    ],
+    "L-06": [
+      "53",
+      "54",
+      "55",
+      "56"
+    ],
+    "L-07": [
+      "61",
+      "58",
+      "59",
+      "60",
+      "62",
+      "63"
+    ],
+    "L-08": [
+      "64",
+      "65",
+      "66",
+      "67"
+    ],
+    "L-09": [
+      "45",
+      "46",
+      "47",
+      "48",
+      "52"
+    ],
+    "L-10": [
+      "25",
+      "27",
+      "85",
+      "29",
+      "39"
+    ],
+    "L-11": [
+      "69",
+      "70",
+      "71",
+      "72",
+      "141",
+      "73"
+    ],
+    "L-12": [
+      "35",
+      "74",
+      "77-prep",
+      "76",
+      "77"
+    ],
+    "L-13": [
+      "78",
+      "87",
+      "88"
+    ],
+    "L-14": [
+      "86"
+    ],
+    "L-15": [
+      "92",
+      "93",
+      "94",
+      "95",
+      "96",
+      "61"
+    ],
+    "ORG-01": [
+      "123",
+      "124",
+      "125"
+    ],
+    "ORG-02": [
+      "126",
+      "127-core"
+    ],
+    "ORG-03": [
+      "39",
+      "71",
+      "77"
+    ]
+  },
+  "historical_issue_ids": [
+    32,
+    108,
+    116,
+    152,
+    155
+  ]
+}

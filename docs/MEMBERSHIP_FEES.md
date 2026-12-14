@@ -30,3 +30,8 @@ Datum/Beschluss der 12-EUR-Erhöhung, weitere Regeln für Ehrenmitglieder und gg
 
 ## Typbasierte Beitragsregeln
 Mitgliedschaftstypen sind administrierbar und versioniert; local_fee_exempt für Ehrenmitglieder initial true, für ordentlich/passiv false. Die Befreiung gilt ausschließlich für LOCAL_CLUB; IVR, DIB, Versicherungen und andere Abgaben werden unabhängig nach bestätigter Verbandsgruppe und Tarif berechnet. Bei Befreiung explizite 0-Cent-Position mit Grund und Typversion ausweisen. Typregeln und Jahrestarife müssen konsistent sein; widersprüchliche Konfiguration blockiert Freigabe. Neue Typen können mit eigenen Tarifen und Flags konfiguriert werden. Unbekannte Pflichtregeln blockieren betroffene Abrechnung. Historie bleibt unverändert; keine pauschale DIB-/IVR-Befreiung aus Ortsvereins-Ehrenstatus.
+
+## Abhängigkeit und offene Fälle
+#94 setzt #61 voraus (gemeinsame Forderungs-/Zahlungsbasis v0.3). Sondertarife, Erlass, unterjähriger Eintritt, Überzahlungen und fehlende Meldungen nach BUSINESS_RULES.md B02–B04/B09; ohne bestätigte Pflichtregel keine verbindliche Abrechnung. Kein zweites Ledger; Korrekturen, Guthaben und Abgaben getrennt.
+
+B01–B04/B09 werden anhand des Demo-Stands mit dem Vorstand geklärt. Entwurfstarife und synthetische Abrechnungen beider Ehrenstatus-Varianten sind vorher ausdrücklich zulässig; keine verbindliche Forderung, keine automatische doppelte Befreiung und kein Produktivtarif ohne beschlossene Policy und Freigabe.

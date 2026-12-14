@@ -26,3 +26,6 @@ Hosted Mend Renovate Community (Interactive, private repository only) proposes d
 
 ## Maintainability and supported versions
 Prefer Django LTS, Debian stable/LTS and supported stable Python/PostgreSQL/Caddy/Gunicorn lines; retain explicit version/digest pins and plan upgrades ahead of EOL. Prefer official upstream images and minimal package updates over long-lived custom forks or patches. ADR-0007 specifies staged automated maintenance and deployment qualification.
+
+## Binding integration contracts
+See MODULE_CONTRACTS.md and PERMISSION_MODEL.md: shared finance foundation #61 v0.3 before assessments/orders, durable scheduler/outbox #45/#47 v0.3, one independent portal shell #166, central authorized projections. No additional services.

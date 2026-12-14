@@ -1,23 +1,23 @@
 # Roadmap
-Issues are authoritative progress; this sequence defines dependencies and release gates.
+Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-level dependency/scope plan (partial milestones within existing issues); [RELEASE_GATES.md](RELEASE_GATES.md) defines approvals. The table is a release overview.
 
 | Epic | Deliverable | Depends on | Release |
 |---|---|---|---|
-| 00 | Specs, ADR, domain model, agent rules, board decisions | – | v0.1.0 |
+| 00 | Specs, ADR, domain model, agent rules, open board questions | – | v0.1.0 |
 | 01 | Repo foundation, Django, PostgreSQL, local Compose/Make, CI/GHCR and resource budget | 00 technical review | v0.1.0 |
 | 02 | Identity, editable roles, granular direct grants, invites, MFA | 01 | v0.1.0 |
-| 03 | Design, CMS, public website, migration | 01, 02 | v0.2.0 |
+| 03 | Design, CMS, public website, migration, independent portal shell #166 | 01, 02 | v0.2.0 |
 | 04 | Member data, configurable membership types (three seeded), flags and history, import, approval, exports | 02 | v0.3.0 |
 | 05 | Portal, profile opt-in and field visibility, colony count revisions, documents | 04 | v0.3.0 |
-| 06 | SMTP, outbox, templates, notifications | 01, 02 | v0.4.0 |
+| 06 | SMTP/outbox foundation #45/#47; templates, notifications, circulars | 01, 02; #33/#39 for circulars | v0.3.0 / v0.4.0 |
 | 07 | Public/internal events, ICS, registration | 03, 05, 06 | v0.4.0 |
 | 08 | Collective orders, campaigns, pricing, aggregation | 04, 05 | v0.5.0 |
-| 09 | PayPal Sandbox, manual payments, reconciliation | 08, 06 | v0.6.0 |
+| 09 | Shared finance foundation #61; PayPal Sandbox, manual payments, reconciliation | #36/#39 for #61; 08, 06 for providers | v0.3.0 / v0.6.0 |
 | 10 | Supplier/receipt/pickup, finance exports | 08, 09 | v0.6.0 |
 | 14 | Equipment inventory, loan management, equipment steward | 02, 04, 05; 06 for reminders | v0.4.0 |
-| 15 | Annual fees, association contributions and insurance; catalog/assessment v0.3.0, collection/remittance v0.6.0 | 02, 04, 05; 09, 10 for financial completion | v0.3.0 / v0.6.0 |
-| 11 | Integrated UAT, security, privacy, restore, pico resource/load test | 03–10, 14, 15 | v1.0.0 |
-| 12 | Production readiness, low-cost pico hosting, pilot, deployment | 11, board sign-off | v1.0.0 |
+| 15 | Annual fees, association contributions and insurance; catalog/assessment v0.3.0, collection/remittance v0.6.0 | 02, 04, 05, #61; 09, 10 for financial completion | v0.3.0 / v0.6.0 |
+| 11 | Integrated UAT, security, privacy, restore, pico resource/load test | 03–10, 14, 15, MVP parts 16/17, #141 | v0.9.0 |
+| 12 | Production readiness, low-cost pico hosting, pilot, deployment | 11, G5a for pilot / G5b for public launch | v0.9.0 / v1.0.0 |
 | 13 | Directory extensions, swarm help, mentoring, PWA, galleries, public newsletter, XLSX import/portability | 12 | v1.1+ |
 | 13 (continued) | Federation integration and reusable club instances | 12, interface and privacy approval | v1.2+ |
 | 16 | Board/member dashboards, statistics, annual workflows, search | 02, 04, 05; adapters with respective modules; 06 for reminders | v0.3–v1.0 |
@@ -27,10 +27,10 @@ Issues are authoritative progress; this sequence defines dependencies and releas
 | 20 | Knowledge/FAQ and consumables inventory | 12, 03, 14 | v1.2–v1.3+ |
 | 21 | SEPA mandates, file export and returns | 12, 15, 17; separate approval | v1.3+ |
 
-Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; release targets in issues remain authoritative until milestones exist.
+Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; issue release targets must mirror roadmap.json; partial milestones are not whole-epic dependencies.
 
 ## Scope-Erweiterung (#108)
-- v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. Keine Änderung der bestehenden Epic-Abhängigkeiten; #31/#33 gemeinsame Editor-Schnittstelle abstimmen.
+- v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. #31-core (gemergter Unterbau) vor #33, vollständige #31-Integration danach; kein Zyklus. #48 nach #33.
 - v1.1+: #109 Galerien, #110 öffentlicher Opt-in-Newsletter, #111 XLSX-Import und Datenportabilität. Vorhandene #79 Honigfinder und #82 Marktplatz nicht duplizieren.
 - #112 Verbands-Schnittstellenklärung darf frühzeitig erfolgen; #114 Adapter erst ab v1.2+ nach bestätigter Schnittstelle, Datenschutz- und Betriebsfreigabe. Datei-/manueller Fallback bei fehlender API.
 - v1.2+: #113 wiederverwendbare getrennte Vereinsinstanzen; keine Multi-Tenant-Architektur, kein öffentlicher Repository-/Lizenzwechsel ohne separate Freigabe. Bestehende MVP-Freigaben und Ressourcenbudget bleiben unverändert.
@@ -48,13 +48,19 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 - Versicherungsschadensmeldungen und digitale Stockkarten sind nicht im Scope. Bestehende Versicherungsbeiträge/Verbandsabgaben (EPIC-15) bleiben unverändert.
 
 ## Human gates
-G0 technical baseline reviewed; G1 public content/rights approved; G2 membership/exports and privacy approved; G3 real payment rules/account/finance reviewed; G4 restore, security and UAT approved; G5 pilot and release authorized.
+G0 technical baseline; G1 public content/rights; G2 membership/privacy; G3 finance; G4 integrated release candidate; G5a approved limited pilot/hosting, G5b public go-live after pilot. Exact conditions in RELEASE_GATES.md.
 
-Hosting gate: use local development and synthetic staging until go-live approval; verify VPS/domain <= EUR 35/year and separately approve external backup/SMTP/payment costs. Validate the 1 GiB target in EPIC-11 before purchasing or releasing production; no paid infrastructure needed for EPIC-01.
+Hosting gate: use local development and synthetic staging until G5a pilot/hosting approval; verify VPS/domain <= EUR 35/year and separately approve external backup/SMTP/payment costs. Validate the 1 GiB target in EPIC-11 before purchasing or releasing production; no paid infrastructure needed for EPIC-01.
 
 
-Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/config (#98), persistent Compose state and migration/seed regression tests. EPIC-11 proves populated-data upgrades, backup-failure abort, rollback/restore and state preservation; EPIC-12 delivers approved deployment/rollback runbooks and automation, stable external volumes, backup destination and monitoring. EPIC-01 specifies a fail-closed dependency automerge gate (security first); EPIC-11/12 qualify automated updates after synthetic upgrade/restore tests and a successful pilot. Explicit activation by the project owner is required; until then no automatic production release. See ADR-0007. No live deployment before G4/G5 and no new recurring cost without approval.
+Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/config (#98), persistent Compose state and migration/seed regression tests. EPIC-11 proves populated-data upgrades, backup-failure abort, rollback/restore and state preservation; EPIC-12 delivers approved deployment/rollback runbooks and automation, stable external volumes, backup destination and monitoring. EPIC-01 specifies a fail-closed dependency automerge gate (security first); EPIC-11/12 qualify automated updates after synthetic upgrade/restore tests and a successful pilot. Explicit activation by the project owner is required; until then no automatic production release. See ADR-0007. No limited live pilot before G4/G5a, no public go-live before G5b and no new recurring cost without approval.
 
 ## Temporary development CI budget (#140)
 - Quick PR/main CI; full infrastructure checks on dependency, build, deployment, settings, CI or unknown changes. Separate complete Release workflow on explicit main dispatch or version tag from main history. No publishing on normal development merges.
 - #141 is a mandatory EPIC-11 prerequisite to G4: qualify complete release-candidate checks, restore the appropriate mandatory cadence and verify #138 fail-closed automerge. No production or autonomous release approval implied. ADR-0008.
+
+## Consolidated sequencing and scope
+#36/#89 prepare both honorary-status variants with reversible synthetic migrations; #36 schema, #89 admin/configuration; B01 resolved only after integrated demonstration. #45/#47 and #61 move to v0.3. #166 precedes #41 and new portal modules. #123-base and #124-base precede module adapters, #127-core v0.6; extended #127 v1.1+. v0.9 release candidate/pilot; v1.0 go-live. All core graph tasks are MVP; later/optional tasks (including remaining prototype review #147 and Slim/caching experiments #156/#157/#158) do not block G4. #16/#18 capture outstanding rules and implementable alternatives early, #19 verifies definitions before G4. Board-demo after #68, decisions B01–B09 after demo; board-integration implements approved policies and requalifies impacted tests before G1–G4. #77-prep proves operational/training readiness before pilot and G5b; #77 is the actual go-live. #147-choice already recorded; remaining prototype review independent of production themes. No new features or production authorization. See REQUIREMENTS_TRACEABILITY.md for offline validation.
+
+### Board decision milestone
+Development releases v0.2–v0.6 and initial v0.9 synthetic integration proceed with explicit unconfirmed policies and isolated demo scenarios. Present the integrated system plus concrete open questions to the board. No B01–B09 as implementation prerequisites; final decisions and resulting policy/migration/acceptance adjustments are mandatory before affected productive gates, not before independent development.

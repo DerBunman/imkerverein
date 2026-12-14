@@ -22,3 +22,6 @@ Sandbox success/cancel/failure, invalid signature, duplicates, replay, out-of-or
 
 ## Annual fees integration
 Payment and allocation services accept approved annual fee receivables as well as orders. Stable receivable keys prevent duplicate collection. Do not mutate approved assessments when rates or colony counts change; use separately approved adjustments. Member payments and external association remittances are different transactions; no automatic outbound transfer.
+
+## Edge cases and module sequencing
+#61 defines the provider-neutral receivable/ledger/allocation contract in v0.3; #94 and #54 depend on it. #59/#60/#63 qualify provider capture/replay in v0.6. Distinguish cancellation, short delivery, partial pickup, uncollected goods, partial refund, overpayment/unallocated credit and reversal; an authorized correction creates a separate event/adjustment, never edits confirmed snapshots. Specify technical state transitions, actor, quantities, balance and audit; implement explicit synthetic scenarios for unresolved variants. B05/B09 are decided by the board after integrated demonstration; block binding/live operation, not sandbox implementation. Requalify chosen policy before G3/G4. No automatic payout or forfeiture.

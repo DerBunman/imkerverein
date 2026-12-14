@@ -1,0 +1,7 @@
+# UI-Vertrag (#166)
+
+Öffentliche Website: konfigurierbare Themes A/B/C, A initial, Vereinsidentität, validierte Farben/Schriften/Medien, öffentliche Menüs und veröffentlichte Revisionen. Keine beliebige CSS-/JS-Eingabe. Angemeldetes Portal: ein eigenständiges, kompaktes, serifenloses Design; öffentliche Theme-Wechsel dürfen keine Portalfarben, Typografie, Navigation oder Dichte ändern. Bestehende Theme-Daten erhalten; nicht mehr wirksame Portal-Overrides nicht destruktiv löschen.
+
+Portal-Shell: Dashboard als Standard nach Login mit sicheren next-/MFA-Weiterleitungen, gruppierte einklappbare Navigation (Mitgliederbereich, Webseitenverwaltung, Vereinsverwaltung, Administration, Mein Konto), öffentliche Website separat, Abmelden dauerhaft unten als CSRF-POST. Leere Gruppen/fehlende Module ausblenden; aktive Route und Tastatur/Fokus/360px/Zoom. Erscheinungsbild und Rollen/Rechte ausschließlich Administration; Seiten/News/Termine in Webseitenverwaltung; Konto nur persönliche Einstellungen, Passwort/MFA und später Benachrichtigungen.
+
+Gemeinsame Komponenten für Tabellen, Filter/Suche/Pagination, Sortierung, Formfelder, Fehler, Status, Aktionsleisten, Bestätigungen, Leerzustände, Druckansichten. Keine Kachelpflicht, keine willkürlichen Modul-Shells. Dashboard priorisiert tatsächliche Fälligkeiten, Überfälligkeit, Handlungsbedarf und berechtigte News; Module liefern geprüfte Adapter, keine Platzhalter mit erfundenen Zahlen. WCAG 2.2 AA Ziel, Browser-/Tastaturtests pro Modul und Gesamtprüfung. Navigation ist keine Autorisierung.

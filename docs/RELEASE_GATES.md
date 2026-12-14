@@ -1,0 +1,18 @@
+# Freigaben und Produktivsetzung
+
+Jede Freigabe mit Entscheider, Datum, Umfang, exaktem Release/SHA bzw. fachlicher Dokumentversion, Nachweisen, offenen Risiken und Widerruf dokumentieren. Keine automatische Freigabe durch geschlossene Issues oder CI.
+
+| Gate | Voraussetzung / Nachweis | Erlaubt danach |
+|---|---|---|
+| G0 | technische Baseline; am 14.12.2026 nur synthetisch bestätigt | lokale Entwicklung |
+| G1 | Inhalte, Rechte, Rechtstexte geprüft (#35/#74) | freigegebene Inhalte im später autorisierten Betrieb |
+| G2 | Satzung, Mitgliedsdaten/Exporte, Datenschutz und Datenmigration geprüft (#39/#40/#71) | autorisierte Datenübernahme erst nach G5a |
+| G3 | Bestell-/Beitrags-/Zahlungsregeln, Vereinskonto, Gebühren, Kassenabgleich geprüft | Live-Zahlungen nur mit ausdrücklich dokumentiertem Live-Payment-Umfang nach G5a, ansonsten Sandbox |
+| G4 | vollständiger MVP-Release-Kandidat, #68–72/#141, unabhängiger Review, Lasttest/Restore/UAT | Kandidat für Pilotfreigabe |
+| G5a | G1–G4, Vorstand/Owner genehmigen Kosten, Hosting, kontrollierten Pilot, Datenumfang, Rollback/Support | Bestellung/Bereitstellung #73, kontrollierter Import #75, begrenzter Pilot #76 |
+| G5b | erfolgreicher Pilot #76 und vorbereitete Schulung/Betriebsbereitschaft #77-prep, Abweichungen behoben/akzeptiert | explizit freigegebener öffentlicher Go-live #77 |
+
+G5 ist der Oberbegriff für G5a und G5b, nicht Voraussetzung für eigene Vorbereitungsaufgaben. #74 Rechtstexte vor G1; #73 Planung und Angebote schon synthetisch, Kauf erst G5a; #75 synthetischer Dry-run vorher, echte Übernahme nach G2/G5a; #76 benötigt G5a, nicht G5b; #77-prep Schulung/Übergabe vorbereiten und vor Pilot nachweisen, tatsächliche öffentliche Umschaltung danach. Keine echte Zahlung ohne G3 und ausdrücklich genehmigten Pilot-/Live-Umfang. Separates Automatisierungsgate nach Pilot, #138/#141, nachgewiesener Restore-/Rollback und Owner-Freigabe; kein Automerge oder automatisches Deployment allein durch diese Planung.
+
+## Vorstandsentscheidungen anhand des Demonstrationsstands
+`board-demo` nach weitgehend vollständiger synthetischer Integration (#68), noch ohne formale G-Freigabe. B01–B09 danach gemeinsam klären und dokumentieren. `board-integration`: beschlossene Regeln aktivierbar konfigurieren, gegebenenfalls Migrationen und fachliche Anpassungen reviewen, betroffene Modul-, Negativ-, E2E-, Datenschutz-/Security- und Restore-Tests wiederholen. G1–G4 setzen diesen Nachweis voraus. Vorher darf #68 als synthetischer Integrations-/Demo-Nachweis durchgeführt werden, nicht als abschließende fachliche Abnahme. G5a/G5b, Datenschutz und Live-Zahlungsgrenzen bleiben unverändert.
