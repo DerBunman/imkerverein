@@ -5,7 +5,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
 
-from . import cms
+from accounts import mfa
+
+from . import cms, news
 from .context import PREVIEW_KEY, local_preview_enabled
 from .theme import PRESETS
 
@@ -19,14 +21,17 @@ FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 @require_safe
 def home(request):
     pages = []
-    for key in ("history", "goals", "join"):
+    for key in ("history", "goals"):
         payload = cms.published_payload(key)
         if payload:
             pages.append((key, payload["title"]))
+    public_news, public_news_total = news.visible(request, limit=6, summary=True, teasers=True, include_total=True)
     return render(request, "website/home.html", {
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
+        "join_page": cms.published_payload("join"),
         "published_pages": pages,
+        "public_news": public_news, "public_news_total": public_news_total,
     })
 
 
@@ -38,7 +43,7 @@ def page(request, key):
     payload = cms.published_payload(key)
     if payload is None:
         raise Http404
-    return render(request, "website/page.html", {"page": payload})
+    return render(request, "website/page.html", {"page": payload, "content_key": key})
 
 
 @never_cache
@@ -61,3 +66,50 @@ def preview(request):
 @require_safe
 def favicon(request):
     return HttpResponse(FAVICON, content_type="image/svg+xml")
+
+
+def internal_mfa_redirect(request):
+    actor = mfa.current_account(request)
+    if actor is not None and mfa.requires_mfa(actor) and not mfa.verified_for(request, actor):
+        return redirect("accounts:mfa_challenge" if mfa.has_device(actor) else "accounts:mfa_setup")
+    return None
+
+
+@never_cache
+@require_safe
+def news_list(request, internal=False):
+    if internal:
+        challenge = internal_mfa_redirect(request)
+        if challenge is not None:
+            return challenge
+    if internal and not news.has_reader_access(request):
+        raise Http404
+    number = news.page_number(request)
+    search = request.GET.get("q", "")[:120].strip()
+    size = 10
+    entries, total = news.visible(request, internal=internal, limit=size, offset=(number - 1) * size,
+                                  search=search, summary=True, teasers=True, include_total=True)
+    paging = news.pagination(number, total, size, search)
+    if number > paging["page_count"]:
+        return redirect(request.path + paging["last_page_url"])
+    return render(request, "website/news_internal.html" if internal else "website/news_list.html", {
+        "entries": entries, "show_internal_news": internal, "search": search,
+        "can_create_internal": internal and cms.authorized(request, "news")
+        and cms.has_permission(request, "news", cms.READ_CODES["internal"]),
+        **paging,
+    })
+
+
+@never_cache
+@require_safe
+def news_detail(request, key, internal=False):
+    if internal:
+        challenge = internal_mfa_redirect(request)
+        if challenge is not None:
+            return challenge
+    entries = news.visible(request, internal=internal, key=key, limit=1)
+    if not entries:
+        raise Http404
+    return render(request, "website/news_internal_detail.html" if internal else "website/page.html", {
+        "page": entries[0]["page"], "published_at": entries[0]["published_at"], "show_internal_news": internal, "content_key": key, "internal_content": internal,
+    })

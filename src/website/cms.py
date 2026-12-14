@@ -1,14 +1,19 @@
 """Revision-based CMS; synthetic local adapter only until real membership/G1."""
+import re
 from types import MappingProxyType
+from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Exists, OuterRef, Q
+from django.utils import timezone
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from accounts.policy import AccessContext, allows_request
+from accounts.policy import AccessContext, allows_request, object_scopes_request
 
-from .models import Document, Publication, Revision
+from . import media, richtext
+from .models import Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
 PAGES = MappingProxyType({
@@ -16,14 +21,33 @@ PAGES = MappingProxyType({
     "board": "Vorstand", "join": "Mitglied werden", "contact": "Kontakt",
     "imprint": "Impressum", "privacy": "Datenschutz",
 })
+NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
+AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
+NEWS_LIMIT = 500
+READ_CODES = MappingProxyType({
+    "internal": PermissionCode.CONTENT_READ_INTERNAL,
+    "board": PermissionCode.CONTENT_READ_BOARD,
+})
 KEYS = MappingProxyType({"theme": "Erscheinungsbild", **PAGES})
 RESTRICTED = frozenset({"board", "imprint", "privacy"})
 DEFAULT_IDENTITY = {"name": "Imkerverein Brohltal", "tagline": "Bienen · Natur · Gemeinschaft"}
 DEFAULT_THEME = {"preset": "a", "overrides": {}, **DEFAULT_IDENTITY}
 
 
+def is_news(key):
+    return isinstance(key, str) and NEWS_KEY.fullmatch(key) is not None
+
+
+def known_key(key):
+    return key in KEYS or (is_news(key) and Document.objects.filter(pk=key).exists())
+
+
+def heading(key):
+    return "Nachricht bearbeiten" if is_news(key) else KEYS[key]
+
+
 def permission(key, *, publish=False):
-    if key not in KEYS:
+    if key not in KEYS and key != "news" and not is_news(key):
         raise PermissionDenied
     if key == "theme":
         return PermissionCode.WEBSITE_PUBLISH_THEME if publish else PermissionCode.WEBSITE_MANAGE_THEME
@@ -31,12 +55,79 @@ def permission(key, *, publish=False):
 
 
 def authorized(request, key, *, publish=False, write=False):
-    if not role_admin.local_enabled() or key not in KEYS:
+    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
+        return False
+    if not has_permission(request, key, permission(key, publish=publish), write=write):
+        return False
+    if is_news(key):
+        # The editor exposes all revisions and its media library. Require access
+        # to every protected audience ever present, not merely the current draft.
+        for audience, code in READ_CODES.items():
+            protected = (Revision.objects.filter(document_id=key, payload__audience=audience).exists()
+                         or MediaAsset.objects.filter(document_id=key, audience=audience).exists())
+            if protected and not has_permission(request, key, code, write=write):
+                return False
+    return True
+
+
+def require_audience(request, key, audience, *, write=False):
+    code = READ_CODES.get(audience)
+    if code is not None and not has_permission(request, key, code, write=write):
+        raise PermissionDenied
+
+
+def permission_scopes(request, code):
+    if not role_admin.local_enabled() or request is None:
+        return frozenset()
+    # Read-only snapshot for lists/navigation on this request. Mutations never use it.
+    cache = None
+    if request.method in {"GET", "HEAD"}:
+        cache = getattr(request, "_cms_scope_cache", None)
+        if cache is None:
+            cache = request._cms_scope_cache = {}
+        if code in cache:
+            return cache[code]
+    actor = mfa.current_account(request)
+    if actor is None or not role_admin.eligible_account(actor):
+        result = frozenset()
+    else:
+        result = object_scopes_request(request, code, context=AccessContext(
+            user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+        ))
+    if cache is not None:
+        cache[code] = result
+    return result
+
+
+def scope_q(scopes):
+    return Q() if scopes is None else Q(pk__in=scopes)
+
+
+def editor_documents(request):
+    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
+    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    docs = Document.objects.filter(key__startswith="news-")
+    if edit is not None and publish is not None:
+        docs = docs.filter(pk__in=edit | publish)
+    for audience, code in READ_CODES.items():
+        scopes = permission_scopes(request, code)
+        if scopes is None:
+            continue
+        docs = docs.annotate(**{
+            f"protected_{audience}": Exists(Revision.objects.filter(
+                document_id=OuterRef("pk"), payload__audience=audience,
+            )) | Exists(MediaAsset.objects.filter(document_id=OuterRef("pk"), audience=audience)),
+        }).filter(Q(**{f"protected_{audience}": False}) | scope_q(scopes))
+    return docs
+
+
+def has_permission(request, key, code, *, write=False):
+    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
         return False
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor):
         return False
-    if write and not mfa.verified_for(request, actor, recent=True):
+    if write and not mfa.verified_for(request, actor):
         return False
     # Deliberately synthetic: never substitute this for real membership.
     ctx = AccessContext(
@@ -44,7 +135,7 @@ def authorized(request, key, *, publish=False, write=False):
         resource="website" if key == "theme" else "content",
         object_id=key, object_allowed=True,
     )
-    return allows_request(request, permission(key, publish=publish), context=ctx)
+    return allows_request(request, code, context=ctx)
 
 
 def require_access(request, key, *, publish=False, write=False):
@@ -60,11 +151,12 @@ def text(value, maximum, *, required=False):
     return value.strip()
 
 
-def validate(key, payload):
-    if not isinstance(payload, dict) or key not in KEYS:
+def validate(key, payload, *, enforce_link_limit=False):
+    if not isinstance(payload, dict) or (key not in KEYS and not is_news(key)):
         raise ValidationError("Ungültiges Dokument.")
     if key == "theme":
-        if set(payload) != {"preset", "overrides", "name", "tagline"}:
+        required = {"preset", "overrides", "name", "tagline"}
+        if set(payload) not in (required, required | {"media"}):
             raise ValidationError("Unbekannte Gestaltungseinstellung.")
         if not isinstance(payload["preset"], str) or not isinstance(payload["overrides"], dict):
             raise ValidationError("Ungültiges Design.")
@@ -73,19 +165,33 @@ def validate(key, payload):
             "preset": payload["preset"], "overrides": payload["overrides"],
             "name": text(payload["name"], 100, required=True),
             "tagline": text(payload["tagline"], 140),
+            **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
         }
-    if set(payload) != {"title", "body", "description"}:
+    required = {"title", "body", "description"}
+    if is_news(key):
+        required.add("audience")
+    if set(payload) not in (required, required | {"rich"}):
         raise ValidationError("Ungültige Seitenfelder.")
-    return {
+    result = {
         "title": text(payload["title"], 120, required=True),
         "body": text(payload["body"], 20000),
         "description": text(payload["description"], 160),
     }
+    if "rich" in payload:
+        result["rich"] = richtext.validate_document(payload["rich"], enforce_link_limit=enforce_link_limit)
+        result["body"] = richtext.plain_text(result["rich"])
+    if is_news(key):
+        if not isinstance(payload["audience"], str) or payload["audience"] not in AUDIENCES:
+            raise ValidationError("Ungültige Sichtbarkeit.")
+        result["audience"] = payload["audience"]
+    return result
 
 
 def default_payload(key):
     if key == "theme":
         return {**DEFAULT_THEME, "overrides": {}}
+    if is_news(key):
+        return {"title": "", "body": "", "description": "", "audience": "internal"}
     return {"title": PAGES[key], "body": "", "description": ""}
 
 
@@ -99,7 +205,7 @@ def checked_revision(document, revision):
 
 def published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
-    if not role_admin.local_enabled() or key in RESTRICTED:
+    if not role_admin.local_enabled() or key in RESTRICTED or key not in KEYS:
         return None
     doc = Document.objects.filter(pk=key).select_related("published").first()
     if doc is None or doc.published is None:
@@ -112,6 +218,8 @@ def published_payload(key):
 
 
 def locked_document(request, key, *, publish=False):
+    if key == "news" or not known_key(key):
+        raise PermissionDenied
     # Same lock order as role mutation, to serialize revocation and writes.
     role_admin.lock_control()
     require_access(request, key, publish=publish, write=True)
@@ -128,36 +236,128 @@ def check_expected(document, expected):
         raise ValidationError("Der Entwurf wurde inzwischen geändert. Bitte neu laden.")
 
 
-@transaction.atomic
-def save_draft(request, key, payload, expected, *, restore_id=None):
-    doc, actor = locked_document(request, key)
-    check_expected(doc, expected)
-    restored = None
-    if restore_id is not None:
-        restored = Revision.objects.filter(document=doc, pk=restore_id).first()
-        if restored is None:
-            raise PermissionDenied
-        payload = restored.payload
-    revision = Revision.objects.create(
-        document=doc, payload=validate(key, payload), author=actor, restored_from=restored,
-    )
-    doc.draft = revision
-    doc.save(update_fields=["draft"])
-    return revision
+def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media=False):
+    created_files = []
+    try:
+        with transaction.atomic():
+            doc, actor = locked_document(request, key)
+            check_expected(doc, expected)
+            restored = None
+            if restore_id is not None:
+                restored = Revision.objects.filter(document=doc, pk=restore_id).first()
+                if restored is None:
+                    raise PermissionDenied
+                payload = restored.payload
+            payload = validate(key, payload, enforce_link_limit=restore_id is None)
+            if is_news(key):
+                require_audience(request, key, payload["audience"], write=True)
+                if rebind_media and restore_id is None:
+                    media.copy_for_audience(request, doc, actor, payload, created_files)
+            media.validate_references(key, payload)
+            revision = Revision.objects.create(
+                document=doc, payload=payload, author=actor, restored_from=restored,
+            )
+            doc.draft = revision
+            doc.save(update_fields=["draft"])
+            return revision
+    except Exception:
+        for name in created_files:
+            media.storage().delete(name)
+        raise
+
+
+def check_publication_version(document, version):
+    if version != document.publication_version:
+        raise ValidationError("Der Veröffentlichungsstatus wurde inzwischen geändert. Bitte neu laden.")
 
 
 @transaction.atomic
-def publish_revision(request, key, expected):
+def publish_revision(request, key, expected, *, publication_version, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
     if key in RESTRICTED:
         raise ValidationError("Freigabe erst nach Amtsdaten-/Rechtstextprüfung (#39/#74).")
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    validate(key, draft.payload)
-    if doc.published_id == draft.pk:
-        raise ValidationError("Diese Version ist bereits veröffentlicht.")
-    Publication.objects.create(revision=draft, actor=actor)
-    doc.published = draft
-    doc.save(update_fields=["published"])
+    media.validate_references(key, validate(key, draft.payload, enforce_link_limit=True))
+    now = timezone.now()
+    if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
+        raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
+    if doc.archived_at is None and draft.pk in (doc.published_id, doc.scheduled_id):
+        raise ValidationError("Diese Version ist bereits veröffentlicht oder eingeplant.")
+    if doc.archived_at is not None:
+        if is_news(key) and Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
+            raise ValidationError("Maximalzahl aktiver Nachrichten erreicht.")
+        doc.published = None
+    elif doc.scheduled_id and doc.scheduled_for:
+        if doc.scheduled_for <= now:
+            doc.published = checked_revision(doc, doc.scheduled)
+        else:
+            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
+                                       action="cancel_schedule", effective_at=now)
+    Publication.objects.create(revision=draft, actor=actor, effective_at=publish_at or now)
+    if publish_at is None:
+        doc.published = draft
+        doc.scheduled = None
+        doc.scheduled_for = None
+    else:
+        doc.scheduled = draft
+        doc.scheduled_for = publish_at
+    doc.archived_at = None
+    doc.publication_version += 1
+    doc.save(update_fields=["published", "scheduled", "scheduled_for", "archived_at", "publication_version"])
+
+
+@transaction.atomic
+def create_news(request, *, audience=None):
+    role_admin.lock_control()
+    require_access(request, "news", write=True)
+    actor = mfa.current_account(request, lock=True)
+    if actor is None:
+        raise PermissionDenied
+    require_access(request, "news", write=True)
+    if audience is not None:
+        if audience not in AUDIENCES:
+            raise PermissionDenied
+        require_audience(request, "news", audience, write=True)
+    if Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
+        raise ValidationError("Maximalzahl der Nachrichten erreicht.")
+    return Document.objects.create(key=f"news-{uuid4().hex[:24]}")
+
+
+@transaction.atomic
+def archive_news(request, key, expected, *, publication_version):
+    if not is_news(key):
+        raise PermissionDenied
+    doc, actor = locked_document(request, key, publish=True)
+    check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
+    if not (doc.scheduled_id or doc.published_id) or doc.archived_at is not None:
+        raise ValidationError("Keine aktive oder geplante Veröffentlichung.")
+    now = timezone.now()
+    active = doc.published
+    if doc.scheduled_id and doc.scheduled_for:
+        if doc.scheduled_for <= now:
+            active = doc.scheduled
+        else:
+            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
+                                       action="cancel_schedule", effective_at=now)
+    revision = checked_revision(doc, active or doc.scheduled)
+    Publication.objects.create(revision=revision, actor=actor, action="archive", effective_at=now)
+    doc.archived_at = now
+    doc.scheduled = None
+    doc.scheduled_for = None
+    doc.publication_version += 1
+    doc.save(update_fields=["archived_at", "scheduled", "scheduled_for", "publication_version"])
+
+
+@transaction.atomic
+def discard_empty_news(request, key):
+    if not is_news(key):
+        raise PermissionDenied
+    doc, _ = locked_document(request, key)
+    if doc.draft_id or doc.published_id or doc.scheduled_id or doc.revisions.exists() or doc.media_assets.exists():
+        raise ValidationError("Nur vollständig leere, nie verwendete Entwürfe können verworfen werden.")
+    doc.delete()

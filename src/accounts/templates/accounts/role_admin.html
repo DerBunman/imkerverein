@@ -8,7 +8,7 @@
     {% if authority.recovery or authority.can_assign %}<a class="button" href="{% url 'accounts:role_grant' %}">+ Rechte zuweisen</a>{% endif %}
   </div>
 </header>
-{% if not recent %}<p class="notice">Für Änderungen bitte <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.</p>{% endif %}
+<p class="muted">Die MFA-bestätigte Anmeldung genügt für normale Rollenänderungen. {% if authority.recovery %}Als Recovery-Administrator kannst du auch deine eigenen fachlichen Rechte und die anderer Verwaltungskonten verwalten. Die Verwaltungsdelegation bleibt getrennt.{% else %}Eigene Rechte und Rollen von Verwaltungskonten sind vor Änderungen geschützt.{% endif %}</p>
 <nav class="admin-jump" aria-label="Bereiche der Rollenverwaltung">
   <a href="#roles">Rollen <span>{{ roles|length }}</span></a>
   <a href="#assignments">Zuordnungen <span>{{ role_grants.paginator.count|add:permission_grants.paginator.count }}</span></a>
@@ -72,6 +72,7 @@
 </section>
 {% if authority.recovery %}
 <section id="delegation" class="admin-section" aria-labelledby="delegation-heading">
+  {% if not recent %}<p class="notice">Nur für Änderungen der Verwaltungsdelegation bitte <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.</p>{% endif %}
   <div class="section-heading"><div><h2 id="delegation-heading">Verwaltungsdelegation</h2><p class="muted">Administratoren und ausdrücklich delegierbare Rechte.</p></div><a class="button secondary" href="{% url 'accounts:role_authority' %}">Verwaltungsrechte festlegen</a></div>
   <div class="card list-card">
   {% for item in administrators %}

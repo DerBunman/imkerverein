@@ -1,6 +1,8 @@
 from django import forms
+from django.core.exceptions import ValidationError
 
-from . import cms
+from . import cms, richtext
+from .models import MediaAsset
 from .theme import (
     ASSETS,
     COLOR_FIELDS,
@@ -83,6 +85,11 @@ class ThemeForm(RevisionForm):
                     choices=[("", "Nicht anzeigen")] + list(labels.items()),
                 )
                 self.initial[name] = values[index] if index < len(values) else ""
+        assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
+        choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}") for asset in assets]
+        for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
+            self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):
         data = super().clean()
@@ -100,8 +107,19 @@ class ThemeForm(RevisionForm):
         data["payload"] = cms.validate("theme", {
             "preset": data["preset"], "overrides": overrides,
             "name": data["name"], "tagline": data["tagline"],
+            "media": {name: data[f"media_{name}"] for name in ("logo", "favicon", "hero") if not data["reset"] and data[f"media_{name}"]},
         })
         return data
+
+
+class BoundedJSONField(forms.JSONField):
+    def to_python(self, value):
+        if isinstance(value, str) and len(value) > 256000:
+            raise ValidationError("Formatierter Inhalt ist zu groß.")
+        try:
+            return super().to_python(value)
+        except RecursionError as error:
+            raise ValidationError("Formatierter Inhalt ist zu tief verschachtelt.") from error
 
 
 class PageForm(RevisionForm):
@@ -110,21 +128,57 @@ class PageForm(RevisionForm):
     body = forms.CharField(
         label="Seiteninhalt", required=False, max_length=20000,
         widget=forms.Textarea(attrs={"rows": 12}),
-        help_text="Text und Absätze; der gemeinsame WYSIWYG-Editor folgt in #33.",
+        help_text="Einfacher Text, falls der formatierte Editor nicht geladen wird.",
     )
+
+    rich = BoundedJSONField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, payload, expected, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial.update({**payload, "expected": expected})
+        self.has_rich = "rich" in payload
+        if self.has_rich:
+            self.fields["body"].widget.attrs["readonly"] = True
+
+    def clean_rich(self):
+        value = self.cleaned_data["rich"]
+        if value is not None:
+            return richtext.validate_document(value)
+        if self.has_rich:
+            raise ValidationError("Formatierter Inhalt darf nicht unbeabsichtigt verloren gehen.")
+        return None
 
     def clean(self):
         data = super().clean()
         if not self.errors:
-            data["payload"] = {name: data[name] for name in ("title", "body", "description")}
+            payload = {name: data[name] for name in ("title", "body", "description")}
+            if data["rich"] is not None:
+                payload["rich"] = data["rich"]
+            data["payload"] = payload
+        return data
+
+
+class NewsForm(PageForm):
+    audience = forms.ChoiceField(label="Sichtbarkeit", choices=list(cms.AUDIENCES.items()))
+    rebind_media = forms.BooleanField(
+        label="Bilder ausdrücklich für die neue Sichtbarkeit kopieren",
+        required=False,
+        help_text="Nur bei beabsichtigtem Zielgruppenwechsel aktivieren. Historische Bilder bleiben unverändert.",
+    )
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors:
+            data["payload"]["audience"] = data["audience"]
         return data
 
 
 class PublishForm(RevisionForm):
+    publication_version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    publish_at = forms.DateTimeField(
+        label="Veröffentlichen am (optional, Ortszeit)", required=False,
+        widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
+    )
     confirm = forms.BooleanField(label="Diese gespeicherte Version ausdrücklich veröffentlichen")
 
 

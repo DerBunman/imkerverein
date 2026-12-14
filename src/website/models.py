@@ -1,3 +1,6 @@
+from typing import ClassVar
+from uuid import uuid4
+
 from django.conf import settings
 from django.db import models
 
@@ -12,6 +15,17 @@ class Document(models.Model):
     published = models.ForeignKey(
         "Revision", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
     )
+    scheduled = models.ForeignKey(
+        "Revision", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+    scheduled_for = models.DateTimeField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    publication_version = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=(models.Q(scheduled__isnull=True, scheduled_for__isnull=True) | models.Q(scheduled__isnull=False, scheduled_for__isnull=False, archived_at__isnull=True)), name="website_schedule_pair"),
+        ]
 
 
 class Revision(models.Model):
@@ -23,6 +37,23 @@ class Revision(models.Model):
 
 
 class Publication(models.Model):
+    action = models.CharField(max_length=16, default="publish", choices=[("publish", "Veröffentlichung"), ("archive", "Archivierung"), ("cancel_schedule", "Termin aufgehoben")])
+    effective_at = models.DateTimeField(null=True, blank=True)
     revision = models.ForeignKey(Revision, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MediaAsset(models.Model):
+    """Immutable, re-encoded image owned by one CMS document and audience."""
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="media_assets")
+    audience = models.CharField(max_length=16)
+    suffix = models.CharField(max_length=3)
+    alt = models.CharField(max_length=240, blank=True)
+    caption = models.CharField(max_length=240, blank=True)
+    size = models.PositiveIntegerField()
+    width = models.PositiveIntegerField()
+    height = models.PositiveIntegerField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)

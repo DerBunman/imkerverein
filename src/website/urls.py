@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import cms_views, views
+from . import cms_views, media_views, views
 
 app_name = "website"
 urlpatterns = [
@@ -9,6 +9,22 @@ urlpatterns = [
     path("favicon.svg", views.favicon, name="favicon"),
     path("verein/<str:key>/", views.page, name="page"),
     path("verwaltung/webseite/", cms_views.overview, name="cms"),
+    path("verwaltung/editor.js", cms_views.editor_asset, name="editor_asset"),
+    path("verwaltung/linkziele/<str:key>/", cms_views.editor_targets, name="editor_targets"),
+    path("verwaltung/editor-lizenzen.txt", cms_views.editor_asset, {"licenses": True}, name="editor_licenses"),
+    path("verwaltung/medien/<str:key>/hochladen/", media_views.upload, name="media_upload"),
+    path("verwaltung/medien/<str:key>/<uuid:asset_id>/", media_views.editor, name="media_editor"),
+    path("verwaltung/medien/<str:key>/vorschau/<int:revision_id>/<uuid:asset_id>/", media_views.preview, name="media_preview"),
+    path("medien/<str:key>/<uuid:asset_id>/", media_views.published, name="media_public"),
+    path("interne-medien/<str:key>/<uuid:asset_id>/", media_views.published, {"internal": True}, name="media_internal"),
+    path("verwaltung/nachrichten/", cms_views.news_admin, name="news_admin"),
+    path("verwaltung/nachrichten/anlegen/", cms_views.news_create, name="news_create"),
+    path("verwaltung/nachrichten/<str:key>/archivieren/", cms_views.news_archive, name="news_archive"),
+    path("verwaltung/nachrichten/<str:key>/verwerfen/", cms_views.news_discard, name="news_discard"),
+    path("nachrichten/", views.news_list, name="news_list"),
+    path("nachrichten/<str:key>/", views.news_detail, name="news_detail"),
+    path("interne-nachrichten/", views.news_list, {"internal": True}, name="news_internal"),
+    path("interne-nachrichten/<str:key>/", views.news_detail, {"internal": True}, name="news_internal_detail"),
     path("verwaltung/webseite/<str:key>/", cms_views.edit, name="cms_edit"),
     path("verwaltung/webseite/<str:key>/veroeffentlichen/", cms_views.publish, name="cms_publish"),
     path("verwaltung/webseite/<str:key>/wiederherstellen/", cms_views.restore, name="cms_restore"),

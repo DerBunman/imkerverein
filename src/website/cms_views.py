@@ -1,17 +1,26 @@
+from pathlib import Path
+
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import Http404
+from django.db.models import F
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from . import cms
-from .cms_forms import PageForm, PublishForm, RestoreForm, ThemeForm
+from accounts import mfa, role_admin
+
+from . import cms, news, richtext
+from .cms_forms import NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
 
 
 def rights(request, key):
+    if not cms.known_key(key):
+        raise PermissionDenied
     edit = cms.authorized(request, key)
     publish = cms.authorized(request, key, publish=True)
     if not (edit or publish):
@@ -23,6 +32,37 @@ def current_document(key):
     return Document.objects.filter(pk=key).select_related("draft", "published").first()
 
 
+def form_class(key):
+    return ThemeForm if key == "theme" else NewsForm if cms.is_news(key) else PageForm
+
+
+def list_editor_targets(request, current, search=""):
+    targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
+               for target in sorted(richtext.TARGETS) if richtext.target_url(target)]
+    if search:
+        targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
+    entries = news.visible(None, limit=30, search=search, summary=True)
+    targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries)
+    audience = current.get("audience", "public")
+    if audience in cms.READ_CODES:
+        entries = news.visible(request, internal=True, limit=30, search=search, summary=True)
+        targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries
+                       if audience == "board" or entry["page"]["audience"] == "internal")
+    return targets
+
+
+@never_cache
+@require_safe
+def editor_targets(request, key):
+    edit, _ = rights(request, key)
+    if not edit or key == "theme":
+        raise PermissionDenied
+    doc = current_document(key)
+    draft = cms.checked_revision(doc, doc.draft) if doc else None
+    current = draft.payload if draft else cms.default_payload(key)
+    return JsonResponse({"targets": list_editor_targets(request, current, request.GET.get("q", "")[:120].strip())})
+
+
 def editor_context(request, key, *, form=None, message=None):
     edit, publish = rights(request, key)
     doc = current_document(key)
@@ -32,12 +72,43 @@ def editor_context(request, key, *, form=None, message=None):
     history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
     publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
     if edit and form is None:
-        form = (ThemeForm if key == "theme" else PageForm)(payload=current, expected=expected)
+        form = form_class(key)(payload=current, expected=expected)
+    initial_rich = current.get("rich")
+    if edit and form is not None and form.is_bound:
+        candidate = getattr(form, "cleaned_data", {}).get("rich")
+        if candidate is not None:
+            initial_rich = candidate
+    try:
+        initial_rich = richtext.validate_document(initial_rich, enforce_link_limit=False) if initial_rich is not None else None
+    except ValidationError:
+        initial_rich = None
+    if edit and cms.is_news(key) and form is not None:
+        field = form.fields["audience"]
+        choices = [
+            (audience, label) for audience, label in cms.AUDIENCES.items()
+            if audience not in cms.READ_CODES or cms.has_permission(request, key, cms.READ_CODES[audience])
+        ]
+        field.choices = [("", "Bitte Sichtbarkeit wählen")] + choices
+        available = {audience for audience, _ in choices}
+        missing = [cms.READ_CODES[audience].label for audience in cms.READ_CODES if audience not in available]
+        field.help_text = "Nur Zielgruppen mit passendem Leserecht stehen zur Auswahl."
+        if missing:
+            field.help_text += " Fehlende Rechte: " + ", ".join(missing) + ". Bitte über die Rollenverwaltung zuweisen lassen."
+        if not form.is_bound and current.get("audience") not in available:
+            # Never silently change a private default to public.
+            form.initial["audience"] = ""
+    targets = list_editor_targets(request, current) if edit and key != "theme" else []
     return {
-        "key": key, "heading": cms.KEYS[key], "document": doc,
+        "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
+        "publication_version": doc.publication_version if doc else 0,
+        "effective_revision": news.effective(doc, timezone.now()) if doc and cms.is_news(key) else (doc.published if doc else None),
+        "pending_schedule": bool(doc and doc.scheduled_for and doc.scheduled_for > timezone.now()),
+        "can_discard": bool(doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
+                            and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
+        "editor_targets": targets, "editor_initial": initial_rich,
     }
 
 
@@ -50,12 +121,13 @@ def overview(request):
         publish = cms.authorized(request, key, publish=True)
         if edit or publish:
             entries.append({"key": key, "label": label})
-    if not entries:
+    can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True) or cms.editor_documents(request).exists()
+    if not entries and not can_news:
         raise PermissionDenied
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
     for entry in entries:
         entry["document"] = docs.get(entry["key"])
-    return render(request, "website/cms_overview.html", {"entries": entries})
+    return render(request, "website/cms_overview.html", {"entries": entries, "can_news": can_news})
 
 
 @never_cache
@@ -69,17 +141,28 @@ def edit(request, key):
             raise PermissionDenied
         doc = current_document(key)
         draft = cms.checked_revision(doc, doc.draft) if doc else None
-        form = (ThemeForm if key == "theme" else PageForm)(
+        form = form_class(key)(
             request.POST, payload=draft.payload if draft else cms.default_payload(key),
             expected=draft.pk if draft else 0,
         )
         if form.is_valid():
-            try:
-                cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"])
-            except ValidationError as error:
-                form.add_error(None, error)
+            actor = mfa.current_account(request)
+            if actor is None or not mfa.verified_for(request, actor):
+                form.add_error(None, "Deine MFA-bestätigte Sitzung ist abgelaufen. Bitte erneut anmelden; der Entwurf wurde nicht gespeichert.")
+                if request.headers.get("Accept") == "application/json":
+                    return JsonResponse({"error": "Sitzung abgelaufen. Bitte im zweiten Fenster erneut anmelden und anschließend erneut speichern."}, status=403)
             else:
-                return redirect("website:cms_edit", key=key)
+                try:
+                    cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"],
+                                   rebind_media=form.cleaned_data.get("rebind_media", False))
+                except ValidationError as error:
+                    form.add_error(None, error)
+                else:
+                    if request.headers.get("Accept") == "application/json":
+                        return JsonResponse({"url": reverse("website:cms_edit", kwargs={"key": key})})
+                    return redirect("website:cms_edit", key=key)
+        if request.headers.get("Accept") == "application/json":
+            return JsonResponse({"errors": form.errors.get_json_data()}, status=422)
     return render(request, "website/cms_edit.html", editor_context(request, key, form=form))
 
 
@@ -91,7 +174,9 @@ def publish(request, key):
     form = PublishForm(request.POST)
     if form.is_valid():
         try:
-            cms.publish_revision(request, key, form.cleaned_data["expected"])
+            cms.publish_revision(request, key, form.cleaned_data["expected"],
+                                 publication_version=form.cleaned_data["publication_version"],
+                                 publish_at=form.cleaned_data["publish_at"])
         except ValidationError as error:
             message = " ".join(error.messages)
         else:
@@ -135,14 +220,15 @@ def preview(request, key, revision_id, layout="public"):
         if layout not in ("public", "portal"):
             raise Http404
         context = {
-            **theme_context(payload), "local_theme_preview": False, "draft_preview": True,
+            **theme_context(payload, preview_id=revision.pk), "local_theme_preview": False, "draft_preview": True,
             "preview_revision": revision,
         }
         if layout == "public":
             context.update({
                 "home_page": cms.published_payload("home"),
                 "contact_page": cms.published_payload("contact"),
-                "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals", "join")
+                "join_page": cms.published_payload("join"),
+                "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals")
                                     if (page := cms.published_payload(page_key))],
             })
         return render(
@@ -151,9 +237,107 @@ def preview(request, key, revision_id, layout="public"):
         )
     if layout != "public":
         raise Http404
-    context = {"page": payload, "local_theme_preview": False, "draft_preview": True,
+    context = {"page": payload, "content_key": key, "local_theme_preview": False, "draft_preview": True,
                "preview_revision": revision}
     if key == "home":
         context["home_page"] = payload
         return render(request, "website/home.html", context)
     return render(request, "website/page.html", context)
+
+
+@never_cache
+@require_safe
+def editor_asset(request, licenses=False):
+    actor = mfa.current_account(request)
+    if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
+        raise PermissionDenied
+    if not (any(cms.authorized(request, key) for key in (*cms.PAGES, "news"))
+            or cms.editor_documents(request).exists()):
+        raise PermissionDenied
+    path = Path("/opt/editor-assets/LICENSES.txt" if licenses else "/opt/editor-assets/editor.js")
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError as error:
+        raise Http404 from error
+    return FileResponse(stream, content_type="text/plain; charset=utf-8" if licenses else "text/javascript; charset=utf-8")
+
+
+@never_cache
+@require_safe
+def news_admin(request):
+    documents = cms.editor_documents(request)
+    can_create = cms.authorized(request, "news")
+    if not (can_create or cms.authorized(request, "news", publish=True) or documents.exists()):
+        raise PermissionDenied
+    search = request.GET.get("q", "")[:120].strip()
+    if search:
+        documents = documents.filter(draft__payload__title__icontains=search)
+    page_number = news.page_number(request)
+    size = 25
+    paging = news.pagination(page_number, documents.count(), size, search)
+    if page_number > paging["page_count"]:
+        return redirect(request.path + paging["last_page_url"])
+    offset = (page_number - 1) * size
+    documents = documents.select_related("draft", "published", "scheduled").order_by(
+        F("draft__created_at").desc(nulls_last=True), "key",
+    )
+    batch = list(documents[offset:offset + size])
+    entries = []
+    now = timezone.now()
+    for doc in batch[:size]:
+        try:
+            draft = cms.checked_revision(doc, doc.draft)
+            title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
+        except ValidationError:
+            title = "Ungültiger Entwurf"
+        entries.append({"document": doc, "title": title, "effective": news.effective(doc, now),
+                        "pending": bool(doc.scheduled_for and doc.scheduled_for > now)})
+    return render(request, "website/news_admin.html", {
+        "entries": entries, "can_create": can_create, "search": search,
+        **paging,
+    })
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def news_create(request):
+    try:
+        doc = cms.create_news(request, audience=request.POST.get("audience") or None)
+    except ValidationError as error:
+        return render(request, "website/news_admin.html", {
+            "message": " ".join(error.messages),
+        }, status=409)
+    return redirect("website:cms_edit", key=doc.pk)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def news_archive(request, key):
+    cms.require_access(request, key, publish=True, write=True)
+    form = PublishForm(request.POST)
+    if form.is_valid():
+        try:
+            cms.archive_news(request, key, form.cleaned_data["expected"],
+                             publication_version=form.cleaned_data["publication_version"])
+        except ValidationError as error:
+            message = " ".join(error.messages)
+        else:
+            return redirect("website:cms_edit", key=key)
+    else:
+        message = "Bitte die Archivierung ausdrücklich bestätigen."
+    return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def news_discard(request, key):
+    if request.POST.get("confirm") != "on":
+        raise PermissionDenied
+    try:
+        cms.discard_empty_news(request, key)
+    except ValidationError as error:
+        return render(request, "website/cms_edit.html", editor_context(request, key, message=" ".join(error.messages)), status=409)
+    return redirect("website:news_admin")

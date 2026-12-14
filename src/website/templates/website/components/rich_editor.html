@@ -1,0 +1,57 @@
+<fieldset class="rich-editor" data-rich-editor data-target-url="{% url 'website:editor_targets' key %}" data-upload-url="{% url 'website:media_upload' key %}" data-media-template="{% url 'website:media_editor' key '00000000-0000-0000-0000-000000000000' %}">
+  <legend>Seiteninhalt</legend>
+  <div data-editor-fallback>{{ form.body.as_field_group }}</div>
+  {{ form.rich }}{{ form.rich.errors }}
+  {{ editor_initial|json_script:"rich-editor-initial" }}
+  <div data-editor-ui hidden>
+    <div class="editor-toolbar" aria-label="Textformatierung">
+      <button type="button" class="button secondary" data-command="paragraph">Absatz</button>
+      <button type="button" class="button secondary" data-command="h2">Überschrift 2</button>
+      <button type="button" class="button secondary" data-command="h3">Überschrift 3</button>
+      <button type="button" class="button secondary" data-command="bold" aria-pressed="false">Fett</button>
+      <button type="button" class="button secondary" data-command="italic" aria-pressed="false">Kursiv</button>
+      <button type="button" class="button secondary" data-command="underline" aria-pressed="false">Unterstrichen</button>
+      <button type="button" class="button secondary" data-command="bulletList">Aufzählung</button>
+      <button type="button" class="button secondary" data-command="orderedList">Nummerierung</button>
+      <button type="button" class="button secondary" data-command="blockquote">Zitat</button>
+      <button type="button" class="button secondary" data-command="undo">Rückgängig</button>
+      <button type="button" class="button secondary" data-command="redo">Wiederholen</button>
+    </div>
+    <details class="editor-tools"><summary>Links und Tabelle</summary>
+      <div class="cms-fields">
+        <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
+        <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label><select id="editor-target">{% for value, label in editor_targets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
+      </div>
+      <div class="editor-toolbar"><button type="button" class="button secondary" data-command="table">Tabelle (3 × 3)</button><button type="button" class="button secondary" data-command="row">Zeile hinzufügen</button><button type="button" class="button secondary" data-command="column">Spalte hinzufügen</button><button type="button" class="button secondary" data-command="deleteRow">Zeile entfernen</button><button type="button" class="button secondary" data-command="deleteColumn">Spalte entfernen</button><button type="button" class="button secondary" data-command="deleteTable">Tabelle entfernen</button></div>
+    </details>
+    <details class="editor-tools" data-image-upload>
+      <summary>Bild einfügen</summary>
+      <p class="muted">JPEG/PNG auswählen oder direkt auf die Schreibfläche ziehen. Größere Fotos bis 20 MiB werden bei Bedarf im Browser verkleinert.</p>
+      <div class="cms-field">
+        <label for="editor-image">Bilddatei</label>
+        <input type="file" id="editor-image" accept="image/jpeg,image/png">
+      </div>
+      <details class="editor-image-options" data-upload-options>
+        <summary>Optionale Bildtexte</summary>
+        <div class="cms-fields">
+          <div class="cms-field"><label for="editor-image-alt">Alternativtext (optional)</label><input id="editor-image-alt" maxlength="240"><small>Für informative Bilder empfohlen, damit sie auch mit Screenreadern verständlich sind.</small></div>
+          <div class="cms-field"><label for="editor-image-caption">Bildunterschrift (optional)</label><input id="editor-image-caption" maxlength="240"></div>
+        </div>
+      </details>
+      <button type="button" class="button" data-command="upload" disabled>Bild einfügen</button>
+    </details>
+    <p class="muted editor-image-hint">Vorhandene Bilder anklicken, um ihre Texte zu bearbeiten.</p>
+    <section class="editor-tools editor-selected-image" data-selected-image hidden aria-labelledby="selected-image-heading">
+      <h3 id="selected-image-heading">Ausgewähltes Bild bearbeiten</h3>
+      <div class="cms-fields">
+        <div class="cms-field"><label for="editor-selected-alt">Alternativtext (optional)</label><input id="editor-selected-alt" maxlength="240"></div>
+        <div class="cms-field"><label for="editor-selected-caption">Bildunterschrift (optional)</label><input id="editor-selected-caption" maxlength="240"></div>
+      </div>
+      <button type="button" class="button secondary" data-command="imageText">Bildtexte übernehmen</button>
+      <small>Wird gemeinsam mit dem Entwurf gespeichert.</small>
+    </section>
+    <div class="editor-surface" data-editor-surface></div>
+  </div>
+  <p data-editor-status role="status" class="muted">Editor wird geladen. Einfacher Text bleibt als Rückfall verfügbar.</p>
+  <p><a href="{% url 'website:editor_licenses' %}">Editor-Lizenzen</a></p>
+</fieldset>

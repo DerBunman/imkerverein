@@ -1,37 +1,60 @@
 {% extends "website/public_base.html" %}
+{% load website_content %}
 {% block title %}{% if home_page %}{{ home_page.title }} – {% endif %}{{ site_name }}{% endblock %}
 {% block metadata %}{% if home_page.description %}<meta name="description" content="{{ home_page.description }}">{% endif %}{% endblock %}
 {% block content %}
 {% for section in site_theme.sections %}
   {% if section == "hero" %}
   <section class="hero" id="hero">
-    <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' %} no-illustration{% endif %}">
+    <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' and not theme_media.hero %} no-illustration{% endif %}">
       <div>
         <p class="eyebrow">Imkern im Brohltal</p>
         <h1>{% if home_page %}{{ home_page.title }}{% else %}Gemeinsam für Bienen und Natur.{% endif %}</h1>
-        {% if home_page %}<p>{{ home_page.body|linebreaksbr }}</p>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
+        {% if home_page %}<div class="rich-content">{% render_content home_page "home" %}</div>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
         <div class="actions">
           <a class="button" href="{% url 'accounts:home' %}">Zum Mitgliederbereich</a>
           {% if "about" in site_theme.sections %}<a class="button secondary" href="#about">Verein entdecken</a>{% endif %}
         </div>
       </div>
-      {% if site_theme.hero_asset == "illustration" %}
+      {% if theme_media.hero %}<div class="scene"><img src="{{ theme_media.hero.url }}" alt="{{ theme_media.hero.alt }}"></div>{% elif site_theme.hero_asset == "illustration" %}
       <div><div class="scene">{% include "website/components/landscape.html" %}</div><small>Illustration · Platzhalter für Vereinsfotografie</small></div>
       {% endif %}
     </div>
   </section>
   {% elif section == "news" %}
-  <section class="section" id="news"><div class="wrap"><h2>Aktuelles</h2><div class="card-grid">
-    <article class="card"><span class="tag">In Vorbereitung</span><h3>Vereinsnachrichten</h3><p>Veröffentlichte Meldungen erscheinen nach der redaktionellen Freigabe.</p></article>
-    <article class="card"><span class="tag">In Vorbereitung</span><h3>Imkerwissen</h3><p>Platz für Informationen zur Bienenhaltung.</p></article>
-    <article class="card"><span class="tag">In Vorbereitung</span><h3>Mitmachen</h3><p>Informationen zum Einstieg in die Imkerei folgen.</p></article>
-  </div></div></section>
+  <section class="section" id="news"><div class="wrap">
+    <div class="section-heading"><h2>Aktuelles</h2>{% if public_news %}<a class="button secondary" href="{% url 'website:news_list' %}">Alle {% if public_news_total %}{{ public_news_total }} {% endif %}Nachrichten anzeigen</a>{% endif %}</div>
+    {% if public_news %}
+      <div class="news-featured{% if public_news|length == 1 %} news-featured-single{% endif %}">
+        {% for entry in public_news|slice:":2" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True featured=True %}{% endfor %}
+      </div>
+      {% if public_news|length > 2 %}
+        <h3 class="news-older-heading">Weitere Nachrichten</h3>
+        <div class="news-list">
+          {% for entry in public_news|slice:"2:" %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True archive=True %}{% endfor %}
+        </div>
+      {% endif %}
+    {% else %}<article class="card"><h3>Vereinsnachrichten</h3><p>Noch keine veröffentlichten Meldungen.</p></article>{% endif %}
+  </div></section>
   {% elif section == "events" %}
   <section class="section" id="events"><div class="wrap"><h2>Termine</h2><div class="card"><p>Es sind noch keine freigegebenen Termine veröffentlicht.</p></div></div></section>
   {% elif section == "about" %}
-  <section class="section" id="about"><div class="wrap"><div class="callout dark"><h2>Unser Verein</h2><p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% if published_pages %}<div class="actions">{% for key, title in published_pages %}<a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% endfor %}</div>{% endif %}</div></div></section>
+  <section class="section" id="about"><div class="wrap"><div class="callout dark">
+    <h2>Unser Verein</h2>
+    {% if published_pages %}<p>Mehr über die Geschichte und Ziele unseres Vereins.</p>{% else %}<p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% endif %}
+    <div class="actions">
+      {% for key, title in published_pages %}<a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% endfor %}
+      {% if join_page and "contact" not in site_theme.sections %}<a class="button secondary" href="{% url 'website:page' 'join' %}">Mitglied werden</a>{% endif %}
+    </div>
+  </div></div></section>
   {% elif section == "contact" %}
-  <section class="section" id="contact"><div class="wrap"><h2>Kontakt und Mitglied werden</h2><div class="card">{% if contact_page %}<h3>{{ contact_page.title }}</h3><p>{{ contact_page.body|linebreaksbr }}</p>{% else %}<p>Kontaktdaten und Informationen zur Mitgliedschaft folgen mit der Inhaltsfreigabe.</p>{% endif %}</div></div></section>
+  <section class="section" id="contact"><div class="wrap">
+    <h2>Kontakt{% if join_page %} und Mitglied werden{% endif %}</h2>
+    <div class="card">
+      {% if contact_page %}{% if contact_page.title != "Kontakt" %}<h3>{{ contact_page.title }}</h3>{% endif %}<div class="rich-content">{% render_content contact_page "contact" %}</div>{% else %}<p>Kontaktdaten folgen mit der Inhaltsfreigabe.</p>{% endif %}
+      {% if join_page %}<div class="actions"><a class="button" href="{% url 'website:page' 'join' %}">Mitglied werden</a></div>{% endif %}
+    </div>
+  </div></section>
   {% endif %}
 {% endfor %}
 {% endblock %}

@@ -1,0 +1,302 @@
+"""Bounded ProseMirror JSON allowlist; never render client HTML."""
+import re
+from urllib.parse import urlsplit
+
+from django.core.exceptions import ValidationError
+from django.urls import reverse
+from django.utils.html import conditional_escape, format_html, format_html_join
+from django.utils.safestring import SafeString
+
+from . import media
+
+MAX_TEXT = 20000
+MAX_NODES = 1200
+MAX_DEPTH = 10
+MAX_CLUB_LINKS = 32
+PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "imprint", "privacy"})
+TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
+NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
+BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
+INLINE = frozenset({"text", "hardBreak", "clubLink"})
+MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
+
+
+def invalid():
+    raise ValidationError("Ungültiger oder nicht unterstützter formatierter Inhalt.")
+
+
+def exact(value, allowed, required=()):
+    if not isinstance(value, dict) or not set(value) <= set(allowed) or not set(required) <= set(value):
+        invalid()
+
+
+def checked_text(value, maximum, *, nonempty=False):
+    if not isinstance(value, str) or len(value) > maximum or (nonempty and not value.strip()):
+        invalid()
+    if any((ord(char) < 32 and char not in "\n\r\t") or 0xD800 <= ord(char) <= 0xDFFF for char in value):
+        invalid()
+    return value
+
+
+def valid_target(value):
+    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None)
+
+
+def external_url(value):
+    checked_text(value, 2048, nonempty=True)
+    if any(char.isspace() or ord(char) < 33 for char in value) or "\\" in value:
+        invalid()
+    try:
+        url = urlsplit(value)
+        if url.scheme != "https" or not url.hostname or url.username is not None or url.password is not None or url.port not in (None, 443):
+            invalid()
+    except ValueError:
+        invalid()
+    return value
+
+
+def validate_mark(mark):
+    exact(mark, {"type", "attrs"}, {"type"})
+    kind = mark["type"]
+    if not isinstance(kind, str):
+        invalid()
+    if kind in MARKS:
+        if mark.get("attrs", {}) != {}:
+            invalid()
+        return {"type": kind}
+    if kind != "link":
+        invalid()
+    attrs = mark.get("attrs")
+    exact(attrs, {"href", "target", "rel", "class", "title"}, {"href"})
+    return {"type": "link", "attrs": {"href": external_url(attrs["href"])}}
+
+
+class Validator:
+    def __init__(self, *, enforce_link_limit=True):
+        self.enforce_link_limit = enforce_link_limit
+        self.nodes = 0
+        self.text_length = 0
+        self.club_links = 0
+
+    def node(self, value, allowed, depth=0):
+        self.nodes += 1
+        if self.nodes > MAX_NODES or depth > MAX_DEPTH:
+            invalid()
+        exact(value, {"type", "attrs", "content", "marks", "text"}, {"type"})
+        kind = value["type"]
+        if not isinstance(kind, str) or kind not in allowed:
+            invalid()
+        if kind == "text":
+            exact(value, {"type", "text", "marks"}, {"type", "text"})
+            text = checked_text(value["text"], MAX_TEXT)
+            if not text:
+                invalid()
+            self.text_length += len(text)
+            if self.text_length > MAX_TEXT:
+                invalid()
+            marks = value.get("marks", [])
+            if not isinstance(marks, list) or len(marks) > 5:
+                invalid()
+            marks = [validate_mark(mark) for mark in marks]
+            if len({mark["type"] for mark in marks}) != len(marks):
+                invalid()
+            return {"type": "text", "text": text, **({"marks": marks} if marks else {})}
+        exact(value, {"type", "attrs", "content", "marks"} if kind == "clubLink" else {"type", "attrs", "content"}, {"type"})
+        attrs = value.get("attrs", {})
+        if not isinstance(attrs, dict):
+            invalid()
+        result = {"type": kind}
+        if kind == "mediaImage":
+            exact(attrs, {"id", "alt", "caption"}, {"id", "alt", "caption"})
+            asset_id = media.valid_id(attrs["id"])
+            alt = checked_text(attrs["alt"], 240)
+            caption = checked_text(attrs["caption"], 240)
+            if value.get("content", []) != []:
+                invalid()
+            self.text_length += len(alt) + len(caption)
+            if self.text_length > MAX_TEXT:
+                invalid()
+            return {"type": kind, "attrs": {"id": asset_id, "alt": alt, "caption": caption}}
+        if kind == "clubLink":
+            self.club_links += 1
+            if self.enforce_link_limit and self.club_links > MAX_CLUB_LINKS:
+                invalid()
+            exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
+            target = attrs["target"]
+            if not valid_target(target) or type(attrs["button"]) is not bool:
+                invalid()
+            marks = value.get("marks", [])
+            if not isinstance(marks, list) or len(marks) > 5:
+                invalid()
+            for mark in marks:
+                validate_mark(mark)
+            label = checked_text(attrs["label"], 120, nonempty=True)
+            if value.get("content", []) != []:
+                invalid()
+            self.text_length += len(label)
+            if self.text_length > MAX_TEXT:
+                invalid()
+            return {"type": kind, "attrs": {"target": target, "label": label, "button": attrs["button"]}}
+        if kind in {"hardBreak", "horizontalRule"}:
+            if attrs or value.get("content", []) != []:
+                invalid()
+            return result
+        if kind == "heading":
+            exact(attrs, {"level"}, {"level"})
+            if type(attrs["level"]) is not int or attrs["level"] not in (2, 3, 4):
+                invalid()
+            result["attrs"] = {"level": attrs["level"]}
+        elif kind == "orderedList":
+            exact(attrs, {"start", "type"})
+            start = attrs.get("start", 1)
+            if type(start) is not int or not 1 <= start <= 1000 or attrs.get("type") is not None:
+                invalid()
+            result["attrs"] = {"start": start}
+        elif kind in {"tableCell", "tableHeader"}:
+            exact(attrs, {"colspan", "rowspan", "colwidth", "align"})
+            if (type(attrs.get("colspan", 1)) is not int or attrs.get("colspan", 1) != 1
+                    or type(attrs.get("rowspan", 1)) is not int or attrs.get("rowspan", 1) != 1
+                    or attrs.get("colwidth") is not None or attrs.get("align") is not None):
+                invalid()
+        elif attrs:
+            invalid()
+        children = value.get("content", [])
+        if not isinstance(children, list):
+            invalid()
+        if kind in {"paragraph", "heading"}:
+            types = INLINE
+        elif kind in {"bulletList", "orderedList"}:
+            types = {"listItem"}
+        elif kind == "table":
+            types = {"tableRow"}
+            if not 1 <= len(children) <= 30:
+                invalid()
+        elif kind == "tableRow":
+            types = {"tableCell", "tableHeader"}
+            if not 1 <= len(children) <= 12:
+                invalid()
+        elif kind in {"tableCell", "tableHeader"}:
+            types = {"paragraph", "bulletList", "orderedList"}
+        else:
+            types = BLOCKS
+        if not children and kind not in {"paragraph", "heading", "doc"}:
+            invalid()
+        nodes = [self.node(child, types, depth + 1) for child in children]
+        if kind == "table" and len({len(row["content"]) for row in nodes}) != 1:
+            invalid()
+        if kind == "listItem" and nodes[0]["type"] != "paragraph":
+            invalid()
+        if nodes:
+            result["content"] = nodes
+        return result
+
+
+def plain_text(node):
+    if node["type"] == "text":
+        return node["text"]
+    if node["type"] == "mediaImage":
+        return node["attrs"]["caption"] or node["attrs"]["alt"]
+    if node["type"] == "clubLink":
+        return node["attrs"]["label"]
+    if node["type"] == "hardBreak":
+        return "\n"
+    sep = "" if node["type"] in {"paragraph", "heading"} else "\n"
+    return sep.join(plain_text(child) for child in node.get("content", []))
+
+
+def validate_document(value, *, enforce_link_limit=True):
+    doc = Validator(enforce_link_limit=enforce_link_limit).node(value, {"doc"})
+    if not doc.get("content"):
+        doc["content"] = [{"type": "paragraph"}]
+    if len(plain_text(doc)) > MAX_TEXT:
+        invalid()
+    return doc
+
+
+def target_url(target, *, request=None, source_audience="public"):
+    # Resolving a reference never grants access. Private targets are only
+    # resolved for a suitably protected source and an authorized reader.
+    if target == "action:account":
+        return reverse("accounts:home")
+    if not valid_target(target):
+        return None
+    from . import cms, news
+
+    if target.startswith("news:"):
+        key = target.split(":", 1)[1]
+        if news.visible(None, key=key, limit=1, summary=True):
+            return reverse("website:news_detail", kwargs={"key": key})
+        if request is not None and source_audience in {"internal", "board"}:
+            entries = news.visible(request, internal=True, key=key, limit=1, summary=True)
+            if entries and (source_audience == "board" or entries[0]["page"]["audience"] == "internal"):
+                return reverse("website:news_internal_detail", kwargs={"key": key})
+        return None
+
+    key = target.split(":", 1)[1]
+    if key == "home":
+        return reverse("website:home")
+    if cms.published_payload(key) is None:
+        return None
+    return reverse("website:page", kwargs={"key": key})
+
+
+def join(parts):
+    return format_html_join("", "{}", ((part,) for part in parts))
+
+
+def render_node(node, *, key, preview_id=None, internal=False, resolve_target=target_url):
+    kind = node["type"]
+    if kind == "text":
+        output = conditional_escape(node["text"])
+        for mark in node.get("marks", []):
+            if mark["type"] == "link":
+                output = format_html('<a href="{}" rel="noopener noreferrer">{}</a>', mark["attrs"]["href"], output)
+            else:
+                tag = MARKS[mark["type"]]
+                output = format_html("<{}>{}</{}>", tag, output, tag)
+        return output
+    if kind == "mediaImage":
+        if key is None:
+            return SafeString("")
+        attrs = node["attrs"]
+        src = media.url(key, attrs["id"], preview_id=preview_id, internal=internal)
+        caption = format_html("<figcaption>{}</figcaption>", attrs["caption"]) if attrs["caption"] else SafeString("")
+        return format_html('<figure><img src="{}" alt="{}" loading="lazy">{}</figure>', src, attrs["alt"], caption)
+    if kind == "clubLink":
+        attrs = node["attrs"]
+        url = resolve_target(attrs["target"])
+        if url is None:
+            return format_html('<span class="muted">{}</span>', "Link nicht verfügbar")
+        return format_html('<a class="{}" href="{}">{}</a>', "button secondary" if attrs["button"] else "internal-link", url, attrs["label"])
+    if kind == "hardBreak":
+        return SafeString("<br>")
+    if kind == "horizontalRule":
+        return SafeString("<hr>")
+    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal, resolve_target=resolve_target) for child in node.get("content", []))
+    if kind == "doc":
+        return children
+    if kind == "table":
+        return format_html('<div class="rich-table" tabindex="0" role="region" aria-label="Tabelle"><table><tbody>{}</tbody></table></div>', children)
+    if kind == "orderedList":
+        return format_html('<ol start="{}">{}</ol>', node["attrs"]["start"], children)
+    tags = {"paragraph": "p", "heading": f"h{node.get('attrs', {}).get('level', 2)}",
+            "bulletList": "ul", "listItem": "li", "blockquote": "blockquote",
+            "tableRow": "tr", "tableCell": "td", "tableHeader": "th"}
+    tag = tags[kind]
+    return format_html("<{}>{}</{}>", tag, children, tag)
+
+
+def render_document(value, *, key=None, preview_id=None, internal=False, request=None, source_audience="public"):
+    # Never discard an older document solely because of the newly introduced
+    # link budget. Resolve at most MAX_CLUB_LINKS distinct targets per render.
+    cache = {}
+
+    def resolver(target):
+        if target not in cache:
+            if len(cache) >= MAX_CLUB_LINKS:
+                return None
+            cache[target] = target_url(target, request=request, source_audience=source_audience)
+        return cache[target]
+
+    return render_node(validate_document(value, enforce_link_limit=False), key=key, preview_id=preview_id,
+                       internal=internal, resolve_target=resolver)

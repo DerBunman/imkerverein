@@ -2,6 +2,7 @@
 {% block title %}Mein Konto{% endblock %}
 {% block content %}
 <h1>Mein Konto</h1>
+{% if show_internal_news %}<section class="card"><h2>Interne Nachrichten</h2><p>Freigegebene Meldungen für Mitglieder und Vorstand im Rahmen deiner Leserechte.</p><a class="button" href="{% url 'website:news_internal' %}">Nachrichten lesen</a></section>{% endif %}
 {% if show_cms %}<section class="card"><h2>Webseite</h2><p>Design und Seiten im erlaubten Umfang pflegen.</p><a class="button" href="{% url 'website:cms' %}">Webseite verwalten</a></section>{% endif %}
 {% include "website/components/preview.html" with preview_target="account" %}
 <p>Du bist angemeldet.</p>

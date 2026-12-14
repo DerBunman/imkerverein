@@ -1,0 +1,12 @@
+{% extends "website/public_base.html" %}
+{% block title %}Aktuelles – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap">
+  <h1>Aktuelles</h1>
+  <form method="get" class="actions news-search"><label for="news-search">Nachrichten suchen</label><input id="news-search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button></form>
+  <div class="news-list">
+    {% for entry in entries %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True archive=True %}{% empty %}<p>Keine passenden veröffentlichten Nachrichten.</p>{% endfor %}
+  </div>
+  {% include "website/components/news_pagination.html" %}
+</div></section>
+{% endblock %}

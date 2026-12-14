@@ -211,17 +211,32 @@ def test_audit_failure_rolls_back_whole_batch(scenario):
 def test_future_role_assignment_prevents_archive_and_indirect_escalation(scenario):
     root, delegate, _, _, _, _ = scenario
     client = session_client(root, verified=True)
+    delegated = session_client(delegate, verified=True)
+    # Both codes must be within the delegate's envelope so this tests the
+    # future self-assignment guard, not merely the permission allowlist.
+    RoleAdministration.objects.filter(user=delegate).update(delegable_codes=[READ, PAYMENTS])
     role = Role.objects.create(name="Future role")
     RolePermission.objects.create(role=role, permission=READ)
-    RoleAssignment.objects.create(
+    assignment = RoleAssignment.objects.create(
         user=delegate, role=role, valid_from=timezone.now() + timedelta(days=1),
     )
     before = snapshot()
     assert client.post(url("role_archive", role_id=role.pk)).status_code == 409
-    assert client.post(url("role_edit", role_id=role.pk), {
-        "name": role.name, "active": "on", "codes": [READ, PAYMENTS],
-    }).status_code == 403
+    data = {"name": role.name, "active": "on", "codes": [READ, PAYMENTS]}
+    denied = delegated.post(url("role_edit", role_id=role.pk), data)
+    assert denied.status_code == 403
+    assert "deinem eigenen Konto zugeordnet" in denied.content.decode()
     assert snapshot() == before
+
+    # Recovery may intentionally manage business rights of administrator
+    # accounts, including roles with future assignments.
+    assert client.post(url("role_edit", role_id=role.pk), data).status_code == 302
+    assert set(role.permissions.values_list("permission", flat=True)) == {READ, PAYMENTS}
+    assignment.refresh_from_db()
+    assert assignment.revoked_at is None
+    assert assignment.valid_from > timezone.now()
+    assert RoleAuditEvent.objects.filter(actor=root, role=role, action="role.update").exists()
+    assert client.post(url("role_archive", role_id=role.pk)).status_code == 409
 
 
 def test_actual_default_test_settings_do_not_enable_local_administration():

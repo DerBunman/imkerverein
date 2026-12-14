@@ -42,10 +42,10 @@ def visible_roles(authority):
 
 
 def accounts(authority, *, administrators=False):
-    query = User.objects.filter(is_active=True, email__endswith="@example.invalid").exclude(
-        pk=authority.user_id,
-    )
-    if not administrators:
+    query = User.objects.filter(is_active=True, email__endswith="@example.invalid")
+    if administrators or not authority.recovery:
+        query = query.exclude(pk=authority.user_id)
+    if not administrators and not authority.recovery:
         query = query.exclude(pk__in=role_admin.managed_ids())
     return query.exclude(password__startswith=UNUSABLE_PASSWORD_PREFIX).order_by("email")
 
@@ -86,6 +86,8 @@ class GrantForm(forms.Form):
         ]
         self.fields["permissions"].choices = choices(authority)
         self.fields["user"].empty_label = "Bitte Konto auswählen"
+        if authority.recovery:
+            self.fields["user"].help_text = "Als Recovery-Administrator kannst du auch dein eigenes Konto auswählen."
 
     def clean(self):
         data = super().clean()
@@ -119,6 +121,8 @@ def explain_denial(view):
             return view(request, *args, **kwargs)
         except role_admin.RecentMFARequired:
             return render(request, "accounts/role_admin_denied.html", {"recent_required": True}, status=403)
+        except role_admin.RoleChangeDenied as error:
+            return render(request, "accounts/role_admin_denied.html", {"detail": str(error)}, status=403)
         except PermissionDenied:
             return render(request, "accounts/role_admin_denied.html", status=403)
     return wrapped
@@ -191,7 +195,7 @@ def role_edit(request, role_id=None):
         else:
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
-        "form": form, "heading": "Rolle bearbeiten" if role else "Rolle anlegen",
+        "form": form, "heading": "Rolle bearbeiten" if role else "Rolle anlegen", "recovery_business_grants": authority.recovery,
     })
 
 
@@ -214,9 +218,10 @@ def grant_create(request):
         else:
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
-        "form": form, "heading": "Rolle oder Einzelrechte zuweisen",
+        "form": form, "heading": "Rolle oder Einzelrechte zuweisen", "recovery_business_grants": authority.recovery,
         "no_targets": not form.fields["user"].queryset.exists(),
-        "target_hint": "Es gibt kein anderes aktives Testkonto mit einem verwendbaren Passwort. Lege zuerst ein Konto an oder setze dessen Passwort.",
+        "target_hint": "Es gibt kein geeignetes aktives Testkonto mit einem verwendbaren Passwort."
+                       if authority.recovery else "Es gibt kein anderes aktives Testkonto ohne Verwaltungsdelegation mit einem verwendbaren Passwort.",
     })
 
 
@@ -248,7 +253,7 @@ def authority_edit(request):
         else:
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
-        "form": form, "heading": "Verwaltungsrechte delegieren",
+        "form": form, "heading": "Verwaltungsrechte delegieren", "step_up_required": True,
         "no_targets": not form.fields["user"].queryset.exists(),
         "target_hint": "Es gibt kein anderes aktives Testkonto mit eingerichtetem Authenticator. Melde dich mit einem zweiten Konto an und richte dort zuerst MFA ein.",
     })

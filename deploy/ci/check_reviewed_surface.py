@@ -11,6 +11,9 @@ CADDYFILE = """{
 }
 
 {$DOMAIN} {
+    request_body {
+        max_size 5MB
+    }
     encode zstd gzip
     reverse_proxy app:8000
 }

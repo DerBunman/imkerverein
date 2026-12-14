@@ -1,0 +1,9 @@
+<article class="card news-teaser{% if featured %} news-teaser-featured{% endif %}{% if show_image and entry.image %} news-teaser-with-image{% endif %}">
+  {% if show_image and entry.image %}<div class="news-teaser-media"><img src="{{ entry.image.url }}" alt="{{ entry.image.alt }}" loading="lazy" decoding="async"></div>{% endif %}
+  <div class="news-teaser-copy">
+    <p class="news-date"><time datetime="{{ entry.published_at|date:'c' }}">{{ entry.published_at|date:"d.m.Y" }}</time></p>
+    {% if archive %}<h2><a href="{{ detail_url }}">{{ entry.page.title }}</a></h2>{% else %}<h3><a href="{{ detail_url }}">{{ entry.page.title }}</a></h3>{% endif %}
+    {% if entry.excerpt %}<p class="news-excerpt">{{ entry.excerpt }}</p>{% endif %}
+    <a class="news-read-more" href="{{ detail_url }}">Nachricht lesen<span class="visually-hidden">: {{ entry.page.title }}</span> <span aria-hidden="true">→</span></a>
+  </div>
+</article>

@@ -10,6 +10,7 @@ dependencies = [
     "pyotp>=2.12.5,<3",
     "qrcode>=8,<9",
     "cryptography>=51,<52",
+    "pillow>=13,<14",
 ]
 
 [dependency-groups]

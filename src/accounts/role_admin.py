@@ -52,7 +52,11 @@ class RecentMFARequired(PermissionDenied):
     """Current authority exists, but the write requires a fresh factor."""
 
 
-def current_authority(request, *, write=False, capability=None):
+class RoleChangeDenied(PermissionDenied):
+    """Fixed, user-facing explanation after authenticating the administrator."""
+
+
+def current_authority(request, *, write=False, capability=None, step_up=False):
     if not local_enabled():
         raise PermissionDenied
     actor = mfa.current_account(request, lock=write)
@@ -68,8 +72,8 @@ def current_authority(request, *, write=False, capability=None):
         if not (authority.can_manage or authority.can_assign):
             raise PermissionDenied
         if capability and not getattr(authority, capability):
-            raise PermissionDenied
-    if write and not mfa.verified_for(request, actor, recent=True):
+            raise RoleChangeDenied("Dein Konto besitzt nicht die erforderliche Verwaltungsberechtigung.")
+    if step_up and not mfa.verified_for(request, actor, recent=True):
         raise RecentMFARequired
     return authority
 
@@ -105,7 +109,7 @@ def check_codes(authority, codes):
         raise PermissionDenied
     selected = set(codes)
     if not selected <= envelope(authority):
-        raise PermissionDenied
+        raise RoleChangeDenied("Mindestens eines der Rechte liegt außerhalb deines ausdrücklich delegierbaren Vergaberahmens.")
     return selected
 
 
@@ -123,13 +127,18 @@ def managed_ids():
 
 def target_account(authority, user_id, *, administrator=False):
     target = User.objects.select_for_update().filter(pk=user_id).first()
-    if (
-        target is None or not eligible_account(target) or target.pk == authority.user_id
-        or (not administrator and RoleAdministration.objects.filter(
-            user=target, revoked_at__isnull=True,
-        ).exists())
-    ):
-        raise PermissionDenied
+    if target is None or not eligible_account(target):
+        raise RoleChangeDenied("Das Zielkonto ist nicht für die lokale Rechteverwaltung zugelassen.")
+    # Recovery already holds the entire business permission envelope. Its
+    # explicit business grants are not an escalation of administration authority.
+    # Administration delegation is a separate, step-up protected operation.
+    if target.pk == authority.user_id and (administrator or not authority.recovery):
+        raise RoleChangeDenied("Die eigene Verwaltungsdelegation kann nicht geändert werden." if administrator else
+                               "Nur Recovery-Administratoren dürfen eigene fachliche Rechte verwalten.")
+    if not administrator and not authority.recovery and RoleAdministration.objects.filter(
+        user=target, revoked_at__isnull=True,
+    ).exists():
+        raise RoleChangeDenied("Nur Recovery-Administratoren dürfen fachliche Rechte von Verwaltungskonten verwalten.")
     return target
 
 
@@ -137,11 +146,13 @@ def check_role_edit(authority, role):
     previous = set(role.permissions.values_list("permission", flat=True))
     check_codes(authority, previous)
     assignments = live_grants(role.assignments.all())
-    if assignments.filter(
-        Q(user_id=authority.user_id) | Q(user_id__in=managed_ids())
-        | ~Q(scope_resource="", scope_id=""),
-    ).exists():
-        raise PermissionDenied
+    if not authority.recovery:
+        if assignments.filter(user_id=authority.user_id).exists():
+            raise RoleChangeDenied("Diese Rolle ist deinem eigenen Konto zugeordnet. Eine Änderung könnte deine eigenen Rechte erhöhen.")
+        if assignments.filter(user_id__in=managed_ids()).exists():
+            raise RoleChangeDenied("Diese Rolle ist einem Verwaltungsadministrator zugeordnet und darf nur durch Recovery-Administratoren geändert werden.")
+    if assignments.exclude(scope_resource="", scope_id="").exists():
+        raise RoleChangeDenied("Diese Rolle besitzt objektbezogene Zuordnungen und kann hier nicht geändert werden.")
     # Until real membership binding exists, the local feature must never
     # change rights of non-synthetic or inactive accounts indirectly.
     if assignments.exclude(
@@ -290,7 +301,7 @@ def revoke(request, *, kind, grant_id):
 @transaction.atomic
 def set_authority(request, *, user_id, recovery, can_manage, can_assign, codes):
     lock_control()
-    actor = current_authority(request, write=True)
+    actor = current_authority(request, write=True, step_up=True)
     if not actor.recovery:
         raise PermissionDenied
     target = target_account(actor, user_id, administrator=True)
@@ -327,7 +338,7 @@ def authority_snapshot(authority):
 @transaction.atomic
 def revoke_authority(request, *, user_id):
     lock_control()
-    actor = current_authority(request, write=True)
+    actor = current_authority(request, write=True, step_up=True)
     if not actor.recovery or actor.user_id == user_id:
         raise PermissionDenied
     target = RoleAdministration.objects.filter(user_id=user_id, revoked_at__isnull=True).first()

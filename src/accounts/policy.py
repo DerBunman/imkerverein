@@ -98,3 +98,39 @@ def allows_request(request, permission: str, *, context: AccessContext | None = 
     if mfa.requires_mfa(user) and not verified:
         return False
     return allows(user, permission, context=replace(context, mfa_verified=verified))
+
+
+def object_scopes_request(request, permission, *, context):
+    """Read-only set of allowed object IDs, or None for a global grant.
+
+    Only for listing non-owner-specific resources with trusted membership facts.
+    Mutations and direct object reads still use allows_request.
+    """
+    rule = CATALOG.get(permission)
+    user = mfa.current_account(request)
+    if (
+        rule is None or not rule.object_required or rule.owner_only
+        or not isinstance(context, AccessContext) or user is None
+        or context.user_id != user.pk or context.active_membership is not True
+        or context.object_allowed is not True or context.resource != rule.resource
+    ):
+        return frozenset()
+    verified = mfa.verified_for(request, user)
+    if (rule.privileged or mfa.requires_mfa(user)) and not verified:
+        return frozenset()
+    now = timezone.now()
+    active = Q(valid_from__lte=now, revoked_at__isnull=True) & (
+        Q(valid_until__isnull=True) | Q(valid_until__gt=now)
+    )
+    scope = Q(scope_resource="", scope_id="") | Q(scope_resource=rule.resource)
+    roles = RoleAssignment.objects.filter(
+        active & scope, user_id=user.pk, role__is_active=True,
+        role__permissions__permission=permission,
+    ).values_list("scope_resource", "scope_id")
+    direct = DirectPermissionGrant.objects.filter(
+        active & scope, user_id=user.pk, permission=permission,
+    ).values_list("scope_resource", "scope_id")
+    grants = set(roles) | set(direct)
+    if ("", "") in grants:
+        return None
+    return frozenset(key for resource, key in grants if resource == rule.resource and key)

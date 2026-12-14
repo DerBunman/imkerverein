@@ -5,5 +5,10 @@
 !src/**
 !tests/
 !tests/**
+!frontend/
+!frontend/package.json
+!frontend/package-lock.json
+!frontend/editor.js
+!frontend/collect-licenses.mjs
 **/__pycache__/
 **/*.pyc

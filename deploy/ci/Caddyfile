@@ -4,5 +4,8 @@
 }
 
 :8080 {
+    request_body {
+        max_size 5MB
+    }
     reverse_proxy app:8000
 }

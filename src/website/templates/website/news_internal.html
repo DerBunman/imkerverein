@@ -1,0 +1,13 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Interne Nachrichten{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <h1>Interne Nachrichten</h1>
+  {% if can_create_internal %}<form method="post" action="{% url 'website:news_create' %}">{% csrf_token %}<input type="hidden" name="audience" value="internal"><button type="submit">+ Interne Nachricht verfassen</button></form>{% endif %}
+</header>
+<form method="get" class="actions news-search"><label for="news-search">Nachrichten suchen</label><input id="news-search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button></form>
+<div class="news-list">
+  {% for entry in entries %}{% url 'website:news_internal_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True archive=True %}{% empty %}<p>Keine passenden freigegebenen internen Nachrichten.</p>{% endfor %}
+</div>
+{% include "website/components/news_pagination.html" %}
+{% endblock %}

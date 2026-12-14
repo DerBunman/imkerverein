@@ -1,0 +1,99 @@
+from django import forms
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404, JsonResponse
+from django.shortcuts import redirect, render
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_POST, require_safe
+
+from accounts import role_admin
+
+from . import cms, media, news
+from .models import MediaAsset, Revision
+
+
+class UploadForm(forms.Form):
+    image = forms.FileField()
+    alt = forms.CharField(max_length=240, required=False)
+    caption = forms.CharField(max_length=240, required=False)
+    audience = forms.ChoiceField(choices=list(cms.AUDIENCES.items()))
+
+
+def asset_for(key, asset_id):
+    asset = MediaAsset.objects.filter(pk=asset_id, document_id=key, suffix__in=media.MIMES).first()
+    if asset is None:
+        raise Http404
+    return asset
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def upload(request, key):
+    cms.require_access(request, key, write=True)
+    if key == "news":
+        raise PermissionDenied
+    form = UploadForm(request.POST, request.FILES)
+    if form.is_valid() and len(request.FILES) == 1 and len(request.FILES.getlist("image")) == 1:
+        try:
+            asset = media.create(request, key, form.cleaned_data["image"],
+                alt=form.cleaned_data["alt"], caption=form.cleaned_data["caption"],
+                audience=form.cleaned_data["audience"])
+        except ValidationError as error:
+            message = " ".join(error.messages)
+        else:
+            if request.headers.get("Accept") == "application/json":
+                return JsonResponse({"id": str(asset.pk), "alt": asset.alt, "caption": asset.caption}, status=201)
+            return redirect("website:cms_edit", key=key)
+    else:
+        message = "Bitte genau ein JPEG/PNG und die Sichtbarkeit angeben."
+    if request.headers.get("Accept") == "application/json":
+        return JsonResponse({"error": message}, status=400)
+    return render(request, "website/media_error.html", {"message": message, "key": key}, status=400)
+
+
+@never_cache
+@require_safe
+def editor(request, key, asset_id):
+    if not cms.known_key(key) or not (cms.authorized(request, key) or cms.authorized(request, key, publish=True)):
+        raise Http404
+    return media.file_response(asset_for(key, asset_id))
+
+
+@never_cache
+@require_safe
+def preview(request, key, revision_id, asset_id):
+    if not cms.known_key(key) or not (cms.authorized(request, key) or cms.authorized(request, key, publish=True)):
+        raise Http404
+    revision = Revision.objects.filter(pk=revision_id, document_id=key).first()
+    if revision is None:
+        raise Http404
+    try:
+        payload = cms.validate(key, revision.payload)
+    except ValidationError as error:
+        raise Http404 from error
+    return referenced_asset(key, asset_id, payload)
+
+
+def referenced_asset(key, asset_id, payload):
+    if not payload or str(asset_id) not in media.reference_ids(payload):
+        raise Http404
+    asset = asset_for(key, asset_id)
+    if asset.audience != payload.get("audience", "public"):
+        raise Http404
+    return media.file_response(asset)
+
+
+@never_cache
+@require_safe
+def published(request, key, asset_id, internal=False):
+    if not role_admin.local_enabled():
+        raise Http404
+    if cms.is_news(key):
+        entries = news.visible(request, internal=internal, key=key, limit=1)
+        payload = entries[0]["page"] if entries else None
+    elif internal:
+        raise Http404
+    else:
+        payload = cms.published_payload(key)
+    return referenced_asset(key, asset_id, payload)

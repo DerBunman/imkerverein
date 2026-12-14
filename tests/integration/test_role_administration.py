@@ -183,12 +183,15 @@ def test_delegation_envelope_and_no_transitive_authority(root):
 
 
 def test_no_indirect_self_elevation_and_scoped_edit(root):
-    actor, client = root
+    _, client = root
+    manager = account("self-edit-delegate", device=True)
+    assert delegate(client, manager, codes=(READ, MANAGE)).status_code == 302
+    delegated = verified_client(manager)
     role = Role.objects.create(name="Existing assignment")
     RolePermission.objects.create(role=role, permission=READ)
-    RoleAssignment.objects.create(user=actor, role=role)
+    RoleAssignment.objects.create(user=manager, role=role)
     data = {"name": role.name, "active": "on", "codes": [READ, MANAGE]}
-    assert client.post(url("role_edit", role_id=role.pk), data).status_code == 403
+    assert delegated.post(url("role_edit", role_id=role.pk), data).status_code == 403
     assert set(role.permissions.values_list("permission", flat=True)) == {READ}
     other = Role.objects.create(name="Scoped")
     target = account("scoped")
@@ -215,7 +218,7 @@ def test_manage_only_cannot_effectively_assign(root):
     assert set(role.permissions.values_list("permission", flat=True)) == {READ}
 
 
-def test_last_recovery_and_mfa_freshness(root):
+def test_last_recovery_and_session_mfa(root):
     actor, client = root
     second = account("second", device=True)
     assert client.post(url("role_authority_revoke", user_id=actor.pk)).status_code == 403
@@ -230,8 +233,13 @@ def test_last_recovery_and_mfa_freshness(root):
     session[mfa.MARKER] = marker
     session.save()
     assert second_client.get(url("role_admin")).status_code == 200
-    assert new_role(second_client).status_code == 403
-    assert not Role.objects.filter(name="Testrolle").exists()
+    assert new_role(second_client).status_code == 302
+    assert Role.objects.filter(name="Testrolle").exists()
+    third = account("third", device=True)
+    response = delegate(second_client, third, recovery=True)
+    assert response.status_code == 403
+    assert "30 Minuten" in response.content.decode()
+    assert not RoleAdministration.objects.filter(user=third).exists()
 
 
 def test_csrf_and_expiry(root):
@@ -272,7 +280,7 @@ def test_multiple_rights_atomic_and_duplicate_rejected(root):
     assert not DirectPermissionGrant.objects.filter(user=target, permission=CONTENT).exists()
 
 
-def test_explain_stale_mfa_and_30_minute_window(root):
+def test_normal_role_changes_use_login_mfa_until_session_expiry(root):
     _, client = root
     target = account("freshness")
     session = client.session
@@ -291,9 +299,15 @@ def test_explain_stale_mfa_and_30_minute_window(root):
     response = client.post(url("role_grant"), {
         "user": target.pk, "permissions": [MANAGE],
     })
-    assert response.status_code == 403
-    assert "30 Minuten" in response.content.decode()
-    assert not DirectPermissionGrant.objects.filter(user=target, permission=MANAGE).exists()
+    assert response.status_code == 302
+    assert DirectPermissionGrant.objects.filter(user=target, permission=MANAGE).exists()
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 8 * 60 * 60
+    session[mfa.MARKER] = marker
+    session.save()
+    assert new_role(client, name="Expired session role").status_code == 403
+    assert not Role.objects.filter(name="Expired session role").exists()
 
 
 def test_target_filter_and_explanation(root):
@@ -344,3 +358,70 @@ def test_responsive_management_sections_keep_authorized_post_actions(root):
     assert client.get(url("role_edit", role_id=role.pk)).status_code == 200
     assert client.post(url("role_archive", role_id=role.pk)).status_code == 302
     assert "Layout role" not in [item.name for item in client.get(url("role_admin")).context["roles"]]
+
+
+def test_self_assigned_role_explains_denial(root):
+    _, client = root
+    manager = account("own-role-delegate", device=True)
+    assert delegate(client, manager, codes=(READ, MANAGE)).status_code == 302
+    role = Role.objects.create(name="Eigene Rolle")
+    RolePermission.objects.create(role=role, permission=READ)
+    RoleAssignment.objects.create(user=manager, role=role)
+    response = verified_client(manager).post(url("role_edit", role_id=role.pk), {
+        "name": role.name, "description": "", "office_hint": "", "active": "on", "codes": [READ, MANAGE],
+    })
+    assert response.status_code == 403
+    assert "deinem eigenen Konto zugeordnet" in response.content.decode()
+    assert set(role.permissions.values_list("permission", flat=True)) == {READ}
+
+
+def test_recovery_can_manage_explicit_business_rights_of_admin_accounts(root):
+    actor, client = root
+    manager = account("business-admin", device=True)
+    assert delegate(client, manager, codes=(READ, MANAGE)).status_code == 302
+    permitted = client.get(url("role_grant")).context["form"].fields["user"].queryset
+    assert {actor.pk, manager.pk} <= set(permitted.values_list("pk", flat=True))
+    assert client.post(url("role_grant"), {
+        "user": actor.pk, "permissions": [CONTENT, PermissionCode.CONTENT_READ_INTERNAL,
+                                         PermissionCode.CONTENT_READ_BOARD],
+    }).status_code == 302
+    assert client.post(url("role_grant"), {
+        "user": manager.pk, "permissions": [READ],
+    }).status_code == 302
+    assert new_role(client, name="Recovery business role").status_code == 302
+    role = Role.objects.get(name="Recovery business role")
+    assert client.post(url("role_grant"), {"user": actor.pk, "role": role.pk}).status_code == 302
+    assert client.post(url("role_edit", role_id=role.pk), {
+        "name": role.name, "active": "on", "codes": [READ, MANAGE],
+    }).status_code == 302
+    assert set(role.permissions.values_list("permission", flat=True)) == {READ, MANAGE}
+    grant = DirectPermissionGrant.objects.get(user=actor, permission=CONTENT)
+    assert grant.pk in [item.pk for item in client.get(url("role_admin")).context["permission_grants"]]
+    assert client.post(url("role_revoke", kind="permission", grant_id=grant.pk)).status_code == 302
+    grant.refresh_from_db()
+    assert grant.revoked_at is not None
+    own_role = RoleAssignment.objects.get(user=actor, role=role)
+    assert client.post(url("role_revoke", kind="role", grant_id=own_role.pk)).status_code == 302
+    assert RoleAuditEvent.objects.filter(actor=actor, target_user=actor, action="permission.assign").exists()
+    assert RoleAuditEvent.objects.filter(actor=actor, target_user=actor, action="permission.revoke").exists()
+    assert client.post(url("role_grant"), {
+        "user": actor.pk, "permissions": [PermissionCode.ROLES_ASSIGN],
+    }).status_code == 200
+    assert not DirectPermissionGrant.objects.filter(user=actor, permission=PermissionCode.ROLES_ASSIGN).exists()
+    assert client.post(url("role_authority"), {
+        "user": actor.pk, "can_assign": "on", "codes": [READ],
+    }).status_code == 200
+    assert RoleAdministration.objects.get(user=actor).recovery
+    assert client.post(url("role_authority_revoke", user_id=actor.pk)).status_code == 403
+
+    delegated = verified_client(manager)
+    permitted = delegated.get(url("role_grant")).context["form"].fields["user"].queryset
+    assert not permitted.filter(pk__in=[actor.pk, manager.pk]).exists()
+    request = delegated.get(url("role_admin")).wsgi_request
+    for target in (actor, manager):
+        with pytest.raises(PermissionDenied):
+            role_admin.assign(request, user_id=target.pk, permissions=[MANAGE])
+    assert not DirectPermissionGrant.objects.filter(user_id__in=[actor.pk, manager.pk], permission=MANAGE).exists()
+    plain = Client()
+    plain.force_login(actor)
+    assert plain.post(url("role_grant"), {"user": actor.pk, "permissions": [READ]}).status_code == 403
