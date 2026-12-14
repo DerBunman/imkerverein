@@ -600,3 +600,46 @@ def test_protected_typed_link_never_resolves_publicly(local_cms):
     html = Client().get(reverse("website:news_detail", kwargs={"key": public_key})).content
     assert b"Vertraulicher Link" not in html and b"Link nicht verf" in html
     assert b"Internes Linkziel" not in Client().get(reverse("website:news_list")).content
+
+
+def test_audience_change_copies_media_only_after_explicit_confirmation(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("audience-copy", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
+        key, draft = create_news(client, title="Internes Bild", audience="internal")
+        result = upload_image(client, key, audience="internal")
+        assert result.status_code == 201
+        asset = MediaAsset.objects.get(pk=result.json()["id"])
+        form = {"expected": draft.pk, "title": "Bild", "description": "", "body": "",
+                "audience": "internal", "rich": json.dumps(rich_document(image_node(asset)))}
+        assert client.post(path("edit", key), form).status_code == 302
+        original = Document.objects.get(pk=key).draft
+        assert publish(client, key, original).status_code == 302
+        form.update(expected=original.pk, audience="public")
+        assert client.post(path("edit", key), form).context["form"].errors
+        form["rebind_media"] = "on"
+        assert client.post(path("edit", key), form).status_code == 302
+        copied = Document.objects.get(pk=key).draft
+        copied_id = copied.payload["rich"]["content"][0]["attrs"]["id"]
+        assert copied_id != str(asset.pk)
+        clone = MediaAsset.objects.get(pk=copied_id)
+        assert clone.audience == "public"
+        assert original.payload["rich"]["content"][0]["attrs"]["id"] == str(asset.pk)
+        assert Client().get(media_url("public", key, clone)).status_code == 404
+        assert publish(client, key, copied).status_code == 302
+        response = Client().get(media_url("public", key, clone))
+        assert response.status_code == 200
+        assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
+        assert Client().get(media_url("public", key, asset)).status_code == 404
+
+
+def test_archive_releases_active_news_capacity_without_deleting_history(local_cms):
+    _, client = account("capacity-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+    key, draft = create_news(client, title="Öffentlich", audience="public")
+    assert publish(client, key, draft).status_code == 302
+    with patch("website.cms.NEWS_LIMIT", 1):
+        assert client.post(reverse("website:news_create")).status_code == 409
+        archive = reverse("website:news_archive", kwargs={"key": key})
+        assert client.post(archive, {"expected": draft.pk, "publication_version": 1, "confirm": "on"}).status_code == 302
+        assert client.post(reverse("website:news_create")).status_code == 302
+        assert Revision.objects.filter(pk=draft.pk).exists()
+        assert publish(client, key, draft).status_code == 409

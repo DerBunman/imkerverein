@@ -37,7 +37,7 @@ class Revision(models.Model):
 
 
 class Publication(models.Model):
-    action = models.CharField(max_length=16, default="publish", choices=[("publish", "Veröffentlichung"), ("archive", "Archivierung")])
+    action = models.CharField(max_length=16, default="publish", choices=[("publish", "Veröffentlichung"), ("archive", "Archivierung"), ("cancel_schedule", "Termin aufgehoben")])
     effective_at = models.DateTimeField(null=True, blank=True)
     revision = models.ForeignKey(Revision, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")

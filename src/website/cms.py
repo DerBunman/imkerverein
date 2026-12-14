@@ -224,26 +224,34 @@ def check_expected(document, expected):
         raise ValidationError("Der Entwurf wurde inzwischen geändert. Bitte neu laden.")
 
 
-@transaction.atomic
-def save_draft(request, key, payload, expected, *, restore_id=None):
-    doc, actor = locked_document(request, key)
-    check_expected(doc, expected)
-    restored = None
-    if restore_id is not None:
-        restored = Revision.objects.filter(document=doc, pk=restore_id).first()
-        if restored is None:
-            raise PermissionDenied
-        payload = restored.payload
-    payload = validate(key, payload)
-    if is_news(key):
-        require_audience(request, key, payload["audience"], write=True)
-    media.validate_references(key, payload)
-    revision = Revision.objects.create(
-        document=doc, payload=payload, author=actor, restored_from=restored,
-    )
-    doc.draft = revision
-    doc.save(update_fields=["draft"])
-    return revision
+def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media=False):
+    created_files = []
+    try:
+        with transaction.atomic():
+            doc, actor = locked_document(request, key)
+            check_expected(doc, expected)
+            restored = None
+            if restore_id is not None:
+                restored = Revision.objects.filter(document=doc, pk=restore_id).first()
+                if restored is None:
+                    raise PermissionDenied
+                payload = restored.payload
+            payload = validate(key, payload)
+            if is_news(key):
+                require_audience(request, key, payload["audience"], write=True)
+                if rebind_media and restore_id is None:
+                    media.copy_for_audience(request, doc, actor, payload, created_files)
+            media.validate_references(key, payload)
+            revision = Revision.objects.create(
+                document=doc, payload=payload, author=actor, restored_from=restored,
+            )
+            doc.draft = revision
+            doc.save(update_fields=["draft"])
+            return revision
+    except Exception:
+        for name in created_files:
+            media.storage().delete(name)
+        raise
 
 
 def check_publication_version(document, version):
@@ -268,9 +276,15 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     if doc.archived_at is None and draft.pk in (doc.published_id, doc.scheduled_id):
         raise ValidationError("Diese Version ist bereits veröffentlicht oder eingeplant.")
     if doc.archived_at is not None:
+        if is_news(key) and Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
+            raise ValidationError("Maximalzahl aktiver Nachrichten erreicht.")
         doc.published = None
-    elif doc.scheduled_id and doc.scheduled_for and doc.scheduled_for <= now:
-        doc.published = checked_revision(doc, doc.scheduled)
+    elif doc.scheduled_id and doc.scheduled_for:
+        if doc.scheduled_for <= now:
+            doc.published = checked_revision(doc, doc.scheduled)
+        else:
+            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
+                                       action="cancel_schedule", effective_at=now)
     Publication.objects.create(revision=draft, actor=actor, effective_at=publish_at or now)
     if publish_at is None:
         doc.published = draft
@@ -292,7 +306,7 @@ def create_news(request):
     if actor is None:
         raise PermissionDenied
     require_access(request, "news", write=True)
-    if Document.objects.filter(key__startswith="news-").count() >= NEWS_LIMIT:
+    if Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
         raise ValidationError("Maximalzahl der Nachrichten erreicht.")
     return Document.objects.create(key=f"news-{uuid4().hex[:24]}")
 
@@ -304,10 +318,17 @@ def archive_news(request, key, expected, *, publication_version):
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
     check_publication_version(doc, publication_version)
-    revision = checked_revision(doc, doc.scheduled or doc.published)
-    if revision is None or doc.archived_at is not None:
+    if not (doc.scheduled_id or doc.published_id) or doc.archived_at is not None:
         raise ValidationError("Keine aktive oder geplante Veröffentlichung.")
     now = timezone.now()
+    active = doc.published
+    if doc.scheduled_id and doc.scheduled_for:
+        if doc.scheduled_for <= now:
+            active = doc.scheduled
+        else:
+            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
+                                       action="cancel_schedule", effective_at=now)
+    revision = checked_revision(doc, active or doc.scheduled)
     Publication.objects.create(revision=revision, actor=actor, action="archive", effective_at=now)
     doc.archived_at = now
     doc.scheduled = None

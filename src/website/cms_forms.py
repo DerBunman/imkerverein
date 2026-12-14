@@ -160,6 +160,11 @@ class PageForm(RevisionForm):
 
 class NewsForm(PageForm):
     audience = forms.ChoiceField(label="Sichtbarkeit", choices=list(cms.AUDIENCES.items()))
+    rebind_media = forms.BooleanField(
+        label="Bilder ausdrücklich für die neue Sichtbarkeit kopieren",
+        required=False,
+        help_text="Nur bei beabsichtigtem Zielgruppenwechsel aktivieren. Historische Bilder bleiben unverändert.",
+    )
 
     def clean(self):
         data = super().clean()

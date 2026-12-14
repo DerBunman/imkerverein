@@ -151,6 +151,59 @@ def check_quota(key, *, additional=0):
         raise ValidationError("Medienkontingent ausgeschöpft.")
 
 
+def copy_for_audience(request, document, actor, payload, created_files):
+    """Explicit, revision-safe copies. Caller owns the transaction and cleanup."""
+    from . import cms
+
+    audience = payload["audience"]
+    ids = reference_ids(payload)
+    if not ids:
+        return
+    if len(ids) > MAX_DOCUMENT_ASSETS:
+        raise ValidationError("Zu viele Bilder.")
+    assets = list(MediaAsset.objects.filter(pk__in=ids, document=document, suffix__in=MIMES))
+    if len(assets) != len(ids):
+        raise ValidationError("Bild gehört nicht zu diesem Dokument.")
+    backend = storage()
+    mapping = {}
+    for asset in assets:
+        if asset.audience == audience:
+            continue
+        if asset.audience not in cms.AUDIENCES:
+            raise ValidationError("Ungültige Bildsichtbarkeit.")
+        cms.require_audience(request, document.pk, asset.audience, write=True)
+        cms.require_audience(request, document.pk, audience, write=True)
+        check_quota(document.pk, additional=asset.size)
+        if asset.size > MAX_OUTPUT:
+            raise ValidationError("Bilddatei zu groß.")
+        try:
+            with backend.open(storage_name(asset), "rb") as stream:
+                data = stream.read(MAX_OUTPUT + 1)
+        except OSError as error:
+            raise ValidationError("Bilddatei konnte nicht gelesen werden.") from error
+        if len(data) != asset.size:
+            raise ValidationError("Bilddatei fehlt oder ist beschädigt.")
+        clone = MediaAsset(document=document, author=actor, audience=audience,
+                           suffix=asset.suffix, size=asset.size, width=asset.width, height=asset.height,
+                           alt=asset.alt, caption=asset.caption)
+        expected = storage_name(clone)
+        name = backend.save(expected, ContentFile(data))
+        created_files.append(name)
+        if name != expected:
+            raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
+        clone.save(force_insert=True)
+        mapping[str(asset.pk)] = str(clone.pk)
+
+    def visit(node):
+        if node["type"] == "mediaImage":
+            attrs = node["attrs"]
+            attrs["id"] = mapping.get(attrs["id"], attrs["id"])
+        for child in node.get("content", []):
+            visit(child)
+    if "rich" in payload:
+        visit(payload["rich"])
+
+
 def create(request, key, upload, *, alt, caption, audience):
     from . import cms
 

@@ -143,7 +143,8 @@ def edit(request, key):
                     return JsonResponse({"error": "MFA erneut bestätigen und erneut speichern."}, status=403)
             else:
                 try:
-                    cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"])
+                    cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"],
+                                   rebind_media=form.cleaned_data.get("rebind_media", False))
                 except ValidationError as error:
                     form.add_error(None, error)
                 else:
