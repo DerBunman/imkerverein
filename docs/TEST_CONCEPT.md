@@ -34,7 +34,7 @@ MFA #27: PostgreSQL tests for password-confirmed enrollment, replay rejection, e
 
 Invitations #28: PostgreSQL tests for hashed token, expiry, replay, revocation/reissue, existing accounts, CSRF, no client-controlled rights, email proof, local issuer guard and concurrent redemption. Real SMTP, approved member binding, delegation/audit, browser acceptance and log review before G4.
 
-Role administration #85: PostgreSQL tests for fixed catalog, independent role/office, delegation and capability boundaries, explicit bootstrap, self/indirect escalation, session-bound MFA for ordinary changes, fresh MFA for administration delegation, last recovery administrator, revocation, expired grants, rollback/audit and local-only HTTP access. Actual membership and real business endpoints remain #39/#29/G4 acceptance.
+Role administration #85: PostgreSQL tests for fixed catalog, independent role/office, delegation and capability boundaries, explicit bootstrap, recovery business self-assignment/revocation with audit, denial of delegated self/indirect escalation, session-bound MFA for ordinary changes, fresh MFA for administration delegation, last recovery administrator, revocation, expired grants, rollback/audit and local-only HTTP access. Actual membership and real business endpoints remain #39/#29/G4 acceptance.
 
 ## EPIC-02 Abschlussprüfung (#29)
 Siehe [Berechtigungs-Testmatrix](AUTHORIZATION_TEST_MATRIX.md): vollständige Policy-Matrix, reale Verwaltungsrouten, paralleler Faktor-Replay und Audit-Rollback. Die noch nicht implementierten fachlichen Endpunkte/Adapter sind verpflichtende modulbezogene Integrationsprüfungen und G4-Blocker; kein Produktiv-Go und keine erfundene Abnahme.

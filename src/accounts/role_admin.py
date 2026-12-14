@@ -129,10 +129,16 @@ def target_account(authority, user_id, *, administrator=False):
     target = User.objects.select_for_update().filter(pk=user_id).first()
     if target is None or not eligible_account(target):
         raise RoleChangeDenied("Das Zielkonto ist nicht für die lokale Rechteverwaltung zugelassen.")
-    if target.pk == authority.user_id:
-        raise RoleChangeDenied("Du kannst deinem eigenen Konto keine Rechte zuweisen oder entziehen. Verwende ein getrenntes Redaktionskonto.")
-    if not administrator and RoleAdministration.objects.filter(user=target, revoked_at__isnull=True).exists():
-        raise RoleChangeDenied("Konten mit Verwaltungsdelegation sind für die normale Rechtevergabe gesperrt. Verwende ein getrenntes Redaktionskonto.")
+    # Recovery already holds the entire business permission envelope. Its
+    # explicit business grants are not an escalation of administration authority.
+    # Administration delegation is a separate, step-up protected operation.
+    if target.pk == authority.user_id and (administrator or not authority.recovery):
+        raise RoleChangeDenied("Die eigene Verwaltungsdelegation kann nicht geändert werden." if administrator else
+                               "Nur Recovery-Administratoren dürfen eigene fachliche Rechte verwalten.")
+    if not administrator and not authority.recovery and RoleAdministration.objects.filter(
+        user=target, revoked_at__isnull=True,
+    ).exists():
+        raise RoleChangeDenied("Nur Recovery-Administratoren dürfen fachliche Rechte von Verwaltungskonten verwalten.")
     return target
 
 
@@ -140,10 +146,11 @@ def check_role_edit(authority, role):
     previous = set(role.permissions.values_list("permission", flat=True))
     check_codes(authority, previous)
     assignments = live_grants(role.assignments.all())
-    if assignments.filter(user_id=authority.user_id).exists():
-        raise RoleChangeDenied("Diese Rolle ist deinem eigenen Konto zugeordnet. Eine Änderung könnte deine eigenen Rechte erhöhen.")
-    if assignments.filter(user_id__in=managed_ids()).exists():
-        raise RoleChangeDenied("Diese Rolle ist einem Verwaltungsadministrator zugeordnet und daher vor Änderungen geschützt.")
+    if not authority.recovery:
+        if assignments.filter(user_id=authority.user_id).exists():
+            raise RoleChangeDenied("Diese Rolle ist deinem eigenen Konto zugeordnet. Eine Änderung könnte deine eigenen Rechte erhöhen.")
+        if assignments.filter(user_id__in=managed_ids()).exists():
+            raise RoleChangeDenied("Diese Rolle ist einem Verwaltungsadministrator zugeordnet und darf nur durch Recovery-Administratoren geändert werden.")
     if assignments.exclude(scope_resource="", scope_id="").exists():
         raise RoleChangeDenied("Diese Rolle besitzt objektbezogene Zuordnungen und kann hier nicht geändert werden.")
     # Until real membership binding exists, the local feature must never

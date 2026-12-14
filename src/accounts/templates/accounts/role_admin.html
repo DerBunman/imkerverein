@@ -8,7 +8,7 @@
     {% if authority.recovery or authority.can_assign %}<a class="button" href="{% url 'accounts:role_grant' %}">+ Rechte zuweisen</a>{% endif %}
   </div>
 </header>
-<p class="muted">Die MFA-bestätigte Anmeldung genügt für normale Rollenänderungen. Eigene Rechte und Rollen von Verwaltungskonten sind vor Änderungen geschützt.</p>
+<p class="muted">Die MFA-bestätigte Anmeldung genügt für normale Rollenänderungen. {% if authority.recovery %}Als Recovery-Administrator kannst du auch deine eigenen fachlichen Rechte und die anderer Verwaltungskonten verwalten. Die Verwaltungsdelegation bleibt getrennt.{% else %}Eigene Rechte und Rollen von Verwaltungskonten sind vor Änderungen geschützt.{% endif %}</p>
 <nav class="admin-jump" aria-label="Bereiche der Rollenverwaltung">
   <a href="#roles">Rollen <span>{{ roles|length }}</span></a>
   <a href="#assignments">Zuordnungen <span>{{ role_grants.paginator.count|add:permission_grants.paginator.count }}</span></a>
