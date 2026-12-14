@@ -8,6 +8,7 @@ from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
 from accounts.policy import AccessContext, allows_request
 
+from . import richtext
 from .models import Document, Publication, Revision
 from .theme import resolve_theme
 
@@ -74,13 +75,17 @@ def validate(key, payload):
             "name": text(payload["name"], 100, required=True),
             "tagline": text(payload["tagline"], 140),
         }
-    if set(payload) != {"title", "body", "description"}:
+    if set(payload) not in ({"title", "body", "description"}, {"title", "body", "description", "rich"}):
         raise ValidationError("Ungültige Seitenfelder.")
-    return {
+    result = {
         "title": text(payload["title"], 120, required=True),
         "body": text(payload["body"], 20000),
         "description": text(payload["description"], 160),
     }
+    if "rich" in payload:
+        result["rich"] = richtext.validate_document(payload["rich"])
+        result["body"] = richtext.plain_text(result["rich"])
+    return result
 
 
 def default_payload(key):

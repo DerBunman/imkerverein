@@ -1,6 +1,6 @@
 from django import forms
 
-from . import cms
+from . import cms, richtext
 from .theme import (
     ASSETS,
     COLOR_FIELDS,
@@ -110,17 +110,28 @@ class PageForm(RevisionForm):
     body = forms.CharField(
         label="Seiteninhalt", required=False, max_length=20000,
         widget=forms.Textarea(attrs={"rows": 12}),
-        help_text="Text und Absätze; der gemeinsame WYSIWYG-Editor folgt in #33.",
+        help_text="Einfacher Text, falls der formatierte Editor nicht geladen wird.",
     )
+
+    rich = forms.JSONField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, payload, expected, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial.update({**payload, "expected": expected})
+        self.has_rich = "rich" in payload
+        if self.has_rich:
+            self.fields["body"].widget.attrs["readonly"] = True
 
     def clean(self):
         data = super().clean()
         if not self.errors:
-            data["payload"] = {name: data[name] for name in ("title", "body", "description")}
+            payload = {name: data[name] for name in ("title", "body", "description")}
+            if data["rich"] is not None:
+                payload["rich"] = richtext.validate_document(data["rich"])
+            elif self.has_rich:
+                self.add_error("rich", "Formatierter Inhalt darf nicht unbeabsichtigt verloren gehen.")
+                return data
+            data["payload"] = payload
         return data
 
 

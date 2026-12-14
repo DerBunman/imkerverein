@@ -142,3 +142,20 @@ img,svg { max-width:100%; }
 .cms-field label { font-weight:650; }
 .cms-editor small { display:block; color:var(--muted); }
 .cms-editor .admin-actions { margin-top:1rem; }
+
+.editor-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; margin-block:.6rem; }
+.editor-toolbar button { font-size:.88rem; padding:.45rem .7rem; }
+.editor-toolbar button[aria-pressed=true] { background:var(--primary); color:var(--on-primary); }
+.editor-tools { border:1px solid var(--line); padding:.6rem; border-radius:var(--radius); margin-bottom:.8rem; }
+.editor-tools summary { min-height:44px; cursor:pointer; padding:.55rem; font-weight:700; }
+.editor-surface { border:1px solid var(--line); border-radius:var(--radius); padding:.9rem; min-height:16rem; background:var(--surface); overflow-wrap:anywhere; }
+.editor-surface [contenteditable=true] { min-height:14rem; }
+.editor-surface h2,.editor-surface h3,.rich-content h2,.rich-content h3 { margin-top:1rem; }
+.editor-surface table,.rich-content table { border-collapse:collapse; width:100%; table-layout:fixed; }
+.editor-surface td,.editor-surface th,.rich-content td,.rich-content th { border:1px solid var(--line); padding:.5rem; vertical-align:top; overflow-wrap:anywhere; }
+.rich-content th,.editor-surface th { background:var(--paper); }
+.rich-table { overflow-x:auto; margin-block:1rem; }
+.editor-surface .selectedCell { background:var(--accent); color:var(--on-accent); }
+.editor-surface [data-club-link] { display:inline-block; padding:.15rem .4rem; background:var(--accent); color:var(--on-accent); border-radius:4px; }
+.editor-surface blockquote,.rich-content blockquote { border-left:3px solid var(--primary); margin-left:0; padding-left:1rem; }
+[data-editor-ui][hidden], [data-editor-fallback][hidden] { display:none; }

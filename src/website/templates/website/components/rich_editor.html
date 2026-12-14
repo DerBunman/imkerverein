@@ -1,0 +1,29 @@
+<fieldset class="rich-editor" data-rich-editor>
+  <legend>Seiteninhalt</legend>
+  <div data-editor-fallback>{{ form.body.as_field_group }}</div>
+  {{ form.rich }}{{ form.rich.errors }}
+  <div data-editor-ui hidden>
+    <div class="editor-toolbar" aria-label="Textformatierung">
+      <button type="button" class="button secondary" data-command="paragraph">Absatz</button>
+      <button type="button" class="button secondary" data-command="h2">Überschrift 2</button>
+      <button type="button" class="button secondary" data-command="h3">Überschrift 3</button>
+      <button type="button" class="button secondary" data-command="bold" aria-pressed="false">Fett</button>
+      <button type="button" class="button secondary" data-command="italic" aria-pressed="false">Kursiv</button>
+      <button type="button" class="button secondary" data-command="underline" aria-pressed="false">Unterstrichen</button>
+      <button type="button" class="button secondary" data-command="bulletList">Aufzählung</button>
+      <button type="button" class="button secondary" data-command="orderedList">Nummerierung</button>
+      <button type="button" class="button secondary" data-command="blockquote">Zitat</button>
+      <button type="button" class="button secondary" data-command="undo">Rückgängig</button>
+      <button type="button" class="button secondary" data-command="redo">Wiederholen</button>
+    </div>
+    <details class="editor-tools"><summary>Links und Tabelle</summary>
+      <div class="cms-fields">
+        <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
+        <div class="cms-field"><label for="editor-target">Internes Ziel</label><select id="editor-target">{% for value, label in editor_targets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
+      </div>
+      <div class="editor-toolbar"><button type="button" class="button secondary" data-command="table">Tabelle (3 × 3)</button><button type="button" class="button secondary" data-command="row">Zeile hinzufügen</button><button type="button" class="button secondary" data-command="column">Spalte hinzufügen</button><button type="button" class="button secondary" data-command="deleteTable">Tabelle entfernen</button></div>
+    </details>
+    <div class="editor-surface" data-editor-surface></div>
+  </div>
+  <p data-editor-status role="status" class="muted">Editor wird geladen. Einfacher Text bleibt als Rückfall verfügbar.</p>
+</fieldset>

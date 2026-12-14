@@ -1,11 +1,15 @@
+from pathlib import Path
+
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import Http404
+from django.http import FileResponse, Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from . import cms
+from accounts import mfa, role_admin
+
+from . import cms, richtext
 from .cms_forms import PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
@@ -38,6 +42,8 @@ def editor_context(request, key, *, form=None, message=None):
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
+        "editor_targets": [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
+                           for target in sorted(richtext.TARGETS) if richtext.target_url(target)],
     }
 
 
@@ -157,3 +163,17 @@ def preview(request, key, revision_id, layout="public"):
         context["home_page"] = payload
         return render(request, "website/home.html", context)
     return render(request, "website/page.html", context)
+
+
+@never_cache
+@require_safe
+def editor_asset(request):
+    actor = mfa.current_account(request)
+    if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
+        raise PermissionDenied
+    path = Path("/opt/editor-assets/editor.js")
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError as error:
+        raise Http404 from error
+    return FileResponse(stream, content_type="text/javascript; charset=utf-8")

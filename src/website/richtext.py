@@ -1,0 +1,239 @@
+"""Bounded ProseMirror JSON allowlist; never render client HTML."""
+from urllib.parse import urlsplit
+
+from django.core.exceptions import ValidationError
+from django.urls import reverse
+from django.utils.html import conditional_escape, format_html, format_html_join
+from django.utils.safestring import SafeString
+
+MAX_TEXT = 20000
+MAX_NODES = 1200
+MAX_DEPTH = 10
+PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "imprint", "privacy"})
+TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
+BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table"})
+INLINE = frozenset({"text", "hardBreak", "clubLink"})
+MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
+
+
+def invalid():
+    raise ValidationError("Ungültiger oder nicht unterstützter formatierter Inhalt.")
+
+
+def exact(value, allowed, required=()):
+    if not isinstance(value, dict) or not set(value) <= set(allowed) or not set(required) <= set(value):
+        invalid()
+
+
+def checked_text(value, maximum, *, nonempty=False):
+    if not isinstance(value, str) or len(value) > maximum or (nonempty and not value.strip()):
+        invalid()
+    if any(ord(char) < 32 and char not in "\n\r\t" for char in value):
+        invalid()
+    return value
+
+
+def external_url(value):
+    checked_text(value, 2048, nonempty=True)
+    if any(char.isspace() or ord(char) < 33 for char in value) or "\\" in value:
+        invalid()
+    try:
+        url = urlsplit(value)
+        if url.scheme != "https" or not url.hostname or url.username or url.password or url.port not in (None, 443):
+            invalid()
+    except ValueError:
+        invalid()
+    return value
+
+
+def validate_mark(mark):
+    exact(mark, {"type", "attrs"}, {"type"})
+    kind = mark["type"]
+    if not isinstance(kind, str):
+        invalid()
+    if kind in MARKS:
+        if mark.get("attrs", {}) != {}:
+            invalid()
+        return {"type": kind}
+    if kind != "link":
+        invalid()
+    attrs = mark.get("attrs")
+    exact(attrs, {"href", "target", "rel", "class", "title"}, {"href"})
+    return {"type": "link", "attrs": {"href": external_url(attrs["href"])}}
+
+
+class Validator:
+    def __init__(self):
+        self.nodes = 0
+        self.text_length = 0
+
+    def node(self, value, allowed, depth=0):
+        self.nodes += 1
+        if self.nodes > MAX_NODES or depth > MAX_DEPTH:
+            invalid()
+        exact(value, {"type", "attrs", "content", "marks", "text"}, {"type"})
+        kind = value["type"]
+        if not isinstance(kind, str) or kind not in allowed:
+            invalid()
+        if kind == "text":
+            exact(value, {"type", "text", "marks"}, {"type", "text"})
+            text = checked_text(value["text"], MAX_TEXT)
+            if not text:
+                invalid()
+            self.text_length += len(text)
+            if self.text_length > MAX_TEXT:
+                invalid()
+            marks = value.get("marks", [])
+            if not isinstance(marks, list) or len(marks) > 5:
+                invalid()
+            marks = [validate_mark(mark) for mark in marks]
+            if len({mark["type"] for mark in marks}) != len(marks):
+                invalid()
+            return {"type": "text", "text": text, **({"marks": marks} if marks else {})}
+        exact(value, {"type", "attrs", "content"}, {"type"})
+        attrs = value.get("attrs", {})
+        if not isinstance(attrs, dict):
+            invalid()
+        result = {"type": kind}
+        if kind == "clubLink":
+            exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
+            target = attrs["target"]
+            if not isinstance(target, str) or target not in TARGETS or type(attrs["button"]) is not bool:
+                invalid()
+            label = checked_text(attrs["label"], 120, nonempty=True)
+            if value.get("content", []) != []:
+                invalid()
+            self.text_length += len(label)
+            if self.text_length > MAX_TEXT:
+                invalid()
+            return {"type": kind, "attrs": {"target": target, "label": label, "button": attrs["button"]}}
+        if kind in {"hardBreak", "horizontalRule"}:
+            if attrs or value.get("content", []) != []:
+                invalid()
+            return result
+        if kind == "heading":
+            exact(attrs, {"level"}, {"level"})
+            if type(attrs["level"]) is not int or attrs["level"] not in (2, 3, 4):
+                invalid()
+            result["attrs"] = {"level": attrs["level"]}
+        elif kind == "orderedList":
+            exact(attrs, {"start", "type"})
+            start = attrs.get("start", 1)
+            if type(start) is not int or not 1 <= start <= 1000 or attrs.get("type") is not None:
+                invalid()
+            result["attrs"] = {"start": start}
+        elif kind in {"tableCell", "tableHeader"}:
+            exact(attrs, {"colspan", "rowspan", "colwidth", "align"})
+            if (type(attrs.get("colspan", 1)) is not int or attrs.get("colspan", 1) != 1
+                    or type(attrs.get("rowspan", 1)) is not int or attrs.get("rowspan", 1) != 1
+                    or attrs.get("colwidth") is not None or attrs.get("align") is not None):
+                invalid()
+        elif attrs:
+            invalid()
+        children = value.get("content", [])
+        if not isinstance(children, list):
+            invalid()
+        if kind in {"paragraph", "heading"}:
+            types = INLINE
+        elif kind in {"bulletList", "orderedList"}:
+            types = {"listItem"}
+        elif kind == "table":
+            types = {"tableRow"}
+            if not 1 <= len(children) <= 30:
+                invalid()
+        elif kind == "tableRow":
+            types = {"tableCell", "tableHeader"}
+            if not 1 <= len(children) <= 12:
+                invalid()
+        elif kind in {"tableCell", "tableHeader"}:
+            types = {"paragraph", "bulletList", "orderedList"}
+        else:
+            types = BLOCKS
+        if not children and kind not in {"paragraph", "heading", "doc"}:
+            invalid()
+        nodes = [self.node(child, types, depth + 1) for child in children]
+        if kind == "table" and len({len(row["content"]) for row in nodes}) != 1:
+            invalid()
+        if kind == "listItem" and nodes[0]["type"] != "paragraph":
+            invalid()
+        if nodes:
+            result["content"] = nodes
+        return result
+
+
+def plain_text(node):
+    if node["type"] == "text":
+        return node["text"]
+    if node["type"] == "clubLink":
+        return node["attrs"]["label"]
+    if node["type"] == "hardBreak":
+        return "\n"
+    sep = "" if node["type"] in {"paragraph", "heading"} else "\n"
+    return sep.join(plain_text(child) for child in node.get("content", []))
+
+
+def validate_document(value):
+    doc = Validator().node(value, {"doc"})
+    if len(plain_text(doc)) > MAX_TEXT:
+        invalid()
+    return doc
+
+
+def target_url(target):
+    # Resolving a reference never grants access; only public CMS destinations
+    # are included at this stage. Future modules supply their own adapters.
+    if target == "action:account":
+        return reverse("accounts:home")
+    if target not in TARGETS:
+        return None
+    from . import cms
+
+    key = target.split(":", 1)[1]
+    if key == "home":
+        return reverse("website:home")
+    if cms.published_payload(key) is None:
+        return None
+    return reverse("website:page", kwargs={"key": key})
+
+
+def join(parts):
+    return format_html_join("", "{}", ((part,) for part in parts))
+
+
+def render_node(node):
+    kind = node["type"]
+    if kind == "text":
+        output = conditional_escape(node["text"])
+        for mark in node.get("marks", []):
+            if mark["type"] == "link":
+                output = format_html('<a href="{}" rel="noopener noreferrer">{}</a>', mark["attrs"]["href"], output)
+            else:
+                tag = MARKS[mark["type"]]
+                output = format_html("<{}>{}</{}>", tag, output, tag)
+        return output
+    if kind == "clubLink":
+        attrs = node["attrs"]
+        url = target_url(attrs["target"])
+        if url is None:
+            return format_html('<span class="muted">{}</span>', "Link nicht verfügbar")
+        return format_html('<a class="{}" href="{}">{}</a>', "button secondary" if attrs["button"] else "internal-link", url, attrs["label"])
+    if kind == "hardBreak":
+        return SafeString("<br>")
+    if kind == "horizontalRule":
+        return SafeString("<hr>")
+    children = join(render_node(child) for child in node.get("content", []))
+    if kind == "doc":
+        return children
+    if kind == "table":
+        return format_html('<div class="rich-table" tabindex="0" role="region" aria-label="Tabelle"><table><tbody>{}</tbody></table></div>', children)
+    if kind == "orderedList":
+        return format_html('<ol start="{}">{}</ol>', node["attrs"]["start"], children)
+    tags = {"paragraph": "p", "heading": f"h{node.get('attrs', {}).get('level', 2)}",
+            "bulletList": "ul", "listItem": "li", "blockquote": "blockquote",
+            "tableRow": "tr", "tableCell": "td", "tableHeader": "th"}
+    tag = tags[kind]
+    return format_html("<{}>{}</{}>", tag, children, tag)
+
+
+def render_document(value):
+    return render_node(validate_document(value))
