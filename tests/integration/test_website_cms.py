@@ -316,6 +316,10 @@ def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
     assert internal_url in member.get(path("edit", private_key)).content
     assert internal_url not in ordinary.get(reverse("accounts:home")).content
     assert internal_url not in public_editor.get(reverse("website:cms")).content
+    assert b"Internes Geheimnis" in member.get(reverse("accounts:home")).content
+    assert b"Internes Geheimnis" not in ordinary.get(reverse("accounts:home")).content
+    assert b"Vorstand vertraulich" not in member.get(reverse("accounts:home")).content
+    assert b"Vorstand vertraulich" in board.get(reverse("accounts:home")).content
     assert b"Internes Geheimnis" in member.get(reverse("website:news_internal")).content
     assert b"Vorstand vertraulich" not in member.get(reverse("website:news_internal")).content
     assert b"Vorstand vertraulich" in board.get(reverse("website:news_internal")).content
@@ -704,6 +708,7 @@ def test_portal_navigation_consistent_and_permission_filtered(local_cms):
     _, ordinary = account("ordinary-navigation")
     role_url = reverse("accounts:role_admin")
     cms_url = reverse("website:cms")
+    theme_url = path("edit")
     home_url = reverse("accounts:home")
 
     def assert_navigation(client, urls, *, roles, website):
@@ -712,18 +717,21 @@ def test_portal_navigation_consistent_and_permission_filtered(local_cms):
             assert response.status_code == 200
             nav = response.content.decode().split('<nav class="nav" aria-label="Kontonavigation">', 1)[1].split("</nav>", 1)[0]
             assert (f'href="{role_url}"' in nav) == roles
-            assert (f'href="{cms_url}"' in nav) == website
+            assert (f'href="{theme_url}"' in nav) == website
+            assert f'href="{cms_url}"' not in nav
             assert nav.count('aria-current="page"') == 1
 
-    assert_navigation(both, (home_url, role_url, cms_url, path("edit")), roles=True, website=True)
-    assert_navigation(cms_only, (home_url, cms_url, path("edit")), roles=False, website=True)
+    assert_navigation(both, (home_url, role_url, theme_url), roles=True, website=True)
+    assert_navigation(cms_only, (home_url, theme_url), roles=False, website=True)
     assert_navigation(roles_only, (home_url, role_url), roles=True, website=False)
     assert_navigation(ordinary, (home_url,), roles=False, website=False)
     assert cms_only.get(role_url).status_code == 403
+    assert cms_only.get(cms_url).url == theme_url
+    assert ordinary.get(theme_url).status_code == 403
     assert roles_only.get(cms_url).status_code == 403
     authority.revoked_at = timezone.now()
     authority.save(update_fields=["revoked_at"])
-    assert_navigation(both, (home_url, cms_url, path("edit")), roles=False, website=True)
+    assert_navigation(both, (home_url, theme_url), roles=False, website=True)
     assert both.get(role_url).status_code == 403
 
 
