@@ -402,12 +402,14 @@ def test_media_private_until_revision_published_and_metadata_removed(local_cms, 
         assert Client().get(preview_url).status_code == 404
         preview = client.get(preview_url)
         assert preview.status_code == 200 and "no-store" in preview["Cache-Control"]
-        preview.close()
+        # Consume the test client's streaming wrapper so request_finished does not
+        # close the database connection inside pytest's transaction.
+        assert b"".join(preview.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
         assert publish(client, "history", draft).status_code == 302
         response = Client().get(public_url)
         assert response.status_code == 200 and response["Content-Type"] == "image/png"
         assert response["X-Content-Type-Options"] == "nosniff"
-        response.close()
+        assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
         assert client.post(path("edit", "goals"), form).context["form"].errors
         assert Client().get(media_url("public", "goals", asset)).status_code == 404
         replacement = page_data(draft.pk)
@@ -443,7 +445,7 @@ def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):
         _, reader = account("internal-image-reader", PermissionCode.CONTENT_READ_INTERNAL)
         response = reader.get(media_url("internal", key, asset))
         assert response.status_code == 200
-        response.close()
+        assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_theme_image_selection_requires_publish(local_cms, tmp_path):
@@ -460,7 +462,7 @@ def test_theme_image_selection_requires_publish(local_cms, tmp_path):
         assert url.encode() in html and b"brand-logo" in html
         response = Client().get(url)
         assert response.status_code == 200
-        response.close()
+        assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
         reset = draft_theme(client, expected=draft.pk, reset="on")
         assert publish(client, "theme", reset).status_code == 302
         assert Client().get(url).status_code == 404
