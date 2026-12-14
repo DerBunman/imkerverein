@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented; B01 requires real decision. No gate approval inferred.",
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. B01–B09 follow synthetic board-demo; board-integration before G1–G4. No gate approval inferred.",
   "tasks": [
     {
       "id": "16",
@@ -221,7 +221,7 @@
       "depends": [
         "29",
         "166",
-        "B01"
+        "18"
       ],
       "issue": 36
     },
@@ -830,7 +830,8 @@
       "release": "v0.9.0",
       "scope": "core",
       "depends": [
-        "74"
+        "74",
+        "board-integration"
       ]
     },
     {
@@ -840,7 +841,8 @@
       "depends": [
         "39",
         "40",
-        "71"
+        "71",
+        "board-integration"
       ]
     },
     {
@@ -852,7 +854,8 @@
         "95",
         "96",
         "126",
-        "127-core"
+        "127-core",
+        "board-integration"
       ]
     },
     {
@@ -866,7 +869,8 @@
         "71",
         "72",
         "141",
-        "19"
+        "19",
+        "board-integration"
       ]
     },
     {
@@ -1188,10 +1192,98 @@
     },
     {
       "id": "B01",
-      "release": "v0.3.0",
+      "release": "v0.9.0",
       "scope": "core",
       "depends": [
-        "18"
+        "board-demo"
+      ]
+    },
+    {
+      "id": "board-demo",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "68"
+      ]
+    },
+    {
+      "id": "B02",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B03",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B04",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B05",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B06",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B07",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B08",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "B09",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "board-demo"
+      ]
+    },
+    {
+      "id": "board-integration",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "B01",
+        "B02",
+        "B03",
+        "B04",
+        "B05",
+        "B06",
+        "B07",
+        "B08",
+        "B09"
       ]
     }
   ],

@@ -33,3 +33,5 @@ Mitgliedschaftstypen sind administrierbar und versioniert; local_fee_exempt für
 
 ## Abhängigkeit und offene Fälle
 #94 setzt #61 voraus (gemeinsame Forderungs-/Zahlungsbasis v0.3). Sondertarife, Erlass, unterjähriger Eintritt, Überzahlungen und fehlende Meldungen nach BUSINESS_RULES.md B02–B04/B09; ohne bestätigte Pflichtregel keine verbindliche Abrechnung. Kein zweites Ledger; Korrekturen, Guthaben und Abgaben getrennt.
+
+B01–B04/B09 werden anhand des Demo-Stands mit dem Vorstand geklärt. Entwurfstarife und synthetische Abrechnungen beider Ehrenstatus-Varianten sind vorher ausdrücklich zulässig; keine verbindliche Forderung, keine automatische doppelte Befreiung und kein Produktivtarif ohne beschlossene Policy und Freigabe.

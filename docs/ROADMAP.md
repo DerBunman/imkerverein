@@ -3,7 +3,7 @@ Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-l
 
 | Epic | Deliverable | Depends on | Release |
 |---|---|---|---|
-| 00 | Specs, ADR, domain model, agent rules, board decisions | – | v0.1.0 |
+| 00 | Specs, ADR, domain model, agent rules, open board questions | – | v0.1.0 |
 | 01 | Repo foundation, Django, PostgreSQL, local Compose/Make, CI/GHCR and resource budget | 00 technical review | v0.1.0 |
 | 02 | Identity, editable roles, granular direct grants, invites, MFA | 01 | v0.1.0 |
 | 03 | Design, CMS, public website, migration, independent portal shell #166 | 01, 02 | v0.2.0 |
@@ -60,4 +60,7 @@ Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/con
 - #141 is a mandatory EPIC-11 prerequisite to G4: qualify complete release-candidate checks, restore the appropriate mandatory cadence and verify #138 fail-closed automerge. No production or autonomous release approval implied. ADR-0008.
 
 ## Consolidated sequencing and scope
-#36/#89 require B01 before migration; #36 schema, #89 admin/configuration. #45/#47 and #61 move to v0.3. #166 precedes #41 and new portal modules. #123-base and #124-base precede module adapters, #127-core v0.6; extended #127 v1.1+. v0.9 release candidate/pilot; v1.0 go-live. All core graph tasks are MVP; later/optional tasks (including remaining prototype review #147 and Slim/caching experiments #156/#157/#158) do not block G4. #16/#18 capture outstanding rules before B01, #19 verifies definitions before G4. #77-prep proves operational/training readiness before pilot and G5b; #77 is the actual go-live. #147-choice already recorded; remaining prototype review independent of production themes. No new features or production authorization. See REQUIREMENTS_TRACEABILITY.md for offline validation.
+#36/#89 prepare both honorary-status variants with reversible synthetic migrations; #36 schema, #89 admin/configuration; B01 resolved only after integrated demonstration. #45/#47 and #61 move to v0.3. #166 precedes #41 and new portal modules. #123-base and #124-base precede module adapters, #127-core v0.6; extended #127 v1.1+. v0.9 release candidate/pilot; v1.0 go-live. All core graph tasks are MVP; later/optional tasks (including remaining prototype review #147 and Slim/caching experiments #156/#157/#158) do not block G4. #16/#18 capture outstanding rules and implementable alternatives early, #19 verifies definitions before G4. Board-demo after #68, decisions B01–B09 after demo; board-integration implements approved policies and requalifies impacted tests before G1–G4. #77-prep proves operational/training readiness before pilot and G5b; #77 is the actual go-live. #147-choice already recorded; remaining prototype review independent of production themes. No new features or production authorization. See REQUIREMENTS_TRACEABILITY.md for offline validation.
+
+### Board decision milestone
+Development releases v0.2–v0.6 and initial v0.9 synthetic integration proceed with explicit unconfirmed policies and isolated demo scenarios. Present the integrated system plus concrete open questions to the board. No B01–B09 as implementation prerequisites; final decisions and resulting policy/migration/acceptance adjustments are mandatory before affected productive gates, not before independent development.
