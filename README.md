@@ -26,7 +26,7 @@ Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imk
 Fachsprache Deutsch; Code, technische Bezeichner und Commit-Messages Englisch.
 
 ## Lokaler Quickstart (EPIC-01 in Arbeit)
-Python 3.13 und uv erforderlich. PostgreSQL 17 ist die technische Baseline für Entwicklung und CI; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
+Python 3.13 und uv erforderlich. PostgreSQL 17 auf Debian Trixie ist die technische Baseline für Entwicklung und CI; kein Produktionsbetrieb. Vor dem ersten Start das eingecheckte Lockfile prüfen (`uv lock --check`), anschließend `uv sync --locked`.
 
 ```bash
 export DJANGO_DEBUG=1
@@ -52,7 +52,7 @@ Für Tests einen separaten lokalen PostgreSQL-Benutzer mit CREATEDB und eine eig
 Docker Engine und Compose v2 genügen. Nur synthetische Daten. `cp .env.example .env`, anschließend unabhängige lokale Werte für `DJANGO_SECRET_KEY` und `POSTGRES_PASSWORD` in .env setzen (z. B. jeweils mit `openssl rand -hex 32` erzeugen). Keine echten Zugangsdaten.
 
 ```bash
-docker compose build app
+docker compose build app db
 docker compose up -d --wait db
 docker compose run --rm app python src/manage.py migrate --noinput
 docker compose up -d --wait app

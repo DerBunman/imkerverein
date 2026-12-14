@@ -2,7 +2,7 @@
 name: imkerverein-ci-resource
 services:
   db:
-    image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    image: imkerverein-ci:postgres
     environment:
       POSTGRES_DB: imkerverein_ci
       POSTGRES_USER: imkerverein_ci
@@ -41,7 +41,7 @@ services:
     cap_drop: [ALL]
     networks: [backend, frontend]
   caddy:
-    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    image: imkerverein-ci:caddy
     user: "10001:10001"
     entrypoint: ["caddy"]
     command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
