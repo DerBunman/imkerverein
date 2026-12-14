@@ -76,7 +76,8 @@ def draft_theme(client, preset="a", expected=0, **changes):
 
 
 def publish(client, key, revision):
-    return client.post(path("publish", key), {"expected": revision.pk, "confirm": "on"})
+    return client.post(path("publish", key), {"expected": revision.pk, "confirm": "on",
+                                               "publication_version": Document.objects.get(pk=key).publication_version})
 
 
 def page_data(expected=0, body="Synthetischer Seiteninhalt"):
@@ -223,7 +224,7 @@ def test_seed_keeps_existing_revisions_and_publish_rolls_back(local_cms):
     request = client.get(path("edit")).wsgi_request
     with patch("website.cms.Publication.objects.create", side_effect=RuntimeError("test failure")):
         with pytest.raises(RuntimeError):
-            cms.publish_revision(request, "theme", draft.pk)
+            cms.publish_revision(request, "theme", draft.pk, publication_version=0)
     assert Document.objects.get(pk="theme").published_id is None
     assert Document.objects.get(pk="theme").draft_id == draft.pk
 
@@ -306,8 +307,8 @@ def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
     assert scoped.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 200
     assert scoped.get(reverse("website:news_internal_detail", kwargs={"key": board_key})).status_code == 404
     archive = reverse("website:news_archive", kwargs={"key": private_key})
-    assert editor.post(archive, {"expected": private.pk, "confirm": "on"}).status_code == 403
-    assert publisher.post(archive, {"expected": private.pk, "confirm": "on"}).status_code == 302
+    assert editor.post(archive, {"expected": private.pk, "confirm": "on", "publication_version": 1}).status_code == 403
+    assert publisher.post(archive, {"expected": private.pk, "confirm": "on", "publication_version": 1}).status_code == 302
     assert member.get(reverse("website:news_internal_detail", kwargs={"key": private_key})).status_code == 404
     assert Publication.objects.filter(revision=private, action="archive").count() == 1
 
@@ -322,7 +323,7 @@ def test_scheduled_news_keeps_previous_publication_until_due(local_cms):
     now = timezone.now()
     future = now + timedelta(hours=2)
     future_text = timezone.localtime(future).strftime("%Y-%m-%dT%H:%M")
-    assert client.post(path("publish", key), {"expected": new.pk, "confirm": "on", "publish_at": future_text}).status_code == 302
+    assert client.post(path("publish", key), {"expected": new.pk, "confirm": "on", "publish_at": future_text, "publication_version": 1}).status_code == 302
     doc = Document.objects.get(pk=key)
     assert doc.published_id == old.pk and doc.scheduled_id == new.pk
     url = reverse("website:news_detail", kwargs={"key": key})
@@ -351,7 +352,7 @@ def test_typed_news_link_disappears_when_target_is_archived(local_cms):
     assert b"Link nicht verf" in Client().get(page).content
     assert publish(client, key, target).status_code == 302
     assert reverse("website:news_detail", kwargs={"key": key}).encode() in Client().get(page).content
-    assert client.post(reverse("website:news_archive", kwargs={"key": key}), {"expected": target.pk, "confirm": "on"}).status_code == 302
+    assert client.post(reverse("website:news_archive", kwargs={"key": key}), {"expected": target.pk, "confirm": "on", "publication_version": 1}).status_code == 302
     html = Client().get(page).content
     assert b"Link nicht verf" in html and b"Weiterlesen" not in html
 
@@ -494,3 +495,33 @@ def test_theme_image_selection_requires_publish(local_cms, tmp_path):
         assert publish(client, "theme", reset).status_code == 302
         assert Client().get(url).status_code == 404
         assert MediaAsset.objects.filter(pk=asset.pk).exists()
+
+
+def test_valid_rich_text_survives_invalid_title_and_expired_recent_mfa(local_cms):
+    user, client = account("unsaved-editor", EDIT_CONTENT)
+    value = rich_document(paragraph("Ungespeicherte Änderung"))
+    data = page_data()
+    data.update(title="", rich=json.dumps(value))
+    response = client.post(path("edit", "history"), data)
+    assert response.context["form"].errors
+    assert response.context["editor_initial"] == value
+    data["title"] = "Korrigierter Titel"
+    session = client.session
+    session[mfa.MARKER] = {"user": user.pk, "epoch": user.mfa_epoch,
+                           "at": int(timezone.now().timestamp()) - mfa.RECENT_SECONDS - 1}
+    session.save()
+    response = client.post(path("edit", "history"), data)
+    assert response.context["editor_initial"] == value
+    assert response.context["form"].errors
+    assert Document.objects.get(pk="history").draft_id is None
+
+
+def test_stale_publication_cannot_reactivate_archived_news(local_cms):
+    _, client = account("stale-publisher", EDIT_CONTENT, PUBLISH_CONTENT)
+    key, draft = create_news(client, title="Öffentlich", audience="public")
+    old_action = {"expected": draft.pk, "confirm": "on", "publication_version": 0}
+    assert client.post(path("publish", key), old_action).status_code == 302
+    archive = reverse("website:news_archive", kwargs={"key": key})
+    assert client.post(archive, {**old_action, "publication_version": 1}).status_code == 302
+    assert client.post(path("publish", key), old_action).status_code == 409
+    assert Document.objects.get(pk=key).archived_at is not None

@@ -1,8 +1,10 @@
 from pathlib import Path
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import FileResponse, Http404
+from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
@@ -45,7 +47,7 @@ def editor_context(request, key, *, form=None, message=None):
         form = form_class(key)(payload=current, expected=expected)
     initial_rich = current.get("rich")
     if edit and form is not None and form.is_bound:
-        candidate = getattr(form, "cleaned_data", {}).get("payload", {}).get("rich")
+        candidate = getattr(form, "cleaned_data", {}).get("rich")
         if candidate is not None:
             initial_rich = candidate
     try:
@@ -60,6 +62,9 @@ def editor_context(request, key, *, form=None, message=None):
     return {
         "show_cms": True, "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
+        "publication_version": doc.publication_version if doc else 0,
+        "effective_revision": news.effective(doc, timezone.now()) if doc and cms.is_news(key) else (doc.published if doc else None),
+        "pending_schedule": bool(doc and doc.scheduled_for and doc.scheduled_for > timezone.now()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
@@ -100,12 +105,22 @@ def edit(request, key):
             expected=draft.pk if draft else 0,
         )
         if form.is_valid():
-            try:
-                cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"])
-            except ValidationError as error:
-                form.add_error(None, error)
+            actor = mfa.current_account(request)
+            if actor is None or not mfa.verified_for(request, actor, recent=True):
+                form.add_error(None, "Bitte MFA im zweiten Fenster erneut bestätigen; der Entwurf wurde nicht gespeichert.")
+                if request.headers.get("Accept") == "application/json":
+                    return JsonResponse({"error": "MFA erneut bestätigen und erneut speichern."}, status=403)
             else:
-                return redirect("website:cms_edit", key=key)
+                try:
+                    cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"])
+                except ValidationError as error:
+                    form.add_error(None, error)
+                else:
+                    if request.headers.get("Accept") == "application/json":
+                        return JsonResponse({"url": reverse("website:cms_edit", kwargs={"key": key})})
+                    return redirect("website:cms_edit", key=key)
+        if request.headers.get("Accept") == "application/json":
+            return JsonResponse({"errors": form.errors.get_json_data()}, status=422)
     return render(request, "website/cms_edit.html", editor_context(request, key, form=form))
 
 
@@ -117,7 +132,9 @@ def publish(request, key):
     form = PublishForm(request.POST)
     if form.is_valid():
         try:
-            cms.publish_revision(request, key, form.cleaned_data["expected"], publish_at=form.cleaned_data["publish_at"])
+            cms.publish_revision(request, key, form.cleaned_data["expected"],
+                                 publication_version=form.cleaned_data["publication_version"],
+                                 publish_at=form.cleaned_data["publish_at"])
         except ValidationError as error:
             message = " ".join(error.messages)
         else:
@@ -242,7 +259,8 @@ def news_archive(request, key):
     form = PublishForm(request.POST)
     if form.is_valid():
         try:
-            cms.archive_news(request, key, form.cleaned_data["expected"])
+            cms.archive_news(request, key, form.cleaned_data["expected"],
+                             publication_version=form.cleaned_data["publication_version"])
         except ValidationError as error:
             message = " ".join(error.messages)
         else:

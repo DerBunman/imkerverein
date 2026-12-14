@@ -190,10 +190,16 @@ def save_draft(request, key, payload, expected, *, restore_id=None):
     return revision
 
 
+def check_publication_version(document, version):
+    if version != document.publication_version:
+        raise ValidationError("Der Veröffentlichungsstatus wurde inzwischen geändert. Bitte neu laden.")
+
+
 @transaction.atomic
-def publish_revision(request, key, expected, *, publish_at=None):
+def publish_revision(request, key, expected, *, publication_version, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
     if key in RESTRICTED:
         raise ValidationError("Freigabe erst nach Amtsdaten-/Rechtstextprüfung (#39/#74).")
     draft = checked_revision(doc, doc.draft)
@@ -218,7 +224,8 @@ def publish_revision(request, key, expected, *, publish_at=None):
         doc.scheduled = draft
         doc.scheduled_for = publish_at
     doc.archived_at = None
-    doc.save(update_fields=["published", "scheduled", "scheduled_for", "archived_at"])
+    doc.publication_version += 1
+    doc.save(update_fields=["published", "scheduled", "scheduled_for", "archived_at", "publication_version"])
 
 
 @transaction.atomic
@@ -235,11 +242,12 @@ def create_news(request):
 
 
 @transaction.atomic
-def archive_news(request, key, expected):
+def archive_news(request, key, expected, *, publication_version):
     if not is_news(key):
         raise PermissionDenied
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
     revision = checked_revision(doc, doc.scheduled or doc.published)
     if revision is None or doc.archived_at is not None:
         raise ValidationError("Keine aktive oder geplante Veröffentlichung.")
@@ -248,4 +256,5 @@ def archive_news(request, key, expected):
     doc.archived_at = now
     doc.scheduled = None
     doc.scheduled_for = None
-    doc.save(update_fields=["archived_at", "scheduled", "scheduled_for"])
+    doc.publication_version += 1
+    doc.save(update_fields=["archived_at", "scheduled", "scheduled_for", "publication_version"])

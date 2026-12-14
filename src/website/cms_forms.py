@@ -140,15 +140,20 @@ class PageForm(RevisionForm):
         if self.has_rich:
             self.fields["body"].widget.attrs["readonly"] = True
 
+    def clean_rich(self):
+        value = self.cleaned_data["rich"]
+        if value is not None:
+            return richtext.validate_document(value)
+        if self.has_rich:
+            raise ValidationError("Formatierter Inhalt darf nicht unbeabsichtigt verloren gehen.")
+        return None
+
     def clean(self):
         data = super().clean()
         if not self.errors:
             payload = {name: data[name] for name in ("title", "body", "description")}
             if data["rich"] is not None:
-                payload["rich"] = richtext.validate_document(data["rich"])
-            elif self.has_rich:
-                self.add_error("rich", "Formatierter Inhalt darf nicht unbeabsichtigt verloren gehen.")
-                return data
+                payload["rich"] = data["rich"]
             data["payload"] = payload
         return data
 
@@ -164,6 +169,7 @@ class NewsForm(PageForm):
 
 
 class PublishForm(RevisionForm):
+    publication_version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     publish_at = forms.DateTimeField(
         label="Veröffentlichen am (optional, Ortszeit)", required=False,
         widget=forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
