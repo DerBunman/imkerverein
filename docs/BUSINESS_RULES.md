@@ -4,7 +4,7 @@ Verbindlicher Ablageort für fachliche Regeln; technische Invarianten in DATA_MO
 
 | ID | Entscheidung / Regel | Status | Spätestens |
 |---|---|---|---|
-| B01 | Ehrenmitgliedschaft eigenständiger Typ oder zusätzliche Auszeichnung; Verhältnis zu ordentlicher/passiver Mitgliedschaft | offen | vor Schemaentscheidung und Migration #36/#89 |
+| B01 | Ehrenmitgliedschaft eigenständiger Typ oder zusätzliche Auszeichnung; Verhältnis zu ordentlicher/passiver Mitgliedschaft | offen | vor Schemaentscheidung und Migration #36/#89; Nachweis in #16/#18 |
 | B02 | Ortsvereinsbeitrag aktuell 12 EUR; Ehrenmitglieder davon befreit; externe Abgaben unabhängig | Auftraggeber bestätigt, Beschluss/Wirksamkeit und passiver Tarif offen | #92/#94, G2/G3 |
 | B03 | Stimmrecht, Völkermeldung, Bestell-/Ausleihberechtigung, Verbandsgruppe je Typ | offen, nicht automatisch true | #89/#39 |
 | B04 | Stichtage, Tarife 2027, Ein-/Austritt, Sondertarife, Nachmeldungen und Abgaben | offen | #92–96, G3 |

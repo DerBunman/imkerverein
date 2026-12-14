@@ -3,6 +3,13 @@
   "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented; B01 requires real decision. No gate approval inferred.",
   "tasks": [
     {
+      "id": "16",
+      "release": "v0.1.0",
+      "scope": "core",
+      "depends": [],
+      "issue": 16
+    },
+    {
       "id": "17",
       "release": "v0.1.0",
       "scope": "core",
@@ -14,7 +21,8 @@
       "release": "v0.1.0",
       "scope": "core",
       "depends": [
-        "17"
+        "17",
+        "16"
       ],
       "issue": 18
     },
@@ -23,7 +31,8 @@
       "release": "v0.1.0",
       "scope": "core",
       "depends": [
-        "17"
+        "17",
+        "16"
       ],
       "issue": 19
     },
@@ -131,7 +140,7 @@
     {
       "id": "147",
       "release": "v0.2.0",
-      "scope": "core",
+      "scope": "optional",
       "depends": [
         "24"
       ],
@@ -856,7 +865,8 @@
         "70",
         "71",
         "72",
-        "141"
+        "141",
+        "19"
       ]
     },
     {
@@ -891,12 +901,22 @@
       "issue": 75
     },
     {
+      "id": "77-prep",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "73"
+      ],
+      "issue": 77
+    },
+    {
       "id": "76",
       "release": "v0.9.0",
       "scope": "core",
       "depends": [
         "75",
-        "G5a"
+        "G5a",
+        "77-prep"
       ],
       "issue": 76
     },
@@ -905,7 +925,8 @@
       "release": "v1.0.0",
       "scope": "core",
       "depends": [
-        "76"
+        "76",
+        "77-prep"
       ]
     },
     {
@@ -1254,6 +1275,7 @@
     "L-12": [
       "35",
       "74",
+      "77-prep",
       "76",
       "77"
     ],
@@ -1287,5 +1309,12 @@
       "71",
       "77"
     ]
-  }
+  },
+  "historical_issue_ids": [
+    32,
+    108,
+    116,
+    152,
+    155
+  ]
 }

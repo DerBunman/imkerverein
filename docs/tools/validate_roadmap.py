@@ -3,6 +3,7 @@ import argparse
 import copy
 import json
 import re
+from functools import cache
 from pathlib import Path
 
 
@@ -55,6 +56,7 @@ def validate(plan):
         if not keys or len(set(keys)) != len(keys) or any(k not in nodes or nodes[k]["scope"] != "core" for k in keys):
             raise ValueError(f"Invalid requirement mapping: {req}")
 
+    @cache
     def ancestors(key):
         result = set()
         for dep in nodes[key]["depends"]:
@@ -62,15 +64,41 @@ def validate(plan):
             result.update(ancestors(dep))
         return result
 
-    # Early completed baseline/review and design exploration are not delivery blockers.
-    exempt = {"17", "19", "20", "22", "23", "24", "147", "28"}
-    missing = {k for k, t in nodes.items() if t["scope"] == "core"} - ancestors("77") - {"77"} - exempt
+    missing = {k for k, t in nodes.items() if t["scope"] == "core"} - ancestors("77") - {"77"}
     if missing:
         raise ValueError(f"Core tasks not on Go-live path: {sorted(missing)}")
-    for key, prereq in [("94", "61"), ("54", "61"), ("38", "47"), ("41", "166"), ("36", "B01"), ("76", "G5a"), ("77", "G5b")]:
+    for key, prereq in [("94", "61"), ("54", "61"), ("38", "47"), ("41", "166"), ("36", "B01"), ("76", "G5a"), ("77", "G5b"), ("G5b", "77-prep")]:
         if prereq not in ancestors(key):
             raise ValueError(f"Missing mandatory dependency: {key} -> {prereq}")
+    historical = plan["historical_issue_ids"]
+    if len(set(historical)) != len(historical) or any(type(n) is not int or n <= 0 for n in historical):
+        raise ValueError("Invalid historical issue IDs")
+    if set(historical) & {t["issue"] for t in nodes.values() if "issue" in t}:
+        raise ValueError("Historical issue is tracked as work")
     return len(nodes)
+
+
+def validate_issues(plan, issues):
+    """Check a complete, explicitly supplied gh issue list snapshot; never call the network."""
+    index = {}
+    for item in issues:
+        number = item["number"]
+        if type(number) is not int or number <= 0 or number in index:
+            raise ValueError(f"Invalid/duplicate issue number: {number}")
+        index[number] = item
+    tracked = {t["issue"] for t in plan["tasks"] if "issue" in t}
+    historical = set(plan["historical_issue_ids"])
+    missing = (tracked | historical) - index.keys()
+    if missing:
+        raise ValueError(f"Missing issue IDs (snapshot must be complete): {sorted(missing)}")
+    for number, item in index.items():
+        title = item["title"]
+        body = item.get("body") or ""
+        if re.match(r"^\[TASK(?:-|\])", title) and number not in tracked | historical:
+            raise ValueError(f"Untracked work package: #{number}")
+        if number in tracked and not re.search(r"\[[ xX]\]|Akzeptanzkriterien|Abnahme|Acceptance", body, re.I):
+            raise ValueError(f"No acceptance criteria marker: #{number}")
+    return len(tracked)
 
 
 def load(path):
@@ -92,6 +120,7 @@ def self_test(plan):
         lambda p: p["requirements"].pop("L-01"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "94")["depends"].remove("61"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "77")["depends"].append("79"),
+        lambda p: next(t for t in p["tasks"] if t["id"] == "G5b")["depends"].remove("76"),
     ):
         candidate = copy.deepcopy(plan)
         change(candidate)
@@ -100,11 +129,21 @@ def self_test(plan):
         except ValueError:
             continue
         raise AssertionError("Invalid fixture accepted")
+    tracked = {t["issue"] for t in plan["tasks"] if "issue" in t}
+    fixture = [{"number": n, "title": "[TASK] fixture", "body": "- [ ] test"} for n in sorted(tracked | set(plan["historical_issue_ids"]))]
+    validate_issues(plan, fixture)
+    for invalid in (fixture[:-1], fixture + [{"number": 999999, "title": "[TASK] untracked", "body": "- [ ] test"}]):
+        try:
+            validate_issues(plan, invalid)
+        except ValueError:
+            continue
+        raise AssertionError("Invalid issue snapshot accepted")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--issues", type=Path, help="Optional complete gh issue list JSON snapshot")
     parser.add_argument("--file", type=Path, default=Path(__file__).resolve().parents[1] / "roadmap.json")
     args = parser.parse_args()
     try:
@@ -112,6 +151,8 @@ def main():
         count = validate(plan)
         if args.self_test:
             self_test(plan)
+        if args.issues:
+            print(f"Issue snapshot valid: {validate_issues(plan, load(args.issues))} tracked issues")
         print(f"Roadmap valid: {count} nodes; self-test: {args.self_test}")
     except (ValueError, KeyError, TypeError, OSError) as exc:
         parser.exit(1, f"Roadmap invalid: {exc}\n")
