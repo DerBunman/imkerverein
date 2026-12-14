@@ -6,9 +6,9 @@
   {% for section in dashboard_sections %}
   <section class="card dashboard-panel">
     <header class="section-heading"><h2>{{ section.title }}</h2>{% if section.archive_url %}<a href="{{ section.archive_url }}">{{ section.archive_label }}</a>{% endif %}</header>
-    {% for item in section.items|dictsort:"priority" %}
+    {% for item in section.items %}
     <article class="admin-row">
-      <div class="row-copy"><h3><a href="{{ item.url }}">{{ item.title }}</a></h3>
+      <div class="row-copy"><h3>{% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
       {% if item.published_at or item.detail %}<small>{{ item.published_at|date:"d.m.Y" }}{% if item.published_at and item.detail %} · {% endif %}{{ item.detail }}</small>{% endif %}
       {% if item.due_at %}<small>Fällig am {{ item.due_at|date:"d.m.Y" }}</small>{% endif %}
       {% if item.description %}<p>{{ item.description }}</p>{% endif %}</div>

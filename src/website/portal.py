@@ -1,7 +1,7 @@
 """Registered portal adapters; registration is code-owned, never user data."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 
 from django.core.exceptions import PermissionDenied
@@ -35,7 +35,7 @@ class NavigationAdapter:
 @dataclass(frozen=True)
 class DashboardItem:
     title: str
-    url: str
+    url: str = ""
     description: str = ""
     detail: str = ""
     published_at: date | None = None
@@ -74,14 +74,14 @@ def register_dashboard(key, provider):
 
 def route_matches(namespace, *names, prefix=None):
     return lambda match: match.namespace == namespace and (
-        match.url_name in names or (prefix is not None and match.url_name.startswith(prefix))
+        match.url_name in names or (prefix is not None and (match.url_name or "").startswith(prefix))
     )
 
 
 def content_route(match, kind):
     if match.namespace != "website":
         return False
-    name, key = match.url_name, match.kwargs.get("key")
+    name, key = match.url_name or "", match.kwargs.get("key")
     if kind == "pages" and name == "cms":
         return True
     if kind == "news" and name in {"news_admin", "news_create", "news_archive", "news_discard"}:
@@ -161,7 +161,10 @@ def dashboard_sections(request):
         return []
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
-    return sorted(sections, key=lambda section: section.priority)
+    return [
+        replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
+        for section in sorted(sections, key=lambda section: section.priority)
+    ]
 
 
 def news_section(request, *, internal):

@@ -2,17 +2,21 @@
 {% block title %}Seiteninhalte{% endblock %}
 {% block content %}
 <header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div></header>
-<section class="card page-list" aria-label="Bearbeitbare Seiten">
-  <div class="page-list-header" aria-hidden="true"><span>Seite</span><span>Status</span><span>Aktion</span></div>
-  {% for entry in entries %}
-  <article class="page-list-row">
-    <h2>{{ entry.label }}</h2>
-    <div>
-      {% if entry.document.published_id %}<span class="status-label">Veröffentlicht</span>{% else %}<span class="status-label inactive">Nicht veröffentlicht</span>{% endif %}
-      {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<small>Unveröffentlichter Entwurf</small>{% endif %}
-    </div>
-    <a class="button secondary" href="{% url 'website:cms_edit' entry.key %}">Bearbeiten</a>
-  </article>
-  {% endfor %}
+<section class="card portal-table-wrap" aria-label="Bearbeitbare Seiten" tabindex="0">
+  <table class="portal-table" aria-label="Bearbeitbare Seiten">
+    <thead><tr><th scope="col">Seite</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>
+      {% for entry in entries %}
+      <tr>
+        <th scope="row">{{ entry.label }}</th>
+        <td>
+          {% if entry.document.published_id %}<span class="status-label">Veröffentlicht</span>{% else %}<span class="status-label inactive">Nicht veröffentlicht</span>{% endif %}
+          {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<small>Unveröffentlichter Entwurf</small>{% endif %}
+        </td>
+        <td class="table-action"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}" aria-label="{{ entry.label }} bearbeiten">Bearbeiten</a></td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
 </section>
 {% endblock %}

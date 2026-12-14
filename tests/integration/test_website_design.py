@@ -76,6 +76,8 @@ def test_public_and_login_theme_with_independent_portal(client, local_preview, p
     portal = assert_page_contract(client.get(reverse("accounts:home")), preset, portal=True)
     assert any(attrs.get("data-navigation") == "sidebar" for _, attrs in portal.tags)
     assert reverse("accounts:role_admin") not in portal.links
+    assert any(tag == "form" and attrs.get("method") == "post" and attrs.get("action") == reverse("accounts:logout")
+               for tag, attrs in portal.tags)
     assert reverse("accounts:profile") in portal.links
     assert reverse("accounts:security") in portal.links
     assert b"<h1>Dashboard</h1>" in client.get(reverse("accounts:home")).content
