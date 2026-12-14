@@ -29,6 +29,11 @@ Issues are authoritative progress; this sequence defines dependencies and releas
 
 Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; release targets in issues remain authoritative until milestones exist.
 
+## Parallele Designvorbereitung (#147)
+- Nach EPIC-01 kann #147 unabhängig von EPIC-02 als isolierter Designstrang starten: drei responsive Entwürfe für öffentliche Startseite und Mitglieder-Dashboard mit synthetischen Inhalten, lokal ohne Runtime oder zusätzliche Infrastruktur.
+- Reihenfolge: Designvarianten und Entscheidung (#147), Design-Tokens und Komponenten (#30), öffentliche Seiten (#31), News/Editor (#33), anschließend rollen- und modulbezogene Portalansichten (#41 und jeweilige Fachmodule). Die vorhandenen Abhängigkeiten und Releases bleiben unverändert; #30 setzt weiterhin #4 voraus.
+- Bis zur Designfreigabe keine Änderung an produktiven Templates, Auth, Datenmodell oder Migrationen. UI-Kontrakte gemeinsam abstimmen, keine parallelen Änderungen derselben Dateien. Django/Tailwind/HTMX, WCAG 2.2 AA als Ziel, 360px, lokale Assets, Vereinsidentität konfigurierbar (#31), Bildrechte G1 und pico-Budget bleiben verbindlich.
+
 ## Scope-Erweiterung (#108)
 - v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. Keine Änderung der bestehenden Epic-Abhängigkeiten; #31/#33 gemeinsame Editor-Schnittstelle abstimmen.
 - v1.1+: #109 Galerien, #110 öffentlicher Opt-in-Newsletter, #111 XLSX-Import und Datenportabilität. Vorhandene #79 Honigfinder und #82 Marktplatz nicht duplizieren.
