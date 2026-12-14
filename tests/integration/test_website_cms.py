@@ -274,7 +274,7 @@ def test_rich_content_pages_preserve_legacy_revisions_and_reject_invalid_json(lo
 def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
     _, editor = account("news-editor", EDIT_CONTENT)
     _, publisher = account("news-publisher", PUBLISH_CONTENT)
-    _, member = account("news-member", PermissionCode.CONTENT_READ_INTERNAL)
+    _, member = account("news-member", PermissionCode.CONTENT_READ_INTERNAL, EDIT_CONTENT)
     _, board = account("news-board", PermissionCode.CONTENT_READ_BOARD)
     _, ordinary = account("news-ordinary")
     public_key, public = create_news(editor, title="Öffentliche Nachricht", audience="public")
@@ -291,6 +291,12 @@ def test_news_audiences_no_title_leak_scoped_read_and_archive(local_cms):
         assert Client().get(reverse("website:news_detail", kwargs={"key": key})).status_code == 404
     assert Client().get(reverse("website:news_internal")).status_code == 404
     assert ordinary.get(reverse("website:news_internal")).status_code == 404
+    internal_url = reverse("website:news_internal").encode()
+    assert internal_url in member.get(reverse("accounts:home")).content
+    assert internal_url in member.get(reverse("website:cms")).content
+    assert internal_url in member.get(path("edit", private_key)).content
+    assert internal_url not in ordinary.get(reverse("accounts:home")).content
+    assert internal_url not in editor.get(reverse("website:cms")).content
     assert b"Internes Geheimnis" in member.get(reverse("website:news_internal")).content
     assert b"Vorstand vertraulich" not in member.get(reverse("website:news_internal")).content
     assert b"Vorstand vertraulich" in board.get(reverse("website:news_internal")).content
@@ -446,6 +452,27 @@ def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):
         response = reader.get(media_url("internal", key, asset))
         assert response.status_code == 200
         assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
+
+
+def test_image_upload_without_optional_metadata(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("optional-image", EDIT_CONTENT, PUBLISH_CONTENT)
+        key, draft = create_news(client, title="Bildnachricht", audience="internal")
+        response = client.post(reverse("website:media_upload", kwargs={"key": key}), {
+            "image": image_upload(), "audience": "internal",
+        }, HTTP_ACCEPT="application/json")
+        assert response.status_code == 201
+        asset = MediaAsset.objects.get(pk=response.json()["id"])
+        assert asset.alt == asset.caption == ""
+        node = {"type": "mediaImage", "attrs": response.json()}
+        form = {"expected": draft.pk, "title": "Bildnachricht", "body": "", "description": "",
+                "audience": "internal", "rich": json.dumps(rich_document(node))}
+        assert client.post(path("edit", key), form).status_code == 302
+        assert publish(client, key, Document.objects.get(pk=key).draft).status_code == 302
+        _, reader = account("optional-reader", PermissionCode.CONTENT_READ_INTERNAL)
+        detail = reader.get(reverse("website:news_internal_detail", kwargs={"key": key}))
+        assert detail.status_code == 200 and b'alt=""' in detail.content
+        assert Client().get(reverse("website:news_detail", kwargs={"key": key})).status_code == 404
 
 
 def test_theme_image_selection_requires_publish(local_cms, tmp_path):

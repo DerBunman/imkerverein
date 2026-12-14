@@ -49,7 +49,7 @@ class MediaAsset(models.Model):
     document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="media_assets")
     audience = models.CharField(max_length=16)
     suffix = models.CharField(max_length=3)
-    alt = models.CharField(max_length=240)
+    alt = models.CharField(max_length=240, blank=True)
     caption = models.CharField(max_length=240, blank=True)
     size = models.PositiveIntegerField()
     width = models.PositiveIntegerField()

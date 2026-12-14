@@ -52,12 +52,19 @@ def test_unsafe_external_urls_rejected(href):
     {"type": "paragraph", "content": [{"type": "text", "text": "x", "marks": [{"type": "bold", "attrs": {"style": "x"}}]}]},
     {"type": "paragraph", "content": [{"type": "clubLink", "attrs": {"target": "https://example.invalid", "label": "x", "button": True}}]},
     {"type": "mediaImage", "attrs": {"id": "../private", "alt": "x", "caption": ""}},
-    {"type": "mediaImage", "attrs": {"id": "00000000-0000-0000-0000-000000000000", "alt": "", "caption": ""}},
+    {"type": "mediaImage", "attrs": {"id": "00000000-0000-0000-0000-000000000000", "alt": 1, "caption": ""}},
     {"type": "table", "content": [{"type": "tableRow", "content": [{"type": "tableCell", "attrs": {"rowspan": 2}, "content": [{"type": "paragraph"}]}]}]},
 ])
 def test_unsupported_content_and_attributes_rejected(node):
     with pytest.raises(ValidationError):
         richtext.validate_document(doc(node))
+
+
+def test_image_without_optional_text_is_valid():
+    node = {"type": "mediaImage", "attrs": {"id": "00000000-0000-0000-0000-000000000000", "alt": "", "caption": ""}}
+    assert richtext.validate_document(doc(node)) == doc(node)
+    html = richtext.render_document(doc(node), key="history")
+    assert 'alt=""' in html and "<figcaption>" not in html
 
 
 def test_node_depth_and_text_limits_and_normalized_empty_document():

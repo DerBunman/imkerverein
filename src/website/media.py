@@ -140,7 +140,7 @@ def create(request, key, upload, *, alt, caption, audience):
         raise PermissionDenied
     if not cms.is_news(key) and audience != "public":
         raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
-    alt = cms.text(alt, 240, required=True)
+    alt = cms.text(alt, 240)
     caption = cms.text(caption, 240)
     suffix, width, height, data = encode_image(upload)
     backend = storage()

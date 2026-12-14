@@ -14,7 +14,7 @@ from .models import MediaAsset, Revision
 
 class UploadForm(forms.Form):
     image = forms.FileField()
-    alt = forms.CharField(max_length=240)
+    alt = forms.CharField(max_length=240, required=False)
     caption = forms.CharField(max_length=240, required=False)
     audience = forms.ChoiceField(choices=list(cms.AUDIENCES.items()))
 
@@ -46,7 +46,7 @@ def upload(request, key):
                 return JsonResponse({"id": str(asset.pk), "alt": asset.alt, "caption": asset.caption}, status=201)
             return redirect("website:cms_edit", key=key)
     else:
-        message = "Bitte genau ein JPEG/PNG, Alternativtext und Sichtbarkeit angeben."
+        message = "Bitte genau ein JPEG/PNG und die Sichtbarkeit angeben."
     if request.headers.get("Accept") == "application/json":
         return JsonResponse({"error": message}, status=400)
     return render(request, "website/media_error.html", {"message": message, "key": key}, status=400)

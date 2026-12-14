@@ -45,7 +45,7 @@ const MediaImage = Node.create({
     const { id, alt, caption } = node.attrs;
     if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return ['p', {}, 'Bild nicht verfügbar'];
     const src = this.options.template.replace('00000000-0000-0000-0000-000000000000', id);
-    return ['figure', {}, ['img', { src, alt }], ['figcaption', {}, caption]];
+    return ['figure', {}, ['img', { src, alt }], ...(caption ? [['figcaption', {}, caption]] : [])];
   },
 });
 
@@ -104,10 +104,6 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       if (uploading || !file) return;
       const alt = root.querySelector('#editor-image-alt').value.trim();
       const caption = root.querySelector('#editor-image-caption').value.trim();
-      if (!alt) {
-        status.textContent = 'Bitte zuerst einen Alternativtext eintragen.';
-        return;
-      }
       if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 4 * 1024 * 1024) {
         status.textContent = 'Nur JPEG/PNG bis 4 MiB sind zulässig.';
         return;

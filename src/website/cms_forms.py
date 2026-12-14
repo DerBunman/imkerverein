@@ -86,7 +86,7 @@ class ThemeForm(RevisionForm):
                 )
                 self.initial[name] = values[index] if index < len(values) else ""
         assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
-        choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt) for asset in assets]
+        choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}") for asset in assets]
         for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
             self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
             self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")

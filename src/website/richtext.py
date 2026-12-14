@@ -106,7 +106,7 @@ class Validator:
         if kind == "mediaImage":
             exact(attrs, {"id", "alt", "caption"}, {"id", "alt", "caption"})
             asset_id = media.valid_id(attrs["id"])
-            alt = checked_text(attrs["alt"], 240, nonempty=True)
+            alt = checked_text(attrs["alt"], 240)
             caption = checked_text(attrs["caption"], 240)
             if value.get("content", []) != []:
                 invalid()

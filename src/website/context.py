@@ -56,7 +56,7 @@ def design(request):
             cms.authorized(request, key, publish=publish)
             for key in (*cms.KEYS, "news") for publish in (False, True)
         ),
-        "show_internal_news": preview and request.user.is_authenticated and request.path.startswith("/konto/") and any(
+        "show_internal_news": preview and request.user.is_authenticated and any(
             cms.has_permission(request, "news", code) for code in (news.read_code("internal"), news.read_code("board"))
         ),
     }
