@@ -10,11 +10,12 @@ from django.contrib.auth.views import (
 )
 from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponseRedirect
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from . import mfa
 from .forms import ClubPasswordResetForm, EmailLoginForm
 from .rate_limits import retry_after
 
@@ -39,6 +40,14 @@ class ClubLoginView(LimitedPostMixin, LoginView):
     rate_action = "login"
     identity_field = "username"
     next_page = reverse_lazy("accounts:home")
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        self.request.session.pop(mfa.MARKER, None)
+        self.request.session.pop(mfa.PENDING, None)
+        if mfa.requires_mfa(self.request.user):
+            return redirect("accounts:mfa_challenge" if mfa.has_device(self.request.user) else "accounts:mfa_setup")
+        return response
 
 
 class ClubLogoutView(LogoutView):
@@ -111,4 +120,10 @@ class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
 @login_required(login_url="accounts:login")
 def home(request):
     # Authentication only. No club data, role management or implied membership.
-    return render(request, "accounts/home.html")
+    user = mfa.current_account(request)
+    if user is None:
+        return redirect("accounts:login")
+    enabled = mfa.has_device(user)
+    if mfa.requires_mfa(user) and not mfa.verified_for(request, user):
+        return redirect("accounts:mfa_challenge" if enabled else "accounts:mfa_setup")
+    return render(request, "accounts/home.html", {"mfa_enabled": enabled})

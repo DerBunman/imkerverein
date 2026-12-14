@@ -36,3 +36,5 @@ Seed honorary local_fee_exempt=true; ordinary/passive=false (passive 12 EUR stil
 
 ## Implemented authorization foundation (#25, ADR-0009)
 Role (stable PK, editable case-insensitively unique name, description, active), RolePermission (fixed code), RoleAssignment and DirectPermissionGrant (User FK, optional exact resource/ID pair, validity interval, revocation timestamp). No implicit role from office, membership type or technical superuser. Catalog lives in accounts.permissions; explicit read-only accounts.policy checks trusted membership, MFA, object and ownership facts; no HTTP entrypoints or assignment services in #25. Audited/delegated writes and role templates follow #85, session/MFA #27, membership adapter #39, full negative endpoint tests #29.
+
+MFA #27: User.mfa_epoch, one MFADevice per user (encrypted seed, last accepted timecode), MFARecoveryCode (unique digest, used_at). No default devices or recovery codes. Session epoch changes invalidate other sessions, and factor replacement invalidates old codes. No plaintext credential retained in permanent storage.
