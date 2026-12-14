@@ -545,3 +545,40 @@ def test_editor_cannot_create_protected_news_without_read_grant(local_cms):
     data = {"expected": 0, "title": "Vertraulich", "description": "", "body": "Text", "audience": "board"}
     assert client.post(path("edit", key), data).status_code == 403
     assert Document.objects.get(pk=key).draft_id is None
+
+
+def test_empty_news_discard_never_deletes_saved_revision(local_cms):
+    _, client = account("discard-editor", EDIT_CONTENT)
+    response = client.post(reverse("website:news_create"))
+    key = response.url.rstrip("/").split("/")[-1]
+    assert client.post(reverse("website:news_discard", kwargs={"key": key}), {"confirm": "on"}).status_code == 302
+    assert not Document.objects.filter(pk=key).exists()
+    key, draft = create_news(client, title="Gespeichert", audience="public")
+    assert client.post(reverse("website:news_discard", kwargs={"key": key}), {"confirm": "on"}).status_code == 409
+    assert Revision.objects.filter(pk=draft.pk).exists()
+
+
+def test_news_pagination_search_and_scoped_editor(local_cms):
+    user, editor = account("pagination-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+    now = timezone.now()
+    # Insert synthetic fixtures directly; do not make 26 expensive login/write sequences.
+    keys = []
+    for index in range(26):
+        key = f"news-{index:024x}"
+        document = Document.objects.create(key=key)
+        revision = Revision.objects.create(document=document, author=user, payload={
+            "title": f"Nachricht {index:02}", "description": "", "body": "Text", "audience": "public",
+        })
+        document.draft = document.published = revision
+        document.save(update_fields=["draft", "published"])
+        Publication.objects.create(revision=revision, actor=user, effective_at=now + timedelta(seconds=index))
+        keys.append(key)
+    url = reverse("website:news_list")
+    assert len(Client().get(url).context["entries"]) == 25
+    assert len(Client().get(url, {"page": 2}).context["entries"]) == 1
+    assert Client().get(url, {"q": "Nachricht 00"}).context["entries"][0]["key"] == keys[0]
+    admin = reverse("website:news_admin")
+    assert len(editor.get(admin).context["entries"]) == 25
+    assert len(editor.get(admin, {"page": 2}).context["entries"]) == 1
+    _, scoped = account("pagination-scoped", EDIT_CONTENT, scope=("content", keys[0]))
+    assert [entry["document"].pk for entry in scoped.get(admin).context["entries"]] == [keys[0]]

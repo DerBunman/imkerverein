@@ -3,5 +3,5 @@
 {% block title %}{{ page.title }} – {{ site_name }}{% endblock %}
 {% block metadata %}{% if page.description %}<meta name="description" content="{{ page.description }}">{% endif %}{% endblock %}
 {% block content %}
-<section class="section"><div class="wrap"><article class="card readable"><h1>{{ page.title }}</h1><div class="rich-content">{% render_content page %}</div></article></div></section>
+<section class="section"><div class="wrap"><article class="card readable"><h1>{{ page.title }}</h1>{% if published_at %}<p class="muted">Veröffentlicht am {{ published_at|date:"d.m.Y" }}</p>{% endif %}<div class="rich-content">{% render_content page %}</div></article></div></section>
 {% endblock %}

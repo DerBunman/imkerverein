@@ -1,0 +1,1 @@
+{% if previous_url or next_url %}<nav class="actions" aria-label="Nachrichtenseiten">{% if previous_url %}<a class="button secondary" href="{{ previous_url }}">Zurück</a>{% endif %}<span>Seite {{ page_number }}</span>{% if next_url %}<a class="button secondary" href="{{ next_url }}">Weiter</a>{% endif %}</nav>{% endif %}

@@ -1,4 +1,4 @@
 {% extends "website/portal_base.html" %}
 {% load website_content %}
 {% block title %}{{ page.title }}{% endblock %}
-{% block content %}<p><a href="{% url 'website:news_internal' %}">← Interne Nachrichten</a></p><article class="card readable"><h1>{{ page.title }}</h1><div class="rich-content">{% render_content page %}</div></article>{% endblock %}
+{% block content %}<p><a href="{% url 'website:news_internal' %}">← Interne Nachrichten</a></p><article class="card readable"><h1>{{ page.title }}</h1>{% if published_at %}<p class="muted">Veröffentlicht am {{ published_at|date:"d.m.Y" }}</p>{% endif %}<div class="rich-content">{% render_content page %}</div></article>{% endblock %}

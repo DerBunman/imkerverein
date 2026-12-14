@@ -71,6 +71,8 @@ def editor_context(request, key, *, form=None, message=None):
         "publication_version": doc.publication_version if doc else 0,
         "effective_revision": news.effective(doc, timezone.now()) if doc and cms.is_news(key) else (doc.published if doc else None),
         "pending_schedule": bool(doc and doc.scheduled_for and doc.scheduled_for > timezone.now()),
+        "can_discard": bool(doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
+                            and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
@@ -285,3 +287,16 @@ def news_archive(request, key):
     else:
         message = "Bitte die Archivierung ausdrücklich bestätigen."
     return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def news_discard(request, key):
+    if request.POST.get("confirm") != "on":
+        raise PermissionDenied
+    try:
+        cms.discard_empty_news(request, key)
+    except ValidationError as error:
+        return render(request, "website/cms_edit.html", editor_context(request, key, message=" ".join(error.messages)), status=409)
+    return redirect("website:news_admin")

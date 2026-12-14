@@ -5,11 +5,13 @@
 <header class="admin-heading"><div><h1>Nachrichten verwalten</h1><p class="muted">Entwürfe, geplante und veröffentlichte Meldungen sowie Archiv.</p></div>
 {% if can_create %}<form method="post" action="{% url 'website:news_create' %}">{% csrf_token %}<button type="submit">+ Nachricht anlegen</button></form>{% endif %}</header>
 {% if message %}<p class="notice">{{ message }}</p>{% endif %}
+<form method="get" class="actions"><label for="news-search">Nachrichten suchen</label><input id="news-search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button></form>
 <div class="role-grid">
 {% for entry in entries %}<article class="card role-card"><h2>{{ entry.title }}</h2>
-<p>{% if entry.document.archived_at %}Archiviert{% elif entry.document.scheduled_id %}Geplant · {{ entry.document.scheduled_for }}{% elif entry.document.published_id %}Veröffentlicht{% else %}Entwurf{% endif %}</p>
+<p>{% if entry.document.archived_at %}Archiviert{% elif entry.pending %}Geplant · {{ entry.document.scheduled_for }}{% elif entry.effective %}Veröffentlicht{% else %}Entwurf{% endif %}</p>
 {% if entry.document.draft %}<p>Sichtbarkeit: {{ entry.document.draft.payload.audience }}</p>{% endif %}
 <div class="role-actions"><a class="button secondary" href="{% url 'website:cms_edit' entry.document.pk %}">Öffnen</a></div></article>
 {% empty %}<p>Keine Nachrichten vorhanden.</p>{% endfor %}
 </div>
+{% include "website/components/news_pagination.html" %}
 {% endblock %}

@@ -314,3 +314,13 @@ def archive_news(request, key, expected, *, publication_version):
     doc.scheduled_for = None
     doc.publication_version += 1
     doc.save(update_fields=["archived_at", "scheduled", "scheduled_for", "publication_version"])
+
+
+@transaction.atomic
+def discard_empty_news(request, key):
+    if not is_news(key):
+        raise PermissionDenied
+    doc, _ = locked_document(request, key)
+    if doc.draft_id or doc.published_id or doc.scheduled_id or doc.revisions.exists() or doc.media_assets.exists():
+        raise ValidationError("Nur vollständig leere, nie verwendete Entwürfe können verworfen werden.")
+    doc.delete()
