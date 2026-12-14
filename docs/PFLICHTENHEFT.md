@@ -25,7 +25,7 @@ Administrierbare Mitgliedschaftstypen mit stabiler ID, initial ordentlich, passi
 - Konfigurierbare Vereinsidentität, keine Multi-Tenant-Komplexität im MVP.
 
 ## Definition of Done
-Anforderung und Issue verknüpft; fachliche Akzeptanzkriterien erfüllt; Unit-, Integrations- und negative Zugriffstests; E2E für kritische Pfade; dokumentierte Migrationen, Betrieb und Datenschutz; CI grün; unabhängiges Review bei Auth, Payment, personenbezogenen Daten; keine bekannten unbehandelten kritischen Schwachstellen. Produktivfreigabe separat.
+Anforderung und Issue verknüpft; fachliche Akzeptanzkriterien erfüllt; Unit-, Integrations- und negative Zugriffstests; E2E für kritische Pfade; dokumentierte Migrationen, Betrieb und Datenschutz; CI grün; unabhängiges Review bei Auth, Payment, personenbezogenen Daten; keine bekannten unbehandelten remote relevanten kritischen Schwachstellen oder ungeklärten relevanten Angriffswege; lokale Findings vollständig melden und regulär patchen. Produktivfreigabe separat.
 
 ## Abgrenzung
 Kein öffentliches Shop-System, keine native App, keine vollwertige Buchhaltungssoftware, keine produktiven Zahlungsdaten vor Freigabe, keine automatischen SEPA-Lastschriften im MVP.

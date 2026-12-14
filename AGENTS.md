@@ -20,7 +20,7 @@ Read README.md, docs/LASTENHEFT.md, docs/PFLICHTENHEFT.md, docs/ROADMAP.md, docs
 - Use integer minor units or exact Decimal for money, positive quantities, transaction boundaries, unique provider IDs, immutable order price snapshots and idempotent payment processing.
 - Never trust browser-submitted price, payment success or role. Verify PayPal webhook signatures and authoritative capture details.
 - Unit, integration and negative authorization tests per feature; E2E for core flows; PostgreSQL for integration.
-- Dependency pins/lockfile, minimal containers, SBOM, documented security exceptions with owner and expiry.
+- Dependency pins/lockfile, minimal containers, SBOM, documented security exceptions with owner and expiry. Contextual CVE gate: block remote-relevant HIGH/CRITICAL or unresolved attack paths; report local privilege-only findings and maintain supported updates. Reassess untrusted-input/SQL/parser paths on feature changes; never suppress full reports.
 - Ensure accessible mobile UI, semantic HTML, keyboard access and error messages in German.
 
 ## Human approval gates

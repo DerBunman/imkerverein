@@ -197,6 +197,8 @@ jobs:
       - name: Remove disposable resource test stack
         if: always()
         run: docker compose -f deploy/ci/compose.resource.yaml down --volumes --remove-orphans
+      - name: Test contextual vulnerability gate
+        run: python3 -m unittest discover -s deploy/ci -p 'test_vulnerability_gate.py'
       - name: Scan runtime images and generate CycloneDX SBOMs
         shell: bash
         run: |
@@ -215,8 +217,8 @@ jobs:
             if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
               echo "::error::Vulnerability scanner failed for $name"
               failed=1
-            elif ! jq -e '(.Results | type == "array") and ([.Results[] | .Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length == 0)' "reports/$name.vulnerabilities.json" >/dev/null; then
-              echo "::error::HIGH/CRITICAL vulnerabilities or invalid scan report for $name"
+            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
+              echo "::error::Remote/adjacent or unresolved high-risk findings, or invalid scan report for $name"
               failed=1
             fi
             if [ -s "reports/$name.vulnerabilities.json" ]; then
