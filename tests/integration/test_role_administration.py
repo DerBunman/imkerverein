@@ -215,7 +215,7 @@ def test_manage_only_cannot_effectively_assign(root):
     assert set(role.permissions.values_list("permission", flat=True)) == {READ}
 
 
-def test_last_recovery_and_mfa_freshness(root):
+def test_last_recovery_and_session_mfa(root):
     actor, client = root
     second = account("second", device=True)
     assert client.post(url("role_authority_revoke", user_id=actor.pk)).status_code == 403
@@ -230,8 +230,13 @@ def test_last_recovery_and_mfa_freshness(root):
     session[mfa.MARKER] = marker
     session.save()
     assert second_client.get(url("role_admin")).status_code == 200
-    assert new_role(second_client).status_code == 403
-    assert not Role.objects.filter(name="Testrolle").exists()
+    assert new_role(second_client).status_code == 302
+    assert Role.objects.filter(name="Testrolle").exists()
+    third = account("third", device=True)
+    response = delegate(second_client, third, recovery=True)
+    assert response.status_code == 403
+    assert "30 Minuten" in response.content.decode()
+    assert not RoleAdministration.objects.filter(user=third).exists()
 
 
 def test_csrf_and_expiry(root):
@@ -272,7 +277,7 @@ def test_multiple_rights_atomic_and_duplicate_rejected(root):
     assert not DirectPermissionGrant.objects.filter(user=target, permission=CONTENT).exists()
 
 
-def test_explain_stale_mfa_and_30_minute_window(root):
+def test_normal_role_changes_use_login_mfa_until_session_expiry(root):
     _, client = root
     target = account("freshness")
     session = client.session
@@ -291,9 +296,15 @@ def test_explain_stale_mfa_and_30_minute_window(root):
     response = client.post(url("role_grant"), {
         "user": target.pk, "permissions": [MANAGE],
     })
-    assert response.status_code == 403
-    assert "30 Minuten" in response.content.decode()
-    assert not DirectPermissionGrant.objects.filter(user=target, permission=MANAGE).exists()
+    assert response.status_code == 302
+    assert DirectPermissionGrant.objects.filter(user=target, permission=MANAGE).exists()
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 8 * 60 * 60
+    session[mfa.MARKER] = marker
+    session.save()
+    assert new_role(client, name="Expired session role").status_code == 403
+    assert not Role.objects.filter(name="Expired session role").exists()
 
 
 def test_target_filter_and_explanation(root):
@@ -344,3 +355,16 @@ def test_responsive_management_sections_keep_authorized_post_actions(root):
     assert client.get(url("role_edit", role_id=role.pk)).status_code == 200
     assert client.post(url("role_archive", role_id=role.pk)).status_code == 302
     assert "Layout role" not in [item.name for item in client.get(url("role_admin")).context["roles"]]
+
+
+def test_self_assigned_role_explains_denial(root):
+    actor, client = root
+    role = Role.objects.create(name="Eigene Rolle")
+    RolePermission.objects.create(role=role, permission=READ)
+    RoleAssignment.objects.create(user=actor, role=role)
+    response = client.post(url("role_edit", role_id=role.pk), {
+        "name": role.name, "description": "", "office_hint": "", "active": "on", "codes": [READ, MANAGE],
+    })
+    assert response.status_code == 403
+    assert "deinem eigenen Konto zugeordnet" in response.content.decode()
+    assert set(role.permissions.values_list("permission", flat=True)) == {READ}

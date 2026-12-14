@@ -127,7 +127,7 @@ def has_permission(request, key, code, *, write=False):
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor):
         return False
-    if write and not mfa.verified_for(request, actor, recent=True):
+    if write and not mfa.verified_for(request, actor):
         return False
     # Deliberately synthetic: never substitute this for real membership.
     ctx = AccessContext(

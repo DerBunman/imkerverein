@@ -202,7 +202,7 @@ def test_scopes_and_revocation_and_production_guard(local_cms):
         assert Client().get("/").context["site_theme"].preset == "a"
 
 
-def test_csrf_recent_mfa_and_explicit_confirmation(local_cms):
+def test_csrf_session_mfa_and_explicit_confirmation(local_cms):
     _, client = account("admin", EDIT_THEME, PUBLISH_THEME)
     draft = draft_theme(client)
     strict = Client(enforce_csrf_checks=True)
@@ -216,8 +216,15 @@ def test_csrf_recent_mfa_and_explicit_confirmation(local_cms):
     session[mfa.MARKER] = marker
     session.save()
     assert client.get(path("edit")).status_code == 200
+    assert publish(client, "theme", draft).status_code == 302
+    assert Publication.objects.count() == 1
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 8 * 60 * 60
+    session[mfa.MARKER] = marker
+    session.save()
     assert publish(client, "theme", draft).status_code == 403
-    assert Publication.objects.count() == 0
+    assert Publication.objects.count() == 1
 
 
 def test_seed_keeps_existing_revisions_and_publish_rolls_back(local_cms):
@@ -510,7 +517,7 @@ def test_theme_image_selection_requires_publish(local_cms, tmp_path):
         assert MediaAsset.objects.filter(pk=asset.pk).exists()
 
 
-def test_valid_rich_text_survives_invalid_title_and_expired_recent_mfa(local_cms):
+def test_valid_rich_text_survives_invalid_title_and_session_mfa(local_cms):
     user, client = account("unsaved-editor", EDIT_CONTENT)
     value = rich_document(paragraph("Ungespeicherte Änderung"))
     data = page_data()
@@ -524,9 +531,15 @@ def test_valid_rich_text_survives_invalid_title_and_expired_recent_mfa(local_cms
                            "at": int(timezone.now().timestamp()) - mfa.RECENT_SECONDS - 1}
     session.save()
     response = client.post(path("edit", "history"), data)
-    assert response.context["editor_initial"] == value
-    assert response.context["form"].errors
-    assert not Document.objects.filter(pk="history", draft__isnull=False).exists()
+    assert response.status_code == 302
+    assert Document.objects.get(pk="history").draft.payload["rich"] == value
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 8 * 60 * 60
+    session[mfa.MARKER] = marker
+    session.save()
+    assert client.post(path("edit", "history"), data).status_code == 403
+    assert Document.objects.get(pk="history").draft.payload["rich"] == value
 
 
 def test_stale_publication_cannot_reactivate_archived_news(local_cms):

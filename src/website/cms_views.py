@@ -147,10 +147,10 @@ def edit(request, key):
         )
         if form.is_valid():
             actor = mfa.current_account(request)
-            if actor is None or not mfa.verified_for(request, actor, recent=True):
-                form.add_error(None, "Bitte MFA im zweiten Fenster erneut bestätigen; der Entwurf wurde nicht gespeichert.")
+            if actor is None or not mfa.verified_for(request, actor):
+                form.add_error(None, "Deine MFA-bestätigte Sitzung ist abgelaufen. Bitte erneut anmelden; der Entwurf wurde nicht gespeichert.")
                 if request.headers.get("Accept") == "application/json":
-                    return JsonResponse({"error": "MFA erneut bestätigen und erneut speichern."}, status=403)
+                    return JsonResponse({"error": "Sitzung abgelaufen. Bitte im zweiten Fenster erneut anmelden und anschließend erneut speichern."}, status=403)
             else:
                 try:
                     cms.save_draft(request, key, form.cleaned_data["payload"], form.cleaned_data["expected"],

@@ -119,6 +119,8 @@ def explain_denial(view):
             return view(request, *args, **kwargs)
         except role_admin.RecentMFARequired:
             return render(request, "accounts/role_admin_denied.html", {"recent_required": True}, status=403)
+        except role_admin.RoleChangeDenied as error:
+            return render(request, "accounts/role_admin_denied.html", {"detail": str(error)}, status=403)
         except PermissionDenied:
             return render(request, "accounts/role_admin_denied.html", status=403)
     return wrapped
@@ -216,7 +218,7 @@ def grant_create(request):
     return render(request, "accounts/role_admin_form.html", {
         "form": form, "heading": "Rolle oder Einzelrechte zuweisen",
         "no_targets": not form.fields["user"].queryset.exists(),
-        "target_hint": "Es gibt kein anderes aktives Testkonto mit einem verwendbaren Passwort. Lege zuerst ein Konto an oder setze dessen Passwort.",
+        "target_hint": "Es gibt kein anderes aktives Testkonto ohne Verwaltungsdelegation mit einem verwendbaren Passwort. Das eigene Konto und Verwaltungskonten sind ausgeschlossen. Verwende ein separates Redaktionskonto.",
     })
 
 
@@ -248,7 +250,7 @@ def authority_edit(request):
         else:
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
-        "form": form, "heading": "Verwaltungsrechte delegieren",
+        "form": form, "heading": "Verwaltungsrechte delegieren", "step_up_required": True,
         "no_targets": not form.fields["user"].queryset.exists(),
         "target_hint": "Es gibt kein anderes aktives Testkonto mit eingerichtetem Authenticator. Melde dich mit einem zweiten Konto an und richte dort zuerst MFA ein.",
     })

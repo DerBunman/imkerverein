@@ -2,7 +2,7 @@
 {% block title %}{{ heading }} – Webseitenverwaltung{% endblock %}
 {% block content %}
 <p>{% if is_news %}<a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a>{% else %}<a href="{% url 'website:cms' %}">← Webseite verwalten</a>{% endif %}</p>
-<header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen erfordern aktuelle MFA. <a href="{% url 'accounts:mfa_challenge' %}" target="_blank" rel="noopener">MFA im zweiten Fenster bestätigen</a></p></div>
+<header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen sind während deiner MFA-bestätigten Anmeldung möglich.</p></div>
 {% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a>{% if key == "theme" %}<a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'portal' %}">Portalvorschau</a>{% endif %}</div>{% endif %}</header>
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
