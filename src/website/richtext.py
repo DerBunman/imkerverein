@@ -213,9 +213,9 @@ def validate_document(value):
     return doc
 
 
-def target_url(target):
-    # Resolving a reference never grants access; only public CMS destinations
-    # are included at this stage. Future modules supply their own adapters.
+def target_url(target, *, request=None, source_audience="public"):
+    # Resolving a reference never grants access. Private targets are only
+    # resolved for a suitably protected source and an authorized reader.
     if target == "action:account":
         return reverse("accounts:home")
     if not valid_target(target):
@@ -224,8 +224,12 @@ def target_url(target):
 
     if target.startswith("news:"):
         key = target.split(":", 1)[1]
-        if news.visible(None, key=key, limit=1):
+        if news.visible(None, key=key, limit=1, summary=True):
             return reverse("website:news_detail", kwargs={"key": key})
+        if request is not None and source_audience in {"internal", "board"}:
+            entries = news.visible(request, internal=True, key=key, limit=1, summary=True)
+            if entries and (source_audience == "board" or entries[0]["page"]["audience"] == "internal"):
+                return reverse("website:news_internal_detail", kwargs={"key": key})
         return None
 
     key = target.split(":", 1)[1]
@@ -282,7 +286,9 @@ def render_node(node, *, key, preview_id=None, internal=False, resolve_target=ta
     return format_html("<{}>{}</{}>", tag, children, tag)
 
 
-def render_document(value, *, key=None, preview_id=None, internal=False):
+def render_document(value, *, key=None, preview_id=None, internal=False, request=None, source_audience="public"):
     # Cache only within this render, never across requests or permission changes.
-    resolver = lru_cache(maxsize=MAX_CLUB_LINKS)(target_url)
+    resolver = lru_cache(maxsize=MAX_CLUB_LINKS)(
+        lambda target: target_url(target, request=request, source_audience=source_audience),
+    )
     return render_node(validate_document(value), key=key, preview_id=preview_id, internal=internal, resolve_target=resolver)

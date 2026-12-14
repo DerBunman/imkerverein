@@ -582,3 +582,21 @@ def test_news_pagination_search_and_scoped_editor(local_cms):
     assert len(editor.get(admin, {"page": 2}).context["entries"]) == 1
     _, scoped = account("pagination-scoped", EDIT_CONTENT, scope=("content", keys[0]))
     assert [entry["document"].pk for entry in scoped.get(admin).context["entries"]] == [keys[0]]
+
+
+def test_protected_typed_link_never_resolves_publicly(local_cms):
+    _, editor = account("protected-link-editor", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
+    target_key, target = create_news(editor, title="Internes Linkziel", audience="internal")
+    assert publish(editor, target_key, target).status_code == 302
+    value = rich_document({"type": "paragraph", "content": [
+        {"type": "clubLink", "attrs": {"target": f"news:{target_key}", "label": "Vertraulicher Link", "button": True}},
+    ]})
+    key, draft = create_news(editor, title="Interne Quelle", audience="internal", rich=value)
+    assert publish(editor, key, draft).status_code == 302
+    detail = editor.get(reverse("website:news_internal_detail", kwargs={"key": key}))
+    assert reverse("website:news_internal_detail", kwargs={"key": target_key}).encode() in detail.content
+    public_key, public = create_news(editor, title="Öffentliche Quelle", audience="public", rich=value)
+    assert publish(editor, public_key, public).status_code == 302
+    html = Client().get(reverse("website:news_detail", kwargs={"key": public_key})).content
+    assert b"Vertraulicher Link" not in html and b"Link nicht verf" in html
+    assert b"Internes Linkziel" not in Client().get(reverse("website:news_list")).content

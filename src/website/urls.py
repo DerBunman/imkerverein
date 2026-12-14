@@ -10,6 +10,7 @@ urlpatterns = [
     path("verein/<str:key>/", views.page, name="page"),
     path("verwaltung/webseite/", cms_views.overview, name="cms"),
     path("verwaltung/editor.js", cms_views.editor_asset, name="editor_asset"),
+    path("verwaltung/linkziele/<str:key>/", cms_views.editor_targets, name="editor_targets"),
     path("verwaltung/editor-lizenzen.txt", cms_views.editor_asset, {"licenses": True}, name="editor_licenses"),
     path("verwaltung/medien/<str:key>/hochladen/", media_views.upload, name="media_upload"),
     path("verwaltung/medien/<str:key>/<uuid:asset_id>/", media_views.editor, name="media_editor"),

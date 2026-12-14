@@ -49,6 +49,39 @@ const MediaImage = Node.create({
   },
 });
 
+async function prepareImage(file) {
+  const maxInput = 4 * 1024 * 1024;
+  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 20 * 1024 * 1024) {
+    throw new Error('Nur JPEG/PNG bis 20 MiB vor der lokalen Verkleinerung sind zulässig.');
+  }
+  if (typeof createImageBitmap !== 'function') {
+    if (file.size > maxInput) throw new Error('Bitte das Bild vor dem Hochladen verkleinern.');
+    return file;
+  }
+  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  try {
+    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 40_000_000) {
+      throw new Error('Bildabmessungen zu groß. Bitte zuerst verkleinern.');
+    }
+    if (file.size <= maxInput && bitmap.width * bitmap.height <= 4_000_000 && Math.max(bitmap.width, bitmap.height) <= 4096) {
+      return file;
+    }
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Bild konnte nicht lokal verkleinert werden.');
+    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise(resolve => canvas.toBlob(resolve, file.type, 0.85));
+    canvas.width = canvas.height = 1;
+    if (!blob || blob.size > maxInput || blob.type !== file.type) throw new Error('Verkleinertes Bild ist zu groß oder hat ein falsches Format.');
+    return new File([blob], file.type === 'image/png' ? 'bild.png' : 'bild.jpg', { type: blob.type });
+  } finally {
+    bitmap.close();
+  }
+}
+
 function plainDocument(text) {
   return { type: 'doc', content: text.split(/\r?\n/).map(line => ({
     type: 'paragraph', ...(line ? { content: [{ type: 'text', text: line }] } : {}),
@@ -65,7 +98,18 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     // Only the server-validated initial document, never raw invalid bound POST JSON.
     const stored = JSON.parse(root.querySelector('#rich-editor-initial').textContent);
     const initial = stored ?? plainDocument(fallback.value);
+    let selectedImage = null;
     const syncToolbar = () => {
+      const node = editor.state.selection.node;
+      if (node?.type.name === 'mediaImage') {
+        if (node.attrs.id !== selectedImage) {
+          root.querySelector('#editor-image-alt').value = node.attrs.alt;
+          root.querySelector('#editor-image-caption').value = node.attrs.caption;
+          selectedImage = node.attrs.id;
+        }
+      } else {
+        selectedImage = null;
+      }
       for (const button of root.querySelectorAll('button[aria-pressed]')) {
         button.setAttribute('aria-pressed', String(editor.isActive(button.dataset.command)));
       }
@@ -118,20 +162,16 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       if (uploading || !file) return;
       const alt = root.querySelector('#editor-image-alt').value.trim();
       const caption = root.querySelector('#editor-image-caption').value.trim();
-      if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 4 * 1024 * 1024) {
-        status.textContent = 'Nur JPEG/PNG bis 4 MiB sind zulässig.';
-        return;
-      }
       const data = new FormData();
       data.append('csrfmiddlewaretoken', form.querySelector('input[name=csrfmiddlewaretoken]').value);
-      data.append('image', file);
       data.append('alt', alt);
       data.append('caption', caption);
       data.append('audience', form.querySelector('select[name=audience]')?.value || 'public');
       uploading = true;
       editor.setEditable(false);
-      status.textContent = 'Bild wird geprüft und hochgeladen.';
+      status.textContent = 'Bild wird lokal vorbereitet und hochgeladen.';
       try {
+        data.append('image', await prepareImage(file));
         const response = await fetch(root.dataset.uploadUrl, {
           method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body: data,
         });
@@ -191,12 +231,39 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       deleteTable: chain => chain.deleteTable(),
       unlink: chain => chain.unsetLink(),
     };
+    root.querySelector('[data-target-search-button]').addEventListener('click', async () => {
+      const select = root.querySelector('#editor-target');
+      const search = root.querySelector('#editor-target-search').value.trim();
+      const url = new URL(root.dataset.targetUrl, window.location.origin);
+      url.searchParams.set('q', search);
+      try {
+        const response = await fetch(url.href, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+        if (!response.ok) throw new Error('Linkziele konnten nicht geladen werden.');
+        const result = await response.json();
+        select.replaceChildren(...result.targets.map(([value, label]) => new Option(label, value)));
+        status.textContent = result.targets.length ? 'Passende Linkziele geladen.' : 'Keine passenden Linkziele.';
+      } catch (error) {
+        status.textContent = error.message || 'Linksuche fehlgeschlagen.';
+      }
+    });
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
       if (!button || uploading || saving) return;
       const command = button.dataset.command;
       if (command === 'upload') {
         upload(root.querySelector('#editor-image').files[0]);
+        return;
+      }
+      if (command === 'imageText') {
+        const selected = editor.state.selection.node;
+        if (selected?.type.name !== 'mediaImage') {
+          status.textContent = 'Bitte zuerst das Bild im Editor auswählen.';
+          return;
+        }
+        const alt = root.querySelector('#editor-image-alt').value.trim();
+        const caption = root.querySelector('#editor-image-caption').value.trim();
+        editor.chain().focus().updateAttributes('mediaImage', { alt, caption }).run();
+        status.textContent = 'Bildtexte geändert. Entwurf speichern.';
         return;
       }
       const chain = editor.chain().focus();

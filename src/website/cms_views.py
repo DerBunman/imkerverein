@@ -36,6 +36,33 @@ def form_class(key):
     return ThemeForm if key == "theme" else NewsForm if cms.is_news(key) else PageForm
 
 
+def list_editor_targets(request, current, search=""):
+    targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
+               for target in sorted(richtext.TARGETS) if richtext.target_url(target)]
+    if search:
+        targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
+    entries = news.visible(None, limit=30, search=search, summary=True)
+    targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries)
+    audience = current.get("audience", "public")
+    if audience in cms.READ_CODES:
+        entries = news.visible(request, internal=True, limit=30, search=search, summary=True)
+        targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries
+                       if audience == "board" or entry["page"]["audience"] == "internal")
+    return targets
+
+
+@never_cache
+@require_safe
+def editor_targets(request, key):
+    edit, _ = rights(request, key)
+    if not edit or key == "theme":
+        raise PermissionDenied
+    doc = current_document(key)
+    draft = cms.checked_revision(doc, doc.draft) if doc else None
+    current = draft.payload if draft else cms.default_payload(key)
+    return JsonResponse({"targets": list_editor_targets(request, current, request.GET.get("q", "")[:120].strip())})
+
+
 def editor_context(request, key, *, form=None, message=None):
     edit, publish = rights(request, key)
     doc = current_document(key)
@@ -60,11 +87,7 @@ def editor_context(request, key, *, form=None, message=None):
             (audience, label) for audience, label in cms.AUDIENCES.items()
             if audience not in cms.READ_CODES or cms.has_permission(request, key, cms.READ_CODES[audience])
         ]
-    targets = []
-    if edit and key != "theme":
-        targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
-                   for target in sorted(richtext.TARGETS) if richtext.target_url(target)]
-        targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in news.visible(None, limit=30))
+    targets = list_editor_targets(request, current) if edit and key != "theme" else []
     return {
         "show_cms": True, "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
