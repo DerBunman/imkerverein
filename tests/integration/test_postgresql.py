@@ -5,6 +5,11 @@ from django.test import TestCase, TransactionTestCase
 
 
 class PostgreSQLAccountTests(TestCase):
+    def test_readiness_with_real_postgresql(self):
+        response = self.client.get("/readyz/")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), {"status": "ok"})
+
     def test_postgresql_is_required(self):
         self.assertEqual(connection.vendor, "postgresql")
 

@@ -1,36 +1,80 @@
-name: Compose dependency bootstrap
+name: Compose smoke
 on:
   push:
     branches:
       - feature/22-oci-compose
+  pull_request:
+    branches:
+      - main
+    paths:
+      - Dockerfile
+      - compose.yaml
+      - compose.production.yaml
+      - deploy/**
+      - src/**
+      - uv.lock
+      - .github/workflows/compose-bootstrap.yml
 permissions:
   contents: read
 jobs:
-  resolve:
+  compose:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.13.9"
-          require-checksums: true
-      - name: Resolve lockfile
+      - name: Configure disposable development environment
         run: |
-          uv python install 3.13
-          uv lock
-          uv sync --locked
-          echo '--- BEGIN UV LOCK ---'
-          cat uv.lock
-          echo '--- END UV LOCK ---'
-      - name: Resolve OCI manifest digests
+          cat > .env <<'EOF'
+          DJANGO_SECRET_KEY=ci-only-not-a-production-secret
+          POSTGRES_DB=imkerverein_dev
+          POSTGRES_USER=imkerverein_dev
+          POSTGRES_PASSWORD=ci-only-not-a-production-password
+          DEV_PORT=8000
+          EOF
+      - name: Build and verify local stack
         shell: bash
         run: |
           set -euo pipefail
-          for image in python:3.13-slim-bookworm ghcr.io/astral-sh/uv:0.13.9 postgres:17-bookworm caddy:2-alpine; do
-            digest="$(docker buildx imagetools inspect "$image" | awk '$1 == "Digest:" && !seen { print $2; seen=1 }')"
-            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-            echo "PIN $image@$digest"
-          done
+          dc() { docker compose --project-name imkerverein-ci-dev "$@"; }
+          dc config --quiet
+          dc build app
+          dc up -d --wait db
+          dc run --rm app python src/manage.py migrate --noinput
+          dc up -d --wait app
+          curl -fsS http://127.0.0.1:8000/healthz/
+          curl -fsS http://127.0.0.1:8000/readyz/
+          test "$(dc exec -T app id -u)" = 10001
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; get_user_model().objects.create_user("persist@example.invalid"); Path("/app/media/private/ci-fixture").write_text("persistent")'
+          dc down
+          dc up -d --wait
+          dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; assert get_user_model().objects.filter(email="persist@example.invalid").exists(); assert Path("/app/media/private/ci-fixture").read_text() == "persistent"'
+      - name: Build production image and inspect user
+        run: |
+          docker build --target production -t imkerverein-ci:local .
+          test "$(docker run --rm --entrypoint id imkerverein-ci:local -u)" = 10001
+      - name: Validate production configuration and fail-closed guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Dummy image reference used ONLY for rendering the configuration, never pulled.
+          export APP_IMAGE=ghcr.io/derbunman/imkerverein@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          export DOMAIN=example.invalid IMKERVEREIN_INSTANCE_ID=ci-only POSTGRES_SYSTEM_IDENTIFIER=0
+          export POSTGRES_DB=imkerverein_ci POSTGRES_USER=imkerverein_ci POSTGRES_PASSWORD=ci-only
+          export DJANGO_SECRET_KEY=ci-only-not-production
+          docker compose -f compose.production.yaml config --quiet
+          if sh deploy/production/preflight.sh; then echo "Missing external volumes accepted"; exit 1; fi
+          docker volume create imkerverein-ci-empty-pg
+          if docker run --rm -v imkerverein-ci-empty-pg:/var/lib/postgresql/data -v "$PWD/deploy/production/postgres-guard.sh:/guard.sh:ro" -e POSTGRES_SYSTEM_IDENTIFIER=0 --entrypoint /bin/sh postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7 /guard.sh postgres; then
+            echo "Empty database volume accepted"; exit 1
+          fi
+          docker run --rm -v imkerverein-ci-empty-pg:/var/lib/postgresql/data:ro --entrypoint /bin/sh postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7 -c 'test ! -e /var/lib/postgresql/data/PG_VERSION'
+          if docker run --rm -v "$PWD/deploy/production/state-guard.sh:/guard.sh:ro" -e IMKERVEREIN_INSTANCE_ID=ci-only --entrypoint /bin/sh imkerverein-ci:local /guard.sh /app/media/private -- true; then
+            echo "Missing media identity accepted"; exit 1
+          fi
+      - name: Cleanup disposable CI development stack
+        if: always()
+        run: |
+          docker compose --project-name imkerverein-ci-dev down --volumes --remove-orphans
+          docker volume rm imkerverein-ci-empty-pg 2>/dev/null || true

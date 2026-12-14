@@ -1,0 +1,51 @@
+name: imkerverein-dev
+services:
+  db:
+    image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-imkerverein_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-imkerverein_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+  app:
+    build:
+      context: .
+      target: development
+    environment:
+      DJANGO_DEBUG: "1"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate a local secret}
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:-imkerverein_dev}
+      POSTGRES_USER: ${POSTGRES_USER:-imkerverein_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
+      MEDIA_ROOT: /app/media/private
+      PUBLIC_MEDIA_ROOT: /app/media/public
+    ports:
+      - "127.0.0.1:${DEV_PORT:-8000}:8000"
+    volumes:
+      - ./src:/app/src:ro
+      - ./tests:/app/tests:ro
+      - media_public:/app/media/public
+      - media_private:/app/media/private
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz/', timeout=5).close()"]
+      interval: 5s
+      timeout: 8s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+volumes:
+  pgdata:
+  media_public:
+  media_private:

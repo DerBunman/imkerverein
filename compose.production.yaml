@@ -1,0 +1,105 @@
+name: imkerverein-prod
+services:
+  db:
+    image: postgres:17-bookworm@sha256:1eff563f6c868b9b433566e9f3cf6e5c79fbd3b95bf70ec7277d376cdbfc50d7
+    entrypoint: ["/bin/sh", "/opt/imkerverein/postgres-guard.sh"]
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=20", "-c", "work_mem=2MB", "-c", "maintenance_work_mem=32MB"]
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: ${POSTGRES_DB:?Set existing production database}
+      POSTGRES_USER: ${POSTGRES_USER:?Set dedicated non-superuser application role}
+      POSTGRES_SYSTEM_IDENTIFIER: ${POSTGRES_SYSTEM_IDENTIFIER:?Set expected database cluster identifier}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./deploy/production/postgres-guard.sh:/opt/imkerverein/postgres-guard.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    mem_limit: 320m
+    restart: unless-stopped
+    networks: [backend]
+  app:
+    image: ${APP_IMAGE:?Set approved immutable GHCR image}
+    entrypoint: ["/bin/sh", "/opt/imkerverein/state-guard.sh", "/app/media/public", "/app/media/private", "--"]
+    command: ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--error-logfile", "-", "config.wsgi:application"]
+    environment:
+      DJANGO_DEBUG: "0"
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set production secret}
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN:?Set approved domain},localhost
+      DJANGO_TRUST_PROXY: "1"
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:?Set existing production database}
+      POSTGRES_USER: ${POSTGRES_USER:?Set dedicated application role}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set application password}
+      IMKERVEREIN_INSTANCE_ID: ${IMKERVEREIN_INSTANCE_ID:?Set deployment identity}
+      MEDIA_ROOT: /app/media/private
+      PUBLIC_MEDIA_ROOT: /app/media/public
+    user: "10001:10001"
+    volumes:
+      - media_public:/app/media/public
+      - media_private:/app/media/private
+      - ./deploy/production/state-guard.sh:/opt/imkerverein/state-guard.sh:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz/', timeout=5).close()"]
+      interval: 10s
+      timeout: 8s
+      retries: 6
+    mem_limit: 256m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [frontend, backend]
+  caddy:
+    image: caddy:2-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    entrypoint: ["/bin/sh", "/opt/imkerverein/state-guard.sh", "/data", "/config", "--"]
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    user: "10001:10001"
+    environment:
+      DOMAIN: ${DOMAIN:?Set approved domain}
+      IMKERVEREIN_INSTANCE_ID: ${IMKERVEREIN_INSTANCE_ID:?Set deployment identity}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./deploy/production/state-guard.sh:/opt/imkerverein/state-guard.sh:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    networks: [frontend]
+networks:
+  frontend:
+  backend:
+    internal: true
+volumes:
+  pgdata:
+    external: true
+    name: imkerverein-prod-postgres
+  media_public:
+    external: true
+    name: imkerverein-prod-media-public
+  media_private:
+    external: true
+    name: imkerverein-prod-media-private
+  caddy_data:
+    external: true
+    name: imkerverein-prod-caddy-data
+  caddy_config:
+    external: true
+    name: imkerverein-prod-caddy-config
