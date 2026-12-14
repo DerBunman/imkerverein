@@ -1,0 +1,329 @@
+"""Local-only role administration with explicit, non-transitive delegation.
+
+Every mutation is serialized via RoleControl. Business membership/object
+authorization is not simulated in production: the HTTP entry point fails closed.
+"""
+import os
+
+from django.conf import settings
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.db.models import Q
+from django.utils import timezone
+
+from . import mfa
+from .models import (
+    DirectPermissionGrant,
+    Role,
+    RoleAdministration,
+    RoleAssignment,
+    RoleAuditEvent,
+    RoleControl,
+    RolePermission,
+    User,
+)
+from .permissions import CATALOG, PermissionCode
+
+ADMIN_CODES = {PermissionCode.ROLES_MANAGE, PermissionCode.ROLES_ASSIGN}
+BUSINESS_CODES = frozenset(CATALOG) - ADMIN_CODES
+
+
+def local_enabled():
+    db = settings.DATABASES["default"]
+    return (
+        settings.SETTINGS_MODULE == "config.settings_dev"
+        and os.environ.get("IMKERVEREIN_LOCAL_DEVELOPMENT") == "1"
+        and settings.DEBUG
+        and db["HOST"] == "db"
+        and db["NAME"] == "imkerverein_dev"
+        and db["USER"] == "imkerverein_dev"
+    )
+
+
+def eligible_account(user):
+    return (
+        user.is_active
+        and user.email.endswith("@example.invalid")
+        and user.has_usable_password()
+    )
+
+
+def current_authority(request, *, write=False, capability=None):
+    if not local_enabled():
+        raise PermissionDenied
+    actor = mfa.current_account(request, lock=write)
+    if (
+        actor is None or not eligible_account(actor)
+        or not mfa.verified_for(request, actor, recent=write)
+    ):
+        raise PermissionDenied
+    authority = RoleAdministration.objects.filter(user=actor, revoked_at__isnull=True).first()
+    if authority is None:
+        raise PermissionDenied
+    if not authority.recovery:
+        if not (authority.can_manage or authority.can_assign):
+            raise PermissionDenied
+        if capability and not getattr(authority, capability):
+            raise PermissionDenied
+    return authority
+
+
+def lock_control():
+    control = RoleControl.objects.select_for_update().filter(pk=1).first()
+    if control is None:
+        raise PermissionDenied
+    return control
+
+
+def audit(actor, action, *, target=None, role=None, details=None):
+    RoleAuditEvent.objects.create(
+        actor=actor, action=action, target_user=target, role=role, details=details or {},
+    )
+
+
+def envelope(authority):
+    if authority.recovery:
+        return BUSINESS_CODES
+    values = authority.delegable_codes
+    if not isinstance(values, list) or not all(isinstance(code, str) for code in values):
+        raise PermissionDenied
+    if not set(values) <= BUSINESS_CODES:
+        raise PermissionDenied
+    return frozenset(values)
+
+
+def check_codes(authority, codes):
+    if not isinstance(codes, (list, tuple, set, frozenset)):
+        raise PermissionDenied
+    if not all(isinstance(code, str) for code in codes):
+        raise PermissionDenied
+    selected = set(codes)
+    if not selected <= envelope(authority):
+        raise PermissionDenied
+    return selected
+
+
+def live_grants(query):
+    now = timezone.now()
+    # Include future assignments: editing a role must not create delayed privilege escalation.
+    return query.filter(revoked_at__isnull=True).filter(
+        Q(valid_until__isnull=True) | Q(valid_until__gt=now)
+    )
+
+
+def managed_ids():
+    return RoleAdministration.objects.filter(revoked_at__isnull=True).values("user_id")
+
+
+def target_account(authority, user_id, *, administrator=False):
+    target = User.objects.select_for_update().filter(pk=user_id).first()
+    if (
+        target is None or not eligible_account(target) or target.pk == authority.user_id
+        or (not administrator and RoleAdministration.objects.filter(
+            user=target, revoked_at__isnull=True,
+        ).exists())
+    ):
+        raise PermissionDenied
+    return target
+
+
+def check_role_edit(authority, role):
+    previous = set(role.permissions.values_list("permission", flat=True))
+    check_codes(authority, previous)
+    assignments = live_grants(role.assignments.all())
+    if assignments.filter(
+        Q(user_id=authority.user_id) | Q(user_id__in=managed_ids())
+        | ~Q(scope_resource="", scope_id=""),
+    ).exists():
+        raise PermissionDenied
+    # Until real membership binding exists, the local feature must never
+    # change rights of non-synthetic or inactive accounts indirectly.
+    if assignments.exclude(
+        user__is_active=True, user__email__endswith="@example.invalid",
+    ).exists():
+        raise PermissionDenied
+    return previous
+
+
+@transaction.atomic
+def bootstrap_local(email):
+    if not local_enabled():
+        raise PermissionDenied
+    control = lock_control()
+    if control.initialized or RoleAdministration.objects.exists():
+        raise PermissionDenied
+    user = User.objects.select_for_update().filter(email__iexact=email).first()
+    if user is None or not eligible_account(user) or not mfa.has_device(user):
+        raise PermissionDenied
+    RoleAdministration.objects.create(
+        user=user, recovery=True, can_manage=True, can_assign=True,
+    )
+    control.initialized = True
+    control.save(update_fields=["initialized"])
+    audit(user, "recovery.bootstrap", target=user, details={"local_only": True})
+
+
+@transaction.atomic
+def save_role(request, *, role_id=None, name, description, office_hint, active, codes):
+    lock_control()
+    authority = current_authority(request, write=True, capability="can_manage")
+    selected = check_codes(authority, codes)
+    name = name.strip()
+    if not name or len(name) > 120 or len(office_hint) > 120 or len(description) > 2000:
+        raise ValidationError("Ungültige Rollenbeschreibung.")
+    role = Role.objects.select_for_update().filter(pk=role_id).first() if role_id else None
+    if role_id and role is None:
+        raise PermissionDenied
+    before = {}
+    if role is not None:
+        previous = check_role_edit(authority, role)
+        before = {
+            "name": role.name, "description": role.description, "office_hint": role.office_hint,
+            "active": role.is_active, "codes": sorted(previous),
+        }
+    else:
+        role = Role()
+    role.name = name
+    role.description = description
+    role.office_hint = office_hint
+    role.is_active = active
+    role.full_clean()
+    role.save()
+    role.permissions.exclude(permission__in=selected).delete()
+    existing = set(role.permissions.values_list("permission", flat=True))
+    RolePermission.objects.bulk_create([
+        RolePermission(role=role, permission=code) for code in sorted(selected - existing)
+    ])
+    audit(authority.user, "role.update" if before else "role.create", role=role, details={
+        "before": before,
+        "after": {
+            "name": name, "description": description, "office_hint": office_hint,
+            "active": active, "codes": sorted(selected),
+        },
+    })
+    return role
+
+
+@transaction.atomic
+def assign(request, *, user_id, role_id=None, permission=None, valid_until=None):
+    lock_control()
+    authority = current_authority(request, write=True, capability="can_assign")
+    target = target_account(authority, user_id)
+    now = timezone.now()
+    if valid_until is not None and (timezone.is_naive(valid_until) or valid_until <= now):
+        raise ValidationError("Das Ablaufdatum muss in der Zukunft liegen.")
+    if (role_id is None) == (permission is None):
+        raise ValidationError("Genau eine Rolle oder ein Einzelrecht auswählen.")
+    if role_id is not None:
+        role = Role.objects.filter(pk=role_id, is_active=True).first()
+        if role is None:
+            raise PermissionDenied
+        selected = check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
+        if not selected:
+            raise ValidationError("Die Rolle enthält keine Berechtigungen.")
+        query = RoleAssignment.objects.filter(user=target, role=role, scope_resource="", scope_id="")
+        if live_grants(query).exists():
+            raise ValidationError("Die Rolle ist bereits zugeordnet.")
+        grant = RoleAssignment.objects.create(
+            user=target, role=role, valid_from=now, valid_until=valid_until,
+        )
+        action = "role.assign"
+    else:
+        role = None
+        check_codes(authority, [permission])
+        query = DirectPermissionGrant.objects.filter(
+            user=target, permission=permission, scope_resource="", scope_id="",
+        )
+        if live_grants(query).exists():
+            raise ValidationError("Das Einzelrecht ist bereits zugeordnet.")
+        grant = DirectPermissionGrant.objects.create(
+            user=target, permission=permission, valid_from=now, valid_until=valid_until,
+        )
+        action = "permission.assign"
+    audit(authority.user, action, target=target, role=role, details={
+        "grant_id": grant.pk, "permission": permission,
+        "valid_until": valid_until.isoformat() if valid_until else None,
+    })
+    return grant
+
+
+@transaction.atomic
+def revoke(request, *, kind, grant_id):
+    lock_control()
+    authority = current_authority(request, write=True, capability="can_assign")
+    if kind not in ("role", "permission"):
+        raise PermissionDenied
+    model = RoleAssignment if kind == "role" else DirectPermissionGrant
+    grant = model.objects.filter(pk=grant_id, revoked_at__isnull=True).first()
+    if grant is None or grant.scope_resource or grant.scope_id:
+        raise PermissionDenied
+    target = target_account(authority, grant.user_id)
+    role = grant.role if kind == "role" else None
+    codes = list(role.permissions.values_list("permission", flat=True)) if role else [grant.permission]
+    check_codes(authority, codes)
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    audit(authority.user, f"{kind}.revoke", target=target, role=role, details={
+        "grant_id": grant.pk, "permission": grant.permission if kind == "permission" else None,
+    })
+
+
+@transaction.atomic
+def set_authority(request, *, user_id, recovery, can_manage, can_assign, codes):
+    lock_control()
+    actor = current_authority(request, write=True)
+    if not actor.recovery:
+        raise PermissionDenied
+    target = target_account(actor, user_id, administrator=True)
+    if not mfa.has_device(target):
+        raise ValidationError("Das Zielkonto benötigt bereits einen Authenticator.")
+    selected = check_codes(actor, codes)
+    if not recovery and not (can_manage or can_assign):
+        raise ValidationError("Mindestens eine Verwaltungsberechtigung auswählen.")
+    previous = RoleAdministration.objects.filter(user=target).first()
+    # Recovery authority is explicitly granted, never inferred from ordinary role codes.
+    if previous and previous.recovery and not recovery:
+        raise ValidationError("Recovery-Zuordnung zuerst ausdrücklich widerrufen.")
+    before = authority_snapshot(previous)
+    authority, _ = RoleAdministration.objects.update_or_create(user=target, defaults={
+        "recovery": recovery, "can_manage": recovery or can_manage,
+        "can_assign": recovery or can_assign, "delegable_codes": [] if recovery else sorted(selected),
+        "revoked_at": None,
+    })
+    audit(actor.user, "authority.set", target=target, details={
+        "before": before, "after": authority_snapshot(authority),
+    })
+
+
+def authority_snapshot(authority):
+    if authority is None:
+        return {}
+    return {
+        "recovery": authority.recovery, "can_manage": authority.can_manage,
+        "can_assign": authority.can_assign, "codes": authority.delegable_codes,
+        "revoked": authority.revoked_at is not None,
+    }
+
+
+@transaction.atomic
+def revoke_authority(request, *, user_id):
+    lock_control()
+    actor = current_authority(request, write=True)
+    if not actor.recovery or actor.user_id == user_id:
+        raise PermissionDenied
+    target = RoleAdministration.objects.filter(user_id=user_id, revoked_at__isnull=True).first()
+    if target is None:
+        raise PermissionDenied
+    if target.recovery:
+        others = RoleAdministration.objects.filter(
+            recovery=True, revoked_at__isnull=True, user__is_active=True,
+            user__email__endswith="@example.invalid", user__mfa_device__isnull=False,
+        ).exclude(pk=target.pk).select_related("user")
+        if not any(eligible_account(item.user) for item in others):
+            raise PermissionDenied
+    before = authority_snapshot(target)
+    target.revoked_at = timezone.now()
+    target.save(update_fields=["revoked_at"])
+    audit(actor.user, "authority.revoke", target=target.user, details={
+        "before": before, "after": authority_snapshot(target),
+    })
