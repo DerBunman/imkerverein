@@ -75,19 +75,23 @@ jobs:
           version: "0.13.9"
           require-checksums: true
       - name: Install locked security tools
+        id: install
         run: |
           uv python install 3.13
           uv sync --locked --group security
       - name: Bandit static analysis
         run: uv run --locked --group security bandit -r src
       - name: Audit locked Python dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
           uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
       - name: Gitleaks history scan
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           docker run --rm -v "$PWD:/repo:ro" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --redact=100 --no-banner
       - name: Validate Renovate configuration
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
           docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
   compose:
@@ -192,8 +196,11 @@ jobs:
             image="${entry#*=}"
             docker save "$image" -o "$RUNNER_TEMP/scan/$name.tar"
             trivy image --input "/scan/$name.tar" --format cyclonedx --output "/reports/$name.cdx.json"
-            if ! trivy image --input "/scan/$name.tar" --scanners vuln --severity HIGH,CRITICAL --exit-code 1 --format json --output "/reports/$name.vulnerabilities.json"; then
-              echo "::error::Vulnerability scan failed or reported HIGH/CRITICAL findings for $name"
+            if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
+              echo "::error::Vulnerability scanner failed for $name"
+              failed=1
+            elif ! jq -e '(.Results | type == "array") and ([.Results[] | .Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL")] | length == 0)' "reports/$name.vulnerabilities.json" >/dev/null; then
+              echo "::error::HIGH/CRITICAL vulnerabilities or invalid scan report for $name"
               failed=1
             fi
             rm "$RUNNER_TEMP/scan/$name.tar"
