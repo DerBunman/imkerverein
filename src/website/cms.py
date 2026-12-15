@@ -367,8 +367,8 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
                 # Restoring or editing design must not restore or edit the identity.
                 current = checked_revision(doc, doc.draft or doc.published)
                 payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
-            if key == INTERNAL_DOWNLOADS and restore_id is None:
-                payload = {**payload, "audience": "internal"}
+            if key == INTERNAL_DOWNLOADS and restore_id is None and isinstance(payload, dict):
+                payload = {"audience": "internal", **payload}
             payload = validate(key, payload, enforce_link_limit=restore_id is None)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)

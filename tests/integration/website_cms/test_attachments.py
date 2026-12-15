@@ -281,6 +281,10 @@ def test_internal_downloads_are_never_public(local_cms, tmp_path):
         response = reader.get(private)
         assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
         assert public_editor.get(media_url("editor", key, asset)).status_code == 404
+        targets = reverse("website:editor_targets", kwargs={"key": key})
+        assert ["page:internal-downloads", "Interne Downloads"] in editor.get(targets).json()["targets"]
+        targets = reverse("website:editor_targets", kwargs={"key": "history"})
+        assert ["page:internal-downloads", "Interne Downloads"] not in editor.get(targets).json()["targets"]
         form = page_data(draft.pk)
         form["attachments_present"] = "1"
         assert editor.post(path("edit", key), form).status_code == 302
