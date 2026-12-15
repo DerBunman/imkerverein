@@ -76,7 +76,7 @@ def content_edit_link(context, key, label="Bearbeiten"):
     if (request is None or not request.user.is_authenticated
             or context.get("draft_preview") or not isinstance(key, str)):
         return {}
-    if key != "identity" and not cms.request_known_key(request, key):
+    if key != "identity" and not cms.known_key(key):
         return {}
     cache = getattr(request, "_content_edit_links", None)
     if cache is None:
