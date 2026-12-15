@@ -56,8 +56,12 @@ Interne Linkziele: vorhandene stabile typisierte IDs und serverseitige Resolver/
 
 #38 Owner-Korrektur: Antragsteller wählen keinen Mitgliedschaftstyp. Vorstand bestimmt Typ bei Aufnahme #39; historisches requested_type-Feld bleibt nullable/read-only und wird nie ausgewertet. Globale MFA-geschützte Übersicht zeigt auch unbestätigte Anträge, Name/E-Mail, Bestätigung und redigierten Versandstatus aus Outbox-Ereignis-HMAC; weitere Kontaktdaten erst bestätigt. Öffentliche Vereinsfunktionen über gemeinsame ACTION_TARGETS-Registry (Label, Route, Availability-Guard), redaktionell als Funktion verlinkbar; deaktivierte Ziele nicht rendern/anbieten.
 
-#39: separate Rechte members.accounts.read und members.invitations.send (MFA/Objektscope), Versand nur zusammen mit Kontostatus- und Mitglieder-Lese-/Verwaltungsrecht. Normale Aufnahme nur ORDINARY/PASSIVE; Beschlussdatum und -referenz Pflicht, keine implizite Ehrenverleihung. Vollständiger IAM-/Lifecycle-Adapter weiterhin offene Abnahme.
+#39: separate Rechte members.accounts.read und members.invitations.send (MFA/Objektscope), Versand nur zusammen mit Kontostatus- und Mitglieder-Lese-/Verwaltungsrecht. Normale Aufnahme nur aktive Typen mit Satzungszuordnung ordentlich/fördernd; Beschlussdatum und -referenz Pflicht, keine implizite Ehrenverleihung. Vollständiger IAM-/Lifecycle-Adapter weiterhin offene Abnahme.
 
 #39: gemeinsamer members.selectors.active_member/bound_account_allows für aktuelle reale Bindungen, von Einladung, Mitgliederverwaltung und zentralen HTTP-Policy-/Scope-Einstiegen verwendet. Kein Produktionsadapter für ungebundene Konten; bestehende Local-only-Guards bleiben Pflicht.
 
 #39 Lifecycle-Änderung benötigt members.manage plus members.lifecycle.manage am Objekt; aktive Verwaltungsautorität ist separat vor impliziter Entfernung geschützt. Fällige Beendigung verarbeitet der bestehende lokale Scheduler in begrenzten Transaktionen; Gate für Produktion unverändert.
+
+
+### Aktueller Stand Satzungs-/Driftabgleich (#39)
+Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälligen Rechte-/Token-/Sitzungswiderruf, Recovery-Schutz, Personenart und erforderliche Vertretungsnachweise. Reguläre Aufnahme und Typwechsel verwenden die explizite stabile Satzungszuordnung eines konfigurierbaren Typs (ordentlich/fördernd), nicht dessen Namen oder Seed-Key. Ehrenverleihung, Berufungsrechtswirkung, Rechte-Ruhen bei Beitragsrückstand, Vertretungswechsel, vollständige produktive IAM-/Profil-/Amtsadapter und die Laufzeitabnahme bleiben offen. Frühere Statusabschnitte dokumentieren Zwischenstände; die neuen Migrationen und Regressionstests sind noch nicht ausgeführt. Keine Produktivfreigabe.

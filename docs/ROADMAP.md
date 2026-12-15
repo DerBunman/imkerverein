@@ -145,3 +145,7 @@ Kontakt-Konfiguration (Owner-Freigabe 15.12.2026): #45 implementiert unter Webse
 #39 Driftkorrektur: getrennte Kontostatus-/Einladungsrechte, reguläre Aufnahme nur ordentlich/passiv mit Beschlussnachweis, bekannte Typflag-Vorschläge, unbekannte ohne Vorauswahl. Keine neue Release-Reihenfolge; vollständiger IAM-Adapter, Lifecycle/Rechteentzug/Recovery-Schutz, Minderjährige/juristische Personen und Berufung bleiben offene Abnahmepunkte. Keine Laufzeitabnahme durch Dokumentations-/Codeänderung.
 
 #39 lokaler Lifecycle: historisierte Beendigungsgründe, Kündigungsfrist/Jahresgrenze, Typwechsel/Wiederaufnahme/Archivierung und Berufungsdokumentation; fällige Zugriffsbereinigung über lokalen Scheduler, technische Recovery-Autorität bleibt getrennt. Abnahme und Amts-/Vertretungs-/Profiladapter offen, keine Gate-Änderung.
+
+
+### Aktueller Stand Satzungs-/Driftabgleich (#39)
+Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälligen Rechte-/Token-/Sitzungswiderruf, Recovery-Schutz, Personenart und erforderliche Vertretungsnachweise. Reguläre Aufnahme und Typwechsel verwenden die explizite stabile Satzungszuordnung eines konfigurierbaren Typs (ordentlich/fördernd), nicht dessen Namen oder Seed-Key. Ehrenverleihung, Berufungsrechtswirkung, Rechte-Ruhen bei Beitragsrückstand, Vertretungswechsel, vollständige produktive IAM-/Profil-/Amtsadapter und die Laufzeitabnahme bleiben offen. Frühere Statusabschnitte dokumentieren Zwischenstände; die neuen Migrationen und Regressionstests sind noch nicht ausgeführt. Keine Produktivfreigabe.
