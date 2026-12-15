@@ -77,8 +77,9 @@ def test_central_mail_templates_and_transport_guard(mailoutbox):
         message = mail.message_for(kind, ["member@example.invalid"], {"path": "/test/token/"})
         assert "https://testserver/test/token/" in message.body
         assert len(message.alternatives) == 1
-    reminder = mail.message_for("reminder", ["member@example.invalid"], {"path": "/konto/login/"})
-    assert "https://testserver/konto/login/" in reminder.body
+    login = reverse("accounts:login")
+    reminder = mail.message_for("reminder", ["member@example.invalid"], {"path": login})
+    assert f"https://testserver{login}" in reminder.body
     for target in ("https://elsewhere.invalid/", "//elsewhere.invalid/", "/bad\\path"):
         with pytest.raises(ValidationError):
             mail.canonical_link(target)

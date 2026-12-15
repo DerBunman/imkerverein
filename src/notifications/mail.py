@@ -7,6 +7,7 @@ from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
 from django.core.validators import validate_email
 from django.template.loader import render_to_string
+from django.urls import reverse
 
 from accounts import role_admin
 
@@ -96,7 +97,7 @@ def message_for(kind, recipients, context, *, reply_to=None):
     context = dict(context)
     if kind != "contact":
         path = context.pop("path", "")
-        if kind == "reminder" and path != "/konto/login/":
+        if kind == "reminder" and path != reverse("accounts:login"):
             raise ValidationError("Anmeldeerinnerung darf nur auf die Anmeldung verweisen.")
         context["url"] = canonical_link(path)
     if reply_to:
