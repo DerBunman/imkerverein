@@ -219,7 +219,11 @@ def test_public_downloads_page_uses_cms_publication_and_attachment_permissions(l
         response = visitor.get(downloads_url)
         assert response.status_code == 200 and url.encode() in response.content
         assert b"Synthetischer Mitgliedsantrag" in response.content
-        assert downloads_url.encode() in visitor.get(home_url).content
+        home_html = visitor.get(home_url).content
+        navigation = home_html.split(b'<nav class="nav" aria-label="')[1].split(b"</nav>")[0]
+        assert downloads_url.encode() in navigation
+        assert downloads_url.encode() not in home_html.split(b'<footer class="footer">')[1]
+        assert b'aria-current="page">Downloads</a>' in response.content
         assert path("edit", "downloads").encode() not in response.content
         assert path("edit", "downloads").encode() in editor.get(downloads_url).content
         target_url = reverse("website:editor_targets", kwargs={"key": "history"})

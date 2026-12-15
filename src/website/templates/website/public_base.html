@@ -6,6 +6,8 @@
     <div class="content-link-group">{% include "website/components/brand.html" %}{% content_edit_link "identity" "Vereinsidentität bearbeiten" %}</div>
     <nav class="nav" aria-label="Öffentliche Navigation">
       {% for key, label in site_menu %}<a href="{% url 'website:home' %}#{{ key }}">{{ label }}</a>{% endfor %}
+      {% public_downloads_available as downloads_available %}
+      {% if downloads_available %}<a href="{% url 'website:page' 'downloads' %}"{% if content_key == 'downloads' %} aria-current="page"{% endif %}>Downloads</a>{% endif %}
       <a class="button" href="{% url 'accounts:home' %}">Mitgliederbereich</a>
     </nav>
   </div>
@@ -14,5 +16,5 @@
   <div class="wrap">{% if draft_preview %}<p class="notice">Geschützte Entwurfsvorschau · Nicht veröffentlicht. <a href="{% url 'website:cms_edit' preview_revision.document_id %}">Zur Bearbeitung</a></p>{% include "website/components/link_warnings.html" %}{% endif %}{% include "website/components/preview.html" with preview_target="public" %}</div>
   {% block content %}{% endblock %}
 </main>
-<footer class="footer"><div class="wrap"><span>{{ site_name }} · Entwicklungsstand</span>{% public_downloads_available as downloads_available %}{% if downloads_available %}<a href="{% url 'website:page' 'downloads' %}">Downloads</a>{% endif %}{% content_edit_link "theme" "Erscheinungsbild bearbeiten" %}<span>Inhalte und Rechtstexte noch nicht freigegeben.</span></div></footer>
+<footer class="footer"><div class="wrap"><span>{{ site_name }} · Entwicklungsstand</span>{% content_edit_link "theme" "Erscheinungsbild bearbeiten" %}<span>Inhalte und Rechtstexte noch nicht freigegeben.</span></div></footer>
 {% endblock %}
