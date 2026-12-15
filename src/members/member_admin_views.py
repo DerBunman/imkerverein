@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import role_admin_views
 
 from . import lifecycle, member_admin, member_invites
-from .lifecycle_forms import LifecycleForm
+from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import ContactForm, DecisionForm
 from .models import MembershipApplication
 from .selectors import membership_snapshot
@@ -143,8 +143,17 @@ def lifecycle_change(request, key):
     member = get_object_or_404(member_admin.visible(request), pk=key)
     if not lifecycle.can_manage(request, member):
         raise PermissionDenied
-    form = LifecycleForm(request.POST if request.method == "POST" else None,
-                         initial={"expected": lifecycle.revision(member)})
+    selected = request.POST.get("kind") if request.method == "POST" else request.GET.get("vorgang", "type_change")
+    actions = [{"key": code, "label": label, "description": description} for code, label, description in ACTIONS]
+    current = next((action for action in actions if action["key"] == selected), None)
+    honorary = request.method != "POST" and selected == "honorary"
+    today = timezone.localdate()
+    snapshot = membership_snapshot(member, today)
+    form = None if honorary else LifecycleForm(
+        request.POST if request.method == "POST" else None,
+        initial={"expected": lifecycle.revision(member), "kind": selected,
+                 "effective_date": today, "notice_date": today},
+    )
     if request.method == "POST" and form.is_valid():
         try:
             event = lifecycle.apply(request, key, form.cleaned_data)
@@ -153,8 +162,10 @@ def lifecycle_change(request, key):
         else:
             messages.success(request, f"{event.get_kind_display()} dokumentiert.")
             return redirect("member_admin:detail", key=key)
-    return render(request, "members/lifecycle.html", {"member": member, "form": form},
-                  status=400 if request.method == "POST" else 200)
+    return render(request, "members/lifecycle.html", {
+        "member": member, "form": form, "actions": actions, "selected": selected,
+        "current": current, "honorary": honorary, "snapshot": snapshot, "today": today,
+    }, status=400 if request.method == "POST" else 200)
 
 
 @never_cache

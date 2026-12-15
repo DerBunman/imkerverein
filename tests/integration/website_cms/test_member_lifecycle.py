@@ -108,3 +108,42 @@ def test_recovery_authority_cannot_be_removed_by_lifecycle_manager(local_cms):
     assert target.is_active
     assert RoleAdministration.objects.get(user=target).revoked_at is None
     assert not member.lifecycle_events.exists()
+
+
+def test_lifecycle_shows_only_relevant_fields_and_explains_honorary(local_cms):
+    actor, manager = account("lifecycle-ui-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    response = manager.get(path)
+    assert response.status_code == 200
+    assert b'name="effective_date"' in response.content
+    assert b'name="membership_type"' in response.content
+    assert b'name="notice_date"' not in response.content
+    assert response.context["form"].initial["effective_date"] == timezone.localdate()
+    response = manager.get(path, {"vorgang": "resign"})
+    assert b'name="notice_date"' in response.content
+    assert b'name="effective_date"' not in response.content
+    assert b'name="membership_type"' not in response.content
+    response = manager.get(path, {"vorgang": "archive"})
+    assert b'name="effective_date"' not in response.content
+    assert b'name="notice_date"' not in response.content
+    response = manager.get(path, {"vorgang": "honorary"})
+    assert b"Hauptversammlung" in response.content
+    assert b"Noch nicht freigegeben" in response.content
+    assert response.context["form"] is None
+    response = manager.post(path, payload(member, kind="honorary"))
+    assert response.status_code == 400
+    assert not member.honorary_awards.exists()
+    assert not member.lifecycle_events.exists()
+    future = timezone.localdate() + timedelta(days=1)
+    response = manager.post(path, payload(member, kind="type_change", effective_date=future.isoformat(),
+                                         membership_type=MembershipType.objects.get(key="PASSIVE").pk))
+    assert response.status_code == 400
+    assert "Zukunft" in response.context["form"].errors["effective_date"][0]
+    assert not member.lifecycle_events.exists()
+    response = manager.post(path, payload(member, kind="type_change",
+                                         effective_date=timezone.localdate().isoformat(),
+                                         membership_type=MembershipType.objects.get(key="PASSIVE").pk))
+    assert response.status_code == 302
+    assert member.memberships.order_by("-valid_from").first().membership_type.key == "PASSIVE"

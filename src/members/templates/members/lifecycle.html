@@ -2,6 +2,33 @@
 {% block title %}Mitgliedschaft ändern{% endblock %}
 {% block content %}
 <p><a href="{% url 'member_admin:detail' key=member.pk %}">← Mitglied</a></p>
-<header class="admin-heading"><div><h1>Mitgliedschaft ändern</h1><p>{{ member.given_names }} {{ member.family_name }} · {{ member.member_number }}</p></div></header>
-<section class="card"><h2>Dokumentierter Vorgang</h2><p>Beim regulären Austritt wird das Ende aus dem Eingang der Kündigung berechnet: drei Monate Frist zum Jahresende. Eine Berufung wird nur dokumentiert und ändert den Status nicht automatisch. Bestehende Datensätze und technische Recovery-Autorität bleiben erhalten.</p><form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Änderung speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form></section>
+<header class="admin-heading"><div><h1>Mitgliedschaft ändern</h1><p>{{ member.display_name }} · {{ member.member_number }}</p></div></header>
+<section class="card"><h2>Aktuelle Mitgliedschaft</h2><p><strong>{{ snapshot.membership.membership_type.name|default:"Keine aktuelle Typzuordnung" }}</strong> · {% if member.archived_at %}Archiviert{% else %}{{ snapshot.status.get_status_display|default:"Ungeklärt" }}{% endif %}{% if snapshot.membership %} · seit {{ snapshot.membership.valid_from|date:"d.m.Y" }}{% endif %}</p>
+<p class="muted">Mitgliedschaft, Benutzerkonto und Rollen werden getrennt verwaltet.</p></section>
+<section class="card"><h2>1. Was möchtest du tun?</h2>
+<nav class="admin-actions" aria-label="Mitgliedschaftsvorgang">
+{% for action in actions %}<a class="button{% if action.key != selected %} secondary{% endif %}" href="?vorgang={{ action.key }}"{% if action.key == selected %} aria-current="page"{% endif %}>{{ action.label }}</a>{% endfor %}
+</nav></section>
+<section class="card"><h2>2. {{ current.label|default:"Vorgang auswählen" }}</h2>
+{% if honorary %}
+<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Noch nicht freigegeben" only %}</p>
+<p>Eine Ehrenmitgliedschaft wird auf Vorschlag des Vorstands durch die Hauptversammlung verliehen. Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit.</p>
+<p>Der Verein muss noch festlegen, ob die Ehrenmitgliedschaft den bisherigen Mitgliedschaftstyp ersetzt oder zusätzlich als Auszeichnung geführt wird. Bis zur Klärung dieser Regel (B01) ist die Verleihung hier gesperrt. Es werden keine Mitgliedsdaten oder Beitragsregeln geändert.</p>
+{% else %}
+<p>{{ current.description }}</p>
+{% if selected == "type_change" and snapshot.membership %}
+<p class="muted">Der neue Typ darf frühestens am Tag nach Beginn der bisherigen Typzuordnung ({{ snapshot.membership.valid_from|date:"d.m.Y" }}) wirksam werden. Künftige Typwechsel sind derzeit nicht vorgesehen.</p>
+{% elif selected == "resign" %}
+<p class="muted">Kündigungen bis einschließlich 30. September wirken zum Jahresende; spätere Kündigungen zum Ende des nächsten Jahres. Der Zugang bleibt bis zum Wirksamkeitsdatum bestehen.</p>
+{% elif selected == "appeal" %}
+<p class="muted">Die Berufung wird nur dokumentiert und ändert den Status nicht automatisch.</p>
+{% elif selected == "archive" %}
+<p class="muted">Die Mitgliedsdaten und ihre Historie bleiben erhalten.</p>
+{% elif selected == "death" or selected == "dissolve" %}
+<p class="notice">Das Onlinekonto wird deaktiviert. Bestehende technische Verwaltungsautorität muss zuvor separat geklärt sein.</p>
+{% endif %}
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}
+<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Änderung speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% endif %}
+</section>
 {% endblock %}

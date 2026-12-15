@@ -184,6 +184,8 @@ def apply(request, key, data):
     ).first()
     if new_type is None:
         raise ValidationError("Ordentlichen oder fördernden Mitgliedschaftstyp wählen.")
+    if kind == "type_change" and membership and day <= membership.valid_from:
+        raise ValidationError("Der neue Typ muss nach dem Beginn der aktuellen Typzuordnung wirksam werden.")
     if member.memberships.filter(valid_from__gte=day).exists():
         raise ValidationError("Datum überschneidet eine vorhandene oder zukünftige Typzuordnung.")
     if kind == "type_change":
