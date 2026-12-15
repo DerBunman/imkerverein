@@ -350,6 +350,12 @@ def apply_import(request, upload, delimiter, source, overrides, default_type, de
                           "status": row.status, "effective_from": row.effective_from.isoformat()})
         elif row.state == "update" and row.number in selected_updates:
             member = Member.objects.get(pk=row.target)
+            if "contact_email" in row.changes:
+                from . import member_invites
+
+                if member.user_id:
+                    raise ValidationError("E-Mail eines gebundenen Kontos nur über den gesicherten Kontowechsel ändern.")
+                member_invites.revoke_pending(member)
             for key, value in row.changes.items():
                 setattr(member, key, value)
             member.save(update_fields=list(row.changes))

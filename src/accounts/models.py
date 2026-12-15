@@ -50,6 +50,7 @@ class User(AbstractUser):
 
     username = None
     email = models.EmailField("email address", unique=True)
+    completed_login_at = models.DateTimeField(null=True, blank=True, editable=False)
     mfa_epoch = models.PositiveBigIntegerField(default=0, editable=False)
 
     USERNAME_FIELD = "email"

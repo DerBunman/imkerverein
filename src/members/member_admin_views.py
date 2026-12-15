@@ -7,9 +7,9 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from . import member_admin
+from . import member_admin, member_invites
 from .member_admin_forms import ContactForm, DecisionForm
 from .models import MembershipApplication
 from .selectors import membership_snapshot
@@ -28,6 +28,8 @@ def index(request):
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
     for member in page.object_list:
         member.snapshot = membership_snapshot(member, timezone.localdate())
+        member.account_state = member_invites.state(member)
+        member.can_invite = member_admin.allowed(request, member, member_admin.MANAGE)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query})
 
 
@@ -54,6 +56,7 @@ def detail(request, key):
             return redirect("member_admin:detail", key=key)
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
+        "account_state": member_invites.state(member),
         "snapshot": membership_snapshot(member, timezone.localdate()),
         "types": member.memberships.select_related("membership_type").order_by("-valid_from")[:50],
         "statuses": member.status_periods.order_by("-valid_from")[:50],
@@ -84,3 +87,16 @@ def decide(request, key):
             return redirect("member_application_admin:index")
     return render(request, "members/application_decision.html", {"application": application, "form": form},
                   status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def invite(request, key):
+    try:
+        member_invites.send(request, key)
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, "Mailauftrag gespeichert. Versand erfolgt über die Warteschlange.")
+    return redirect("member_admin:detail", key=key)

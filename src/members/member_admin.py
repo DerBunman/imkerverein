@@ -96,10 +96,13 @@ def update_contact(request, key, data):
         raise ValidationError("Der Datensatz wurde inzwischen geändert. Bitte neu laden.")
     email = data["contact_email"].strip().lower()
     if email != member.contact_email:
+        from . import member_invites
+
         if member.user_id:
             raise ValidationError("E-Mail eines gebundenen Kontos nur über den gesicherten Kontowechsel ändern.")
         if email and Member.objects.exclude(pk=key).filter(contact_email__iexact=email).exists():
             raise ValidationError("Diese E-Mail ist bereits einem Mitglied zugeordnet.")
+        member_invites.revoke_pending(member)
     data = {**data, "contact_email": email}
     changed = [key for key in import_csv.CONTACT_FIELDS if getattr(member, key) != data[key]]
     if changed:

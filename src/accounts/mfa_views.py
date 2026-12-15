@@ -57,6 +57,7 @@ def challenge(request):
         if response is not None:
             return response
         if form.is_valid() and mfa.verify_factor(request, form.cleaned_data["code"]):
+            mfa.complete_login(request)
             return redirect(portal_redirect.consume_destination(request))
         form.add_error(None, "Der Code ist ungültig, abgelaufen oder bereits verwendet.")
     return render(request, "accounts/mfa_challenge.html", {"form": form})
@@ -100,6 +101,7 @@ def confirm(request):
         if form.is_valid():
             codes = mfa.finish_enrollment(request, form.cleaned_data["code"])
             if codes is not None:
+                mfa.complete_login(request)
                 return render(request, "accounts/mfa_recovery.html", {
                     "codes": codes, "continue_url": portal_redirect.consume_destination(request),
                 })

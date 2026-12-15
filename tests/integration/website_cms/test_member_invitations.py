@@ -1,0 +1,94 @@
+from datetime import timedelta
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import Invitation, User
+from accounts.permissions import PermissionCode
+from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+from notifications import outbox
+from notifications.models import OutboxMessage
+
+from .helpers import account
+
+pytestmark = pytest.mark.django_db
+
+PASSWORD = "Synthetic invitation test password 92!"
+
+
+def member(actor, email="member@example.invalid"):
+    obj = Member.objects.create(member_number="IV-invite", given_names="Demo", family_name="Biene",
+                                contact_email=email)
+    kind = MembershipType.objects.filter(is_active=True).first()
+    Membership.objects.create(member=obj, membership_type=kind, valid_from=timezone.localdate(), recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=obj, status="active", valid_from=timezone.localdate(), recorded_by=actor)
+    return obj
+
+
+def send_url(obj):
+    return reverse("member_admin:invite", kwargs={"key": obj.pk})
+
+
+def accept(client):
+    return client.post(reverse("accounts:invitation_accept"), {
+        "new_password1": PASSWORD, "new_password2": PASSWORD,
+    })
+
+
+def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
+    actor, manager = account("invite-manager", PermissionCode.MEMBERS_MANAGE)
+    obj = member(actor)
+    assert manager.post(send_url(obj)).status_code == 302
+    first = Invitation.objects.get()
+    assert first.expires_at - first.created_at == timedelta(days=7)
+    job = OutboxMessage.objects.get()
+    old_path = outbox.decode(job)["context"]["path"]
+    scanner = Client()
+    scanner.get(old_path)
+    assert manager.post(send_url(obj)).status_code == 302
+    first.refresh_from_db()
+    assert first.revoked_at is not None
+    assert b"nicht verf" in accept(scanner).content
+    assert outbox.run_batch() == {"cancelled": 1, "sent": 1}
+    assert len(mailoutbox) == 1
+    link = next(line for line in mailoutbox[0].body.splitlines() if line.startswith("https://"))
+    client = Client()
+    client.get(link.removeprefix("https://testserver"))
+    assert accept(client).url == reverse("accounts:invitation_complete")
+    obj.refresh_from_db()
+    assert obj.user.email == obj.contact_email
+    assert obj.user.completed_login_at is None
+    assert Member.objects.count() == 1
+    assert manager.post(send_url(obj)).status_code == 302
+    assert Invitation.objects.count() == 2
+    assert OutboxMessage.objects.filter(kind="reminder").count() == 1
+    assert client.post(reverse("accounts:login"), {"username": obj.contact_email, "password": PASSWORD}).status_code == 302
+    obj.user.refresh_from_db()
+    assert obj.user.completed_login_at is not None
+    assert outbox.run_batch() == {"cancelled": 1}
+
+
+def test_member_invite_denied_scope_address_and_status(local_cms):
+    actor, manager = account("invite-manager-two", PermissionCode.MEMBERS_MANAGE)
+    obj = member(actor, "real@example.com")
+    assert manager.post(send_url(obj)).status_code == 302
+    assert not Invitation.objects.exists()
+    obj.contact_email = "member@example.invalid"
+    obj.save(update_fields=["contact_email"])
+    _, wrong = account("invite-wrong-scope", PermissionCode.MEMBERS_MANAGE, scope=("members", "other"))
+    _, no_mfa = account("invite-no-mfa", PermissionCode.MEMBERS_MANAGE, verified=False)
+    assert wrong.post(send_url(obj)).status_code == 403
+    assert no_mfa.post(send_url(obj)).status_code == 403
+    assert Client().post(send_url(obj)).status_code == 403
+    assert not Invitation.objects.exists()
+    assert manager.post(send_url(obj)).status_code == 302
+    job = OutboxMessage.objects.get()
+    path = outbox.decode(job)["context"]["path"]
+    obj.status_periods.update(status="ended")
+    client = Client()
+    client.get(path)
+    assert b"nicht verf" in accept(client).content
+    assert not User.objects.filter(email=obj.contact_email).exists()
+    assert outbox.run_batch() == {"cancelled": 1}

@@ -135,6 +135,39 @@ def enqueue_application(application, token):
 
 
 @sensitive_variables()
+@transaction.atomic
+def enqueue_member_mail(member, *, kind, invitation=None, token=None):
+    from members import member_invites
+
+    if kind not in {"invitation", "reminder"} or (kind == "invitation" and invitation is None):
+        raise ValidationError("Ungültiger Mailauftrag.")
+    event = uuid4()
+    path = reverse("accounts:invitation_link", kwargs={"token": token}) if invitation else reverse("accounts:login")
+    context = {"path": path}
+    payload = {
+        "event": str(event), "kind": kind, "member_id": str(member.pk),
+        "recipients": [member.contact_email.strip().lower()], "context": context, "reply_to": [],
+    }
+    if invitation:
+        payload["invitation_id"] = invitation.pk
+    if not member_invites.delivery_allowed(payload):
+        raise ValidationError("Mitgliedereinladung nicht mehr verfügbar.")
+    mail.message_for(kind, payload["recipients"], context)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    key = digest(str(invitation.pk if invitation else event), kind + ".event")
+    contents = digest(str(invitation.token_digest if invitation else member.pk), kind + ".contents")
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=key, payload_digest=contents, kind=kind,
+        encrypted_payload=encode(payload), available_at=now,
+        expires_at=invitation.expires_at if invitation else now + LIFETIME,
+    )
+
+
+@sensitive_variables()
 def delivery_allowed(job, payload):
     if job.kind == "contact":
         config = contact_settings.current()
@@ -146,6 +179,10 @@ def delivery_allowed(job, payload):
         from members import applications
 
         return applications.delivery_allowed(payload)
+    if job.kind in {"invitation", "reminder"}:
+        from members import member_invites
+
+        return member_invites.delivery_allowed(payload)
     return False
 
 
@@ -231,7 +268,9 @@ def process(job):
     try:
         payload = decode(job)
         if not delivery_allowed(job, payload):
-            code = "configuration_changed" if job.kind == "contact" else "application_unavailable"
+            code = "configuration_changed" if job.kind == "contact" else (
+                "application_unavailable" if job.kind == "application" else "invitation_unavailable"
+            )
             return finish(job, "cancelled", code)
         message = mail.message_for(
             job.kind, payload["recipients"], payload["context"], reply_to=payload["reply_to"],
@@ -256,7 +295,9 @@ def process(job):
         if not lease_valid(job):
             return "uncertain"
         if not delivery_allowed(job, payload):
-            code = "configuration_changed" if job.kind == "contact" else "application_unavailable"
+            code = "configuration_changed" if job.kind == "contact" else (
+                "application_unavailable" if job.kind == "application" else "invitation_unavailable"
+            )
             return finish(job, "cancelled", code)
         try:
             accepted = backend.send_messages([message])

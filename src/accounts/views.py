@@ -46,9 +46,11 @@ class ClubLoginView(LimitedPostMixin, LoginView):
         self.request.session.pop(mfa.MARKER, None)
         self.request.session.pop(mfa.PENDING, None)
         self.request.session.pop(portal_redirect.RETURN_TO, None)
+        self.request.session[mfa.LOGIN_PENDING] = self.request.user.pk
         if mfa.requires_mfa(self.request.user):
             portal_redirect.remember_destination(self.request, self.get_redirect_url())
             return redirect("accounts:mfa_challenge" if mfa.has_device(self.request.user) else "accounts:mfa_setup")
+        mfa.complete_login(self.request)
         return response
 
 

@@ -255,3 +255,12 @@ class ApplicationDecision(models.Model):
                 | models.Q(outcome="rejected", member__isnull=True)
             )),
         ]
+
+
+class MemberInvitation(models.Model):
+    """Stable member identity bound to a single existing invitation."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="account_invitations")
+    invitation = models.OneToOneField("accounts.Invitation", on_delete=models.PROTECT, related_name="member_binding")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)

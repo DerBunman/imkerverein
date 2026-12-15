@@ -1,0 +1,153 @@
+"""Local member-bound account invitations and login reminders, no live mail."""
+from datetime import timedelta
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+from django.views.decorators.debug import sensitive_variables
+
+from accounts import invitations, role_admin
+from accounts.models import User
+from notifications import mail, outbox
+from notifications.models import OutboxMessage
+
+from . import member_admin
+from .models import Member, MemberChange, MemberInvitation
+from .selectors import membership_snapshot
+
+MAX_PER_DAY = 5
+
+
+def active(member):
+    snapshot = membership_snapshot(member, timezone.localdate())
+    return bool(not member.archived_at and snapshot["membership"] and snapshot["status"]
+                and snapshot["status"].status == "active")
+
+
+def unique_address(member):
+    email = User.objects.normalize_email(member.contact_email)
+    return bool(mail.synthetic_address(email) and not Member.objects.exclude(pk=member.pk)
+                .filter(contact_email__iexact=email).exists())
+
+
+def link_usable(invitation):
+    binding = MemberInvitation.objects.filter(invitation=invitation).select_related("member").first()
+    if binding is None:
+        # Legacy demo invitations cannot be redeemed against a member's email.
+        return not Member.objects.filter(contact_email__iexact=invitation.email).exists()
+    member = binding.member
+    return bool(role_admin.local_enabled() and mail.transport_ready()
+                and member.user_id is None and active(member) and unique_address(member)
+                and User.objects.normalize_email(member.contact_email) == invitation.email)
+
+
+def bind_accepted(invitation, user):
+    binding = MemberInvitation.objects.filter(invitation=invitation).first()
+    if binding is None:
+        return
+    member = Member.objects.select_for_update().get(pk=binding.member_id)
+    if not link_usable(invitation) or member.user_id is not None:
+        raise invitations.InvitationUnavailable
+    member.user = user
+    member.save(update_fields=["user"])
+    MemberChange.objects.create(member=member, actor=binding.actor, action="account_activation",
+                                details={"invitation": invitation.pk, "user": user.pk})
+
+
+def revoke_pending(member):
+    """Caller holds the shared role control lock, within its transaction."""
+    ids = member.account_invitations.values_list("invitation_id", flat=True)
+    return invitations.open_invitations().filter(pk__in=ids).update(revoked_at=timezone.now())
+
+
+def reminder_allowed(member):
+    return bool(member.user_id and member.user.is_active and member.user.has_usable_password()
+                and member.user.completed_login_at is None and invitations.has_verified_email(member.user)
+                and User.objects.normalize_email(member.contact_email) == member.user.email)
+
+
+def action_for(member):
+    if not active(member) or not unique_address(member) or not mail.transport_ready():
+        return ""
+    if member.user_id:
+        return "reminder" if reminder_allowed(member) else ""
+    if User.objects.filter(email__iexact=member.contact_email).exists():
+        return ""
+    return "invitation"
+
+
+def state(member):
+    binding = member.account_invitations.select_related("invitation").order_by("-created_at", "-pk").first()
+    invite = binding.invitation if binding else None
+    job = None
+    if invite:
+        job = OutboxMessage.objects.filter(dedup_key=outbox.digest(str(invite.pk), "invitation.event")).first()
+    if member.user_id:
+        label = "Konto aktiviert" if member.user.is_active else "Konto gesperrt"
+        tone = "success" if member.user.is_active else "error"
+        if member.user.is_active and member.user.completed_login_at is None:
+            label = "Aktiviert – noch kein bestätigter Login"
+    elif not member.contact_email:
+        label, tone = "Keine E-Mail hinterlegt", "warning"
+    elif invite and not invite.revoked_at and not invite.accepted_at:
+        if invite.expires_at <= timezone.now():
+            label, tone = "Einladung abgelaufen", "error"
+        else:
+            label, tone = "Einladung ausstehend", "warning"
+    else:
+        label, tone = "Kein Onlinekonto", "neutral"
+    action = action_for(member)
+    return {"label": label, "tone": tone, "action": action, "invite": invite,
+            "activation": invite.accepted_at if invite and member.user_id == invite.accepted_user_id else None,
+            "mail_state": job.get_state_display() if job else "",
+            "button": "Anmeldeerinnerung senden" if action == "reminder" else
+            ("Einladung erneut senden" if invite else "Kontoeinladung senden")}
+
+
+@sensitive_variables()
+@transaction.atomic
+def send(request, key):
+    role_admin.lock_control()
+    actor = member_admin.actor_for(request, lock=True)
+    member = Member.objects.select_for_update().filter(pk=key).first()
+    if actor is None or member is None or not member_admin.allowed(request, member, member_admin.MANAGE):
+        raise PermissionDenied
+    action = action_for(member)
+    if not action:
+        raise ValidationError("Kein Versand möglich. Aktive Mitgliedschaft und eindeutige Testadresse erforderlich; bestehende Konten nicht überschreiben.")
+    since = timezone.now() - timedelta(days=1)
+    if member.changes.filter(action__in=["invitation", "login_reminder"], created_at__gte=since).count() >= MAX_PER_DAY:
+        raise ValidationError("Versandlimit erreicht. Bitte später erneut versuchen.")
+    if action == "reminder":
+        event = outbox.enqueue_member_mail(member, kind="reminder")
+        MemberChange.objects.create(member=member, actor=actor, action="login_reminder",
+                                    details={"event": str(event.pk)})
+        return
+    revoke_pending(member)
+    try:
+        invite, token = invitations.issue(member.contact_email, member_bound=True)
+    except invitations.InvitationUnavailable as error:
+        raise ValidationError("Für diese Adresse ist keine Einladung möglich.") from error
+    MemberInvitation.objects.create(member=member, invitation=invite, actor=actor)
+    outbox.enqueue_member_mail(member, kind="invitation", invitation=invite, token=token)
+    MemberChange.objects.create(member=member, actor=actor, action="invitation", details={"invitation": invite.pk})
+
+
+@sensitive_variables()
+def delivery_allowed(payload):
+    member = Member.objects.filter(pk=payload["member_id"]).select_related("user").first()
+    if member is None or not role_admin.local_enabled() or not mail.transport_ready():
+        return False
+    if not active(member) or not unique_address(member):
+        return False
+    if payload["recipients"] != [User.objects.normalize_email(member.contact_email)]:
+        return False
+    if payload["kind"] == "reminder":
+        return reminder_allowed(member)
+    if payload["kind"] != "invitation":
+        return False
+    path = payload["context"]["path"]
+    token = path.rstrip("/").rsplit("/", 1)[-1]
+    invite = invitations.usable(invitations.token_digest(token))
+    return bool(invite and invite.pk == payload["invitation_id"] and
+                MemberInvitation.objects.filter(member=member, invitation=invite).exists())

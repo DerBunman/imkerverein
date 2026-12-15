@@ -13,7 +13,8 @@ from django.views.decorators.debug import sensitive_variables
 from .models import Invitation, User
 
 PENDING = "club_invitation_digest"
-LIFETIME = timedelta(days=2)
+LIFETIME = timedelta(days=2)  # Legacy standalone demo only.
+MEMBER_LIFETIME = timedelta(days=7)
 
 
 class InvitationUnavailable(Exception):
@@ -32,7 +33,7 @@ def open_invitations():
 
 @sensitive_variables("token")
 @transaction.atomic
-def issue(email):
+def issue(email, *, member_bound=False):
     """Trusted internal caller only; authorization belongs to the issuing service.
 
     Currently the only caller is the guarded local demo command. Real issuance
@@ -40,6 +41,10 @@ def issue(email):
     """
     email = User.objects.normalize_email(email)
     validate_email(email)
+    from members.models import Member
+
+    if not member_bound and Member.objects.filter(contact_email__iexact=email).exists():
+        raise InvitationUnavailable
     # Lock prior open records before reissuing. The partial unique constraint
     # also rejects concurrent first issuance; caller must retry deliberately.
     previous = list(open_invitations().select_for_update().filter(email=email))
@@ -49,7 +54,7 @@ def issue(email):
     Invitation.objects.filter(pk__in=[item.pk for item in previous]).update(revoked_at=now)
     token = secrets.token_urlsafe(32)
     invitation = Invitation.objects.create(
-        email=email, token_digest=token_digest(token), created_at=now, expires_at=now + LIFETIME,
+        email=email, token_digest=token_digest(token), created_at=now, expires_at=now + (MEMBER_LIFETIME if member_bound else LIFETIME),
     )
     return invitation, token
 
@@ -68,6 +73,10 @@ def usable(digest, *, lock=False):
     invitation = query.filter(token_digest=digest, expires_at__gt=timezone.now()).first()
     if invitation is None or User.objects.filter(email__iexact=invitation.email).exists():
         return None
+    from members import member_invites
+
+    if not member_invites.link_usable(invitation):
+        return None
     return invitation
 
 
@@ -75,6 +84,17 @@ def usable(digest, *, lock=False):
 @transaction.atomic
 def accept(digest, password):
     """Create exactly one new unprivileged user; never change an existing user."""
+    from members import member_invites
+    from members.models import MemberInvitation
+
+    from . import role_admin
+
+    # Acquire the same control lock as contact/import/lifecycle writers BEFORE
+    # locking a member-bound invitation. Standalone #28 tests need no role control.
+    if MemberInvitation.objects.filter(invitation__token_digest=digest).exists():
+        if not role_admin.local_enabled():
+            raise InvitationUnavailable
+        role_admin.lock_control()
     invitation = usable(digest, lock=True)
     if invitation is None:
         raise InvitationUnavailable
@@ -91,6 +111,7 @@ def accept(digest, password):
             invitation.accepted_user = user
             invitation.accepted_at = now
             invitation.save(update_fields=["accepted_user", "accepted_at"])
+            member_invites.bind_accepted(invitation, user)
     except IntegrityError:
         raise InvitationUnavailable from None
     return user
