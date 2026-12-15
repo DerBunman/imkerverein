@@ -57,3 +57,5 @@ Vorstandsdemo: synthetische Varianten für B01–B09 mit sichtbaren offenen Rege
 Konsolidierung #166: Query-Anzahl der lesenden Seitenprojektion gegen Einzelprüfungen messen, globale/scoped/fehlende Rechte und MFA-Negativfälle vergleichen; benannte Feldgruppen vollständig prüfen; Identitäts-only-Entwurf darf nicht als Design publiziert werden. Gemeinsame Bildoptimierung mit unveränderten Serverlimits und Browser-Regressionen für Inline-Formatierung, Upload/PNG und Tabellen. Tatsächlicher Datenmodellwechsel benötigt separat geprüfte verlustfreie Vorwärts-/Rückmigration und Altbestandsfixtures; noch nicht erfolgt.
 
 Die gemeinsame Browser-Bildverarbeitung besitzt sieben deterministische Node-Unit-Tests mit simulierten Canvas-/Bitmap-Schnittstellen. Diese werden im Editor-Build ausgeführt; sie ersetzen keine echte Browserprüfung der Bildqualität/Transparenz oder des Uploads.
+
+Zusätzlich: Identitätsservice mit leerem Zustand, altem kombinierten Entwurf und direkt übernommener Identität prüfen; historische Vorschau behält das Design und verwendet die aktuelle Identität. Vorhandene Rollback- und Löschtests bleiben maßgeblich.

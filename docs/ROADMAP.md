@@ -77,3 +77,5 @@ Vor weiteren fachlichen Modulen: eigenständiges Portaldesign, Dashboard unter `
 - Abnahme noch offen: vollständige aktuelle Frontend-/PostgreSQL-/Security-CI, lokale Browserprüfung Desktop/Mobil/Tastatur, negative Autorisierungs- und Medien-/Restore-Tests gemäß TEST_CONCEPT. Keine Freigabe durch statische Prüfungen oder bloßen Branch-Stand. B01–B09, G1–G5 und Produktionssperren unverändert.
 
 Technische Konsolidierung vor #166-Abnahme (kein neuer Knoten): gemeinsame Publikationsprojektion, benannte Formulargruppen, requestlokale Seitenrechte, gemeinsame Bildbibliothek/-vorbereitung und getrennte Editor-Extensions/Toolbar. Lokale JavaScript-Unit-Tests und vollständige CI/Browserprüfung erforderlich. Physische Entkopplung der Vereinsidentität (verlustfreie Migration mit Altbestands-/Rollbacktest), weitere Editor-/CSS-/Testdatei-Aufteilung und echte Browser-Regressionstests bleiben innerhalb #166 offene technische Arbeit; keine Freigabe durch diesen Zwischenstand.
+
+#166 Konsolidierungsstand: Identitätsservice aus CMS und Medienpipeline herausgelöst; physische Trennung und geprüfte Migration weiterhin offen. Keine Änderung der Release-Abhängigkeiten.

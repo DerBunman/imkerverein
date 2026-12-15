@@ -1036,7 +1036,7 @@ def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
             "expected_revision": expected, "publication_version": version - 1,
         }).status_code == 400
         assert set(tmp_path.rglob("*.png")) == before
-        with patch("website.cms.save_identity", side_effect=ValueError("test rollback")):
+        with patch("website.club_identity.save", side_effect=ValueError("test rollback")):
             with pytest.raises(ValueError):
                 editor.post(url, {
                     "image": image_upload(), "audience": "public", "theme_slot": "logo",
@@ -1467,3 +1467,31 @@ def test_theme_publication_rejects_identity_only_draft(local_cms):
     doc.refresh_from_db()
     assert doc.published_id == initial.pk
     assert doc.publication_version == version
+
+
+def test_identity_service_reads_empty_and_legacy_state(local_cms):
+    from website import club_identity
+
+    state = club_identity.read_state()
+    assert state.live == state.selected == cms.identity_values(cms.DEFAULT_THEME)
+    assert state.expected == state.publication_version == 0
+    assert not state.has_legacy_selection
+    _, editor = account("identity-service-state", EDIT_THEME, PUBLISH_THEME)
+    original = draft_theme(editor, "b")
+    legacy = Revision.objects.create(document=original.document, author=original.author, payload={
+        **original.payload, "name": "Alter Vereinsname",
+    })
+    Document.objects.filter(pk="theme").update(draft=legacy)
+    state = club_identity.read_state()
+    assert state.has_legacy_selection
+    assert state.selected["name"] == "Alter Vereinsname"
+    assert state.live["name"] == cms.DEFAULT_IDENTITY["name"]
+    assert state.expected == legacy.pk
+    preview = club_identity.with_current_identity(legacy.payload)
+    assert preview["preset"] == "b"
+    assert preview["name"] == state.live["name"]
+    assert editor.post(reverse("website:identity"), identity_data(name="Aktueller Verein")).status_code == 302
+    state = club_identity.read_state()
+    assert state.live == state.selected
+    assert state.live["name"] == "Aktueller Verein"
+    assert not state.has_legacy_selection

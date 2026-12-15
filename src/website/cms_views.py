@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import mfa, role_admin
 
-from . import cms, media, news, richtext
+from . import club_identity, cms, media, news, richtext
 from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
@@ -120,7 +120,7 @@ def editor_context(request, key, *, form=None, message=None):
     }
 
 
-def identity_images(form, current):
+def identity_images(form, current, published):
     theme_images = []
     theme_image_fields = []
     assets = form.assets
@@ -131,7 +131,6 @@ def identity_images(form, current):
             "field": field, "selected": images_by_id.get(field.value()),
             "slot": name, "label": label,
         })
-    published = cms.published_payload("theme") or {}
     active_ids = set(published.get("media", {}).values())
     for asset in assets:
         asset_id = str(asset.pk)
@@ -150,20 +149,14 @@ def identity_images(form, current):
 def identity(request):
     if not cms.can_manage_identity(request, write=request.method == "POST"):
         raise PermissionDenied
-    doc = current_document("theme")
-    draft = cms.checked_revision(doc, doc.draft) if doc else None
-    published = cms.checked_revision(doc, doc.published) if doc else None
-    live = published.payload if published else cms.DEFAULT_THEME
-    current = draft.payload if draft else live
-    expected = draft.pk if draft else 0
-    version = doc.publication_version if doc else 0
+    state = club_identity.read_state()
     form = IdentityForm(
         request.POST if request.method == "POST" else None,
-        payload=current, expected=expected, publication_version=version,
+        payload=state.selected, expected=state.expected, publication_version=state.publication_version,
     )
     if request.method == "POST" and form.is_valid():
         try:
-            cms.save_identity(request, expected=form.cleaned_data["expected"],
+            club_identity.save(request, expected=form.cleaned_data["expected"],
                               publication_version=form.cleaned_data["publication_version"],
                               values=form.cleaned_data["identity"])
         except ValidationError as error:
@@ -172,9 +165,9 @@ def identity(request):
             messages.success(request, "Vereinsidentität gespeichert. Die Änderungen sind direkt auf der öffentlichen Webseite sichtbar.")
             return redirect("website:identity")
     return render(request, "website/identity.html", {
-        "form": form, "expected": expected, "publication_version": version,
-        "pending_identity": cms.identity_values(current) != cms.identity_values(live),
-        **identity_images(form, current),
+        "form": form, "expected": state.expected, "publication_version": state.publication_version,
+        "pending_identity": state.has_legacy_selection,
+        **identity_images(form, state.selected, state.live),
     })
 
 
@@ -284,7 +277,7 @@ def preview(request, key, revision_id, layout="public"):
     if key == "theme":
         if layout not in ("public", "portal"):
             raise Http404
-        payload = cms.theme_with_identity(payload, cms.published_payload("theme") or cms.DEFAULT_THEME)
+        payload = club_identity.with_current_identity(payload)
         context = {
             **theme_context(payload, preview_id=revision.pk), "local_theme_preview": False, "draft_preview": True,
             "preview_revision": revision,

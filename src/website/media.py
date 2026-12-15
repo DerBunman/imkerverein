@@ -17,7 +17,7 @@ from PIL import Image, ImageOps, PngImagePlugin
 
 from accounts import mfa, role_admin
 
-from .models import Document, MediaAsset, Revision
+from .models import Document, MediaAsset
 
 logger = logging.getLogger(__name__)
 
@@ -226,7 +226,7 @@ def copy_for_audience(request, document, actor, payload, created_files):
 
 def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None,
            publication_version=None):
-    from . import cms
+    from . import club_identity, cms
 
     cms.require_access(request, key, write=True)
     if key == "news" or not cms.known_key(key) or audience not in cms.AUDIENCES:
@@ -276,7 +276,7 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
                 raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
             asset.save(force_insert=True)
             if theme_slot is not None:
-                cms.save_identity(request, expected=expected_revision, publication_version=publication_version,
+                club_identity.save(request, expected=expected_revision, publication_version=publication_version,
                                   slot=theme_slot, asset_id=str(asset.pk))
             return asset
     except Exception:
@@ -287,7 +287,7 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
 
 @transaction.atomic
 def delete_unused_theme_asset(request, asset_id):
-    from . import cms
+    from . import club_identity, cms
 
     # Same lock order as save/publish/upload: prevent concurrent assignment.
     doc, actor = cms.locked_document(request, "theme", publish=True)
@@ -297,27 +297,7 @@ def delete_unused_theme_asset(request, asset_id):
     ).select_for_update().first()
     if asset is None:
         raise Http404
-    live = cms.checked_revision(doc, doc.published)
-    live_payload = cms.validate("theme", live.payload) if live else cms.DEFAULT_THEME
-    active_media = live_payload.get("media", {})
-    if str(asset.pk) in active_media.values():
-        raise ValidationError("Dieses Bild wird aktuell verwendet. Bitte zuerst die Bildzuordnung ändern.")
-
-    # Historic combined drafts may still contain an obsolete identity selection.
-    # Preserve the design and other identity values in a new revision; never mutate history.
-    draft = cms.checked_revision(doc, doc.draft)
-    if draft and str(asset.pk) in draft.payload.get("media", {}).values():
-        selected = dict(draft.payload["media"])
-        for slot, selected_id in tuple(selected.items()):
-            if selected_id == str(asset.pk):
-                if slot in active_media:
-                    selected[slot] = active_media[slot]
-                else:
-                    del selected[slot]
-        payload = cms.validate("theme", {**draft.payload, "media": selected})
-        validate_references("theme", payload)
-        doc.draft = Revision.objects.create(document=doc, author=actor, payload=payload)
-        doc.save(update_fields=["draft"])
+    club_identity.prepare_image_removal(doc, actor, str(asset.pk))
 
     name = storage_name(asset)
     backend = storage()

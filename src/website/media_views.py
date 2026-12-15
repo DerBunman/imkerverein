@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from accounts import role_admin
 
-from . import cms, media, news
+from . import club_identity, cms, media, news
 from .models import MediaAsset, Revision
 
 
@@ -115,7 +115,7 @@ def preview(request, key, revision_id, asset_id):
     try:
         payload = cms.validate(key, revision.payload)
         if key == "theme":
-            payload = cms.theme_with_identity(payload, cms.published_payload("theme") or cms.DEFAULT_THEME)
+            payload = club_identity.with_current_identity(payload)
     except ValidationError as error:
         raise Http404 from error
     return referenced_asset(key, asset_id, payload)

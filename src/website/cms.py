@@ -314,45 +314,6 @@ def check_publication_version(document, version):
 
 
 @transaction.atomic
-def save_identity(request, *, expected, publication_version, values=None, slot=None, asset_id=None):
-    """Apply only identity changes to the live revision and the pending design."""
-    doc, actor = locked_document(request, "theme", publish=True)
-    require_access(request, "theme", write=True)
-    check_expected(doc, expected)
-    check_publication_version(doc, publication_version)
-    live = checked_revision(doc, doc.published)
-    pending = checked_revision(doc, doc.draft)
-    live_payload = live.payload if live else DEFAULT_THEME
-    draft_payload = pending.payload if pending else live_payload
-    if slot is not None:
-        if slot not in media.THEME_FIELDS or values is not None:
-            raise ValidationError("Ungültige Bildzuordnung.")
-        def updated(payload):
-            identity = identity_values(payload)
-            identity["media"][slot] = media.valid_id(asset_id)
-            return identity
-        live_identity, draft_identity = updated(live_payload), updated(draft_payload)
-    else:
-        if values is None:
-            raise ValidationError("Vereinsidentität fehlt.")
-        live_identity = draft_identity = identity_values(values)
-    new_live = validate("theme", theme_with_identity(live_payload, live_identity))
-    new_draft = validate("theme", theme_with_identity(draft_payload, draft_identity))
-    media.validate_references("theme", new_live)
-    media.validate_references("theme", new_draft)
-    published = Revision.objects.create(document=doc, author=actor, payload=new_live)
-    draft = published if new_draft == new_live else Revision.objects.create(
-        document=doc, author=actor, payload=new_draft,
-    )
-    Publication.objects.create(revision=published, actor=actor, effective_at=timezone.now())
-    doc.published = published
-    doc.draft = draft
-    doc.publication_version += 1
-    doc.save(update_fields=["published", "draft", "publication_version"])
-    return published
-
-
-@transaction.atomic
 def publish_revision(request, key, expected, *, publication_version, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
