@@ -1,9 +1,10 @@
 from django import template
 from django.core.exceptions import ValidationError
 from django.template.defaultfilters import linebreaksbr
+from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 
-from website import media, richtext
+from website import cms, media, richtext
 from website.models import MediaAsset
 
 register = template.Library()
@@ -61,3 +62,29 @@ def render_cover(context, payload, key=None):
     caption = format_html("<figcaption>{}</figcaption>", image["caption"]) if image["caption"] else ""
     return format_html('<figure class="content-cover"><img src="{}" alt="{}">{}</figure>',
                        image["url"], image["alt"], caption)
+
+
+@register.inclusion_tag("website/components/content_edit_link.html", takes_context=True)
+def content_edit_link(context, key, label="Bearbeiten"):
+    """Read-only shortcut, never an authorization boundary.
+
+    Use the same object and historical-audience checks as the editor, and
+    reuse the decision only within this rendering request.
+    """
+    request = context.get("request")
+    if (request is None or not request.user.is_authenticated
+            or context.get("draft_preview") or not isinstance(key, str)):
+        return {}
+    if key not in cms.KEYS and key != "identity" and not cms.is_news(key):
+        return {}
+    cache = getattr(request, "_content_edit_links", None)
+    if cache is None:
+        cache = request._content_edit_links = {}
+    if key not in cache:
+        if key == "identity":
+            cache[key] = (reverse("website:identity")
+                          if cms.can_manage_identity(request, write=True) else "")
+        else:
+            cache[key] = (reverse("website:cms_edit", kwargs={"key": key})
+                          if cms.authorized(request, key, write=True) else "")
+    return {"edit_url": cache[key], "edit_label": label}

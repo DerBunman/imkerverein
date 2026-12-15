@@ -180,3 +180,19 @@ img,svg { max-width:100%; }
 {% include "website/components/editor_styles.css" %}
 
 {% include "website/components/image_picker_styles.css" %}
+
+
+/* Contextual editorial shortcuts: no overlays, no space reserved for visitors. */
+.content-edit-heading { display:flex; flex-wrap:wrap; align-items:baseline; gap:.3rem .85rem; justify-content:space-between; }
+.content-edit-heading > h1,.content-edit-heading > h2 { min-width:0; overflow-wrap:anywhere; }
+.content-link-group { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem; min-width:0; }
+.content-edit-link { display:inline-flex; align-items:center; justify-content:center; gap:.35rem; min-height:44px; padding:.25rem .4rem; border-radius:5px; font-size:.8rem; font-weight:550; color:var(--muted); text-decoration:none; white-space:normal; overflow-wrap:anywhere; }
+.content-edit-link .portal-icon { width:1rem; height:1rem; flex:none; }
+.content-edit-link:hover { color:var(--primary); background:var(--paper); text-decoration:underline; }
+.dark .content-edit-link { color:var(--on-primary); }
+.dark .content-edit-link:hover { color:var(--ink); background:var(--surface); }
+.news-header > .content-edit-link { margin-inline-start:auto; flex:none; }
+@media(max-width:600px) {
+  .news-header { flex-wrap:wrap; }
+  .news-header > .content-edit-link { margin-inline-start:0; margin-top:-.25rem; }
+}

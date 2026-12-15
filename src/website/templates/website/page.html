@@ -5,7 +5,7 @@
 {% block content %}
 <section class="section"><div class="wrap"><article class="card content-detail{% if news_article %} news-detail{% endif %}">
   {% if news_article %}{% include "website/components/news_header.html" with show_image=True detail=True %}
-  {% else %}<h1>{{ page.title }}</h1>{% render_cover page %}{% endif %}
+  {% else %}<div class="content-edit-heading"><h1>{{ page.title }}</h1>{% content_edit_link content_key "Seite bearbeiten" %}</div>{% render_cover page %}{% endif %}
   <div class="rich-content{% if news_article %} news-body{% endif %}">{% render_content page %}</div>
 </article></div></section>
 {% endblock %}
