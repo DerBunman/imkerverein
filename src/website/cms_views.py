@@ -14,7 +14,15 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import mfa, role_admin
 
 from . import club_identity, cms, media, news, richtext
-from .cms_forms import BoundedJSONField, IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
+from .cms_forms import (
+    BoundedJSONField,
+    IdentityForm,
+    NewsForm,
+    PageForm,
+    PublishForm,
+    RestoreForm,
+    ThemeForm,
+)
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
 from .publication_status import publication_state
