@@ -1,0 +1,32 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitglieder importieren{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Mitglieder importieren</h1><p class="muted">CSV prüfen, Zuordnungen bestätigen und Mitgliederstammdaten übernehmen.</p></div><a class="button secondary" href="{% url 'member_import:template' %}">CSV-Vorlage herunterladen</a></header>
+{% if result %}<section class="card" role="status"><h2>Import abgeschlossen</h2><p>{{ result.created_count }} angelegt · {{ result.updated_count }} geändert · {{ result.unchanged_count }} unverändert · {{ result.skipped_count }} übersprungen</p><p>Es wurden keine Benutzerkonten angelegt und keine Einladungen verschickt.</p></section>{% endif %}
+<form method="post" enctype="multipart/form-data" class="admin-form">
+{% csrf_token %}{{ form.token }}{{ form.token.errors }}{{ form.non_field_errors }}
+<section class="card">
+<h2>{% if preview %}CSV erneut auswählen{% else %}CSV-Datei auswählen{% endif %}</h2>
+<p class="muted">UTF-8, maximal 256 KiB und 500 Datenzeilen. Vorname und Name sind erforderlich. Mitglied seit kann als Jahr oder vollständiges Datum vorliegen. Neue Mitglieder erhalten eine eigene Mitgliedsnummer. Kontaktdaten sind keine Kontoidentitäten.</p>
+{% if preview %}<p>Für die Übernahme dieselbe Datei erneut auswählen. Die Vorschau ist 15 Minuten gültig. Änderungen an Datei oder Bestand erfordern eine neue Vorschau.</p>{% endif %}
+<p>{{ form.csv_file.label_tag }}{{ form.csv_file }}{{ form.csv_file.errors }}</p>
+<div class="cms-fields"><div class="cms-field">{{ form.delimiter.label_tag }}{{ form.delimiter }}{{ form.delimiter.errors }}</div><div class="cms-field">{{ form.source.label_tag }}{{ form.source }}{{ form.source.errors }}<small>{{ form.source.help_text }}</small></div></div>
+<details{% if form.errors %} open{% endif %}><summary>Spaltenzuordnung anpassen</summary><p class="muted">Deutsche Standardüberschriften werden automatisch erkannt. Bei abweichenden Überschriften hier den exakten CSV-Spaltennamen eingeben. Ein Bindestrich ignoriert das Feld.</p><div class="cms-fields">{% for field in form.mapping_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div></details>
+<button type="submit" name="action" value="preview">Vorschau erstellen</button>
+</section>
+{% if preview %}
+<section class="card"><h2>Ergebnis der Vorschau</h2><p>{{ preview.counts.new|default:0 }} neu · {{ preview.counts.update|default:0 }} Änderungen · {{ preview.counts.unchanged|default:0 }} unverändert · {{ preview.counts.conflict|default:0 }} Konflikte · {{ preview.counts.error|default:0 }} Fehler</p>
+<details><summary>Erkannte Spaltenzuordnung</summary><dl>{% for field, column in preview.mapping %}<dt>{{ field }}</dt><dd>{{ column }}</dd>{% endfor %}</dl></details>
+{% if preview.blocked %}<p role="alert">Bitte Konflikte und Fehler korrigieren und eine neue Vorschau erstellen. Es wurden noch keine Daten übernommen.</p>{% endif %}
+</section>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Importvorschau"><table class="portal-table"><thead><tr><th scope="col">Zeile</th><th scope="col">Mitglied</th><th scope="col">Ergebnis</th><th scope="col">Details</th><th scope="col">Übernehmen</th></tr></thead><tbody>
+{% for row in preview.rows %}<tr><th scope="row">{{ row.number }}</th><td>{{ row.values.given_names }} {{ row.values.family_name }}{% if row.member_number %}<small>{{ row.member_number }}</small>{% endif %}</td><td>{% if row.state == "new" %}Neu{% elif row.state == "update" %}Änderung{% elif row.state == "unchanged" %}Unverändert{% elif row.state == "conflict" %}Konflikt{% else %}Fehler{% endif %}</td><td>
+{% for message in row.messages %}<p>{{ message }}</p>{% endfor %}
+{% if row.display_changes %}<details open><summary>Abweichungen</summary><dl>{% for label, old, new in row.display_changes %}<dt>{{ label }}</dt><dd>{{ old|default_if_none:"—" }} → {{ new|default_if_none:"—" }}</dd>{% endfor %}</dl></details>{% endif %}
+{% if row.display_fields %}<details><summary>CSV-Daten</summary><dl>{% for label, value in row.display_fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></details>{% endif %}</td><td>{% if row.state == "update" and not preview.blocked %}<label><input type="checkbox" name="update_rows" value="{{ row.number }}"> Änderung übernehmen</label>{% elif row.state == "new" and not preview.blocked %}Wird angelegt{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></section>
+{% if not preview.blocked %}<section class="card"><h2>Übernahme bestätigen</h2><p>Nur neue Datensätze und angekreuzte Änderungen werden übernommen. Keine automatische Kontoverknüpfung oder Einladungen.</p><p>{{ form.confirm }} {{ form.confirm.label_tag }}{{ form.confirm.errors }}</p><button type="submit" name="action" value="apply">Mitglieder importieren</button></section>{% endif %}
+{% endif %}
+</form>
+<section class="card"><h2>Letzte eigene Importe</h2>{% for run in runs %}<p>{{ run.created_at|date:"d.m.Y H:i" }} · {{ run.created_count }} neu · {{ run.updated_count }} geändert · {{ run.unchanged_count }} unverändert · {{ run.skipped_count }} übersprungen</p>{% empty %}<p>Noch keine Importe.</p>{% endfor %}</section>
+{% endblock %}
