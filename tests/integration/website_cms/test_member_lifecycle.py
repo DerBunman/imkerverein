@@ -499,7 +499,8 @@ def test_correction_of_archive_rejoin_and_appeal_can_unwind_in_order(local_cms):
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
                                      membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
     member.refresh_from_db()
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL,
+                                                 valid_from=timezone.now() + timedelta(days=1))
     assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
     member.refresh_from_db()
     grant.refresh_from_db()
@@ -549,3 +550,50 @@ def test_archive_correction_allows_death_correction_without_unlock(local_cms):
     assert manager.post(path, payload(member, kind="death_correct")).status_code == 302
     user.refresh_from_db()
     assert not user.is_active
+
+
+@pytest.mark.parametrize("days_ago", [0, 10])
+def test_correct_same_day_type_change_restores_original_finite_end(local_cms, days_ago):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("same-day-type-correction", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    day = timezone.localdate() - timedelta(days=days_ago)
+    original_end = timezone.localdate() + timedelta(days=30)
+    member.memberships.update(valid_from=day, valid_until=original_end)
+    member.status_periods.update(valid_from=day)
+    original = member.memberships.get()
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="type_change", effective_date=day.isoformat(),
+                                     membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    original.refresh_from_db()
+    assert original.valid_until == original_end and not original.superseded
+    assert membership_snapshot(member, day)["membership"].pk == original.pk
+    assert membership_snapshot(member, original_end)["membership"] is None
+    assert member.memberships.filter(superseded=True).count() == 1
+
+
+def test_rejoin_correction_protects_technical_authority(local_cms):
+    from accounts.models import RoleAdministration
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("rejoin-protection-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("rejoin-protection-target@example.invalid", password="Synthetic correction 93!")
+    member = create_member(actor, user=user)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    today = timezone.localdate()
+    assert manager.post(path, payload(member, kind="exclude", effective_date=today.isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
+                                     membership_type=MembershipType.objects.get(key="ORDINARY").pk)).status_code == 302
+    authority = RoleAdministration.objects.create(user=user, recovery=True, can_manage=True, can_assign=True)
+    future = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL,
+                                                  valid_from=timezone.now() + timedelta(days=1))
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 403
+    authority.refresh_from_db()
+    future.refresh_from_db()
+    assert authority.revoked_at is None and future.revoked_at is None
+    assert membership_snapshot(member, today)["status"].status == "active"
+    assert not member.lifecycle_events.filter(kind="event_correct").exists()
