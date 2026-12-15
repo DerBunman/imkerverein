@@ -13,7 +13,7 @@ from accounts.permissions import PermissionCode
 from accounts.policy import AccessContext, allows_request, object_scopes_request
 
 from . import media, richtext
-from .models import Document, MediaAsset, Publication, Revision
+from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
 PAGES = MappingProxyType({
@@ -99,6 +99,19 @@ def permission_scopes(request, code):
     return result
 
 
+def editable_page_keys(request):
+    """Read-only page navigation/list projection; never authorize a mutation."""
+    if request.method not in {"GET", "HEAD"}:
+        return tuple(key for key in PAGES if any(
+            authorized(request, key, publish=publish) for publish in (False, True)
+        ))
+    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
+    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    if edit is None or publish is None:
+        return tuple(PAGES)
+    return tuple(key for key in PAGES if key in edit or key in publish)
+
+
 def scope_q(scopes):
     return Q() if scopes is None else Q(pk__in=scopes)
 
@@ -143,6 +156,75 @@ def require_access(request, key, *, publish=False, write=False):
         raise PermissionDenied
 
 
+def can_manage_identity(request, *, write=False):
+    return authorized(request, "theme", write=write) and authorized(
+        request, "theme", publish=True, write=write,
+    )
+
+
+def identity_values(payload):
+    return {"name": payload["name"], "tagline": payload["tagline"],
+            "media": dict(payload.get("media", {}))}
+
+
+def design_values(payload):
+    return {"preset": payload["preset"], "overrides": payload["overrides"]}
+
+
+def theme_with_identity(design, identity):
+    return {**design_values(design), **identity_values(identity)}
+
+
+def validate_theme_design(payload):
+    if (not isinstance(payload, dict) or set(payload) != {"preset", "overrides"}
+            or not isinstance(payload["preset"], str) or not isinstance(payload["overrides"], dict)):
+        raise ValidationError("Ungültiges Design.")
+    resolve_theme(payload["preset"], payload["overrides"])
+    return design_values(payload)
+
+
+def theme_revision_payload(revision):
+    """Hydrate a design revision; historical combined JSON remains immutable."""
+    if revision.document_id != "theme":
+        raise ValidationError("Ungültige Theme-Revision.")
+    raw = revision.payload
+    if not isinstance(raw, dict):
+        raise ValidationError("Ungültiges Design.")
+    snapshot = getattr(revision, "identity_snapshot", None)
+    if "name" in raw or "tagline" in raw or "media" in raw:
+        legacy = validate("theme", raw)
+        if snapshot is not None and identity_values(raw) != {
+            "name": snapshot.name, "tagline": snapshot.tagline, "media": snapshot.media,
+        }:
+            raise ValidationError("Widersprüchliche historische Vereinsidentität.")
+        return legacy
+    if snapshot is None:
+        raise ValidationError("Vereinsidentität der Revision fehlt.")
+    return validate("theme", {
+        **validate_theme_design(raw), "name": snapshot.name, "tagline": snapshot.tagline,
+        "media": snapshot.media,
+    })
+
+
+@transaction.atomic
+def create_theme_revision(document, actor, payload, *, restored_from=None):
+    """Persist validated identity separately, within the caller's document transaction."""
+    if document.pk != "theme":
+        raise ValidationError("Ungültiges Theme-Dokument.")
+    payload = validate("theme", payload)
+    revision = Revision.objects.create(
+        document=document, author=actor, payload=design_values(payload), restored_from=restored_from,
+    )
+    ClubIdentitySnapshot.objects.create(revision=revision, **identity_values(payload))
+    return revision
+
+
+def theme_draft_pending(doc):
+    return bool(doc and doc.draft_id and (
+        not doc.published_id or design_values(doc.draft.payload) != design_values(doc.published.payload)
+    ))
+
+
 def text(value, maximum, *, required=False):
     if not isinstance(value, str) or len(value) > maximum or (required and not value.strip()):
         raise ValidationError("Ungültiger Text oder maximale Länge überschritten.")
@@ -158,11 +240,9 @@ def validate(key, payload, *, enforce_link_limit=False):
         required = {"preset", "overrides", "name", "tagline"}
         if set(payload) not in (required, required | {"media"}):
             raise ValidationError("Unbekannte Gestaltungseinstellung.")
-        if not isinstance(payload["preset"], str) or not isinstance(payload["overrides"], dict):
-            raise ValidationError("Ungültiges Design.")
-        resolve_theme(payload["preset"], payload["overrides"])
+        design = validate_theme_design(design_values(payload))
         return {
-            "preset": payload["preset"], "overrides": payload["overrides"],
+            **design,
             "name": text(payload["name"], 100, required=True),
             "tagline": text(payload["tagline"], 140),
             **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
@@ -207,11 +287,15 @@ def published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
     if not role_admin.local_enabled() or key in RESTRICTED or key not in KEYS:
         return None
-    doc = Document.objects.filter(pk=key).select_related("published").first()
+    docs = Document.objects.filter(pk=key).select_related("published")
+    if key == "theme":
+        docs = docs.select_related("published__identity_snapshot")
+    doc = docs.first()
     if doc is None or doc.published is None:
         return None
     try:
-        return validate(key, checked_revision(doc, doc.published).payload)
+        revision = checked_revision(doc, doc.published)
+        return theme_revision_payload(revision) if key == "theme" else validate(key, revision.payload)
     except ValidationError:
         # Corrupt/untrusted stored data must not render.
         return None
@@ -248,15 +332,22 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
                 if restored is None:
                     raise PermissionDenied
                 payload = restored.payload
+            if key == "theme":
+                # Restoring or editing design must not restore or edit the identity.
+                current = checked_revision(doc, doc.draft or doc.published)
+                payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
             payload = validate(key, payload, enforce_link_limit=restore_id is None)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)
                 if rebind_media and restore_id is None:
                     media.copy_for_audience(request, doc, actor, payload, created_files)
             media.validate_references(key, payload)
-            revision = Revision.objects.create(
-                document=doc, payload=payload, author=actor, restored_from=restored,
-            )
+            if key == "theme":
+                revision = create_theme_revision(doc, actor, payload, restored_from=restored)
+            else:
+                revision = Revision.objects.create(
+                    document=doc, payload=payload, author=actor, restored_from=restored,
+                )
             doc.draft = revision
             doc.save(update_fields=["draft"])
             return revision
@@ -281,7 +372,18 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    media.validate_references(key, validate(key, draft.payload, enforce_link_limit=True))
+    if key == "theme" and not theme_draft_pending(doc):
+        raise ValidationError("Keine ausstehenden Designänderungen.")
+    payload = draft.payload
+    if key == "theme":
+        # Old combined revisions may contain identity changes. Publishing design
+        # only ever uses the already-live identity, never those pending values.
+        live = checked_revision(doc, doc.published)
+        draft_theme = theme_revision_payload(draft)
+        live_theme = theme_revision_payload(live) if live else DEFAULT_THEME
+        payload = theme_with_identity(draft_theme, live_theme)
+    payload = validate(key, payload, enforce_link_limit=True)
+    media.validate_references(key, payload)
     now = timezone.now()
     if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
         raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
@@ -297,9 +399,12 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
         else:
             Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
                                        action="cancel_schedule", effective_at=now)
-    Publication.objects.create(revision=draft, actor=actor, effective_at=publish_at or now)
+    publication = draft
+    if key == "theme" and identity_values(draft_theme) != identity_values(payload):
+        publication = create_theme_revision(doc, actor, payload)
+    Publication.objects.create(revision=publication, actor=actor, effective_at=publish_at or now)
     if publish_at is None:
-        doc.published = draft
+        doc.published = publication
         doc.scheduled = None
         doc.scheduled_for = None
     else:

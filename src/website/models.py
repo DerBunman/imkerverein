@@ -57,3 +57,14 @@ class MediaAsset(models.Model):
     height = models.PositiveIntegerField()
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ClubIdentitySnapshot(models.Model):
+    """Identity snapshot separate from the design, sharing its immutable audit revision."""
+
+    revision = models.OneToOneField(
+        Revision, primary_key=True, on_delete=models.CASCADE, related_name="identity_snapshot",
+    )
+    name = models.CharField(max_length=100)
+    tagline = models.CharField(max_length=140, blank=True)
+    media = models.JSONField(default=dict, blank=True)

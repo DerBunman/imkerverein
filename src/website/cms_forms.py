@@ -1,8 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 
-from . import cms, richtext
-from .models import MediaAsset
+from . import cms, media, richtext
 from .theme import (
     ASSETS,
     COLOR_FIELDS,
@@ -30,12 +29,10 @@ class RevisionForm(forms.Form):
 
 class ThemeForm(RevisionForm):
     preset = forms.ChoiceField(label="Designvorlage", choices=list(LABELS.items()))
-    name = forms.CharField(label="Vereinsname", max_length=100)
-    tagline = forms.CharField(label="Untertitel", max_length=140, required=False)
     reset = forms.BooleanField(
-        label="Alle individuellen Designwerte auf die ausgewählte Vorlage zurücksetzen",
+        label="Individuelle öffentliche Designwerte auf die ausgewählte Vorlage zurücksetzen",
         required=False,
-        help_text="Vereinsname, Untertitel und Seiteninhalte bleiben erhalten.",
+        help_text="Vereinsname, Untertitel, eigene Bilder und Seiteninhalte bleiben erhalten.",
     )
 
     def __init__(self, *args, payload, expected, **kwargs):
@@ -43,14 +40,22 @@ class ThemeForm(RevisionForm):
         theme = resolve_theme(payload["preset"], payload["overrides"])
         self.initial.update({
             "expected": expected, "preset": theme.preset,
-            "name": payload["name"], "tagline": payload["tagline"],
         })
         overrides = payload["overrides"]
+        self.legacy_portal_nav = overrides.get("portal_nav")
+        selected_preset = self.data.get("preset") if self.is_bound else theme.preset
+        fallback = PRESETS.get(selected_preset, PRESETS[theme.preset])
         for name in COLOR_FIELDS:
             self.fields[name] = forms.CharField(
                 label=COLOR_LABELS[name], required=False, max_length=7,
                 help_text="Leer = Farbe der gewählten Vorlage.",
-                widget=forms.TextInput(attrs={"placeholder": getattr(theme, name), "spellcheck": "false"}),
+                widget=forms.TextInput(attrs={
+                    "placeholder": getattr(fallback, name),
+                    "spellcheck": "false",
+                    "autocomplete": "off",
+                    "data-theme-color": "",
+                    **{f"data-preset-{key}": getattr(preset, name) for key, preset in PRESETS.items()},
+                }),
             )
             self.initial[name] = overrides.get(name, "")
         for name, label, options in (
@@ -73,6 +78,7 @@ class ThemeForm(RevisionForm):
                 choices=[("", "Wie Vorlage")] + [(value, labels[value]) for value in options],
             )
             self.initial[name] = overrides.get(name, "")
+        self.fields["portal_nav"].disabled = True
         for prefix, values, labels in (
             ("section", theme.sections, SECTION_LABELS),
             ("menu", theme.menu, MENU_LABELS),
@@ -85,30 +91,68 @@ class ThemeForm(RevisionForm):
                     choices=[("", "Nicht anzeigen")] + list(labels.items()),
                 )
                 self.initial[name] = values[index] if index < len(values) else ""
-        assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
-        choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}") for asset in assets]
-        for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
-            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
-            self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
+
+    @property
+    def typography_fields(self):
+        return [self[name] for name in ("heading_font", "body_font", "radius", *ASSETS)]
+
+    @property
+    def section_fields(self):
+        return [self[f"section_{index}"] for index in range(len(SECTIONS))]
+
+    @property
+    def menu_fields(self):
+        return [self[f"menu_{index}"] for index in range(len(MENU_LABELS))]
+
+    @property
+    def color_fields(self):
+        return [self[name] for name in COLOR_FIELDS]
 
     def clean(self):
         data = super().clean()
         if self.errors:
             return data
-        overrides = {}
+        # Historical portal overrides are inert, not deleted or changed by public design edits.
+        overrides = {"portal_nav": self.legacy_portal_nav} if self.legacy_portal_nav is not None else {}
         if not data["reset"]:
-            for name in (*COLOR_FIELDS, "heading_font", "body_font", "radius", "portal_nav", *ASSETS):
+            for name in (*COLOR_FIELDS, "heading_font", "body_font", "radius", *ASSETS):
                 if data[name]:
                     overrides[name] = data[name]
             for prefix, name, size in (("section", "sections", len(SECTIONS)), ("menu", "menu", len(MENU_LABELS))):
                 sequence = [data[f"{prefix}_{index}"] for index in range(size) if data[f"{prefix}_{index}"]]
                 if tuple(sequence) != getattr(PRESETS[data["preset"]], name):
                     overrides[name] = sequence
-        data["payload"] = cms.validate("theme", {
-            "preset": data["preset"], "overrides": overrides,
-            "name": data["name"], "tagline": data["tagline"],
-            "media": {name: data[f"media_{name}"] for name in ("logo", "favicon", "hero") if not data["reset"] and data[f"media_{name}"]},
+        data["payload"] = cms.validate_theme_design({"preset": data["preset"], "overrides": overrides})
+        return data
+
+
+class IdentityForm(RevisionForm):
+    publication_version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    name = forms.CharField(label="Vereinsname", max_length=100)
+    tagline = forms.CharField(label="Untertitel", max_length=140, required=False)
+
+    def __init__(self, *args, payload, expected, publication_version, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial.update({
+            "expected": expected, "publication_version": publication_version,
+            "name": payload["name"], "tagline": payload["tagline"],
         })
+        self.assets = list(media.theme_library())
+        choices = [("", "Standard / kein eigenes Bild")] + [
+            (str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}")
+            for asset in self.assets
+        ]
+        for name, label in media.THEME_SLOTS:
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=f"Eigenes {label}", choices=choices, required=False)
+            self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors:
+            data["identity"] = {
+                "name": data["name"], "tagline": data["tagline"],
+                "media": {name: data[f"media_{name}"] for name, _ in media.THEME_SLOTS if data[f"media_{name}"]},
+            }
         return data
 
 

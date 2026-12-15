@@ -1,0 +1,132 @@
+/* The signed-in portal is independent of the public theme presets. */
+:root {
+  --paper:#f5f7f6; --surface:#fff; --ink:#21332b; --muted:#52645a;
+  --primary:#294638; --on-primary:#fff; --accent:#f0e2b9; --on-accent:#352b13;
+  --line:#d5ded8; --focus:#805600; --heading:system-ui,sans-serif;
+  --body:system-ui,sans-serif; --radius:.5rem;
+}
+.portal {
+  background:var(--paper); color:var(--ink); font:1rem/1.5 var(--body);
+  grid-template-columns:16rem minmax(0,1fr);
+}
+.portal-main h1 { font-size:clamp(1.65rem,2.4vw,2.2rem); letter-spacing:-.02em; }
+.portal-main h2 { font-size:1.25rem; }
+.portal-main h3 { font-size:1.05rem; }
+.portal-main .card { padding:1.2rem; }
+.portal-main .section-heading { align-items:center; gap:.5rem; }
+.portal-main .section-heading h2 { margin:0; }
+.portal-nav { position:sticky; top:0; height:100vh; display:flex; flex-direction:column; padding:1rem; min-width:0; overflow:hidden; }
+.portal-brand { display:flex; align-items:center; gap:.6rem; font-weight:750; text-decoration:none; line-height:1.3; margin-bottom:1rem; }
+.portal-brand small { display:block; font-size:.8rem; font-weight:400; margin-top:.15rem; }
+.portal-menu { flex:1; min-height:0; overflow:auto; }
+.portal-menu > summary { display:none; }
+.portal-menu:not([open]) > summary { display:list-item; cursor:pointer; padding:.6rem; }
+.portal-nav .nav { display:flex; flex-direction:column; align-items:stretch; gap:.15rem; margin:0; }
+.portal-nav .nav a { min-height:44px; padding:.45rem .65rem; font-size:.9rem; text-decoration:none; }
+.portal-nav .nav a:hover,.portal-nav .nav a[aria-current=page] { background:#446454; }
+.portal-nav .nav a[aria-current=page] { box-shadow:inset 3px 0 #e5ac36; }
+.portal-group { margin-top:.6rem; padding-top:.35rem; border-top:1px solid #587467; }
+.portal-group > summary { color:#d5e2d9; cursor:pointer; padding:.55rem .45rem; font-size:.84rem; font-weight:650; }
+.portal-group > a { margin-left:.45rem; }
+.portal-logout { flex:none; margin:1rem 0 0; border-top:1px solid #587467; padding-top:.75rem; }
+.portal-logout button { width:100%; border-color:#a1b5a8; background:transparent; color:#fff; }
+.portal-logout button:hover { background:#446454; }
+.portal-table-wrap { padding:0 !important; overflow-x:auto; }
+.portal-table { width:100%; border-collapse:collapse; text-align:left; }
+.portal-table th,.portal-table td { padding:.85rem 1rem; vertical-align:middle; overflow-wrap:anywhere; }
+.portal-table thead th { background:var(--paper); color:var(--muted); font-weight:650; font-size:.85rem; }
+.portal-table tbody tr { border-top:1px solid var(--line); }
+.portal-table tbody th { font-size:1rem; font-weight:650; }
+.portal-table small { display:block; color:var(--muted); margin-top:.3rem; }
+.portal-table .table-action { text-align:right; }
+.dashboard-sections { display:grid; gap:1rem; margin-top:1rem; }
+.dashboard-panel .admin-row h3 { margin:0; }
+.dashboard-panel .admin-row p { margin-top:.25rem; }
+@media(max-width:850px) {
+  .portal { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
+  .portal-nav { position:static; height:auto; overflow:visible; }
+  .portal-menu { overflow:visible; }
+  .portal-menu > summary { display:list-item; cursor:pointer; font-weight:650; min-height:44px; padding:.6rem; }
+  .portal-brand { margin:0; }
+  .portal-logout { margin-top:.5rem; }
+  .portal-logout button { width:auto; }
+}
+@media(max-width:520px) {
+  .portal-table th,.portal-table td { padding:.6rem .4rem; }
+  .portal-table .button { font-size:.85rem; padding:.45rem .5rem; }
+  .portal-main .card { padding:.85rem; }
+}
+
+@media print {
+  .portal-nav,.skip,.admin-actions,.role-actions,.portal-main form { display:none !important; }
+  .portal { display:block; min-height:0; background:#fff; }
+  .portal-main { max-width:none; padding:0; }
+  .portal-main .card { break-inside:avoid; }
+}
+
+/* Exact color preview; the hex field is always the submitted form value. */
+.theme-color-control { display:flex; align-items:stretch; gap:.4rem; min-width:0; }
+.theme-color-control input[data-theme-color] { flex:1; min-width:0; }
+.theme-color-control input[data-theme-color].color-preview {
+  background:var(--preview-color); color:var(--preview-ink);
+  border-color:var(--line); font-variant-numeric:tabular-nums;
+}
+.theme-color-control input.color-preview::placeholder { color:var(--preview-ink); opacity:1; }
+.theme-color-control input[type="color"] {
+  flex:0 0 44px; width:44px; min-height:44px; padding:4px;
+  cursor:pointer;
+}
+.theme-color-control input[hidden] { display:none !important; }
+
+.theme-image-library { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr)); gap:1rem; margin-block:1rem; }
+.theme-image-card { margin:0; border:1px solid var(--line); border-radius:var(--radius); padding:.6rem; min-width:0; }
+.theme-image-card img,.theme-selected-image { display:block; width:100%; height:130px; object-fit:contain; background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); }
+.theme-image-card figcaption { display:grid; gap:.2rem; margin-top:.4rem; overflow-wrap:anywhere; }
+.theme-image-card small,.theme-image-empty { color:var(--muted); }
+.theme-image-choice [hidden] { display:none !important; }
+
+.theme-image-choice { border:1px solid var(--line); border-radius:var(--radius); padding:.75rem; }
+.theme-slot-upload { border-top:1px solid var(--line); margin-top:.5rem; padding-top:.5rem; }
+.theme-slot-upload summary { cursor:pointer; font-weight:650; padding:.5rem 0; min-height:44px; }
+.theme-slot-upload[open] { display:grid; gap:.4rem; }
+.theme-slot-upload button { margin-top:.4rem; justify-self:start; }
+.theme-slot-form { display:none; }
+
+/* Decorative code-owned navigation icons, independent of public themes. */
+.portal-nav .nav a,.portal-logout button { gap:.65rem; }
+.portal-nav .portal-icon { display:block; flex:0 0 1.15rem; width:1.15rem; height:1.15rem; }
+.portal-nav .nav a span,.portal-group > summary span { min-width:0; overflow-wrap:anywhere; }
+.portal-group > summary { display:flex; align-items:center; gap:.55rem; min-height:44px; list-style:none; }
+.portal-group > summary::-webkit-details-marker { display:none; }
+.portal-group > summary .portal-chevron { margin-left:auto; flex-basis:.9rem; width:.9rem; height:.9rem; transform:rotate(-90deg); }
+.portal-group[open] > summary .portal-chevron { transform:rotate(0); }
+
+.theme-image-delete { margin-top:.4rem; border-top:1px solid var(--line); padding-top:.35rem; }
+.theme-image-delete summary { cursor:pointer; color:#9b2424; padding:.45rem 0; min-height:44px; }
+.theme-delete-form { display:grid; gap:.4rem; }
+.theme-delete-form .theme-delete-button { color:#9b2424; border-color:#9b2424; justify-self:start; }
+
+/* Semantic CMS status colors: text and icon are always visible, independent of theme. */
+.cms-status-stack { display:grid; gap:.4rem; margin-block:.35rem; }
+.cms-status-line { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; }
+.cms-status-line small { display:inline; margin:0; color:var(--muted); }
+.cms-badge { display:inline-flex; align-items:center; gap:.3rem; padding:.22rem .55rem;
+  font-size:.8rem; font-weight:650; line-height:1.35; border:1px solid currentColor; border-radius:.45rem;
+  background:#f0f2f4; color:#424d5b; }
+.cms-badge .portal-icon { width:1rem; height:1rem; flex:none; }
+.cms-badge[data-status="published"] { background:#e4f4e9; color:#176139; }
+.cms-badge[data-status="draft"],.cms-badge[data-status="changed"] { background:#fff1cf; color:#795000; }
+.cms-badge[data-status="scheduled"],.cms-badge[data-status="public"] { background:#e5efff; color:#214c8f; }
+.cms-badge[data-status="internal"] { background:#e9e9ff; color:#433b8d; }
+.cms-badge[data-status="board"] { background:#f5e7fa; color:#713582; }
+
+.cms-editor-status .cms-status-line { margin:.6rem 0; }
+.cms-editor-status .cms-badge { font-size:.9rem; }
+.cms-editor-status p { margin:.35rem 0 0; }
+.cms-audience-help { font-size:.85rem; margin:.25rem 0 .7rem; }
+
+/* Publication controls belong to the status card, not a second full-width panel. */
+.cms-publication-actions { border-top:1px solid var(--line); margin-top:1rem; padding-top:.85rem; }
+.cms-publication-actions p { margin:0 0 .65rem; }
+.cms-publication-actions input[type="datetime-local"] { width:100%; min-width:0; max-width:23rem; }
+.cms-editor-status { align-items:start; }

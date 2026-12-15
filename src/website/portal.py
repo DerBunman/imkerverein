@@ -1,0 +1,235 @@
+"""Registered portal adapters; registration is code-owned, never user data."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import date
+
+from django.core.exceptions import PermissionDenied
+from django.http import HttpRequest
+from django.urls import ResolverMatch, reverse
+
+from accounts import role_admin
+
+from . import cms, news
+
+GROUPS = (
+    ("member", "Mitgliederbereich"),
+    ("website", "Webseitenverwaltung"),
+    ("club", "Vereinsverwaltung"),
+    ("administration", "Administration"),
+    ("account", "Mein Konto"),
+)
+
+
+@dataclass(frozen=True)
+class NavigationAdapter:
+    key: str
+    group: str
+    route: str
+    label: str
+    allowed: Callable[[HttpRequest], bool]
+    matches: Callable[[ResolverMatch], bool]
+    kwargs: tuple[tuple[str, str], ...] = ()
+    icon: str = "file"
+
+
+@dataclass(frozen=True)
+class DashboardItem:
+    title: str
+    url: str = ""
+    description: str = ""
+    detail: str = ""
+    published_at: date | None = None
+    due_at: date | None = None
+    status: str = ""
+    priority: int = 100
+
+
+@dataclass(frozen=True)
+class DashboardSection:
+    title: str
+    items: tuple[DashboardItem, ...]
+    empty_message: str
+    archive_url: str = ""
+    archive_label: str = ""
+    priority: int = 100
+
+
+NAVIGATION = {}
+DASHBOARD = {}
+
+
+def register_navigation(adapter):
+    """Call from implemented modules at startup; supply trusted policy and route matcher."""
+    if adapter.key in NAVIGATION or adapter.group not in dict(GROUPS):
+        raise ValueError(f"Invalid or duplicate portal navigation adapter: {adapter.key}")
+    NAVIGATION[adapter.key] = adapter
+
+
+def register_dashboard(key, provider):
+    """Provider returns an authorized personal section, or None when not available."""
+    if key in DASHBOARD:
+        raise ValueError(f"Duplicate dashboard adapter: {key}")
+    DASHBOARD[key] = provider
+
+
+def route_matches(namespace, *names, prefix=None):
+    return lambda match: match.namespace == namespace and (
+        match.url_name in names or (prefix is not None and (match.url_name or "").startswith(prefix))
+    )
+
+
+def content_route(match, kind):
+    if match.namespace != "website":
+        return False
+    name, key = match.url_name or "", match.kwargs.get("key")
+    if kind == "pages" and name == "cms":
+        return True
+    if kind == "news" and name in {"news_admin", "news_create", "news_archive", "news_discard"}:
+        return True
+    if not name.startswith(("cms_", "media_")):
+        return False
+    if kind == "theme":
+        return key == "theme"
+    if kind == "news":
+        return cms.is_news(key)
+    return key in cms.PAGES
+
+
+def can_manage_roles(request):
+    try:
+        role_admin.current_authority(request)
+        return True
+    except PermissionDenied:
+        return False
+
+
+def can_manage_pages(request):
+    return bool(cms.editable_page_keys(request))
+
+
+def can_manage_theme(request):
+    return any(cms.authorized(request, "theme", publish=publish) for publish in (False, True))
+
+
+def can_manage_news(request):
+    return (any(cms.authorized(request, "news", publish=publish) for publish in (False, True))
+            or cms.editor_documents(request).exists())
+
+
+def authenticated(request):
+    return request.user.is_authenticated
+
+
+def navigation_context(request):
+    match = request.resolver_match
+    if not request.user.is_authenticated or not match or not (
+        match.namespace == "accounts" or any(adapter.matches(match) for adapter in NAVIGATION.values())
+    ):
+        return {"portal_groups": [], "show_role_admin": False, "show_cms": False, "show_internal_news": False}
+
+    visible = {}
+    groups = {key: [] for key, _ in GROUPS}
+    active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
+    for adapter in NAVIGATION.values():
+        if not adapter.allowed(request):
+            continue
+        visible[adapter.key] = True
+        selected = adapter.matches(match) and not active
+        if selected:
+            active = adapter.key
+        groups[adapter.group].append({
+            "label": adapter.label,
+            "icon": adapter.icon,
+            "url": reverse(adapter.route, kwargs=dict(adapter.kwargs)),
+            "active": selected,
+        })
+    return {
+        "portal_groups": [{"key": key, "label": label, "items": groups[key]}
+                          for key, label in GROUPS if groups[key]],
+        "portal_active": active,
+        "show_role_admin": visible.get("roles", False),
+        "show_pages": visible.get("pages", False),
+        "show_theme": visible.get("theme", False),
+        "show_news_admin": visible.get("news", False),
+        "show_cms": any(visible.get(key) for key in ("pages", "theme", "news")),
+        "show_internal_news": visible.get("internal", False),
+    }
+
+
+def dashboard_sections(request):
+    if not request.user.is_authenticated:
+        return []
+    sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
+    # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
+    return [
+        replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
+        for section in sorted(sections, key=lambda section: section.priority)
+    ]
+
+
+def news_section(request, *, internal):
+    if internal and not news.has_reader_access(request):
+        return None
+    detail_route = "website:news_internal_detail" if internal else "website:news_detail"
+    list_route = "website:news_internal" if internal else "website:news_list"
+    entries = news.visible(request, internal=internal, limit=5, summary=True)
+    items = tuple(
+        DashboardItem(
+            title=entry["page"]["title"],
+            url=reverse(detail_route, kwargs={"key": entry["key"]}),
+            description=entry["page"]["description"],
+            detail=cms.AUDIENCES[entry["page"]["audience"]] if internal else "",
+            published_at=entry["published_at"],
+        )
+        for entry in entries
+    )
+    if internal:
+        return DashboardSection("Interne Nachrichten", items, "Keine freigegebenen internen Nachrichten vorhanden.",
+                                reverse(list_route), "Alle internen Nachrichten")
+    return DashboardSection("Öffentliche Nachrichten", items, "Keine veröffentlichten Nachrichten vorhanden.",
+                            reverse(list_route), "Alle öffentlichen Nachrichten")
+
+
+register_navigation(NavigationAdapter(
+    "internal", "member", "website:news_internal", "Nachrichten",
+    news.has_reader_access, route_matches("website", prefix="news_internal"),
+    icon="news",
+))
+register_navigation(NavigationAdapter(
+    "pages", "website", "website:cms", "Seiteninhalte",
+    can_manage_pages, lambda match: content_route(match, "pages"),
+    icon="pages",
+))
+register_navigation(NavigationAdapter(
+    "news", "website", "website:news_admin", "Nachrichten verwalten",
+    can_manage_news, lambda match: content_route(match, "news"),
+    icon="news",
+))
+register_navigation(NavigationAdapter(
+    "identity", "administration", "website:identity", "Vereinsidentität",
+    cms.can_manage_identity, route_matches("website", "identity"),
+    icon="website",
+))
+register_navigation(NavigationAdapter(
+    "theme", "administration", "website:cms_edit", "Erscheinungsbild",
+    can_manage_theme, lambda match: content_route(match, "theme"), (("key", "theme"),),
+    icon="palette",
+))
+register_navigation(NavigationAdapter(
+    "roles", "administration", "accounts:role_admin", "Rollen und Rechte",
+    can_manage_roles, route_matches("accounts", prefix="role_"),
+    icon="shield",
+))
+register_navigation(NavigationAdapter(
+    "profile", "account", "accounts:profile", "Persönliche Daten",
+    authenticated, route_matches("accounts", "profile"),
+    icon="user",
+))
+register_navigation(NavigationAdapter(
+    "security", "account", "accounts:security", "Passwort und Sicherheit",
+    authenticated, route_matches("accounts", "security", prefix="mfa_"),
+    icon="lock",
+))
+register_dashboard("internal-news", lambda request: news_section(request, internal=True))
+register_dashboard("public-news", lambda request: news_section(request, internal=False))

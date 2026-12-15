@@ -2,7 +2,7 @@
 {% block title %}Rollenverwaltung{% endblock %}
 {% block content %}
 <header class="admin-heading">
-  <div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Rollen und Berechtigungen</h1><p class="muted">Lokaler Testbetrieb · Keine produktive Rechtevergabe.</p></div>
+  <div><p class="eyebrow muted">Administration</p><h1>Rollen und Berechtigungen</h1><p class="muted">Lokaler Testbetrieb · Keine produktive Rechtevergabe.</p></div>
   <div class="admin-actions">
     {% if authority.recovery or authority.can_manage %}<a class="button secondary" href="{% url 'accounts:role_create' %}">+ Rolle anlegen</a>{% endif %}
     {% if authority.recovery or authority.can_assign %}<a class="button" href="{% url 'accounts:role_grant' %}">+ Rechte zuweisen</a>{% endif %}

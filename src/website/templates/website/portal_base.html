@@ -1,18 +1,34 @@
 {% extends "website/base.html" %}
+{% load static %}
+{% block theme_id %}portal{% endblock %}
+{% block extra_styles %}{% include "website/components/portal_styles.css" %}{% endblock %}
 {% block layout %}
-<div class="portal" data-navigation="{{ site_theme.portal_nav }}">
+<div class="portal" data-navigation="sidebar" data-account="{{ request.user.pk }}">
   <aside class="portal-nav dark">
-    {% include "website/components/brand.html" %}
-    <nav class="nav" aria-label="Kontonavigation">
-      <a href="{% url 'accounts:home' %}"{% if request.resolver_match.url_name == "home" %} aria-current="page"{% endif %}>Mein Konto</a>
-      {% if show_role_admin %}<a href="{% url 'accounts:role_admin' %}"{% if request.resolver_match.namespace == "accounts" and request.resolver_match.url_name|slice:":5" == "role_" %} aria-current="page"{% endif %}>Rollenverwaltung</a>{% endif %}
-      {% if show_cms %}<a href="{% url 'website:cms' %}"{% if request.resolver_match.namespace == "website" and request.resolver_match.url_name|slice:":13" != "news_internal" %} aria-current="page"{% endif %}>Webseite verwalten</a>{% endif %}
-      {% if show_internal_news %}<a href="{% url 'website:news_internal' %}"{% if request.resolver_match.namespace == "website" and request.resolver_match.url_name|slice:":13" == "news_internal" %} aria-current="page"{% endif %}>Interne Nachrichten</a>{% endif %}
-      <a href="{% url 'website:home' %}">Öffentliche Seite</a>
-    </nav>
+    <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
+    <details class="portal-menu" open>
+      <summary>Menü</summary>
+      <nav class="nav" aria-label="Kontonavigation">
+        <a href="{% url 'website:home' %}">{% include "website/components/portal_icon.html" with icon="external" only %}<span>Öffentliche Webseite</span></a>
+        <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon="dashboard" only %}<span>Dashboard</span></a>
+        {% for group in portal_groups %}
+        <details class="portal-group" data-group="{{ group.key }}" open>
+          <summary>{% include "website/components/portal_icon.html" with icon=group.key only %}<span>{{ group.label }}</span>{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+          {% for item in group.items %}
+          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon=item.icon only %}<span>{{ item.label }}</span></a>
+          {% endfor %}
+        </details>
+        {% endfor %}
+      </nav>
+    </details>
+    <form class="portal-logout" method="post" action="{% url 'accounts:logout' %}">
+      {% csrf_token %}
+      <button type="submit">{% include "website/components/portal_icon.html" with icon="logout" only %}<span>Abmelden</span></button>
+    </form>
   </aside>
   <main class="portal-main" id="main-content" tabindex="-1">
     {% block content %}{% endblock %}
   </main>
 </div>
 {% endblock %}
+{% block portal_scripts %}<script src="{% static 'website/portal.js' %}" defer></script>{% endblock %}

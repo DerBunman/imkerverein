@@ -1,48 +1,107 @@
 {% extends "website/portal_base.html" %}
+{% load static %}
 {% block title %}{{ heading }} – Webseitenverwaltung{% endblock %}
 {% block content %}
-<p>{% if is_news %}<a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a>{% else %}<a href="{% url 'website:cms' %}">← Webseite verwalten</a>{% endif %}</p>
+{% if is_news %}<p><a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a></p>{% elif key != "theme" %}<p><a href="{% url 'website:cms' %}">← Seiteninhalte</a></p>{% endif %}
 <header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen sind während deiner MFA-bestätigten Anmeldung möglich.</p></div>
-{% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a>{% if key == "theme" %}<a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'portal' %}">Portalvorschau</a>{% endif %}</div>{% endif %}</header>
+{% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a></div>{% endif %}</header>
+
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
-<div class="admin-columns">
-  <section class="card"><h2>Entwurf</h2>{% if draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
-  <section class="card"><h2>Veröffentlicht</h2>{% if document.archived_at %}<p>Archiviert.</p>{% elif effective_revision %}<p>Version {{ effective_revision.pk }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}{% if pending_schedule %}<p>Geplant: Version {{ document.scheduled_id }} · {{ document.scheduled_for }}</p>{% endif %}</section>
+<div class="admin-columns cms-editor-status">
+  <section class="card">
+    {% if is_news %}
+    <h2>Gespeicherte Fassung</h2>
+    {% if draft %}
+      <div class="cms-status-line">
+        {% include "website/components/cms_badge.html" with kind=draft_status only %}
+        {% include "website/components/cms_badge.html" with kind=draft.payload.audience only %}
+      </div>
+      <p class="muted">Version {{ draft.pk }} · {{ draft.created_at }}</p>
+    {% else %}
+      <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="draft" only %}</div>
+      <p class="muted">Noch kein Entwurf gespeichert.</p>
+    {% endif %}
+    {% else %}
+    <h2>Entwurf</h2>
+    {% if key == "theme" and not theme_pending %}<p>Keine ausstehenden Designänderungen.</p>{% elif draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}
+    {% endif %}
+  </section>
+  <section class="card" id="publication-status">
+    <h2>Veröffentlichungsstatus</h2>
+    {% if is_news %}
+    {% if document.archived_at %}
+      <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}</div>
+      <p class="muted">Die Nachricht ist derzeit für keine Zielgruppe veröffentlicht.</p>
+    {% elif effective_revision %}
+      <div class="cms-status-line">
+        {% include "website/components/cms_badge.html" with kind="published" only %}
+        {% include "website/components/cms_badge.html" with kind=effective_revision.payload.audience only %}
+      </div>
+      <p class="muted">Aktuell wirksam: Version {{ effective_revision.pk }}</p>
+    {% else %}
+      <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="unpublished" only %}</div>
+      <p class="muted">Derzeit keine veröffentlichte Fassung.</p>
+    {% endif %}
+    {% if planned_revision %}
+      <div class="cms-status-line">
+        {% include "website/components/cms_badge.html" with kind="scheduled" only %}
+        {% include "website/components/cms_badge.html" with kind=planned_revision.payload.audience only %}
+      </div>
+      <p class="muted">Version {{ planned_revision.pk }} · {{ document.scheduled_for|date:"d.m.Y H:i" }} Uhr</p>
+    {% endif %}
+    {% else %}
+      {% if effective_revision %}
+        <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="published" only %}</div>
+        <p class="muted">Version {{ effective_revision.pk }}</p>
+      {% else %}
+        <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="unpublished" only %}</div>
+        <p class="muted">Standarddarstellung / keine veröffentlichte Seite.</p>
+      {% endif %}
+    {% endif %}
+    {% if can_publish and not restricted %}
+      {% if draft and pending_publication %}
+        {% include "website/components/cms_publication.html" %}
+      {% elif key == "theme" %}
+        <div class="cms-publication-actions"><button type="button" disabled>Veröffentlichen</button></div>
+      {% endif %}
+    {% endif %}
+  </section>
 </div>
+{% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout. {% if can_manage_identity %}<a href="{% url 'website:identity' %}">Vereinsname und Bilder verwalten</a>{% endif %}</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
 {% if can_edit %}
 <form class="card cms-editor" method="post">
   {% csrf_token %}
   {{ form.expected }}{{ form.expected.errors }}
   {{ form.non_field_errors }}
   {% if key == "theme" %}
-  <h2>Vereinsidentität und Designvorlage</h2>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:":3" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endfor %}</div>
+  <h2>Designvorlage</h2>
+  <div class="cms-fields"><div class="cms-field">{{ form.preset.label_tag }}{{ form.preset }}{{ form.preset.errors }}</div></div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
-  <h2>Farben</h2><p class="muted">Hex-Farbwerte, z. B. #294638. Leere Felder folgen der ausgewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Schriften, Formen und Medienplatzhalter</h2>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:30" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Eigene Vereinsbilder</h2><p class="muted">Bilder zunächst unten hochladen, danach hier auswählen. Entwurf und Veröffentlichung bleiben getrennt.</p><div class="cms-fields">{% for field in form.visible_fields|slice:"30:" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
-  <div class="admin-actions"><button type="submit">Entwurf speichern</button><a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a></div>
+  <div class="cms-fields">{{ form.portal_nav.as_hidden }}{% for field in form.typography_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.section_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Navigation</h2><div class="cms-fields">{% for field in form.menu_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
+  <div class="cms-fields">{% for field in form.color_fields %}
+    <div class="cms-field">
+      {{ field.label_tag }}
+      <div class="theme-color-control">
+        {{ field }}
+        <input type="color" class="theme-color-picker" value="{{ field.field.widget.attrs.placeholder }}" aria-label="{{ field.label }} – Farbe auswählen" hidden>
+      </div>
+      {{ field.errors }}
+    </div>
+  {% endfor %}</div>
+  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}<p class="muted cms-audience-help">Die Auswahl gilt für den Entwurf. Die aktuell veröffentlichte Sichtbarkeit ändert sich erst mit einer Veröffentlichung.</p>{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
+  <div class="admin-actions"><button type="submit">Entwurf speichern</button>{% if key != "theme" %}<a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a>{% endif %}</div>
 </form>
 {% endif %}
-{% if can_edit and key == "theme" %}<section class="card"><h2>Vereinsbild hochladen</h2><form method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' key %}">{% csrf_token %}<input type="hidden" name="audience" value="public"><p><label for="theme-image">JPEG oder PNG (max. 4 MiB)</label><input id="theme-image" name="image" type="file" accept="image/jpeg,image/png" required></p><p><label for="theme-image-alt">Alternativtext / Bezeichnung (optional)</label><input id="theme-image-alt" name="alt" maxlength="240"></p><p><label for="theme-image-caption">Bildunterschrift (optional)</label><input id="theme-image-caption" name="caption" maxlength="240"></p><button type="submit">Bild hochladen</button></form></section>{% endif %}
 {% if can_publish and draft and not restricted %}
-{% if document.archived_at or document.published_id != draft.pk and document.scheduled_id != draft.pk %}
-<section class="card"><h2>Veröffentlichung</h2>
-<form method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
-{% if is_news %}<p><label for="publish-at">Geplante Veröffentlichung (optional, Ortszeit)</label><input id="publish-at" type="datetime-local" name="publish_at"></p>{% endif %}
-<p><label><input type="checkbox" name="confirm" required> Version {{ expected }} ausdrücklich veröffentlichen</label></p>
-<button type="submit">Veröffentlichen</button></form></section>
-{% endif %}
 {% if is_news and not document.archived_at %}{% if document.published_id or document.scheduled_id %}<section class="card"><h2>Archivieren</h2><form method="post" action="{% url 'website:news_archive' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}"><p><label><input type="checkbox" name="confirm" required> Veröffentlichung und geplanten Termin zurücknehmen</label></p><button class="button secondary" type="submit">Archivieren</button></form></section>{% endif %}{% endif %}
 {% endif %}
 {% if can_discard %}<section class="card"><h2>Leeren Entwurf verwerfen</h2><form method="post" action="{% url 'website:news_discard' key %}">{% csrf_token %}<label><input type="checkbox" name="confirm" required> Leeren Entwurf ausdrücklich verwerfen</label><button class="button secondary" type="submit">Verwerfen</button></form></section>{% endif %}
-<section class="card"><h2>Versionshistorie</h2><p class="muted">Letzte 50 gespeicherte Versionen. Wiederherstellen erzeugt einen neuen Entwurf.</p>
+<section class="card"><h2>Versionshistorie</h2><p class="muted">Letzte 50 gespeicherte Versionen. Wiederherstellen erzeugt einen neuen Entwurf.{% if key == "theme" %} Vorschau und Wiederherstellung verwenden die aktuelle Vereinsidentität; frühere Bildzuordnungen sind nicht wiederherstellbar.{% endif %}</p>
 {% for revision in history %}
 <div class="admin-row"><div class="row-copy"><strong>Version {{ revision.pk }}</strong><p>{{ revision.created_at }} · {{ revision.author.email }}</p>{% if revision.restored_from_id %}<small>Wiederhergestellt aus Version {{ revision.restored_from_id }}</small>{% endif %}</div>
 <div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key revision.pk 'public' %}">Vorschau</a>
@@ -53,4 +112,4 @@
 {% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>{{ entry.get_action_display }} · Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}{% if entry.effective_at %} · Wirksam ab {{ entry.effective_at }}{% endif %}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
 </section>
 {% endblock %}
-{% block scripts %}{% if can_edit and key != "theme" %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endblock %}
+{% block scripts %}{% if can_edit %}{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}

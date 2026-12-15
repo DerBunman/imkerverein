@@ -105,6 +105,7 @@ LOGGING = {
     "loggers": {
         "django.server": {"handlers": ["auth_request_console"], "propagate": False},
         "django.request": {"handlers": ["auth_request_console"], "propagate": False},
+        "website.media": {"handlers": ["auth_request_console"], "level": "INFO", "propagate": False},
     },
 }
 AUTH_PASSWORD_VALIDATORS = [

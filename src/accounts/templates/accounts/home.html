@@ -1,34 +1,21 @@
 {% extends "website/portal_base.html" %}
-{% block title %}Mein Konto{% endblock %}
+{% block title %}Dashboard{% endblock %}
 {% block content %}
-<h1>Mein Konto</h1>
-{% if show_internal_news %}<section class="card"><h2>Interne Nachrichten</h2><p>Freigegebene Meldungen für Mitglieder und Vorstand im Rahmen deiner Leserechte.</p><a class="button" href="{% url 'website:news_internal' %}">Nachrichten lesen</a></section>{% endif %}
-{% if show_cms %}<section class="card"><h2>Webseite</h2><p>Design und Seiten im erlaubten Umfang pflegen.</p><a class="button" href="{% url 'website:cms' %}">Webseite verwalten</a></section>{% endif %}
-{% include "website/components/preview.html" with preview_target="account" %}
-<p>Du bist angemeldet.</p>
-<p>Der Mitgliederbereich befindet sich noch in Entwicklung. Die Anmeldung allein gewährt keine Vereinsberechtigungen.</p>
-{% if show_role_admin %}
-<section class="card"><h2>Vereinsverwaltung (lokaler Testbetrieb)</h2>
-<p><a href="{% url 'accounts:role_admin' %}">Rollen und Berechtigungen verwalten</a></p></section>
-{% endif %}
-<section class="card">
-<h2>Zwei-Faktor-Authentifizierung</h2>
-{% if mfa_enabled %}
-<p>Aktiviert.</p>
-<p><a href="{% url 'accounts:mfa_setup' %}">Authenticator ersetzen</a></p>
-<form method="post" action="{% url 'accounts:mfa_revoke_sessions' %}">
-  {% csrf_token %}
-  <p><label for="revoke-password">Aktuelles Passwort</label><input id="revoke-password" name="password" type="password" autocomplete="current-password" required></p>
-  <button type="submit">Andere Sitzungen abmelden</button>
-</form>
-<p>Für diese Sicherheitsänderung ist eine kürzlich erfolgte MFA-Prüfung nötig. <a href="{% url 'accounts:mfa_challenge' %}">Erneut bestätigen</a></p>
-{% else %}
-<p>Noch nicht aktiviert.</p>
-<p><a href="{% url 'accounts:mfa_setup' %}">Zwei-Faktor-Authentifizierung einrichten</a></p>
-{% endif %}
-</section>
-<form method="post" action="{% url 'accounts:logout' %}">
-  {% csrf_token %}
-  <button type="submit">Abmelden</button>
-</form>
+<header class="admin-heading"><div><h1>Dashboard</h1><p class="muted">Dein persönlicher Überblick über den Verein.</p></div></header>
+<div class="dashboard-sections">
+  {% for section in dashboard_sections %}
+  <section class="card dashboard-panel">
+    <header class="section-heading"><h2>{{ section.title }}</h2>{% if section.archive_url %}<a href="{{ section.archive_url }}">{{ section.archive_label }}</a>{% endif %}</header>
+    {% for item in section.items %}
+    <article class="admin-row">
+      <div class="row-copy"><h3>{% if item.url %}<a href="{{ item.url }}">{{ item.title }}</a>{% else %}{{ item.title }}{% endif %}</h3>
+      {% if item.published_at or item.detail %}<small>{{ item.published_at|date:"d.m.Y" }}{% if item.published_at and item.detail %} · {% endif %}{{ item.detail }}</small>{% endif %}
+      {% if item.due_at %}<small>Fällig am {{ item.due_at|date:"d.m.Y" }}</small>{% endif %}
+      {% if item.description %}<p>{{ item.description }}</p>{% endif %}</div>
+      {% if item.status %}<span class="status-label">{{ item.status }}</span>{% endif %}
+    </article>
+    {% empty %}<p class="empty-state">{{ section.empty_message }}</p>{% endfor %}
+  </section>
+  {% endfor %}
+</div>
 {% endblock %}

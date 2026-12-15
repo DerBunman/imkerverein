@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F
 from django.http import FileResponse, Http404, JsonResponse
@@ -12,10 +13,11 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import mfa, role_admin
 
-from . import cms, news, richtext
-from .cms_forms import NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
+from . import club_identity, cms, media, news, richtext
+from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
+from .publication_status import publication_state
 
 
 def rights(request, key):
@@ -98,36 +100,92 @@ def editor_context(request, key, *, form=None, message=None):
             # Never silently change a private default to public.
             form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
+    state = publication_state(key, doc, timezone.now())
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
-        "effective_revision": news.effective(doc, timezone.now()) if doc and cms.is_news(key) else (doc.published if doc else None),
-        "pending_schedule": bool(doc and doc.scheduled_for and doc.scheduled_for > timezone.now()),
+        "effective_revision": state.effective,
+        "pending_schedule": state.planned is not None,
+        "planned_revision": state.planned,
+        "draft_status": state.draft_status,
         "can_discard": bool(doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
                             and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
+        "theme_pending": state.pending_publication if key == "theme" else False,
+        "pending_publication": state.pending_publication,
+        "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
     }
+
+
+def identity_images(form, current, published):
+    theme_images = []
+    theme_image_fields = []
+    assets = form.assets
+    images_by_id = {str(asset.pk): asset for asset in assets}
+    for name, label in media.THEME_SLOTS:
+        field = form[f"media_{name}"]
+        theme_image_fields.append({
+            "field": field, "selected": images_by_id.get(field.value()),
+            "slot": name, "label": label,
+        })
+    active_ids = set(published.get("media", {}).values())
+    for asset in assets:
+        asset_id = str(asset.pk)
+        theme_images.append({
+            "asset": asset,
+            "can_delete": asset_id not in active_ids,
+            "draft_roles": [label for name, label in media.THEME_SLOTS if current.get("media", {}).get(name) == asset_id],
+            "published_roles": [label for name, label in media.THEME_SLOTS if published.get("media", {}).get(name) == asset_id],
+        })
+    return {"theme_images": theme_images, "theme_image_fields": theme_image_fields}
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def identity(request):
+    if not cms.can_manage_identity(request, write=request.method == "POST"):
+        raise PermissionDenied
+    state = club_identity.read_state()
+    form = IdentityForm(
+        request.POST if request.method == "POST" else None,
+        payload=state.selected, expected=state.expected, publication_version=state.publication_version,
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            club_identity.save(request, expected=form.cleaned_data["expected"],
+                              publication_version=form.cleaned_data["publication_version"],
+                              values=form.cleaned_data["identity"])
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Vereinsidentität gespeichert. Die Änderungen sind direkt auf der öffentlichen Webseite sichtbar.")
+            return redirect("website:identity")
+    return render(request, "website/identity.html", {
+        "form": form, "expected": state.expected, "publication_version": state.publication_version,
+        "pending_identity": state.has_legacy_selection,
+        **identity_images(form, state.selected, state.live),
+    })
 
 
 @never_cache
 @require_safe
 def overview(request):
-    entries = []
-    for key, label in cms.KEYS.items():
-        edit = cms.authorized(request, key)
-        publish = cms.authorized(request, key, publish=True)
-        if edit or publish:
-            entries.append({"key": key, "label": label})
+    entries = [{"key": key, "label": cms.PAGES[key]} for key in cms.editable_page_keys(request)]
     can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True) or cms.editor_documents(request).exists()
-    if not entries and not can_news:
+    if not entries:
+        if cms.authorized(request, "theme") or cms.authorized(request, "theme", publish=True):
+            return redirect("website:cms_edit", key="theme")
+        if can_news:
+            return redirect("website:news_admin")
         raise PermissionDenied
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
     for entry in entries:
         entry["document"] = docs.get(entry["key"])
-    return render(request, "website/cms_overview.html", {"entries": entries, "can_news": can_news})
+    return render(request, "website/cms_overview.html", {"entries": entries})
 
 
 @never_cache
@@ -215,10 +273,11 @@ def preview(request, key, revision_id, layout="public"):
     revision = Revision.objects.filter(document_id=key, pk=revision_id).first()
     if revision is None:
         raise Http404
-    payload = cms.validate(key, revision.payload)
+    payload = cms.theme_revision_payload(revision) if key == "theme" else cms.validate(key, revision.payload)
     if key == "theme":
         if layout not in ("public", "portal"):
             raise Http404
+        payload = club_identity.with_current_identity(payload)
         context = {
             **theme_context(payload, preview_id=revision.pk), "local_theme_preview": False, "draft_preview": True,
             "preview_revision": revision,
@@ -290,8 +349,14 @@ def news_admin(request):
             title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
         except ValidationError:
             title = "Ungültiger Entwurf"
-        entries.append({"document": doc, "title": title, "effective": news.effective(doc, now),
-                        "pending": bool(doc.scheduled_for and doc.scheduled_for > now)})
+        state = publication_state(doc.pk, doc, now)
+        entries.append({
+            "document": doc, "title": title, "effective": state.effective, "pending": state.planned is not None,
+            "live_audience": state.audience(state.effective),
+            "planned_audience": state.audience(state.planned),
+            "draft_audience": state.audience(state.draft),
+            "has_new_draft": state.pending_publication,
+        })
     return render(request, "website/news_admin.html", {
         "entries": entries, "can_create": can_create, "search": search,
         **paging,

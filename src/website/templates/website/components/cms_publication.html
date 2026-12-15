@@ -1,0 +1,4 @@
+<form class="cms-publication-actions" method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
+{% if is_news %}<p><label for="publish-at">Geplante Veröffentlichung (optional, Ortszeit)</label><input id="publish-at" type="datetime-local" name="publish_at"></p>{% endif %}
+<p><label><input type="checkbox" name="confirm" required> Version {{ expected }} ausdrücklich veröffentlichen</label></p>
+<button type="submit">Veröffentlichen</button></form>

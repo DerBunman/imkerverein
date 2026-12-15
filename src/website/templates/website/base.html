@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de" data-theme="{{ site_theme.preset }}">
+<html lang="de" data-theme="{% block theme_id %}{{ site_theme.preset }}{% endblock %}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -24,11 +24,13 @@
       --radius: {{ site_theme.radius_css }};
     }
     {% include "website/components/styles.css" %}
+    {% block extra_styles %}{% endblock %}
   </style>
 </head>
 <body>
   <a class="skip" href="#main-content">Zum Inhalt springen</a>
   {% block layout %}{% endblock %}
+  {% block portal_scripts %}{% endblock %}
   {% block scripts %}{% endblock %}
 </body>
 </html>

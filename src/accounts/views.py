@@ -15,7 +15,7 @@ from django.urls import reverse_lazy
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
-from . import mfa
+from . import mfa, portal_redirect
 from .forms import ClubPasswordResetForm, EmailLoginForm
 from .rate_limits import retry_after
 
@@ -45,7 +45,9 @@ class ClubLoginView(LimitedPostMixin, LoginView):
         response = super().form_valid(form)
         self.request.session.pop(mfa.MARKER, None)
         self.request.session.pop(mfa.PENDING, None)
+        self.request.session.pop(portal_redirect.RETURN_TO, None)
         if mfa.requires_mfa(self.request.user):
+            portal_redirect.remember_destination(self.request, self.get_redirect_url())
             return redirect("accounts:mfa_challenge" if mfa.has_device(self.request.user) else "accounts:mfa_setup")
         return response
 
@@ -118,14 +120,22 @@ class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
 @never_cache
 @require_safe
 @login_required(login_url="accounts:login")
-def home(request):
-    # Authentication only. No club data, role management or implied membership.
+def home(request, section="dashboard"):
+    # Authentication alone does not grant access to protected club data.
     user = mfa.current_account(request)
     if user is None:
         return redirect("accounts:login")
     enabled = mfa.has_device(user)
     if mfa.requires_mfa(user) and not mfa.verified_for(request, user):
+        portal_redirect.remember_destination(request, request.get_full_path())
         return redirect("accounts:mfa_challenge" if enabled else "accounts:mfa_setup")
+    if section == "security":
+        return render(request, "accounts/security.html", {"mfa_enabled": enabled})
+    if section == "profile":
+        return render(request, "accounts/profile.html", {"account": user})
+
+    from website.portal import dashboard_sections
+
     return render(request, "accounts/home.html", {
-        "mfa_enabled": enabled,
+        "dashboard_sections": dashboard_sections(request),
     })

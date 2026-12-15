@@ -202,3 +202,38 @@ def test_recent_verification_required_for_rotation(client, account):
     assert client.post(
         url("mfa_revoke_sessions"), {"password": PASSWORD}
     ).status_code == 403
+
+
+def test_mfa_preserves_internal_next_and_rejects_external_target(client, account):
+    _, codes = enroll(client, account)
+    client.post(url("logout"))
+    target = url("security") + "?source=dashboard"
+    assert client.post(url("login"), {
+        "username": EMAIL, "password": PASSWORD, "next": target,
+    }).url == url("mfa_challenge")
+    # Visiting the dashboard during the challenge must not replace the target.
+    assert client.get(url("home")).url == url("mfa_challenge")
+    assert client.post(url("mfa_challenge"), {"code": codes[0]}).url == target
+    assert client.get(target).status_code == 200
+    assert "club_mfa_return_to" not in client.session
+    client.post(url("logout"))
+    assert client.post(url("login"), {
+        "username": EMAIL, "password": PASSWORD, "next": "//attacker.invalid/redirect",
+    }).url == url("mfa_challenge")
+    assert client.post(url("mfa_challenge"), {"code": codes[1]}).url == url("home")
+
+
+def test_initial_enrollment_preserves_safe_destination(client, account):
+    account.is_staff = True
+    account.save(update_fields=["is_staff"])
+    target = url("profile")
+    assert client.post(url("login"), {
+        "username": EMAIL, "password": PASSWORD, "next": target,
+    }).url == url("mfa_setup")
+    assert client.post(url("mfa_setup"), {"password": PASSWORD}).url == url("mfa_confirm")
+    seed = client.get(url("mfa_confirm")).context["seed"]
+    response = client.post(url("mfa_confirm"), {"code": pyotp.TOTP(seed).now()})
+    assert response.status_code == 200
+    assert len(response.context["codes"]) == 8
+    assert response.context["continue_url"] == target
+    assert client.get(target).status_code == 200

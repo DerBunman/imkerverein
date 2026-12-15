@@ -30,7 +30,7 @@ Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-l
 Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; issue release targets must mirror roadmap.json; partial milestones are not whole-epic dependencies.
 
 ## Scope-Erweiterung (#108)
-- v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. #31-core (gemergter Unterbau) vor #33, vollständige #31-Integration danach; kein Zyklus. #48 nach #33.
+- v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. #31-core (gemergter Unterbau) vor #33, #166 folgt auf #31-core/#33/#85; vollständige #31-Integration einschließlich der neuen Bedienlogik erst nach #33 und #166; kein Zyklus. #48 nach #33.
 - v1.1+: #109 Galerien, #110 öffentlicher Opt-in-Newsletter, #111 XLSX-Import und Datenportabilität. Vorhandene #79 Honigfinder und #82 Marktplatz nicht duplizieren.
 - #112 Verbands-Schnittstellenklärung darf frühzeitig erfolgen; #114 Adapter erst ab v1.2+ nach bestätigter Schnittstelle, Datenschutz- und Betriebsfreigabe. Datei-/manueller Fallback bei fehlender API.
 - v1.2+: #113 wiederverwendbare getrennte Vereinsinstanzen; keine Multi-Tenant-Architektur, kein öffentlicher Repository-/Lizenzwechsel ohne separate Freigabe. Bestehende MVP-Freigaben und Ressourcenbudget bleiben unverändert.
@@ -64,3 +64,22 @@ Dependency and persistence gates: EPIC-01 establishes hosted Renovate policy/con
 
 ### Board decision milestone
 Development releases v0.2–v0.6 and initial v0.9 synthetic integration proceed with explicit unconfirmed policies and isolated demo scenarios. Present the integrated system plus concrete open questions to the board. No B01–B09 as implementation prerequisites; final decisions and resulting policy/migration/acceptance adjustments are mandatory before affected productive gates, not before independent development.
+
+## Portal-Refactoring (#166, v0.2.0)
+
+Vor weiteren fachlichen Modulen: eigenständiges Portaldesign, Dashboard unter `/konto/`, getrennte Kontoseiten sowie berechtigungsabhängige Navigationsgruppen. Öffentliche Themes bleiben unabhängig. #41 und #123 ergänzen fachliche Dashboard-Daten mit dem jeweiligen Modul; keine Platzhalter für noch nicht verfügbare Funktionen.
+
+### Verbindlicher Abnahmeumfang #166 (Auftraggeberfeedback 15.12.2026)
+- Portal-Shell: öffentliche Webseite zuerst in der Navigation, Dashboard danach und als Login-Ziel; lokale Icons, getrennte Kontoseiten und Administration, gemeinsame Tabellen/Status/Forms, berechtigte Adapter. #41/#123 und alle Folgemodule nutzen dieselben Komponenten.
+- Vereinsidentität getrennt vom Theme: direkte Übernahme von Name/Untertitel und Bildzuordnungen mit beiden Theme-Rechten; feldbezogene Uploads, Vorschau, Bildbibliothek, Löschung nur inaktiver Bilder; Theme-Entwurf/Publikation und historische Designvorschau ohne Rücksetzen der Identität. Browseroptimierung, Größenhinweis und verständliche Fehler; kein Aufweichen der Medienlimits.
+- Erscheinungsbild: effektive Hex-Farbvorschau mit nativem Picker, Farben zuletzt. Rich-Text: gruppierte Icon-Werkzeuge direkt über Schreibfläche, Tabellen-Dropdown, Inline-Formatierung, bestehende Links und Bilder. Veröffentlichungsstatus und Aktionen gemeinsam im oberen Statusbereich neben dem Entwurf; Status und Zielgruppe separat und eindeutig. Maßgeblich UI_GUIDELINES/ADR-0015/0016/0018.
+- #31 wird erst nach #33 und #166 technisch abgeschlossen; #33-Grundeditor bleibt Voraussetzung von #166. Nicht vorziehen: PDF/sonstige Anhänge, noch fehlende Titelbild-/Download-Funktionen und fachliche Zieladapter bleiben bei den vorhandenen #31/#33/#34 bzw. Folgemodulen offen, bis umgesetzt und abgenommen. Keine neuen Issues oder Release-Verschiebungen.
+- Abnahme noch offen: vollständige aktuelle Frontend-/PostgreSQL-/Security-CI, lokale Browserprüfung Desktop/Mobil/Tastatur, negative Autorisierungs- und Medien-/Restore-Tests gemäß TEST_CONCEPT. Keine Freigabe durch statische Prüfungen oder bloßen Branch-Stand. B01–B09, G1–G5 und Produktionssperren unverändert.
+
+Technische Konsolidierung vor #166-Abnahme (kein neuer Knoten): gemeinsame Publikationsprojektion, benannte Formulargruppen, requestlokale Seitenrechte, gemeinsame Bildbibliothek/-vorbereitung und getrennte Editor-Extensions/Toolbar. Lokale JavaScript-Unit-Tests und vollständige CI/Browserprüfung erforderlich. Editor-/CSS-/Testdatei-Aufteilung umgesetzt. Physische Trennung der Identitätswerte mit Migration 0007 und Altbestands-/Rollbacktests implementiert; Ausführung auf aktuellem PostgreSQL-CI-Stand und echte Browser-Regressionstests bleiben Abnahmekriterien. Keine Freigabe durch diesen Zwischenstand.
+
+#166 Konsolidierungsstand: Identitätsservice aus CMS und Medienpipeline herausgelöst; physische Speicherung in separaten Identitätssnapshots umgesetzt; gemeinsamer Revisions- und Auditzyklus bleibt bewusst erhalten. Migrationsabnahme offen. Keine Änderung der Release-Abhängigkeiten.
+
+Editor-Module und gemeinsamer Rich-Text-/Editor-Stylesheet sind weiter konsolidiert. Keine Änderung der fachlichen Funktionen oder Release-Abhängigkeiten; Build-/Browserabnahme offen.
+
+CMS-Integrationstests nach Berechtigungen, Theme, Identität, Medien, News, Seiten und Portal gegliedert (`tests/integration/website_cms/`). Alle 49 Testfunktionen mit unveränderten Testkörpern erhalten. Referenzstand 50ea238: vollständige CI erfolgreich. Migration 0007 und ergänzende Tests benötigen erneute CI; echte Browser-Regressionstests weiterhin offen.

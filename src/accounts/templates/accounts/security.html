@@ -1,0 +1,22 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Passwort und Sicherheit{% endblock %}
+{% block content %}
+<h1>Passwort und Sicherheit</h1>
+<section class="card"><h2>Passwort</h2><p>Für ein neues Passwort kannst du die bestehende Funktion zur Passwortzurücksetzung nutzen.</p><a class="button secondary" href="{% url 'accounts:password_reset' %}">Passwort zurücksetzen</a></section>
+<section class="card">
+<h2>Zwei-Faktor-Authentifizierung</h2>
+{% if mfa_enabled %}
+<p>Aktiviert.</p>
+<p><a href="{% url 'accounts:mfa_setup' %}">Authenticator ersetzen</a></p>
+<form method="post" action="{% url 'accounts:mfa_revoke_sessions' %}">
+  {% csrf_token %}
+  <p><label for="revoke-password">Aktuelles Passwort</label><input id="revoke-password" name="password" type="password" autocomplete="current-password" required></p>
+  <button type="submit">Andere Sitzungen abmelden</button>
+</form>
+<p>Für diese Sicherheitsänderung ist eine kürzlich erfolgte MFA-Prüfung nötig. <a href="{% url 'accounts:mfa_challenge' %}">Erneut bestätigen</a></p>
+{% else %}
+<p>Noch nicht aktiviert.</p>
+<p><a href="{% url 'accounts:mfa_setup' %}">Zwei-Faktor-Authentifizierung einrichten</a></p>
+{% endif %}
+</section>
+{% endblock %}

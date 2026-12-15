@@ -4,28 +4,15 @@
   {{ form.rich }}{{ form.rich.errors }}
   {{ editor_initial|json_script:"rich-editor-initial" }}
   <div data-editor-ui hidden>
-    <div class="editor-toolbar" aria-label="Textformatierung">
-      <button type="button" class="button secondary" data-command="paragraph">Absatz</button>
-      <button type="button" class="button secondary" data-command="h2">Überschrift 2</button>
-      <button type="button" class="button secondary" data-command="h3">Überschrift 3</button>
-      <button type="button" class="button secondary" data-command="bold" aria-pressed="false">Fett</button>
-      <button type="button" class="button secondary" data-command="italic" aria-pressed="false">Kursiv</button>
-      <button type="button" class="button secondary" data-command="underline" aria-pressed="false">Unterstrichen</button>
-      <button type="button" class="button secondary" data-command="bulletList">Aufzählung</button>
-      <button type="button" class="button secondary" data-command="orderedList">Nummerierung</button>
-      <button type="button" class="button secondary" data-command="blockquote">Zitat</button>
-      <button type="button" class="button secondary" data-command="undo">Rückgängig</button>
-      <button type="button" class="button secondary" data-command="redo">Wiederholen</button>
-    </div>
-    <details class="editor-tools"><summary>Links und Tabelle</summary>
+    <details class="editor-tools editor-insert-panel"><summary>{% include "website/components/portal_icon.html" with icon="link" only %}<span>Links einfügen</span></summary>
       <div class="cms-fields">
         <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
         <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label><select id="editor-target">{% for value, label in editor_targets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
       </div>
-      <div class="editor-toolbar"><button type="button" class="button secondary" data-command="table">Tabelle (3 × 3)</button><button type="button" class="button secondary" data-command="row">Zeile hinzufügen</button><button type="button" class="button secondary" data-command="column">Spalte hinzufügen</button><button type="button" class="button secondary" data-command="deleteRow">Zeile entfernen</button><button type="button" class="button secondary" data-command="deleteColumn">Spalte entfernen</button><button type="button" class="button secondary" data-command="deleteTable">Tabelle entfernen</button></div>
+
     </details>
     <details class="editor-tools" data-image-upload>
-      <summary>Bild einfügen</summary>
+      <summary>{% include "website/components/portal_icon.html" with icon="image" only %}<span>Bild einfügen</span></summary>
       <p class="muted">JPEG/PNG auswählen oder direkt auf die Schreibfläche ziehen. Größere Fotos bis 20 MiB werden bei Bedarf im Browser verkleinert.</p>
       <div class="cms-field">
         <label for="editor-image">Bilddatei</label>
@@ -50,7 +37,43 @@
       <button type="button" class="button secondary" data-command="imageText">Bildtexte übernehmen</button>
       <small>Wird gemeinsam mit dem Entwurf gespeichert.</small>
     </section>
-    <div class="editor-surface" data-editor-surface></div>
+    <div class="editor-workspace">
+      <div class="editor-toolbar editor-toolbar-main editor-icon-tools" role="group" aria-label="Textformatierung">
+        <div class="editor-button-group" role="group" aria-label="Absatzformat">
+          {% include "website/components/editor_button.html" with command="paragraph" icon="paragraph" label="Absatz" toggle=True only %}
+          {% include "website/components/editor_button.html" with command="h2" icon="heading2" label="Überschrift 2" toggle=True only %}
+          {% include "website/components/editor_button.html" with command="h3" icon="heading3" label="Überschrift 3" toggle=True only %}
+        </div>
+        <div class="editor-button-group" role="group" aria-label="Textformat">
+          {% include "website/components/editor_button.html" with command="bold" icon="bold" label="Fett" toggle=True only %}
+          {% include "website/components/editor_button.html" with command="italic" icon="italic" label="Kursiv" toggle=True only %}
+          {% include "website/components/editor_button.html" with command="underline" icon="underline" label="Unterstrichen" toggle=True only %}
+        </div>
+        <div class="editor-button-group" role="group" aria-label="Listen und Zitate">
+          {% include "website/components/editor_button.html" with command="bulletList" icon="list" label="Aufzählung" toggle=True only %}
+          {% include "website/components/editor_button.html" with command="orderedList" icon="list-ordered" label="Nummerierung" toggle=True only %}
+          {% include "website/components/editor_button.html" with command="blockquote" icon="quote" label="Zitat" toggle=True only %}
+        </div>
+        <div class="editor-button-group" role="group" aria-label="Tabellenwerkzeuge">
+          <details class="editor-dropdown" data-table-menu>
+            <summary title="Tabellenwerkzeuge" aria-label="Tabellenwerkzeuge">{% include "website/components/portal_icon.html" with icon="table" only %}{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+            <div class="editor-dropdown-panel" role="group" aria-label="Tabellenaktionen">
+              <button type="button" class="button secondary editor-dropdown-action" data-command="table">{% include "website/components/portal_icon.html" with icon="table" only %}<span>Tabelle einfügen (3 × 3)</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="row" disabled>{% include "website/components/portal_icon.html" with icon="row-add" only %}<span>Zeile hinzufügen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="column" disabled>{% include "website/components/portal_icon.html" with icon="column-add" only %}<span>Spalte hinzufügen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="deleteRow" disabled>{% include "website/components/portal_icon.html" with icon="row-remove" only %}<span>Zeile entfernen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="deleteColumn" disabled>{% include "website/components/portal_icon.html" with icon="column-remove" only %}<span>Spalte entfernen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="deleteTable" disabled>{% include "website/components/portal_icon.html" with icon="table-remove" only %}<span>Tabelle entfernen</span></button>
+            </div>
+          </details>
+        </div>
+        <div class="editor-button-group" role="group" aria-label="Verlauf">
+          {% include "website/components/editor_button.html" with command="undo" icon="undo" label="Rückgängig" only %}
+          {% include "website/components/editor_button.html" with command="redo" icon="redo" label="Wiederholen" only %}
+        </div>
+      </div>
+      <div class="editor-surface" data-editor-surface></div>
+    </div>
   </div>
   <p data-editor-status role="status" class="muted">Editor wird geladen. Einfacher Text bleibt als Rückfall verfügbar.</p>
   <p><a href="{% url 'website:editor_licenses' %}">Editor-Lizenzen</a></p>

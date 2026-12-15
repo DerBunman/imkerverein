@@ -10,7 +10,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST
 from qrcode.image.svg import SvgPathFillImage
 
-from . import mfa
+from . import mfa, portal_redirect
 from .rate_limits import retry_after
 
 
@@ -57,7 +57,7 @@ def challenge(request):
         if response is not None:
             return response
         if form.is_valid() and mfa.verify_factor(request, form.cleaned_data["code"]):
-            return redirect("accounts:home")
+            return redirect(portal_redirect.consume_destination(request))
         form.add_error(None, "Der Code ist ungültig, abgelaufen oder bereits verwendet.")
     return render(request, "accounts/mfa_challenge.html", {"form": form})
 
@@ -100,7 +100,9 @@ def confirm(request):
         if form.is_valid():
             codes = mfa.finish_enrollment(request, form.cleaned_data["code"])
             if codes is not None:
-                return render(request, "accounts/mfa_recovery.html", {"codes": codes})
+                return render(request, "accounts/mfa_recovery.html", {
+                    "codes": codes, "continue_url": portal_redirect.consume_destination(request),
+                })
         form.add_error(None, "Der Code konnte nicht bestätigt werden.")
     uri = pyotp.TOTP(seed).provisioning_uri(name=user.email, issuer_name="Imkerverein Brohltal")
     # QR generation stays local; the secret is never sent to an external service.

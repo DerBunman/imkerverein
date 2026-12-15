@@ -38,17 +38,20 @@ def local_preview():
         yield
 
 
-def assert_page_contract(response, preset):
+def assert_page_contract(response, preset, *, portal=False):
     assert response.status_code == 200
     assert response.context["site_theme"] == PRESETS[preset]
     page = Page(response.content)
-    assert ("html", {"lang": "de", "data-theme": preset}) in page.tags
+    assert ("html", {"lang": "de", "data-theme": "portal" if portal else preset}) in page.tags
     assert page.ids.count("main-content") == 1
     assert len(page.ids) == len(set(page.ids))
     assert "#main-content" in page.links
     assert any(tag == "main" for tag, _ in page.tags)
     assert any(tag == "meta" and attrs.get("name") == "viewport" for tag, attrs in page.tags)
-    assert not any(tag == "script" for tag, _ in page.tags)
+    if portal:
+        assert any(tag == "script" and attrs.get("src", "").endswith("/website/portal.js") for tag, attrs in page.tags)
+    else:
+        assert not any(tag == "script" for tag, _ in page.tags)
     assert not any(link.startswith(("http://", "https://", "//", "javascript:")) for link in page.links)
     assert response["Referrer-Policy"] == "same-origin"
     assert "no-store" in response["Cache-Control"]
@@ -56,7 +59,7 @@ def assert_page_contract(response, preset):
 
 
 @pytest.mark.parametrize("preset", ["a", "b", "c"])
-def test_public_login_and_portal_share_theme(client, local_preview, preset):
+def test_public_and_login_theme_with_independent_portal(client, local_preview, preset):
     assert client.post(reverse("website:preview"), {
         "preset": preset, "return_to": "public",
     }).url == reverse("website:home")
@@ -70,9 +73,22 @@ def test_public_login_and_portal_share_theme(client, local_preview, preset):
 
     user = User.objects.create_user("theme-viewer@example.invalid")
     client.force_login(user)
-    portal = assert_page_contract(client.get(reverse("accounts:home")), preset)
-    assert any(attrs.get("data-navigation") == PRESETS[preset].portal_nav for _, attrs in portal.tags)
+    portal = assert_page_contract(client.get(reverse("accounts:home")), preset, portal=True)
+    assert any(attrs.get("data-navigation") == "sidebar" for _, attrs in portal.tags)
     assert reverse("accounts:role_admin") not in portal.links
+    assert any(tag == "form" and attrs.get("method") == "post" and attrs.get("action") == reverse("accounts:logout")
+               for tag, attrs in portal.tags)
+    icons = [attrs for tag, attrs in portal.tags if tag == "svg" and "data-portal-icon" in attrs]
+    assert {attrs["data-portal-icon"] for attrs in icons} >= {"external", "dashboard", "account", "user", "lock", "logout", "chevron"}
+    assert all(attrs.get("aria-hidden") == "true" and attrs.get("focusable") == "false" for attrs in icons)
+    assert reverse("accounts:profile") in portal.links
+    assert reverse("accounts:security") in portal.links
+    assert b"<h1>Dashboard</h1>" in client.get(reverse("accounts:home")).content
+    assert b"Designvorschau" not in client.get(reverse("accounts:home")).content
+    assert b"--paper:#f5f7f6" in client.get(reverse("accounts:home")).content
+    assert b"Zwei-Faktor-Authentifizierung" in client.get(reverse("accounts:security")).content
+    assert user.email.encode() in client.get(reverse("accounts:profile")).content
+    assert client.get(reverse("accounts:logout")).status_code == 405
     assert client.get(reverse("accounts:role_admin")).status_code == 403
     assert client.post(reverse("website:preview"), {
         "preset": preset, "return_to": "account",

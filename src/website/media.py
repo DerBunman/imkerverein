@@ -1,4 +1,5 @@
 """Local CMS image pipeline: bounded decoding, metadata removal, scoped delivery."""
+import logging
 import re
 import warnings
 from io import BytesIO
@@ -9,13 +10,16 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import transaction
 from django.db.models import Sum
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.template.loader import render_to_string
 from django.urls import reverse
 from PIL import Image, ImageOps, PngImagePlugin
 
 from accounts import mfa, role_admin
 
 from .models import Document, MediaAsset
+
+logger = logging.getLogger(__name__)
 
 MAX_INPUT = 4 * 1024 * 1024
 MAX_OUTPUT = 6 * 1024 * 1024
@@ -24,7 +28,8 @@ MAX_ASSETS = 1000
 MAX_DOCUMENT_ASSETS = 40
 MAX_STORAGE = 512 * 1024 * 1024
 ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-THEME_FIELDS = frozenset({"logo", "favicon", "hero"})
+THEME_SLOTS = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
+THEME_FIELDS = frozenset(slot for slot, _ in THEME_SLOTS)
 MIMES = {"jpg": "image/jpeg", "png": "image/png"}
 
 # Bounds apply before PNG text chunks or pixel buffers can be expanded.
@@ -46,10 +51,25 @@ class UploadLimitMiddleware:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
                 if int(raw) > (MAX_INPUT + 65536 if upload else 2560 * 1024):
+                    if upload:
+                        message = "Das Bild überschreitet die Upload-Grenze von 4 MiB. Bitte verkleinern oder die automatische Bildverkleinerung nutzen."
+                        if request.headers.get("Accept") == "application/json":
+                            return JsonResponse({"error": message}, status=413)
+                        if request.path_info == reverse("website:media_upload", kwargs={"key": "theme"}):
+                            # Runs before session/auth/CSRF middleware: no protected context.
+                            return HttpResponse(render_to_string("website/theme_upload_limit.html", {
+                                "message": message,
+                            }), status=413)
                     return HttpResponse("Anfrage zu groß.", status=413)
             elif upload or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
         return self.get_response(request)
+
+
+def theme_library():
+    return MediaAsset.objects.filter(
+        document_id="theme", audience="public", suffix__in=MIMES,
+    ).order_by("-created_at", "-pk")[:MAX_DOCUMENT_ASSETS]
 
 
 def valid_id(value):
@@ -204,12 +224,19 @@ def copy_for_audience(request, document, actor, payload, created_files):
         visit(payload["rich"])
 
 
-def create(request, key, upload, *, alt, caption, audience):
-    from . import cms
+def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None,
+           publication_version=None):
+    from . import club_identity, cms
 
     cms.require_access(request, key, write=True)
     if key == "news" or not cms.known_key(key) or audience not in cms.AUDIENCES:
         raise PermissionDenied
+    if theme_slot is not None and (
+        key != "theme" or theme_slot not in THEME_FIELDS or expected_revision is None or publication_version is None
+    ):
+        raise ValidationError("Ungültige Bildzuordnung oder fehlende Entwurfsversion.")
+    if theme_slot is not None:
+        cms.require_access(request, key, publish=True, write=True)
     if not cms.is_news(key) and audience != "public":
         raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
     if cms.is_news(key):
@@ -229,7 +256,15 @@ def create(request, key, upload, *, alt, caption, audience):
             cms.require_access(request, key, write=True)
             if cms.is_news(key):
                 cms.require_audience(request, key, audience, write=True)
+            # A static CMS document may not exist yet (upload before first draft).
+            # News keys must already exist and must never be recreated by upload.
+            if key in cms.KEYS:
+                Document.objects.get_or_create(key=key)
             doc = Document.objects.select_for_update().get(pk=key)
+            if theme_slot is not None:
+                cms.require_access(request, key, publish=True, write=True)
+                cms.check_expected(doc, expected_revision)
+                cms.check_publication_version(doc, publication_version)
             check_quota(key, additional=len(data))
             asset = MediaAsset(
                 document=doc, author=actor, audience=audience, suffix=suffix,
@@ -240,11 +275,45 @@ def create(request, key, upload, *, alt, caption, audience):
             if name != expected:
                 raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
             asset.save(force_insert=True)
+            if theme_slot is not None:
+                club_identity.save(request, expected=expected_revision, publication_version=publication_version,
+                                  slot=theme_slot, asset_id=str(asset.pk))
             return asset
     except Exception:
         if name is not None:
             backend.delete(name)
         raise
+
+
+@transaction.atomic
+def delete_unused_theme_asset(request, asset_id):
+    from . import club_identity, cms
+
+    # Same lock order as save/publish/upload: prevent concurrent assignment.
+    doc, actor = cms.locked_document(request, "theme", publish=True)
+    cms.require_access(request, "theme", write=True)
+    asset = MediaAsset.objects.filter(
+        pk=asset_id, document=doc, audience="public", suffix__in=MIMES,
+    ).select_for_update().first()
+    if asset is None:
+        raise Http404
+    club_identity.prepare_image_removal(doc, actor, str(asset.pk))
+
+    name = storage_name(asset)
+    backend = storage()
+    actor_id = actor.pk
+    asset.delete()
+
+    def cleanup():
+        # Never remove the file before the database transaction has committed.
+        # An I/O error leaves an orphan, not a broken revision.
+        logger.info("Inactive theme asset deleted: asset=%s actor=%s", asset_id, actor_id)
+        try:
+            backend.delete(name)
+        except OSError:
+            logger.exception("Could not remove unused theme asset file: asset=%s", asset_id)
+
+    transaction.on_commit(cleanup)
 
 
 def url(key, asset_id, *, preview_id=None, internal=False):
