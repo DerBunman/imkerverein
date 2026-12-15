@@ -10,6 +10,8 @@ from django.views.decorators.debug import sensitive_post_parameters, sensitive_v
 from django.views.decorators.http import require_http_methods, require_safe
 
 from accounts import invitations, rate_limits
+from notifications import outbox
+from notifications.models import OutboxMessage
 
 from . import applications
 from .application_forms import ApplicationForm
@@ -114,9 +116,31 @@ def confirmed(request):
 def review(request):
     applications.require_review(request)
     all_requests = MembershipApplication.objects.all()
-    verified = all_requests.filter(verified_at__isnull=False).select_related("requested_type").order_by("-verified_at", "pk")
+    now = timezone.now()
+    page_obj = Paginator(all_requests.order_by("-created_at", "pk"), 25).get_page(request.GET.get("page"))
+    rows = list(page_obj.object_list)
+    keys = {item.pk: outbox.digest(str(item.pk), "application.event") for item in rows}
+    jobs = {job.dedup_key: job for job in OutboxMessage.objects.filter(
+        kind="application", dedup_key__in=keys.values(),
+    ).only("dedup_key", "state", "attempts", "error_code", "available_at")}
+    labels = {
+        "pending": "Wartet auf Versand", "sending": "Versand läuft",
+        "sent": "Vom Mailserver angenommen", "dead": "Versand fehlgeschlagen",
+        "uncertain": "Versand unklar", "cancelled": "Versand abgebrochen", "expired": "Versandfrist abgelaufen",
+    }
+    for item in rows:
+        item.verification_label = ("E-Mail bestätigt" if item.verified_at else
+                                   "Bestätigungsfrist abgelaufen" if item.expires_at <= now else
+                                   "E-Mail noch nicht bestätigt")
+        job = jobs.get(keys[item.pk])
+        item.mail_label = labels.get(job.state, "Unbekannt") if job else "Kein Versandstatus verfügbar"
+        item.mail_attempts = job.attempts if job else 0
+        item.mail_error = job.error_code if job else ""
+        item.mail_next = job.available_at if job and job.state == "pending" else None
+    page_obj.object_list = rows
     return render(request, "members/application_admin.html", {
-        "page_obj": Paginator(verified, 25).get_page(request.GET.get("page")),
-        "waiting": all_requests.filter(verified_at__isnull=True, expires_at__gt=timezone.now()).count(),
-        "expired": all_requests.filter(verified_at__isnull=True, expires_at__lte=timezone.now()).count(),
+        "page_obj": page_obj,
+        "verified": all_requests.filter(verified_at__isnull=False).count(),
+        "waiting": all_requests.filter(verified_at__isnull=True, expires_at__gt=now).count(),
+        "expired": all_requests.filter(verified_at__isnull=True, expires_at__lte=now).count(),
     })

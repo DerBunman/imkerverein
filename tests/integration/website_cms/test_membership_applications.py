@@ -12,7 +12,7 @@ from accounts.logging import RedactResetPath
 from accounts.models import Invitation, User
 from accounts.permissions import PermissionCode
 from members import applications
-from members.models import Member, MembershipApplication, MembershipType
+from members.models import Member, MembershipApplication
 from notifications import outbox
 from notifications.models import OutboxMessage
 
@@ -27,13 +27,12 @@ CODE = PermissionCode.MEMBERS_APPLICATIONS
 def enabled(settings, mailoutbox):
     settings.MEMBER_APPLICATIONS_ENABLED = True
     settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
-    MembershipType.objects.get_or_create(key="ORDINARY", defaults={"name": "Ordentliches Mitglied"})
     return mailoutbox
 
 
 def data(**changes):
     return {"given_names": "Demo", "family_name": "Biene", "email": "visitor@example.invalid",
-            "requested_type": "ORDINARY", "privacy": "on", "postal_code": "01234", **changes}
+            "privacy": "on", "postal_code": "01234", **changes}
 
 
 def submit(client, **changes):
@@ -50,22 +49,29 @@ def test_application_submission_delivery_confirmation_and_review(enabled, local_
     admin = reverse("member_application_admin:index")
     client = Client()
     users_before = User.objects.count()
-    assert client.get(reverse("member_applications:apply")).status_code == 200
-    assert submit(client).status_code == 302
+    form_response = client.get(reverse("member_applications:apply"))
+    assert form_response.status_code == 200
+    assert "requested_type" not in form_response.context["form"].fields
+    assert submit(client, requested_type="HONORARY").status_code == 302
     application = MembershipApplication.objects.get()
     assert application.verified_at is None and application.postal_code == "01234"
+    assert application.requested_type_id is None
     assert application.expires_at - application.created_at == timedelta(hours=24)
     assert not enabled
     path = link()
     token = path.rstrip("/").rsplit("/", 1)[-1]
     job = OutboxMessage.objects.get()
     assert token not in job.encrypted_payload and token != application.token_digest
-    assert b"visitor@example.invalid" not in reviewer.get(admin).content
+    html = reviewer.get(admin).content.decode()
+    assert "visitor@example.invalid" in html and "E-Mail noch nicht bestätigt" in html
+    assert "Wartet auf Versand" in html
+    assert "Kontaktdaten anzeigen" not in html
     assert outbox.run_batch() == {"sent": 1}
     assert len(enabled) == 1 and enabled[0].to == ["visitor@example.invalid"]
     assert f"https://testserver{path}" in enabled[0].body
     job.refresh_from_db()
     assert not job.encrypted_payload
+    assert "Vom Mailserver angenommen" in reviewer.get(admin).content.decode()
     scanner = Client()
     assert scanner.get(path).status_code == 302
     application.refresh_from_db()
@@ -156,3 +162,12 @@ def test_application_expired_link_cleanup_and_redaction(enabled):
     assert not MembershipApplication.objects.exists()
     assert outbox.run_batch() == {"cancelled": 1}
     assert not enabled
+
+
+def test_pending_application_mail_failure_visible(enabled, local_cms):
+    _, reviewer = account("app-mail-reviewer", CODE)
+    assert submit(Client(), street="Synthetische Straße 1").status_code == 302
+    OutboxMessage.objects.filter(kind="application").update(state="dead", error_code="connect")
+    html = reviewer.get(reverse("member_application_admin:index")).content.decode()
+    assert "Versand fehlgeschlagen" in html and "E-Mail noch nicht bestätigt" in html
+    assert "Synthetische Straße 1" not in html

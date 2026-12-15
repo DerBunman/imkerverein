@@ -16,10 +16,10 @@ from accounts.permissions import PermissionCode
 from notifications import mail, outbox
 
 from . import type_admin
-from .models import MembershipApplication, MembershipType
+from .models import MembershipApplication
 
 PENDING = "membership_application_digest"
-NOTICE_VERSION = "local-v1"
+NOTICE_VERSION = "local-v2"
 LIFETIME = timedelta(hours=24)
 UNVERIFIED_RETENTION = timedelta(days=7)
 MAX_PENDING = 500
@@ -43,10 +43,6 @@ def require_review(request):
         raise PermissionDenied
 
 
-def active_types():
-    return MembershipType.objects.filter(is_active=True).order_by("name", "pk")
-
-
 @sensitive_variables()
 @transaction.atomic
 def submit(data):
@@ -64,15 +60,12 @@ def submit(data):
         return
     if MembershipApplication.objects.filter(verified_at__isnull=True, expires_at__gt=now).count() >= MAX_PENDING:
         raise ValidationError("Anträge derzeit ausgelastet.")
-    kind = active_types().filter(pk=data["requested_type"].pk).first()
-    if kind is None:
-        raise ValidationError("Mitgliedschaftstyp nicht mehr verfügbar.")
     token = secrets.token_urlsafe(32)
     proof = invitations.token_digest(token)
     application = MembershipApplication.objects.create(
         given_names=data["given_names"], family_name=data["family_name"], email=email,
         street=data["street"], postal_code=data["postal_code"], locality=data["locality"], phone=data["phone"],
-        requested_type=kind, token_digest=proof, notice_version=NOTICE_VERSION,
+        token_digest=proof, notice_version=NOTICE_VERSION,
         created_at=now, expires_at=now + LIFETIME,
     )
     outbox.enqueue_application(application, token)

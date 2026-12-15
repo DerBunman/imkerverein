@@ -206,7 +206,9 @@ class MembershipApplication(models.Model):
     postal_code = models.CharField(max_length=20, blank=True)
     locality = models.CharField(max_length=160, blank=True)
     phone = models.CharField(max_length=80, blank=True)
-    requested_type = models.ForeignKey("MembershipType", on_delete=models.PROTECT, related_name="applications")
+    # Historical prototype input, never used for admission.
+    requested_type = models.ForeignKey("MembershipType", on_delete=models.PROTECT, related_name="applications",
+                                       null=True, blank=True, editable=False)
     token_digest = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
     notice_version = models.CharField(max_length=24)
     created_at = models.DateTimeField()
