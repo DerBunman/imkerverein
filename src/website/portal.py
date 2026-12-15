@@ -30,6 +30,7 @@ class NavigationAdapter:
     allowed: Callable[[HttpRequest], bool]
     matches: Callable[[ResolverMatch], bool]
     kwargs: tuple[tuple[str, str], ...] = ()
+    icon: str = "file"
 
 
 @dataclass(frozen=True)
@@ -140,6 +141,7 @@ def navigation_context(request):
             active = adapter.key
         groups[adapter.group].append({
             "label": adapter.label,
+            "icon": adapter.icon,
             "url": reverse(adapter.route, kwargs=dict(adapter.kwargs)),
             "active": selected,
         })
@@ -193,30 +195,37 @@ def news_section(request, *, internal):
 register_navigation(NavigationAdapter(
     "internal", "member", "website:news_internal", "Nachrichten",
     news.has_reader_access, route_matches("website", prefix="news_internal"),
+    icon="news",
 ))
 register_navigation(NavigationAdapter(
     "pages", "website", "website:cms", "Seiteninhalte",
     can_manage_pages, lambda match: content_route(match, "pages"),
+    icon="pages",
 ))
 register_navigation(NavigationAdapter(
     "news", "website", "website:news_admin", "Nachrichten verwalten",
     can_manage_news, lambda match: content_route(match, "news"),
+    icon="news",
 ))
 register_navigation(NavigationAdapter(
     "theme", "administration", "website:cms_edit", "Erscheinungsbild",
     can_manage_theme, lambda match: content_route(match, "theme"), (("key", "theme"),),
+    icon="palette",
 ))
 register_navigation(NavigationAdapter(
     "roles", "administration", "accounts:role_admin", "Rollen und Rechte",
     can_manage_roles, route_matches("accounts", prefix="role_"),
+    icon="shield",
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
     authenticated, route_matches("accounts", "profile"),
+    icon="user",
 ))
 register_navigation(NavigationAdapter(
     "security", "account", "accounts:security", "Passwort und Sicherheit",
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
+    icon="lock",
 ))
 register_dashboard("internal-news", lambda request: news_section(request, internal=True))
 register_dashboard("public-news", lambda request: news_section(request, internal=False))

@@ -9,13 +9,13 @@
     <details class="portal-menu" open>
       <summary>Menü</summary>
       <nav class="nav" aria-label="Kontonavigation">
-        <a href="{% url 'website:home' %}">Öffentliche Webseite</a>
-        <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>Dashboard</a>
+        <a href="{% url 'website:home' %}">{% include "website/components/portal_icon.html" with icon="external" only %}<span>Öffentliche Webseite</span></a>
+        <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon="dashboard" only %}<span>Dashboard</span></a>
         {% for group in portal_groups %}
         <details class="portal-group" data-group="{{ group.key }}" open>
-          <summary>{{ group.label }}</summary>
+          <summary>{% include "website/components/portal_icon.html" with icon=group.key only %}<span>{{ group.label }}</span>{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
           {% for item in group.items %}
-          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{{ item.label }}</a>
+          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon=item.icon only %}<span>{{ item.label }}</span></a>
           {% endfor %}
         </details>
         {% endfor %}
@@ -23,7 +23,7 @@
     </details>
     <form class="portal-logout" method="post" action="{% url 'accounts:logout' %}">
       {% csrf_token %}
-      <button type="submit">Abmelden</button>
+      <button type="submit">{% include "website/components/portal_icon.html" with icon="logout" only %}<span>Abmelden</span></button>
     </form>
   </aside>
   <main class="portal-main" id="main-content" tabindex="-1">

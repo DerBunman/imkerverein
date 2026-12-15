@@ -78,6 +78,9 @@ def test_public_and_login_theme_with_independent_portal(client, local_preview, p
     assert reverse("accounts:role_admin") not in portal.links
     assert any(tag == "form" and attrs.get("method") == "post" and attrs.get("action") == reverse("accounts:logout")
                for tag, attrs in portal.tags)
+    icons = [attrs for tag, attrs in portal.tags if tag == "svg" and "data-portal-icon" in attrs]
+    assert {attrs["data-portal-icon"] for attrs in icons} >= {"external", "dashboard", "account", "user", "lock", "logout", "chevron"}
+    assert all(attrs.get("aria-hidden") == "true" and attrs.get("focusable") == "false" for attrs in icons)
     assert reverse("accounts:profile") in portal.links
     assert reverse("accounts:security") in portal.links
     assert b"<h1>Dashboard</h1>" in client.get(reverse("accounts:home")).content

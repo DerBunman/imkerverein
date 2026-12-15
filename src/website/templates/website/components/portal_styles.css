@@ -91,3 +91,12 @@
 .theme-slot-upload[open] { display:grid; gap:.4rem; }
 .theme-slot-upload button { margin-top:.4rem; justify-self:start; }
 .theme-slot-form { display:none; }
+
+/* Decorative code-owned navigation icons, independent of public themes. */
+.portal-nav .nav a,.portal-logout button { gap:.65rem; }
+.portal-nav .portal-icon { display:block; flex:0 0 1.15rem; width:1.15rem; height:1.15rem; }
+.portal-nav .nav a span,.portal-group > summary span { min-width:0; overflow-wrap:anywhere; }
+.portal-group > summary { display:flex; align-items:center; gap:.55rem; min-height:44px; list-style:none; }
+.portal-group > summary::-webkit-details-marker { display:none; }
+.portal-group > summary .portal-chevron { margin-left:auto; flex-basis:.9rem; width:.9rem; height:.9rem; transform:rotate(-90deg); }
+.portal-group[open] > summary .portal-chevron { transform:rotate(0); }
