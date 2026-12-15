@@ -76,6 +76,43 @@ def submit(data):
     outbox.enqueue_application(application, token)
 
 
+def can_resend(request):
+    # The application overview permission alone is read-only.
+    from . import member_admin
+
+    return member_admin.can_decide(request)
+
+
+@sensitive_variables()
+@transaction.atomic
+def resend(request, key):
+    type_admin.locked_actor(request)
+    if not can_resend(request):
+        raise PermissionDenied
+    if not available():
+        raise ValidationError("Mailversand derzeit nicht verfügbar.")
+    # Same lock order as submit: no second active application for this address.
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [SUBMIT_LOCK])
+    application = MembershipApplication.objects.select_for_update().filter(pk=key).first()
+    if application is None or application.verified_at is not None:
+        raise ValidationError("Nur unbestätigte Anträge können erneut angeschrieben werden.")
+    now = timezone.now()
+    if MembershipApplication.objects.exclude(pk=key).filter(email=application.email).filter(
+        Q(verified_at__isnull=False) | Q(expires_at__gt=now),
+    ).exists():
+        raise ValidationError("Für diese E-Mail existiert bereits ein anderer gültiger Antrag.")
+    if application.expires_at <= now and MembershipApplication.objects.filter(
+        verified_at__isnull=True, expires_at__gt=now,
+    ).count() >= MAX_PENDING:
+        raise ValidationError("Anträge derzeit ausgelastet.")
+    token = secrets.token_urlsafe(32)
+    application.token_digest = invitations.token_digest(token)
+    application.expires_at = now + LIFETIME
+    application.save(update_fields=["token_digest", "expires_at"])
+    outbox.enqueue_application(application, token, replace_previous=True)
+
+
 def usable(proof, *, lock=False):
     if not available() or not isinstance(proof, str) or not re.fullmatch(r"[0-9a-f]{64}", proof):
         return None

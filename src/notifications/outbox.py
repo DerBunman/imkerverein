@@ -101,7 +101,7 @@ def enqueue_contact(data):
 
 @sensitive_variables()
 @transaction.atomic
-def enqueue_application(application, token):
+def enqueue_application(application, token, *, replace_previous=False):
     """Persist only the current application verification, not an account invitation."""
     from members import applications
 
@@ -121,11 +121,21 @@ def enqueue_application(application, token):
     contents = digest(str(application.token_digest), "application.contents")
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
-    previous = OutboxMessage.objects.filter(dedup_key=key).first()
+    previous = OutboxMessage.objects.select_for_update().filter(dedup_key=key).first()
     if previous:
-        if not constant_time_compare(previous.payload_digest, contents):
-            raise ValidationError("Antragsereignis bereits vergeben.")
-        return previous
+        if not replace_previous:
+            if not constant_time_compare(previous.payload_digest, contents):
+                raise ValidationError("Antragsereignis bereits vergeben.")
+            return previous
+        if previous.state == "sending" or (previous.state == "pending" and previous.expires_at > now):
+            raise ValidationError("Ein Versandauftrag läuft bereits.")
+        # Keep terminal metadata, never replay a previous token or ambiguous SMTP attempt.
+        previous.dedup_key = digest(str(previous.pk), "application.history")
+        previous.encrypted_payload = ""
+        if previous.state == "pending":
+            previous.state = "expired"
+            previous.error_code = "expired"
+        previous.save(update_fields=["dedup_key", "encrypted_payload", "state", "error_code", "updated_at"])
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
         raise ValidationError("Mailwarteschlange ausgelastet.")
     return OutboxMessage.objects.create(

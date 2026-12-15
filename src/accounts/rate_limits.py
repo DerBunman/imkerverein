@@ -27,6 +27,7 @@ LIMITS = {
     "contact": Limit(900, 20, 5),
     "application": Limit(900, 20, 5, 2),
     "app_confirm": Limit(900, 60, 10),
+    "app_resend": Limit(86400, 100, 30, 5),
 }
 
 

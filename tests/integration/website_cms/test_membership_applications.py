@@ -190,3 +190,72 @@ def test_public_application_function_in_editor_and_home(enabled, local_cms):
         assert richtext.target_url(target) is None
         assert target not in {item[0] for item in editor.get(editor_url).json()["targets"]}
         assert url.encode() not in Client().get(reverse("website:home")).content
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_application_resend_rotates_token_and_preserves_delivery_history(enabled, local_cms, expired):
+    _, board = account("app-resend-board", CODE, PermissionCode.MEMBERS_MANAGE)
+    _, reader = account("app-resend-reader", CODE)
+    client = Client()
+    assert submit(client).status_code == 302
+    application = MembershipApplication.objects.get()
+    created = application.created_at
+    path = link()
+    first = OutboxMessage.objects.get()
+    admin = reverse("member_application_admin:index")
+    resend = reverse("member_application_admin:resend", kwargs={"key": application.pk})
+    assert resend.encode() not in board.get(admin).content  # Already queued.
+    assert outbox.run_batch() == {"sent": 1}
+    if expired:
+        MembershipApplication.objects.filter(pk=application.pk).update(
+            created_at=created - timedelta(days=2), expires_at=timezone.now() - timedelta(seconds=1),
+        )
+        application.refresh_from_db()
+        created = application.created_at
+    assert resend.encode() in board.get(admin).content
+    assert resend.encode() not in reader.get(admin).content
+    assert reader.post(resend).status_code == 403
+    assert board.get(resend).status_code == 405
+    assert board.post(resend).status_code == 302
+    application.refresh_from_db()
+    first.refresh_from_db()
+    assert application.created_at == created
+    assert timedelta(hours=23) < application.expires_at - timezone.now() <= timedelta(hours=24)
+    assert first.state == "sent" and first.encrypted_payload == ""
+    current = OutboxMessage.objects.get(dedup_key=outbox.digest(str(application.pk), "application.event"))
+    new_path = outbox.decode(current)["context"]["path"]
+    assert current.pk != first.pk and new_path != path
+    assert board.post(resend).status_code == 302  # Pending: no replacement or duplicate.
+    assert OutboxMessage.objects.count() == 2
+    assert outbox.run_batch() == {"sent": 1}
+    assert len(enabled) == 2
+    client.get(path)
+    assert b"Best\xc3\xa4tigung nicht verf\xc3\xbcgbar" in client.post(reverse("member_applications:confirm")).content
+    client.get(new_path)
+    assert client.post(reverse("member_applications:confirm")).status_code == 302
+    assert resend.encode() not in board.get(admin).content
+    assert board.post(resend).status_code == 302
+    assert OutboxMessage.objects.count() == 2
+    assert MembershipApplication.objects.count() == 1
+    assert not Member.objects.exists() and not Invitation.objects.exists()
+
+
+def test_application_resend_permissions_and_rollback(enabled, local_cms):
+    assert submit(Client()).status_code == 302
+    application = MembershipApplication.objects.get()
+    path = reverse("member_application_admin:resend", kwargs={"key": application.pk})
+    _, manager = account("resend-manager-only", PermissionCode.MEMBERS_MANAGE)
+    _, no_mfa = account("resend-no-mfa", CODE, PermissionCode.MEMBERS_MANAGE, verified=False)
+    _, scoped = account("resend-scoped", CODE, PermissionCode.MEMBERS_MANAGE, scope=("members", "42"))
+    for client in (Client(), manager, no_mfa, scoped):
+        assert client.post(path).status_code == 403
+    _, board = account("resend-board-rollback", CODE, PermissionCode.MEMBERS_MANAGE)
+    board.handler.enforce_csrf_checks = True
+    assert board.post(path).status_code == 403
+    board.handler.enforce_csrf_checks = False
+    assert outbox.run_batch() == {"sent": 1}
+    with patch("notifications.outbox.enqueue_application", side_effect=ValidationError("queue full")):
+        assert board.post(path).status_code == 302
+    current = MembershipApplication.objects.get()
+    assert current.token_digest == application.token_digest and current.expires_at == application.expires_at
+    assert OutboxMessage.objects.count() == 1

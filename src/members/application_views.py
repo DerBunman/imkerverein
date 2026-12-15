@@ -1,4 +1,5 @@
-from django.core.exceptions import ValidationError
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db import DatabaseError
 from django.http import Http404
@@ -7,7 +8,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from accounts import invitations, rate_limits
 from notifications import outbox
@@ -112,6 +113,27 @@ def confirmed(request):
 
 
 @never_cache
+@csrf_protect
+@require_POST
+def resend(request, key):
+    if not applications.can_resend(request):
+        raise PermissionDenied
+    wait = rate_limits.retry_after(request, "app_resend", str(key))
+    if wait:
+        messages.error(request, "Versandlimit erreicht. Bitte später erneut versuchen.")
+    else:
+        try:
+            applications.resend(request, key)
+        except ValidationError as error:
+            messages.error(request, error.messages[0])
+        except DatabaseError:
+            messages.error(request, "Mailauftrag konnte nicht gespeichert werden. Bitte später erneut versuchen.")
+        else:
+            messages.success(request, "Bestätigungsmail erneut beauftragt. Der neue Link ist 24 Stunden gültig.")
+    return redirect("member_application_admin:index")
+
+
+@never_cache
 @require_safe
 def review(request):
     applications.require_review(request)
@@ -122,12 +144,13 @@ def review(request):
     keys = {item.pk: outbox.digest(str(item.pk), "application.event") for item in rows}
     jobs = {job.dedup_key: job for job in OutboxMessage.objects.filter(
         kind="application", dedup_key__in=keys.values(),
-    ).only("dedup_key", "state", "attempts", "error_code", "available_at")}
+    ).only("dedup_key", "state", "attempts", "error_code", "available_at", "expires_at", "created_at")}
     labels = {
         "pending": "Wartet auf Versand", "sending": "Versand läuft",
         "sent": "Vom Mailserver angenommen", "dead": "Versand fehlgeschlagen",
         "uncertain": "Versand unklar", "cancelled": "Versand abgebrochen", "expired": "Versandfrist abgelaufen",
     }
+    can_resend = applications.can_resend(request) and applications.available()
     for item in rows:
         item.verification_label = ("E-Mail bestätigt" if item.verified_at else
                                    "Bestätigungsfrist abgelaufen" if item.expires_at <= now else
@@ -137,6 +160,10 @@ def review(request):
         item.mail_attempts = job.attempts if job else 0
         item.mail_error = job.error_code if job else ""
         item.mail_next = job.available_at if job and job.state == "pending" else None
+        item.mail_created = job.created_at if job else None
+        item.can_resend = bool(can_resend and not item.verified_at and (
+            job is None or (job.state != "sending" and (job.state != "pending" or job.expires_at <= now))
+        ))
     page_obj.object_list = rows
     return render(request, "members/application_admin.html", {
         "page_obj": page_obj,
