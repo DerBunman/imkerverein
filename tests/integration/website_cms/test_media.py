@@ -177,9 +177,19 @@ def test_image_upload_and_selected_image_controls_are_separate(local_cms):
     response = editor.get(path("edit", "history"))
     assert response.status_code == 200
     html = response.content.decode()
-    upload = html.split('<details class="editor-tools" data-image-upload>', 1)[1].split(
-        '<section class="editor-tools editor-selected-image"', 1,
+    toolbar = html.split('class="editor-toolbar editor-toolbar-main editor-icon-tools"', 1)[1].split(
+        'class="editor-surface"', 1,
     )[0]
+    upload = toolbar.split('data-image-upload>', 1)[1].split('aria-label="Tabellenwerkzeuge"', 1)[0]
+    assert 'data-link-menu' in toolbar
+    assert 'aria-label="Links einfügen"' in toolbar
+    assert 'aria-label="Bild einfügen"' in upload
+    assert 'data-command="internal"' in toolbar
+    assert 'data-command="link"' in toolbar
+    assert 'data-command="unlink"' in toolbar
+    assert 'data-target-search-button' in toolbar
+    assert html.count('data-image-upload>') == 1
+    assert html.count('data-link-menu>') == 1
     assert 'data-command="upload" disabled' in upload
     assert 'data-upload-options' in upload
     assert 'data-command="imageText"' not in upload
