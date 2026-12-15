@@ -45,6 +45,49 @@ def snapshot_changes(before, after, labels):
     ]
 
 
+def _note(entry, label, value):
+    if value is not None and value != "":
+        entry["notes"].append({"label": label, "value": value_label(value)})
+
+
+def _role_changes(entry, action, details, role_name):
+    if "before" in details or "after" in details:
+        entry["changes"] = snapshot_changes(details.get("before") or {}, details.get("after") or {}, ROLE_LABELS)
+    if action in {"role.assign", "role.revoke", "member_base.assign", "member_base.revoke",
+                  "member.lifecycle.revoke_role"}:
+        assigned = action.endswith(".assign")
+        entry["changes"].append({
+            "label": "Rolle", "before": "Nicht zugewiesen" if assigned else (role_name or "Nicht erfasst"),
+            "after": (role_name or "Nicht erfasst") if assigned else "Entzogen",
+        })
+    if action in {"permission.assign", "permission.revoke", "member.lifecycle.revoke_direct"}:
+        permission = details.get("permission")
+        label = PERMISSIONS.get(permission, permission) if permission else "Nicht erfasst"
+        assigned = action == "permission.assign"
+        entry["changes"].append({"label": "Einzelrecht", "before": "Nicht zugewiesen" if assigned else label,
+                                 "after": label if assigned else "Entzogen"})
+
+
+def _role_notes(entry, event, details, role_name):
+    action = event.action
+    if role_name and not details.get("role_name") and event.role_id:
+        _note(entry, "Rollenname", "Heutiger Name; historischer Name nicht gespeichert.")
+    if "valid_until" in details:
+        _note(entry, "Gültig bis", details["valid_until"] or "Unbefristet")
+    if action == "member_base.configure":
+        _note(entry, "Bisherige Grundrolle", details.get("previous") or "Keine")
+        _note(entry, "Neue Grundrolle", role_name or details.get("selected") or "Keine")
+        _note(entry, "Bestehende Konten synchronisieren", details.get("sync_existing"))
+        _note(entry, "Zugewiesene Konten", details.get("assigned"))
+    for key, label in (("grant_id", "Zuordnung"), ("event", "Auslösender Vorgang"),
+                       ("archived_at", "Archiviert am"), ("reason", "Grund")):
+        _note(entry, label, details.get(key))
+    if action.startswith(("member_base.", "member.lifecycle.")):
+        entry["actor_caption"] = "Veranlasst durch"
+    if not entry["changes"] and not entry["notes"]:
+        _note(entry, "Details", "Keine weiteren Änderungswerte gespeichert.")
+
+
 def role_entries(events, identities):
     def person(user):
         member = identities.get(user.pk)
@@ -63,41 +106,7 @@ def role_entries(events, identities):
                              (f"Rolle #{event.role_id}" if event.role_id else ""),
             "notes": [], "changes": [],
         }
-
-        def note(label, value):
-            if value is not None and value != "":
-                entry["notes"].append({"label": label, "value": value_label(value)})
-
-        if "before" in details or "after" in details:
-            entry["changes"] = snapshot_changes(details.get("before") or {}, details.get("after") or {}, ROLE_LABELS)
-        if action in {"role.assign", "role.revoke", "member_base.assign", "member_base.revoke",
-                      "member.lifecycle.revoke_role"}:
-            assigned = action.endswith(".assign")
-            entry["changes"].append({
-                "label": "Rolle", "before": "Nicht zugewiesen" if assigned else (role_name or "Nicht erfasst"),
-                "after": (role_name or "Nicht erfasst") if assigned else "Entzogen",
-            })
-        if action in {"permission.assign", "permission.revoke", "member.lifecycle.revoke_direct"}:
-            permission = details.get("permission")
-            label = PERMISSIONS.get(permission, permission) if permission else "Nicht erfasst"
-            assigned = action == "permission.assign"
-            entry["changes"].append({"label": "Einzelrecht", "before": "Nicht zugewiesen" if assigned else label,
-                                     "after": label if assigned else "Entzogen"})
-        if role_name and not details.get("role_name") and event.role_id:
-            note("Rollenname", "Heutiger Name; historischer Name nicht gespeichert.")
-        if "valid_until" in details:
-            note("Gültig bis", details["valid_until"] or "Unbefristet")
-        if action == "member_base.configure":
-            note("Bisherige Grundrolle", details.get("previous") or "Keine")
-            note("Neue Grundrolle", role_name or details.get("selected") or "Keine")
-            note("Bestehende Konten synchronisieren", details.get("sync_existing"))
-            note("Zugewiesene Konten", details.get("assigned"))
-        for key, label in (("grant_id", "Zuordnung"), ("event", "Auslösender Vorgang"),
-                           ("archived_at", "Archiviert am"), ("reason", "Grund")):
-            note(label, details.get(key))
-        if action.startswith(("member_base.", "member.lifecycle.")):
-            entry["actor_caption"] = "Veranlasst durch"
-        if not entry["changes"] and not entry["notes"]:
-            note("Details", "Keine weiteren Änderungswerte gespeichert.")
+        _role_changes(entry, action, details, role_name)
+        _role_notes(entry, event, details, role_name)
         result.append(entry)
     return result

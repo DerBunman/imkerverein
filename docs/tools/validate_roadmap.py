@@ -83,7 +83,7 @@ def validate(plan):
     for gate in ("G1", "G2", "G3", "G4"):
         if "board-integration" not in ancestors(gate):
             raise ValueError(f"Missing board integration gate: {gate}")
-    for key, task in nodes.items():
+    for key in nodes:
         if version(key) < version("board-demo") and ancestors(key) & decisions:
             raise ValueError(f"Development blocked by board decision: {key}")
     historical = plan["historical_issue_ids"]
