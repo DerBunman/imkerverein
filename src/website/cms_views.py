@@ -99,12 +99,24 @@ def editor_context(request, key, *, form=None, message=None):
             # Never silently change a private default to public.
             form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
+    now = timezone.now()
+    effective = news.effective(doc, now) if doc and cms.is_news(key) else (doc.published if doc else None)
+    pending = bool(doc and doc.scheduled_for and doc.scheduled_for > now)
+    planned = cms.checked_revision(doc, doc.scheduled) if pending else None
+    if draft and effective and draft.pk == effective.pk:
+        draft_status = "published"
+    elif draft and planned and draft.pk == planned.pk:
+        draft_status = "scheduled"
+    else:
+        draft_status = "changed" if effective or planned else "draft"
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
-        "effective_revision": news.effective(doc, timezone.now()) if doc and cms.is_news(key) else (doc.published if doc else None),
-        "pending_schedule": bool(doc and doc.scheduled_for and doc.scheduled_for > timezone.now()),
+        "effective_revision": effective,
+        "pending_schedule": pending,
+        "planned_revision": planned,
+        "draft_status": draft_status,
         "can_discard": bool(doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
                             and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,

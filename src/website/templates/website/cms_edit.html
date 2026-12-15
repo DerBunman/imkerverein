@@ -15,10 +15,51 @@
 {% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout. {% if can_manage_identity %}<a href="{% url 'website:identity' %}">Vereinsname und Bilder verwalten</a>{% endif %}</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
+{% if is_news %}
+<div class="admin-columns cms-editor-status">
+  <section class="card">
+    <h2>Gespeicherte Fassung</h2>
+    {% if draft %}
+      <div class="cms-status-line">
+        {% include "website/components/cms_badge.html" with kind=draft_status only %}
+        {% include "website/components/cms_badge.html" with kind=draft.payload.audience only %}
+      </div>
+      <p class="muted">Version {{ draft.pk }} · {{ draft.created_at }}</p>
+    {% else %}
+      <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="draft" only %}</div>
+      <p class="muted">Noch kein Entwurf gespeichert.</p>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Veröffentlichungsstatus</h2>
+    {% if document.archived_at %}
+      <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}</div>
+      <p class="muted">Die Nachricht ist derzeit für keine Zielgruppe veröffentlicht.</p>
+    {% elif effective_revision %}
+      <div class="cms-status-line">
+        {% include "website/components/cms_badge.html" with kind="published" only %}
+        {% include "website/components/cms_badge.html" with kind=effective_revision.payload.audience only %}
+      </div>
+      <p class="muted">Aktuell wirksam: Version {{ effective_revision.pk }}</p>
+    {% else %}
+      <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="unpublished" only %}</div>
+      <p class="muted">Derzeit keine veröffentlichte Fassung.</p>
+    {% endif %}
+    {% if planned_revision %}
+      <div class="cms-status-line">
+        {% include "website/components/cms_badge.html" with kind="scheduled" only %}
+        {% include "website/components/cms_badge.html" with kind=planned_revision.payload.audience only %}
+      </div>
+      <p class="muted">Version {{ planned_revision.pk }} · {{ document.scheduled_for|date:"d.m.Y H:i" }} Uhr</p>
+    {% endif %}
+  </section>
+</div>
+{% else %}
 <div class="admin-columns">
   <section class="card"><h2>Entwurf</h2>{% if key == "theme" and not theme_pending %}<p>Keine ausstehenden Designänderungen.</p>{% elif draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
   <section class="card"><h2>Veröffentlicht</h2>{% if document.archived_at %}<p>Archiviert.</p>{% elif effective_revision %}<p>Version {{ effective_revision.pk }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}{% if pending_schedule %}<p>Geplant: Version {{ document.scheduled_id }} · {{ document.scheduled_for }}</p>{% endif %}</section>
 </div>
+{% endif %}
 {% if can_edit %}
 <form class="card cms-editor" method="post">
   {% csrf_token %}
@@ -43,7 +84,7 @@
       {{ field.errors }}
     </div>
   {% endfor %}</div>
-  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
+  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}<p class="muted cms-audience-help">Die Auswahl gilt für den Entwurf. Die aktuell veröffentlichte Sichtbarkeit ändert sich erst mit einer Veröffentlichung.</p>{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
   <div class="admin-actions"><button type="submit">Entwurf speichern</button>{% if key != "theme" %}<a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a>{% endif %}</div>
 </form>
 {% endif %}

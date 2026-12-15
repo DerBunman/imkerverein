@@ -119,3 +119,8 @@
 .cms-badge[data-status="scheduled"],.cms-badge[data-status="public"] { background:#e5efff; color:#214c8f; }
 .cms-badge[data-status="internal"] { background:#e9e9ff; color:#433b8d; }
 .cms-badge[data-status="board"] { background:#f5e7fa; color:#713582; }
+
+.cms-editor-status .cms-status-line { margin:.6rem 0; }
+.cms-editor-status .cms-badge { font-size:.9rem; }
+.cms-editor-status p { margin:.35rem 0 0; }
+.cms-audience-help { font-size:.85rem; margin:.25rem 0 .7rem; }
