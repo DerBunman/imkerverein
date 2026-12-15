@@ -188,6 +188,11 @@ case "$action" in
         docker_local run --rm -v "$ROOT:/repo:ro" -w /repo imkerverein-app:dev \
             ruff check --no-cache --select C90,PLR,SIM,B,PERF,DJ,PIE .
         ;;
+    quality-check)
+        [ -n "${QUALITY_BASE:-}" ] || die "Set QUALITY_BASE to the approved full ancestor SHA."
+        dc build app
+        python3 deploy/ci/quality_delta.py "$QUALITY_BASE"
+        ;;
     check-security) dc build app; local_security ;;
     check-images) local_images ;;
     benchmark-runtime) benchmark_runtime ;;

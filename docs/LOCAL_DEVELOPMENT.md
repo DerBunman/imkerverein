@@ -172,3 +172,37 @@ Combined internal route query counts decreased from 1,062 to 286 (73.1%). The me
 ### Code-quality review checkpoint (2026-12-15)
 
 The extended Ruff report on the SQL checkpoint contained 1,216 findings: 1,048 PLR2004 comparisons (994 in tests), 35 C901 complexity reports, 33 DJ008 model display reports and 100 other findings. Review priorities are behavior/correctness, cohesive responsibility splits in long functions, then meaningful shared limits and model representations. Do not mechanically replace explicit expected test values with production constants or introduce wrappers solely to satisfy parameter/return counts. The first cleanup separates role/member audit entry construction from event-specific formatting and removes loop-variable closures. B007 and B023 join the blocking lint gate after the reported sites are corrected; the extended report remains visible and unchanged in scope. All audit labels, order, field visibility, historical fallbacks and transaction ownership are retained. Current-head local tests are still required.
+
+
+## Verbindlicher Local-first-Ablauf (alle Arbeitspakete)
+
+GitHub Actions ist die abschließende unabhängige Prüfung, nicht die Entwicklungsumgebung. Zwischenstände auf Feature-Branches sammeln; keine PR-Eröffnung/Updates, die CI auslösen, und kein manueller Dispatch/Rerun vor lokaler Abnahme und ausdrücklicher Owner-Freigabe. Bestehende automatische Pflicht- und Security-Checks niemals umgehen. Auch nach Ende #180 gilt diese Regel.
+
+Agenten müssen vor jedem freiwilligen CI-Start ausdrücklich fragen: „Möchtest du zuerst lokal testen, damit wir GitHub-CI-Minuten sparen?“ Dazu den passenden kopierbaren Befehl mit &&, Branch/Head und manuelle Prüfschritte liefern. Wenn der Agent die Tests selbst lokal ausführen kann, tut er das zuerst; verbleibende Schritte bietet er dem Owner an. Fehlt lokale Ausführung, bittet er den Owner um die tatsächliche Ausgabe. Kein CI-Start während der Antwort oder lokaler Fehlersuche; lokales Grün ist nicht automatisch Freigabe. Bereits explizit freigegebene Kandidaten nicht erneut erfragen; erforderliche automatische Checks bleiben Pflicht.
+
+| Schritt | Lokale Ausführung |
+|---|---|
+| Kleine Korrekturschleife | make lint; gezielte Tests, falls verfügbar; bei zusammenhängendem Stand make check |
+| Funktionale Abnahme | git pull --ff-only && make check; danach make update für Browserprüfung |
+| Performance/ORM/Policy/Navigation | make check && make benchmark; aktuelle Budgets und Wachstum prüfen |
+| Runtime/Container/Ressourcen | make benchmark-runtime zusätzlich; repräsentative Last bei Qualifikation separat |
+| Security/Abhängigkeiten/Images | make check-security bzw. make check-images gezielt; am Ende in make check-all enthalten |
+| Finale Codeabnahme | make check-all (enthält make check, daher nicht nochmals direkt hintereinander); make quality-check QUALITY_BASE=<genehmigter-SHA>; relevante Benchmarks, Browserprüfung und make quality-report |
+
+Bei reiner Dokumentation passende Doku-/Policy-Checks, Secret-Prüfung und Review; bei unklaren Änderungen vollständige Prüfung. Keine zusätzlichen GitHub-CI-Jobs für lokale Korrekturschleifen.
+
+Beispiel für die laufende #180-Integration (Basis nach Bestätigung gemäß CODE_QUALITY.md):
+
+```sh
+git pull --ff-only && make check-all && make update && make benchmark && make benchmark-runtime && make quality-check QUALITY_BASE=ef334a95d35d4c83ba53b4a49cdb892591a804dd
+```
+
+Erweiterter vollständiger Report separat, damit bekannte Befunde andere Messungen nicht abbrechen:
+
+```sh
+make quality-report
+```
+
+Der Qualitätsvergleich benötigt einen sauberen Git-Arbeitsbaum, einen explizit festgelegten vollständigen Vorfahren-SHA, lokale Git-Objekte, Docker und initialisierte Dev-Konfiguration. Der Image-Build ist lokal; der Ruff-Scan selbst läuft ohne Netzwerk auf archivierten Git-Snapshots, ohne .env, Dev-/Produktivdaten oder Produktionsvolumes; beide Seiten mit demselben Ruff im lokalen Dev-Image und derselben Kandidatenkonfiguration. Ein Fehler oder ungültiger Report darf nicht als Erfolg interpretiert werden. Der Report ersetzt weder das blockierende Ruff-Profil noch Sicherheits- oder manuelle Review-Pflichten. Änderungen an Ruff-Konfiguration/Excludes und Grenzwerten bleiben freigabepflichtig.
+
+Manuell vor CI: relevante Rollen (anonym, Mitglied, eingeschränkte Verwaltung und Redaktion), Rechteentzug, Fehlerzustände, Listen/Pagination, Mobilansicht ca. 360px, Tastatur/Zoom, Layout, Mailpit und bei Bedarf Migration/Restore prüfen. Nur synthetische Daten. `git rev-parse HEAD` und `git status --short` zur Zuordnung der Ergebnisse dokumentieren. Bei neuem Code-Commit betroffene Nachweise erneuern; für den finalen Kandidaten erforderliche Checks nachweisen, keine veralteten Ergebnisse übernehmen.

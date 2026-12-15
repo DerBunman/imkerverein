@@ -16,12 +16,12 @@ Status: **Technische Entwicklung (EPIC-03 / Portal und CMS; EPIC-02 lokal abgesc
 - [Datenschutz](docs/PRIVACY_CONCEPT.md)
 - [Betrieb](docs/OPERATIONS.md)
 - [Tests](docs/TEST_CONCEPT.md)
-- [Agentenregeln](AGENTS.md)
+- [Agentenregeln](AGENTS.md) · [Performance](docs/PERFORMANCE_GUIDELINES.md) · [Codequalität](docs/CODE_QUALITY.md) · [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md)
 - [Fachregeln](docs/BUSINESS_RULES.md) · [Berechtigungen](docs/PERMISSION_MODEL.md) · [UI](docs/UI_GUIDELINES.md)
 - [Modulverträge](docs/MODULE_CONTRACTS.md) · [Freigaben](docs/RELEASE_GATES.md) · [Anforderungsnachweis](docs/REQUIREMENTS_TRACEABILITY.md)
 
 ## Entwicklung
-Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch und Pull Request erstellen. EPIC-01 und EPIC-02 sind im lokalen Entwicklungsumfang abgeschlossen; aktuelle Reihenfolge und Teilmeilensteine siehe Roadmap. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor expliziter Pilot-/Hostingfreigabe G5a.
+Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch verwenden (genehmigte Integrationspakete ausgenommen). Pull Request gegen main erst nach lokaler Abnahme und ausdrücklicher CI-Freigabe erstellen. EPIC-01 und EPIC-02 sind im lokalen Entwicklungsumfang abgeschlossen; aktuelle Reihenfolge und Teilmeilensteine siehe Roadmap. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor expliziter Pilot-/Hostingfreigabe G5a.
 
 Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal
 
