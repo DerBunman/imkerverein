@@ -17,6 +17,7 @@
 {% else %}
 <p>{{ current.description }}</p>
 {% if selected == "type_change" and snapshot.membership %}
+{% if snapshot.membership.membership_type.statutory_class == "unclassified" %}<p class="notice">Der bisherige Typ „{{ snapshot.membership.membership_type.name }}“ hat noch keine Satzungszuordnung. Du kannst diesem Mitglied ausdrücklich einen ordentlichen oder fördernden Typ zuordnen. Der alte Typ, andere Mitglieder und bestehende Ehrenauszeichnungen bleiben unverändert.</p>{% elif snapshot.membership.membership_type.statutory_class == "honorary" %}<p class="notice">Die bestehende Ehrenmitgliedschaft ist bis zur Entscheidung über B01 vor einem regulären Typwechsel geschützt.</p>{% endif %}
 <p class="muted">Der neue Typ kann ab Beginn der aktuellen Typzuordnung ({{ snapshot.membership.valid_from|date:"d.m.Y" }}) bis einschließlich heute wirksam werden. Auch am selben Tag ist ein Wechsel möglich; frühere Zuordnungen bleiben im Verlauf erhalten.</p>
 {% elif selected == "resign" %}
 <p class="muted">Kündigungen bis einschließlich 30. September wirken zum Jahresende; spätere Kündigungen zum Ende des nächsten Jahres. Der Zugang bleibt bis zum Wirksamkeitsdatum bestehen.</p>

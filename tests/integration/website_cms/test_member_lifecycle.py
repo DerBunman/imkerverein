@@ -226,3 +226,56 @@ def test_backdated_resignation_uses_original_notice_date(local_cms):
     grant.refresh_from_db()
     user.refresh_from_db()
     assert grant.revoked_at is not None and user.is_active
+
+
+@pytest.mark.parametrize("days_ago", [0, 10])
+def test_unclassified_member_can_change_to_regular_type(local_cms, days_ago):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("unclassified-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    legacy = MembershipType.objects.create(key="CUSTOM-LEGACY", name="Altbestand Test")
+    day = timezone.localdate() - timedelta(days=days_ago)
+    member.memberships.update(membership_type=legacy, valid_from=day)
+    member.status_periods.update(valid_from=day)
+    other = Member.objects.create(member_number="IV-OTHER-LEGACY", given_names="Demo", family_name="Andere")
+    other_period = Membership.objects.create(member=other, membership_type=legacy, valid_from=day, recorded_by=actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert b"noch keine Satzungszuordnung" in manager.get(path).content
+    passive = MembershipType.objects.get(key="PASSIVE")
+    assert manager.post(path, payload(member, kind="type_change", effective_date=day.isoformat(),
+                                     membership_type=passive.pk)).status_code == 302
+    assert membership_snapshot(member, day)["membership"].membership_type_id == passive.pk
+    assert member.memberships.get(superseded=True).membership_type_id == legacy.pk
+    audit = member.changes.get(action="lifecycle").details
+    assert audit["old_statutory_class"] == "unclassified"
+    assert audit["new_statutory_class"] == "passive"
+    assert not member.honorary_awards.exists()
+    legacy.refresh_from_db()
+    other_period.refresh_from_db()
+    assert legacy.statutory_class == "unclassified"
+    assert other_period.membership_type_id == legacy.pk and other_period.valid_until is None
+
+
+def test_honorary_source_and_unclassified_target_remain_protected(local_cms):
+    actor, manager = account("protected-type-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    today = timezone.localdate().isoformat()
+    legacy = MembershipType.objects.create(key="CUSTOM-UNKNOWN", name="Ungeklärter Testtyp")
+    honorary = MembershipType.objects.get(key="HONORARY")
+    for target in (legacy, honorary):
+        response = manager.post(path, payload(member, kind="type_change", effective_date=today,
+                                             membership_type=target.pk))
+        assert response.status_code == 400
+        assert "membership_type" in response.context["form"].errors
+    member.memberships.update(membership_type=honorary)
+    passive = MembershipType.objects.get(key="PASSIVE")
+    response = manager.post(path, payload(member, kind="type_change", effective_date=today,
+                                         membership_type=passive.pk))
+    assert response.status_code == 400
+    assert b"bestehende Ehrenmitgliedschaft" in response.content
+    assert not member.lifecycle_events.exists()
+    assert member.memberships.get().membership_type_id == honorary.pk

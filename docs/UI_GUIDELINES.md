@@ -62,3 +62,5 @@ Rollen und Rechte: Vorlagen und Grundrollenkonfiguration zentral, Zuordnungen pr
 #39: Gleiches und rückwirkendes Wirksamkeitsdatum zulassen; Wirksamkeitsdatum und Erfassung getrennt anzeigen. Ersetzte leere Tagesintervalle im Verlauf als reine Historie markieren, keine künstlichen Daten. Konflikte mit späteren Vorgängen ausdrücklich erklären.
 
 #39 Mitgliedsanträge: In der Spalte Mailversand bei berechtigten unbestätigten Anträgen die sekundäre Aktion „Bestätigung erneut senden“ mit lokalem Mail-Icon, auch bei abgelaufener Frist. Bei noch anstehendem/laufendem Versand und bestätigten Anträgen keine erneute Aktion. Rückmeldung über die gemeinsame Meldungskomponente; Annahme des Mailauftrags nicht als Zustellung ausgeben.
+
+#39: Bei ungeklärtem bisherigen Mitgliedschaftstyp im Typwechselformular konkret erklären, dass eine individuelle reguläre Zuordnung möglich ist, ohne den Typ global umzudefinieren. B01-Hinweis nur bei tatsächlichem Ehrenstatus.
