@@ -361,8 +361,21 @@ def news_admin(request):
             title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
         except ValidationError:
             title = "Ungültiger Entwurf"
-        entries.append({"document": doc, "title": title, "effective": news.effective(doc, now),
-                        "pending": bool(doc.scheduled_for and doc.scheduled_for > now)})
+        effective = news.effective(doc, now)
+        pending = bool(doc.scheduled_for and doc.scheduled_for > now)
+        planned = doc.scheduled if pending else None
+        def audience(revision):
+            return revision.payload.get("audience") if revision else None
+
+        entries.append({
+            "document": doc, "title": title, "effective": effective, "pending": pending,
+            "live_audience": audience(effective),
+            "planned_audience": audience(planned),
+            "draft_audience": audience(doc.draft),
+            "has_new_draft": bool(doc.draft_id and doc.draft_id not in (
+                effective.pk if effective else None, planned.pk if planned else None,
+            )),
+        })
     return render(request, "website/news_admin.html", {
         "entries": entries, "can_create": can_create, "search": search,
         **paging,

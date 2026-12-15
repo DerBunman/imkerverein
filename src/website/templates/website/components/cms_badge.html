@@ -1,0 +1,12 @@
+<span class="cms-badge" data-status="{{ kind|default:'unknown' }}">
+  {% if kind == "published" %}{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>Veröffentlicht</span>
+  {% elif kind == "unpublished" %}{% include "website/components/portal_icon.html" with icon="circle-dash" only %}<span>Nicht veröffentlicht</span>
+  {% elif kind == "draft" %}{% include "website/components/portal_icon.html" with icon="edit" only %}<span>Entwurf</span>
+  {% elif kind == "changed" %}{% include "website/components/portal_icon.html" with icon="edit" only %}<span>Unveröffentlichter Entwurf</span>
+  {% elif kind == "scheduled" %}{% include "website/components/portal_icon.html" with icon="clock" only %}<span>Geplant</span>
+  {% elif kind == "archived" %}{% include "website/components/portal_icon.html" with icon="archive" only %}<span>Archiviert</span>
+  {% elif kind == "public" %}{% include "website/components/portal_icon.html" with icon="globe" only %}<span>Öffentlich</span>
+  {% elif kind == "internal" %}{% include "website/components/portal_icon.html" with icon="member" only %}<span>Mitglieder (intern)</span>
+  {% elif kind == "board" %}{% include "website/components/portal_icon.html" with icon="shield" only %}<span>Nur Vorstand</span>
+  {% else %}{% include "website/components/portal_icon.html" with icon="circle-dash" only %}<span>Sichtbarkeit unbekannt</span>{% endif %}
+</span>

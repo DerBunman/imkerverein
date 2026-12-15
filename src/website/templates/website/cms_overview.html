@@ -10,8 +10,10 @@
       <tr>
         <th scope="row">{{ entry.label }}</th>
         <td>
-          {% if entry.document.published_id %}<span class="status-label">Veröffentlicht</span>{% else %}<span class="status-label inactive">Nicht veröffentlicht</span>{% endif %}
-          {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<small>Unveröffentlichter Entwurf</small>{% endif %}
+          <div class="cms-status-stack">
+            <div class="cms-status-line">{% if entry.document.published_id %}{% include "website/components/cms_badge.html" with kind="published" only %}{% else %}{% include "website/components/cms_badge.html" with kind="unpublished" only %}{% endif %}</div>
+            {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="changed" only %}</div>{% endif %}
+          </div>
         </td>
         <td class="table-action"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}" aria-label="{{ entry.label }} bearbeiten">Bearbeiten</a></td>
       </tr>

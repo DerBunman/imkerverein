@@ -1224,3 +1224,36 @@ def test_delete_unused_theme_images_preserves_all_revisions(local_cms, tmp_path,
         }))
         assert preview.status_code == 200
         assert b"".join(preview.streaming_content)
+
+
+def test_news_status_badges_distinguish_live_scheduled_and_draft(local_cms):
+    _, editor = account("status-editor", EDIT_CONTENT, PUBLISH_CONTENT,
+                        PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD)
+    key, old = create_news(editor, title="Statusbeispiel", audience="public")
+    assert publish(editor, key, old).status_code == 302
+    assert editor.post(path("edit", key), {
+        "expected": old.pk, "title": "Geplante interne Fassung", "description": "",
+        "body": "Text", "audience": "internal",
+    }).status_code == 302
+    doc = Document.objects.get(pk=key)
+    future = timezone.localtime(timezone.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
+    assert editor.post(path("publish", key), {
+        "expected": doc.draft_id, "confirm": "on", "publish_at": future,
+        "publication_version": doc.publication_version,
+    }).status_code == 302
+    doc.refresh_from_db()
+    assert editor.post(path("edit", key), {
+        "expected": doc.draft_id, "title": "Neuer Vorstandsentwurf", "description": "",
+        "body": "Text", "audience": "board",
+    }).status_code == 302
+    response = editor.get(reverse("website:news_admin"))
+    assert response.status_code == 200
+    entry = response.context["entries"][0]
+    assert entry["live_audience"] == "public"
+    assert entry["planned_audience"] == "internal"
+    assert entry["draft_audience"] == "board"
+    assert entry["has_new_draft"]
+    for status in ("published", "public", "scheduled", "internal", "changed", "board"):
+        assert f'data-status="{status}"'.encode() in response.content
+    assert "Mitglieder (intern)" in response.content.decode()
+    assert "Nur Vorstand" in response.content.decode()

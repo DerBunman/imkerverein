@@ -105,3 +105,17 @@
 .theme-image-delete summary { cursor:pointer; color:#9b2424; padding:.45rem 0; min-height:44px; }
 .theme-delete-form { display:grid; gap:.4rem; }
 .theme-delete-form .theme-delete-button { color:#9b2424; border-color:#9b2424; justify-self:start; }
+
+/* Semantic CMS status colors: text and icon are always visible, independent of theme. */
+.cms-status-stack { display:grid; gap:.4rem; margin-block:.35rem; }
+.cms-status-line { display:flex; flex-wrap:wrap; align-items:center; gap:.35rem; }
+.cms-status-line small { display:inline; margin:0; color:var(--muted); }
+.cms-badge { display:inline-flex; align-items:center; gap:.3rem; padding:.22rem .55rem;
+  font-size:.8rem; font-weight:650; line-height:1.35; border:1px solid currentColor; border-radius:.45rem;
+  background:#f0f2f4; color:#424d5b; }
+.cms-badge .portal-icon { width:1rem; height:1rem; flex:none; }
+.cms-badge[data-status="published"] { background:#e4f4e9; color:#176139; }
+.cms-badge[data-status="draft"],.cms-badge[data-status="changed"] { background:#fff1cf; color:#795000; }
+.cms-badge[data-status="scheduled"],.cms-badge[data-status="public"] { background:#e5efff; color:#214c8f; }
+.cms-badge[data-status="internal"] { background:#e9e9ff; color:#433b8d; }
+.cms-badge[data-status="board"] { background:#f5e7fa; color:#713582; }
