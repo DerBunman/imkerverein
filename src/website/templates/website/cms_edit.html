@@ -21,17 +21,6 @@
   <h2>Vereinsidentität und Designvorlage</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:":3" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endfor %}</div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
-  <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}
-    <div class="cms-field">
-      {{ field.label_tag }}
-      <div class="theme-color-control">
-        {{ field }}
-        <input type="color" class="theme-color-picker" value="{{ field.field.widget.attrs.placeholder }}" aria-label="{{ field.label }} – Farbe auswählen" hidden>
-      </div>
-      {{ field.errors }}
-    </div>
-  {% endfor %}</div>
   <h2>Schriften, Formen und Medienplatzhalter</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
   <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
@@ -60,6 +49,17 @@
     </div>
     {% endfor %}
   </div>
+  <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}
+    <div class="cms-field">
+      {{ field.label_tag }}
+      <div class="theme-color-control">
+        {{ field }}
+        <input type="color" class="theme-color-picker" value="{{ field.field.widget.attrs.placeholder }}" aria-label="{{ field.label }} – Farbe auswählen" hidden>
+      </div>
+      {{ field.errors }}
+    </div>
+  {% endfor %}</div>
   {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
   <div class="admin-actions"><button type="submit">Entwurf speichern</button>{% if key != "theme" %}<a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a>{% endif %}</div>
 </form>
