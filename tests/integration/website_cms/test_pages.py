@@ -210,3 +210,44 @@ def test_about_and_page_withdrawal(local_cms):
     assert doc.published_id is None and doc.draft_id == draft.pk
     assert publish(publisher, "about", draft).status_code == 302
     assert b"Vereinsgeschichte Test" in Client().get(home).content
+
+
+def test_custom_page_creation_publication_and_withdrawal(local_cms):
+    _, editor = account("custom-editor", EDIT_CONTENT)
+    _, publisher = account("custom-publisher", PUBLISH_CONTENT)
+    _, scoped = account("custom-scoped", EDIT_CONTENT, scope=("content", "history"))
+    create = reverse("website:cms_page_create")
+    data = {"title": "Bienenkunde", "slug": "bienenkunde"}
+    assert Client().post(create, data).status_code == 403
+    assert scoped.post(create, data).status_code == 403
+    assert publisher.post(create, data).status_code == 403
+    assert editor.post(create, data).status_code == 302
+    key = "page-bienenkunde"
+    doc = Document.objects.get(pk=key)
+    assert editor.post(create, data).context["form"].errors
+    url = reverse("website:page", kwargs={"key": key})
+    home = reverse("website:home")
+    assert Client().get(url).status_code == 404
+    assert url.encode() not in Client().get(home).content
+    data = page_data(doc.draft_id, body="Inhalt der eigenen Seite")
+    data.update(title="Bienenkunde", show_in_menu="on")
+    assert editor.post(path("edit", key), data).status_code == 302
+    doc.refresh_from_db()
+    draft = doc.draft
+    assert publish(editor, key, draft).status_code == 403
+    assert publish(publisher, key, draft).status_code == 302
+    assert Client().get(url).status_code == 200
+    assert url.encode() in Client().get(home).content
+    assert path("edit", key).encode() in editor.get(url).content
+    assert ["page:" + key, "Bienenkunde"] in editor.get(reverse("website:editor_targets", kwargs={"key": key})).json()["targets"]
+    doc.refresh_from_db()
+    withdraw = reverse("website:cms_page_unpublish", kwargs={"key": key})
+    data = {"expected": draft.pk, "publication_version": doc.publication_version, "confirm": "on"}
+    assert editor.post(withdraw, data).status_code == 403
+    assert publisher.post(withdraw, {**data, "publication_version": 0}).status_code == 409
+    assert publisher.post(withdraw, data).status_code == 302
+    assert Client().get(url).status_code == 404
+    assert url.encode() not in Client().get(home).content
+    assert doc.revisions.filter(pk=draft.pk).exists()
+    assert publish(publisher, key, draft).status_code == 302
+    assert Client().get(url).status_code == 200

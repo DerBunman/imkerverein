@@ -83,7 +83,7 @@ def content_route(match, kind):
     if match.namespace != "website":
         return False
     name, key = match.url_name or "", match.kwargs.get("key")
-    if kind == "pages" and name == "cms":
+    if kind == "pages" and name in {"cms", "cms_page_create"}:
         return True
     if kind == "news" and name in {"news_admin", "news_create", "news_archive", "news_discard"}:
         return True
@@ -93,7 +93,7 @@ def content_route(match, kind):
         return key == "theme"
     if kind == "news":
         return cms.is_news(key)
-    return key in cms.PAGES
+    return cms.is_page(key)
 
 
 def can_manage_roles(request):

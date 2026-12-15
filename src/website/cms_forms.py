@@ -195,6 +195,13 @@ class BoundedJSONField(forms.JSONField):
             raise ValidationError("Formatierter Inhalt ist zu tief verschachtelt.") from error
 
 
+class CreatePageForm(forms.Form):
+    title = forms.CharField(label="Seitentitel", max_length=120)
+    slug = forms.RegexField(label="Kurzadresse (optional)", regex=r"^[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?$",
+                            max_length=27, required=False,
+                            help_text="Bleibt dauerhaft gleich; leer = aus dem Titel erzeugen.")
+
+
 class PageForm(RevisionForm):
     title = forms.CharField(label="Seitentitel", max_length=120)
     description = forms.CharField(label="SEO-Kurzbeschreibung", max_length=160, required=False)
@@ -212,6 +219,11 @@ class PageForm(RevisionForm):
     def __init__(self, *args, payload, expected, key=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial.update({**payload, "expected": expected})
+        if cms.is_custom_page(key):
+            self.fields["show_in_menu"] = forms.BooleanField(
+                label="Zusätzlich in der öffentlichen Hauptnavigation anzeigen", required=False,
+                help_text="Wird erst bei Veröffentlichung wirksam. Veröffentlichte Seiten erscheinen auch unter Unser Verein.",
+            )
         self.cover_selection = payload.get("cover_image", "auto")
         self.initial["cover_image"] = self.cover_selection if self.cover_selection is not None else "none"
         assets = list(media.content_image_library(key))
@@ -263,6 +275,8 @@ class PageForm(RevisionForm):
                 payload["attachments"] = media.attachment_ids(attachments)
             if data["rich"] is not None:
                 payload["rich"] = data["rich"]
+            if "show_in_menu" in self.fields:
+                payload["show_in_menu"] = data["show_in_menu"]
             data["payload"] = payload
         return data
 

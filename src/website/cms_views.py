@@ -16,6 +16,7 @@ from accounts import mfa, role_admin
 from . import club_identity, cms, media, news, richtext
 from .cms_forms import (
     BoundedJSONField,
+    CreatePageForm,
     IdentityForm,
     NewsForm,
     PageForm,
@@ -57,6 +58,7 @@ def list_editor_targets(request, current, search=""):
     targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
                for target in sorted(richtext.TARGETS)
                if richtext.target_url(target, request=request, source_audience=audience)]
+    targets.extend((f"page:{key}", payload["title"]) for key, payload in cms.public_custom_pages())
     if search:
         targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
     entries = news.visible(None, limit=30, search=search, summary=True)
@@ -148,7 +150,7 @@ def editor_context(request, key, *, form=None, message=None):
     state = publication_state(key, doc, timezone.now())
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
-        "can_unpublish": bool(publish and key in cms.PAGES and key not in cms.RESTRICTED and state.effective),
+        "can_unpublish": bool(publish and cms.is_page(key) and key not in cms.RESTRICTED and state.effective),
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
         "effective_revision": state.effective,
@@ -220,7 +222,7 @@ def identity(request):
 @never_cache
 @require_safe
 def overview(request):
-    entries = [{"key": key, "label": cms.PAGES[key]} for key in cms.editable_page_keys(request)]
+    entries = [{"key": key, "label": cms.PAGES.get(key, key)} for key in cms.editable_page_keys(request)]
     can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True) or cms.editor_documents(request).exists()
     if not entries:
         if cms.authorized(request, "theme") or cms.authorized(request, "theme", publish=True):
@@ -230,8 +232,31 @@ def overview(request):
         raise PermissionDenied
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
     for entry in entries:
-        entry["document"] = docs.get(entry["key"])
-    return render(request, "website/cms_overview.html", {"entries": entries})
+        doc = docs.get(entry["key"])
+        entry["document"] = doc
+        if cms.is_custom_page(entry["key"]) and doc and doc.draft_id:
+            try:
+                entry["label"] = cms.validate(doc.pk, cms.checked_revision(doc, doc.draft).payload)["title"]
+            except ValidationError:
+                pass
+    return render(request, "website/cms_overview.html", {"entries": entries, "can_create": cms.can_create_page(request)})
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def page_create(request):
+    if not cms.can_create_page(request):
+        raise PermissionDenied
+    form = CreatePageForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            doc = cms.create_page(request, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            return redirect("website:cms_edit", key=doc.pk)
+    return render(request, "website/cms_page_create.html", {"form": form})
 
 
 @never_cache
@@ -353,8 +378,7 @@ def preview(request, key, revision_id, layout="public"):
                 "about_page": cms.published_payload("about"),
                 "contact_page": cms.published_payload("contact"),
                 "join_page": cms.published_payload("join"),
-                "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals")
-                                    if (page := cms.published_payload(page_key))],
+                "published_pages": cms.about_page_links(),
             })
         return render(
             request, "website/cms_portal_preview.html" if layout == "portal" else "website/home.html",
@@ -383,8 +407,7 @@ def preview(request, key, revision_id, layout="public"):
             "about_page": payload if key == "about" else cms.published_payload("about"),
             "contact_page": cms.published_payload("contact"),
             "join_page": cms.published_payload("join"),
-            "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals")
-                                if (page := cms.published_payload(page_key))],
+            "published_pages": cms.about_page_links(),
         })
         return render(request, "website/home.html", context)
     return render(request, "website/page.html", context)
@@ -397,7 +420,8 @@ def editor_asset(request, licenses=False):
     if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
         raise PermissionDenied
     if not (any(cms.authorized(request, key) for key in (*cms.PAGES, "news"))
-            or cms.editor_documents(request).exists()):
+            or cms.editor_documents(request).exists()
+            or cms.custom_editor_documents(request).exists()):
         raise PermissionDenied
     path = Path("/opt/editor-assets/LICENSES.txt" if licenses else "/opt/editor-assets/editor.js")
     try:

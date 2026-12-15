@@ -16,6 +16,7 @@ MAX_CLUB_LINKS = 32
 PAGE_TARGETS = frozenset({"home", "about", "history", "goals", "board", "join", "contact", "downloads", "internal-downloads", "imprint", "privacy"})
 TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
 NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
+CUSTOM_PAGE_TARGET = re.compile(r"page:page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?")
 BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
 INLINE = frozenset({"text", "hardBreak", "clubLink"})
 MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
@@ -39,7 +40,8 @@ def checked_text(value, maximum, *, nonempty=False):
 
 
 def valid_target(value):
-    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None)
+    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None
+                                       or CUSTOM_PAGE_TARGET.fullmatch(value) is not None)
 
 
 def external_url(value):

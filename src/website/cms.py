@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
+from django.utils.text import slugify
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
@@ -25,6 +26,8 @@ PAGES = MappingProxyType({
 NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
 AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
 NEWS_LIMIT = 500
+CUSTOM_PAGE_LIMIT = 50
+CUSTOM_PAGE_KEY = re.compile(r"page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?")
 READ_CODES = MappingProxyType({
     "internal": PermissionCode.CONTENT_READ_INTERNAL,
     "board": PermissionCode.CONTENT_READ_BOARD,
@@ -39,16 +42,26 @@ def is_news(key):
     return isinstance(key, str) and NEWS_KEY.fullmatch(key) is not None
 
 
+def is_custom_page(key):
+    return isinstance(key, str) and CUSTOM_PAGE_KEY.fullmatch(key) is not None
+
+
 def known_key(key):
-    return key in KEYS or (is_news(key) and Document.objects.filter(pk=key).exists())
+    return key in KEYS or ((is_news(key) or is_custom_page(key)) and Document.objects.filter(pk=key).exists())
+
+
+def is_page(key):
+    return key in PAGES or is_custom_page(key)
 
 
 def heading(key):
+    if is_custom_page(key):
+        return "Eigene Seite bearbeiten"
     return "Nachricht bearbeiten" if is_news(key) else KEYS[key]
 
 
 def permission(key, *, publish=False):
-    if key not in KEYS and key != "news" and not is_news(key):
+    if key not in KEYS and key != "news" and not (is_news(key) or is_custom_page(key)):
         raise PermissionDenied
     if key == "theme":
         return PermissionCode.WEBSITE_PUBLISH_THEME if publish else PermissionCode.WEBSITE_MANAGE_THEME
@@ -105,18 +118,33 @@ def permission_scopes(request, code):
 def editable_page_keys(request):
     """Read-only page navigation/list projection; never authorize a mutation."""
     if request.method not in {"GET", "HEAD"}:
-        return tuple(key for key in PAGES if any(
+        return tuple(key for key in (*PAGES, *custom_editor_documents(request).values_list("pk", flat=True)) if any(
             authorized(request, key, publish=publish) for publish in (False, True)
         ))
     edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
     publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
-    return tuple(key for key in PAGES
-                 if (edit is None or publish is None or key in edit or key in publish)
-                 and (key != INTERNAL_DOWNLOADS or can_read_downloads(request)))
+    static = tuple(key for key in PAGES
+                   if (edit is None or publish is None or key in edit or key in publish)
+                   and (key != INTERNAL_DOWNLOADS or can_read_downloads(request)))
+    return static + tuple(custom_editor_documents(request).values_list("pk", flat=True))
 
 
 def scope_q(scopes):
     return Q() if scopes is None else Q(pk__in=scopes)
+
+
+def custom_editor_documents(request):
+    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
+    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    docs = Document.objects.filter(key__startswith="page-")
+    if edit is not None and publish is not None:
+        docs = docs.filter(pk__in=edit | publish)
+    return docs.order_by("key")
+
+
+def can_create_page(request):
+    # Creating arbitrary new object IDs requires an unscoped edit grant.
+    return permission_scopes(request, PermissionCode.CONTENT_EDIT) is None
 
 
 def editor_documents(request):
@@ -242,7 +270,7 @@ def text(value, maximum, *, required=False):
 
 
 def validate(key, payload, *, enforce_link_limit=False):
-    if not isinstance(payload, dict) or (key not in KEYS and not is_news(key)):
+    if not isinstance(payload, dict) or (key not in KEYS and not (is_news(key) or is_custom_page(key))):
         raise ValidationError("Ungültiges Dokument.")
     if key == "theme":
         required = {"preset", "overrides", "name", "tagline"}
@@ -262,13 +290,21 @@ def validate(key, payload, *, enforce_link_limit=False):
         required.add("audience")
         if payload.get("audience") != "internal":
             raise ValidationError("Interne Downloads dürfen nicht öffentlich sein.")
-    if not required <= set(payload) <= required | {"rich", "cover_image", "attachments"}:
+    optional = {"rich", "cover_image", "attachments"}
+    if is_custom_page(key):
+        optional.add("show_in_menu")
+    if not required <= set(payload) <= required | optional:
         raise ValidationError("Ungültige Seitenfelder.")
     result = {
         "title": text(payload["title"], 120, required=True),
         "body": text(payload["body"], 20000),
         "description": text(payload["description"], 160),
     }
+    if is_custom_page(key):
+        menu = payload.get("show_in_menu", False)
+        if type(menu) is not bool:
+            raise ValidationError("Ungültige Menüeinstellung.")
+        result["show_in_menu"] = menu
     if "attachments" in payload:
         result["attachments"] = media.attachment_ids(payload["attachments"])
     if "cover_image" in payload:
@@ -291,6 +327,8 @@ def default_payload(key):
         return {**DEFAULT_THEME, "overrides": {}}
     if is_news(key):
         return {"title": "", "body": "", "description": "", "audience": "internal"}
+    if is_custom_page(key):
+        return {"title": key[5:].replace("-", " "), "body": "", "description": "", "show_in_menu": False}
     return {"title": PAGES[key], "body": "", "description": "",
             **({"audience": "internal"} if key == INTERNAL_DOWNLOADS else {})}
 
@@ -317,7 +355,7 @@ def internal_downloads_payload(request):
 
 def _published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
-    if not role_admin.local_enabled() or key in RESTRICTED or key not in KEYS:
+    if not role_admin.local_enabled() or key in RESTRICTED or (key not in KEYS and not is_custom_page(key)):
         return None
     docs = Document.objects.filter(pk=key).select_related("published")
     if key == "theme":
@@ -331,6 +369,27 @@ def _published_payload(key):
     except ValidationError:
         # Corrupt/untrusted stored data must not render.
         return None
+
+
+def public_custom_pages():
+    if not role_admin.local_enabled():
+        return []
+    entries = []
+    docs = Document.objects.filter(key__startswith="page-", published__isnull=False).select_related("published").order_by("key")[:CUSTOM_PAGE_LIMIT]
+    for doc in docs:
+        if not is_custom_page(doc.pk):
+            continue
+        try:
+            payload = validate(doc.pk, checked_revision(doc, doc.published).payload)
+        except ValidationError:
+            continue
+        entries.append((doc.pk, payload))
+    return entries
+
+
+def about_page_links():
+    links = [(key, payload["title"]) for key in ("history", "goals") if (payload := published_payload(key))]
+    return links + [(key, payload["title"]) for key, payload in public_custom_pages()]
 
 
 def locked_document(request, key, *, publish=False):
@@ -450,8 +509,34 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
 
 
 @transaction.atomic
+def create_page(request, *, title, slug=""):
+    role_admin.lock_control()
+    if not can_create_page(request):
+        raise PermissionDenied
+    actor = mfa.current_account(request, lock=True)
+    if actor is None or not mfa.verified_for(request, actor) or not can_create_page(request):
+        raise PermissionDenied
+    title = text(title, 120, required=True)
+    slug = slug or slugify(title)[:27].rstrip("-")
+    key = f"page-{slug}"
+    if not is_custom_page(key):
+        raise ValidationError("Bitte eine gültige Kurzadresse aus Kleinbuchstaben, Zahlen und Bindestrichen angeben.")
+    if Document.objects.filter(pk=key).exists():
+        raise ValidationError("Diese Kurzadresse ist bereits vergeben.")
+    if Document.objects.filter(key__startswith="page-").count() >= CUSTOM_PAGE_LIMIT:
+        raise ValidationError("Maximalzahl eigener Seiten erreicht.")
+    doc = Document.objects.create(key=key)
+    revision = Revision.objects.create(document=doc, author=actor, payload={
+        "title": title, "body": "", "description": "", "show_in_menu": False,
+    })
+    doc.draft = revision
+    doc.save(update_fields=["draft"])
+    return doc
+
+
+@transaction.atomic
 def unpublish_page(request, key, expected, *, publication_version):
-    if key not in PAGES or key in RESTRICTED:
+    if not is_page(key) or key in RESTRICTED:
         raise PermissionDenied
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)

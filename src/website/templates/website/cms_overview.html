@@ -1,7 +1,7 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Seiteninhalte{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div></header>
+<header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche und interne Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div>{% if can_create %}<a class="button" href="{% url 'website:cms_page_create' %}">+ Seite anlegen</a>{% endif %}</header>
 <section class="card portal-table-wrap" aria-label="Bearbeitbare Seiten" tabindex="0">
   <table class="portal-table" aria-label="Bearbeitbare Seiten">
     <thead><tr><th scope="col">Seite</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
