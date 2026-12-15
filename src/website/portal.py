@@ -9,7 +9,8 @@ from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
 from django.utils import timezone
 
-from accounts import role_admin
+from accounts import policy, role_admin
+from accounts.permissions import PermissionCode
 from members import applications, import_service, member_admin, type_admin
 from members.selectors import bound_account_allows
 from notifications import contact_settings
@@ -125,6 +126,22 @@ def authenticated(request):
     return request.user.is_authenticated
 
 
+def navigation_permissions(request):
+    """Batch built-in menu visibility only; registered endpoint policies remain independent."""
+    projected = cms.theme_navigation_permissions(request)
+    if request.method not in {"GET", "HEAD"}:
+        return projected
+    projected.update(cms.content_navigation_permissions(request))
+    codes = {
+        "contact-settings": PermissionCode.WEBSITE_MANAGE_CONTACT,
+        "member-applications": PermissionCode.MEMBERS_APPLICATIONS,
+        "member-import": PermissionCode.MEMBERS_IMPORT,
+    }
+    granted = policy.local_collection_navigation_permissions(request, codes.values())
+    projected.update({key: code in granted for key, code in codes.items()})
+    return projected
+
+
 def navigation_context(request):
     match = request.resolver_match
     if not request.user.is_authenticated or not match or not (
@@ -136,13 +153,13 @@ def navigation_context(request):
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
     restricted = not bound_account_allows(request.user, timezone.localdate())
-    theme_links = cms.theme_navigation_permissions(request) if not restricted else {}
+    projected = navigation_permissions(request) if not restricted else {}
     for adapter in NAVIGATION.values():
         # Technical role administration is independent of membership, and still
         # requires its own existing explicit authority and MFA checks.
         if restricted and adapter.key not in {"profile", "security", "roles"}:
             continue
-        allowed = theme_links[adapter.key] if adapter.key in theme_links else adapter.allowed(request)
+        allowed = projected[adapter.key] if adapter.key in projected else adapter.allowed(request)
         if not allowed:
             continue
         visible[adapter.key] = True

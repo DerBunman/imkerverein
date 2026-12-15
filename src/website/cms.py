@@ -202,6 +202,16 @@ def require_access(request, key, *, publish=False, write=False):
         raise PermissionDenied
 
 
+def content_navigation_permissions(request):
+    """Menu visibility only, using the existing GET/HEAD content-scope projection."""
+    codes = (PermissionCode.DOWNLOADS_READ_INTERNAL, PermissionCode.CONTENT_READ_INTERNAL,
+             PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
+    scopes = permission_scopes_many(request, *codes)
+    downloads = any(scopes[code] is None or INTERNAL_DOWNLOADS in scopes[code] for code in codes[:2])
+    news = any(scopes[code] is None or "news" in scopes[code] for code in codes[2:])
+    return {"downloads": downloads, "news": news or editor_documents(request).exists()}
+
+
 def theme_navigation_permissions(request):
     """Only for rendering theme/identity navigation; endpoint checks stay fresh."""
     if request.method not in {"GET", "HEAD"}:

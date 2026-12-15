@@ -13,7 +13,7 @@ from accounts.permissions import PermissionCode
 from members import lifecycle, member_admin, member_invites
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from members.selectors import membership_snapshot, membership_snapshots
-from website import cms
+from website import cms, portal
 
 from .helpers import account
 
@@ -208,3 +208,44 @@ def test_member_detail_action_projection_matches_fresh_object_policy(local_cms):
         revoked_at=timezone.now(),
     )
     assert member_admin.detail_action_flags(response.wsgi_request, first)["can_invite"] is False
+
+
+def test_collection_navigation_matches_registered_policies_and_revocation(local_cms):
+    contact, applications, member_import = (PermissionCode.WEBSITE_MANAGE_CONTACT,
+                                            PermissionCode.MEMBERS_APPLICATIONS,
+                                            PermissionCode.MEMBERS_IMPORT)
+    actor, client = account("navigation-collections", contact)
+    role = Role.objects.create(name="Navigation collection")
+    RolePermission.objects.create(role=role, permission=applications)
+    RolePermission.objects.create(role=role, permission=member_import)
+    assignment = RoleAssignment.objects.create(user=actor, role=role)
+    RoleAssignment.objects.create(user=actor, role=role, automatic_member_role=True)
+    DirectPermissionGrant.objects.create(user=actor, permission=member_import,
+                                         scope_resource="members", scope_id="not-global")
+    request = client.get(reverse("accounts:home")).wsgi_request
+    keys = ("contact-settings", "member-applications", "member-import")
+    assert policy.local_collection_navigation_permissions(
+        request, (contact, applications, member_import, PermissionCode.MEMBERS_READ),
+    ) == {contact, applications, member_import}
+    for key in keys:
+        assert portal.navigation_permissions(request)[key] == portal.NAVIGATION[key].allowed(request)
+    assignment.revoked_at = timezone.now()
+    assignment.save(update_fields=["revoked_at"])
+    assert policy.local_collection_navigation_permissions(request, (contact, applications, member_import)) == {contact}
+    projected = portal.navigation_permissions(request)
+    assert {key: projected[key] for key in keys} == dict.fromkeys(keys, False) | {"contact-settings": True}
+    User.objects.filter(pk=actor.pk).update(mfa_epoch=actor.mfa_epoch + 1)
+    assert not policy.local_collection_navigation_permissions(request, (contact, applications, member_import))
+
+
+@pytest.mark.parametrize(("code", "scope"), [
+    (PermissionCode.CONTENT_EDIT, ("content", "news")),
+    (PermissionCode.CONTENT_PUBLISH, ("content", "home")),
+    (PermissionCode.DOWNLOADS_READ_INTERNAL, ("content", cms.INTERNAL_DOWNLOADS)),
+    (PermissionCode.CONTENT_READ_INTERNAL, ("content", "home")),
+])
+def test_content_navigation_projection_matches_registered_policies(local_cms, code, scope):
+    _, client = account("navigation-content", code, scope=scope)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    projected = cms.content_navigation_permissions(request)
+    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("downloads", "news")}

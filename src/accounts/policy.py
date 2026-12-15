@@ -97,7 +97,7 @@ def allows_request(request, permission: str, *, context: AccessContext | None = 
     if user is None or not bound_account_allows(user, timezone.localdate()):
         return False
     verified = mfa.verified_for(request, user)
-    if mfa.requires_mfa(user) and not verified:
+    if not verified and mfa.requires_mfa(user):
         return False
     return allows(user, permission, context=replace(context, mfa_verified=verified))
 
@@ -120,7 +120,7 @@ def object_scopes_request(request, permission, *, context):
     if not bound_account_allows(user, timezone.localdate()):
         return frozenset()
     verified = mfa.verified_for(request, user)
-    if (rule.privileged or mfa.requires_mfa(user)) and not verified:
+    if not verified and (rule.privileged or mfa.requires_mfa(user)):
         return frozenset()
     return _granted_object_scopes(user, permission, rule, timezone.now())
 
@@ -159,19 +159,51 @@ def object_scopes_batch_request(request, permissions, *, context):
     return denied
 
 
-def _active_object_grants(resource, now):
-    active = Q(valid_from__lte=now, revoked_at__isnull=True) & (
+def _active_grants(now):
+    return Q(valid_from__lte=now, revoked_at__isnull=True) & (
         Q(valid_until__isnull=True) | Q(valid_until__gt=now)
     )
-    return active & (Q(scope_resource="", scope_id="") | Q(scope_resource=resource))
+
+
+def local_collection_navigation_permissions(request, permissions):
+    """Synthetic GET/HEAD menu projection of privileged, unscoped collection grants.
+
+    Not an endpoint authorization API. Never reuse this result for writes.
+    """
+    from . import role_admin
+
+    if request.method not in {"GET", "HEAD"} or not role_admin.local_enabled():
+        return frozenset()
+    codes = {code for code in permissions
+             if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
+    if not codes:
+        return frozenset()
+    user = mfa.current_account(request)
+    if (user is None or not role_admin.eligible_account(user)
+            or not bound_account_allows(user, timezone.localdate())
+            or not mfa.verified_for(request, user)):
+        return frozenset()
+    eligible = _active_grants(timezone.now()) & Q(scope_resource="", scope_id="")
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
+        role__permissions__permission__in=codes,
+    ).values_list("role__permissions__permission", flat=True)
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", flat=True)
+    return frozenset((set(roles) | set(direct)) & codes)
+
+
+def _active_object_grants(resource, now):
+    return _active_grants(now) & (Q(scope_resource="", scope_id="") | Q(scope_resource=resource))
 
 
 def _privileged_object_scopes(user, codes, resource, now):
     """Two grant queries for explicitly grouped privileged object permissions."""
     eligible = _active_object_grants(resource, now)
     roles = RoleAssignment.objects.filter(
-        eligible & member_base_role.grant_scope(user, codes[0]),
-        user_id=user.pk, role__is_active=True,
+        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
+        role__permissions__permission__in=codes,
     ).values_list("role__permissions__permission", "scope_resource", "scope_id")
     direct = DirectPermissionGrant.objects.filter(
         eligible, user_id=user.pk, permission__in=codes,
