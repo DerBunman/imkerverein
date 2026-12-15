@@ -193,6 +193,8 @@ img,svg { max-width:100%; }
 .dark .content-edit-link:hover { color:var(--ink); background:var(--surface); }
 .news-header > .content-edit-link { margin-inline-start:auto; flex:none; }
 @media(max-width:600px) {
-  .news-header { flex-wrap:wrap; }
+  .news-header:has(> .content-edit-link) { flex-wrap:wrap; }
   .news-header > .content-edit-link { margin-inline-start:0; margin-top:-.25rem; }
 }
+
+.content-edit-heading:not(:has(> .content-edit-link)),.content-link-group:not(:has(> .content-edit-link)) { display:contents; }

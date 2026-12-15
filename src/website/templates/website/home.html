@@ -43,7 +43,7 @@
     <h2>Unser Verein</h2>
     {% if published_pages %}<p>Mehr über die Geschichte und Ziele unseres Vereins.</p>{% else %}<p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% endif %}
     <div class="actions">
-      {% for key, title in published_pages %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% content_edit_link key "Bearbeiten" %}</div>{% endfor %}
+      {% for key, title in published_pages %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% content_edit_link key title|add:" bearbeiten" %}</div>{% endfor %}
       {% if join_page and "contact" not in site_theme.sections %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' 'join' %}">Mitglied werden</a>{% content_edit_link "join" "Mitglied werden bearbeiten" %}</div>{% endif %}
     </div>
   </div></div></section>
