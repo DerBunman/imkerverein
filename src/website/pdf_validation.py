@@ -34,7 +34,8 @@ def content_credentials_exceptions(objects):
         entry = objects.get("obj:" + reference)
         return entry.get("value") if isinstance(entry, dict) else None
 
-    trailer = objects.get("trailer", {}).get("value", {})
+    trailer_entry = objects.get("trailer")
+    trailer = trailer_entry.get("value") if isinstance(trailer_entry, dict) else None
     catalog = value(trailer.get("/Root")) if isinstance(trailer, dict) else None
     if not isinstance(catalog, dict) or catalog.get("/Type") != "/Catalog":
         return {}
@@ -63,7 +64,8 @@ def content_credentials_exceptions(objects):
     if not isinstance(ef, dict) or set(ef) != {"/F"} or not isinstance(ef["/F"], str):
         return {}
     entry = objects.get("obj:" + ef["/F"])
-    stream = entry.get("stream", {}).get("dict") if isinstance(entry, dict) else None
+    wrapper = entry.get("stream") if isinstance(entry, dict) else None
+    stream = wrapper.get("dict") if isinstance(wrapper, dict) else None
     if (not isinstance(stream, dict)
             or stream.get("/Type") != "/EmbeddedFile"
             or stream.get("/Subtype") != "/application/c2pa"

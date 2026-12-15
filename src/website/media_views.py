@@ -151,8 +151,12 @@ def referenced_asset(key, asset_id, payload):
     if not payload or str(asset_id) not in media.reference_ids(payload):
         raise Http404
     asset = asset_for(key, asset_id)
-    if (asset.audience != payload.get("audience", "public")
-            or (asset.suffix == "pdf") != (str(asset_id) in payload.get("attachments", []))):
+    try:
+        images, attachments = media.reference_types(payload)
+    except ValidationError as error:
+        raise Http404 from error
+    expected = attachments if asset.suffix == "pdf" else images
+    if asset.audience != payload.get("audience", "public") or str(asset_id) not in expected:
         raise Http404
     return media.file_response(asset)
 

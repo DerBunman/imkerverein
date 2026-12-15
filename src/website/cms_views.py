@@ -78,7 +78,7 @@ def editor_link_check(request, key):
     # This endpoint does not resolve arbitrary submitted URLs, only bounded,
     # typed internal references under the same permissions as the editor.
     cms.require_access(request, key, write=True)
-    if key == "theme":
+    if key in {"theme", "news"}:
         raise PermissionDenied
     audience = request.POST.get("audience", "public")
     if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != "public"):

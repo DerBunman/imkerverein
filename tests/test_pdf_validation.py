@@ -73,3 +73,18 @@ def test_content_credentials_exception_does_not_allow_arbitrary_attachments(chan
 def test_action_outside_structure_element_remains_blocked():
     with pytest.raises(ValidationError):
         inspect_structure(report(qpdf=[{}, {"obj:1 0 R": {"value": {"/A": {"/S": "/GoTo"}}}}]))
+
+
+@pytest.mark.parametrize("entry", [None, [], {"stream": None}, {"stream": []}])
+def test_malformed_credential_object_does_not_bypass_attachment_policy(entry):
+    objects = credential_objects()
+    objects["obj:3 0 R"] = entry
+    with pytest.raises(ValidationError):
+        inspect_structure(report(qpdf=[{}, objects]))
+
+
+def test_malformed_trailer_does_not_grant_credentials_exception():
+    objects = credential_objects()
+    objects["trailer"] = None
+    with pytest.raises(ValidationError):
+        inspect_structure(report(qpdf=[{}, objects]))
