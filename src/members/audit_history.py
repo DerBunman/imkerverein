@@ -48,11 +48,20 @@ def display_value(value):
     return str(value)
 
 
-def actor_labels(request, actors, *, reveal_account=False):
+def actor_labels(request, actors, *, reveal_account=False, display_scopes=None):
     from . import member_admin
 
-    identities = {member.user_id: member.display_name for member in
-                  member_admin.visible(request).filter(user_id__in=actors)}
+    if not actors:
+        return {}
+    # Only the explicitly shared GET/HEAD detail presentation may reuse the
+    # freshly checked visibility projection. Other callers keep their own checks.
+    if display_scopes is not None and request.method in {"GET", "HEAD"}:
+        visible = member_admin.visible_from_scopes(
+            display_scopes[member_admin.READ], display_scopes[member_admin.MANAGE],
+        )
+    else:
+        visible = member_admin.visible(request)
+    identities = {member.user_id: member.display_name for member in visible.filter(user_id__in=actors)}
     return {
         key: identities.get(key) or (
             actor.email if reveal_account or request.user.pk == key else f"Konto #{key}"

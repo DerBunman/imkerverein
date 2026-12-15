@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import pytest
 from django.db import connection
+from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -16,6 +17,7 @@ from members.selectors import membership_snapshot, membership_snapshots
 from website import cms, portal
 
 from .helpers import account
+from .test_performance_baseline import seed_members, seed_news
 
 pytestmark = pytest.mark.django_db
 
@@ -248,7 +250,7 @@ def test_content_navigation_projection_matches_registered_policies(local_cms, co
     _, client = account("navigation-content", code, scope=scope)
     request = client.get(reverse("accounts:home")).wsgi_request
     projected = cms.content_navigation_permissions(request)
-    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("downloads", "news")}
+    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("downloads", "news", "pages")}
 
 
 @pytest.mark.parametrize("verified", [True, False])
@@ -314,3 +316,30 @@ def test_local_scope_projection_rechecks_bound_membership_on_same_request(local_
     status.status = "ended"
     status.save(update_fields=["status"])
     assert member_admin.scopes_many(request, code) == {code: frozenset()}
+
+
+
+def test_representative_route_query_budgets(local_cms):
+    """Deterministic SQL limits, separate from optional wall-clock benchmarks."""
+    actor, client = account(
+        "query-budgets", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_READ,
+        PermissionCode.MEMBER_ACCOUNTS_READ, PermissionCode.MEMBER_INVITATIONS_SEND,
+        PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH,
+        PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD,
+    )
+    members = seed_members(actor, 25)
+    seed_news(actor, 50)
+    public = Client()
+    cases = (
+        (public, reverse("website:home"), 20),
+        (public, reverse("website:news_list"), 12),
+        (client, reverse("accounts:home"), 100),
+        (client, reverse("website:news_admin"), 100),
+        (client, reverse("member_admin:index"), 115),
+        (client, reverse("member_admin:detail", kwargs={"key": members[0].pk}), 150),
+    )
+    for browser, url, budget in cases:
+        with CaptureQueriesContext(connection) as captured:
+            response = browser.get(url)
+        assert response.status_code == 200
+        assert len(captured) <= budget, (url, len(captured), budget)

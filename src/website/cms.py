@@ -215,8 +215,17 @@ def content_navigation_permissions(request):
              PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
     scopes = permission_scopes_many(request, *codes)
     downloads = any(scopes[code] is None or INTERNAL_DOWNLOADS in scopes[code] for code in codes[:2])
-    news = any(scopes[code] is None or "news" in scopes[code] for code in codes[2:])
-    return {"downloads": downloads, "news": news or editor_documents(request).exists()}
+    edit, publish = scopes[PermissionCode.CONTENT_EDIT], scopes[PermissionCode.CONTENT_PUBLISH]
+    news = any(value is None or "news" in value for value in (edit, publish))
+    pages = any(
+        (edit is None or publish is None or key in edit or key in publish)
+        and (key != INTERNAL_DOWNLOADS or downloads) for key in PAGES
+    )
+    return {
+        "downloads": downloads,
+        "news": news or editor_documents(request).exists(),
+        "pages": pages or custom_editor_documents(request).exists(),
+    }
 
 
 def theme_navigation_permissions(request):

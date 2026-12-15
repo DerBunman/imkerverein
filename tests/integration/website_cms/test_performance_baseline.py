@@ -86,8 +86,12 @@ def query_origins(client, url):
 
     with connection.execute_wrapper(record):
         assert client.get(url).status_code == 200
+    modules = Counter()
+    for stack, calls in counts.items():
+        modules[stack[-1].split(":", 1)[0] if stack else "framework"] += calls
     return {
         "total": sum(counts.values()),
+        "by_module": dict(modules.most_common()),
         "top": [{"calls": calls, "stack": list(stack)} for stack, calls in counts.most_common(20)],
     }
 

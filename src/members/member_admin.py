@@ -87,15 +87,22 @@ def can_invite(request, member):
             and (allowed(request, member, READ) or allowed(request, member, MANAGE)))
 
 
-def detail_action_flags(request, member):
-    """Fresh read projection for detail-page buttons, never for a write."""
+def detail_display_scopes(request):
+    """Fresh GET/HEAD presentation projection for buttons and visible audit actors."""
+    if request.method not in {"GET", "HEAD"}:
+        return None
+    return scopes_many(request, READ, MANAGE, ACCOUNT_READ, INVITE, PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+
+
+def detail_action_flags(request, member, *, display_scopes=None):
+    """Read projection for detail-page buttons, never for a write."""
     from . import lifecycle
 
     if request.method not in {"GET", "HEAD"}:
         return {"can_invite": can_invite(request, member),
                 "can_manage_lifecycle": lifecycle.can_manage(request, member)}
     lifecycle_code = PermissionCode.MEMBER_LIFECYCLE_MANAGE
-    scopes = scopes_many(request, READ, MANAGE, ACCOUNT_READ, INVITE, lifecycle_code)
+    scopes = detail_display_scopes(request) if display_scopes is None else display_scopes
     key = str(member.pk)
     allowed_codes = {code for code, values in scopes.items() if values is None or key in values}
     return {

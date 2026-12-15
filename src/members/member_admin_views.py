@@ -119,7 +119,8 @@ def detail(request, key):
     statuses = list(member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")[:50])
     actors = {event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]}
     actors.update({period.recorded_by_id: period.recorded_by for period in [*types, *statuses]})
-    labels = audit_history.actor_labels(request, actors, reveal_account=editable)
+    display_scopes = member_admin.detail_display_scopes(request)
+    labels = audit_history.actor_labels(request, actors, reveal_account=editable, display_scopes=display_scopes)
     for event in lifecycle_events:
         event.audit_actor = labels[event.actor_id]
     for period in [*types, *statuses]:
@@ -134,7 +135,7 @@ def detail(request, key):
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,
-        **member_admin.detail_action_flags(request, member),
+        **member_admin.detail_action_flags(request, member, display_scopes=display_scopes),
         "account_control": member_accounts.panel(request, member),
         "account_state": member_invites.state(member) if can_read_account else None,
         "snapshot": membership_snapshot(member, timezone.localdate()),
