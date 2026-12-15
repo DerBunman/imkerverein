@@ -267,3 +267,26 @@ def test_manual_admission_without_email(local_cms):
     assert member.changes.get(action="manual_admission").details["paper_reference"] == "Papierantrag Test"
     assert board.post(path, data).status_code == 400
     assert Member.objects.count() == 1
+
+
+
+def test_member_detail_overview_keeps_intake_separate(local_cms):
+    member = create_member("IV-overview", "Übersicht")
+    _, reader = account("overview-reader", PermissionCode.MEMBERS_READ)
+    url = reverse("member_admin:detail", kwargs={"key": member.pk})
+    page = reader.get(url)
+    assert page.status_code == 200
+    assert b'id="member-overview"' in page.content
+    assert b'id="member-membership"' in page.content
+    assert b'id="member-online-account"' in page.content
+    assert b'id="member-intake"' not in page.content
+    assert b"portal-detail-grid--history" in page.content
+    member.initial_beekeeping = "keeping"
+    member.initial_colony_count = 12
+    member.initial_reported_on = timezone.localdate()
+    member.save(update_fields=["initial_beekeeping", "initial_colony_count", "initial_reported_on"])
+    content = reader.get(url).content
+    assert content.index(b'id="member-membership"') < content.index(b'id="member-online-account"')
+    assert content.index(b'id="member-online-account"') < content.index(b'id="member-intake"')
+    assert b"<dd>12</dd>" in content
+    assert b"Keine verbindliche Jahresmeldung oder Beitragsgrundlage." in content

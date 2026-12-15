@@ -153,3 +153,20 @@
 /* Keep contact and status pictograms aligned with the first line on narrow tables. */
 .portal-table .icon-label { align-items:flex-start; max-width:100%; }
 .portal-table .icon-label > .portal-icon { margin-top:.15em; width:1rem; height:1rem; }
+
+/* Extensible overview cards: use available content width, not viewport width. */
+.portal-detail-grid {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(19rem,calc((100% - 2rem) / 3))),1fr));
+  gap:1rem; margin-block:1rem; align-items:start;
+}
+.portal-detail-grid--history {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(23rem,calc((100% - 1rem) / 2))),1fr));
+}
+.portal-detail-grid > .card { min-width:0; overflow-wrap:anywhere; }
+.portal-detail-grid dl { margin:.75rem 0; }
+.portal-detail-grid dt { color:var(--muted); font-size:.85rem; }
+.portal-detail-grid dd { margin:0 0 .65rem; font-weight:550; }
+.portal-detail-grid dd:last-child { margin-bottom:0; }
+.portal-detail-grid dd .icon-label { max-width:100%; }
+@media print { .portal-detail-grid { display:block; } .portal-detail-grid > .card { margin-block:.75rem; } }
