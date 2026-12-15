@@ -94,6 +94,22 @@ class ThemeForm(RevisionForm):
                 )
                 self.initial[name] = values[index] if index < len(values) else ""
 
+    @property
+    def typography_fields(self):
+        return [self[name] for name in ("heading_font", "body_font", "radius", *ASSETS)]
+
+    @property
+    def section_fields(self):
+        return [self[f"section_{index}"] for index in range(len(SECTIONS))]
+
+    @property
+    def menu_fields(self):
+        return [self[f"menu_{index}"] for index in range(len(MENU_LABELS))]
+
+    @property
+    def color_fields(self):
+        return [self[name] for name in COLOR_FIELDS]
+
     def clean(self):
         data = super().clean()
         if self.errors:

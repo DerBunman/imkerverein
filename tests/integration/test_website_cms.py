@@ -1412,3 +1412,57 @@ def test_publication_action_is_above_page_and_news_editors(local_cms):
         assert action not in editor.get(url).content.decode()
     for key in ("board", "imprint", "privacy"):
         assert f'action="{path("publish", key)}"' not in editor.get(path("edit", key)).content.decode()
+
+
+def test_theme_fields_have_explicit_groups(local_cms):
+    _, editor = account("named-theme-fields", EDIT_THEME)
+    form = editor.get(path("edit")).context["form"]
+    from website.theme import ASSETS, COLOR_FIELDS
+
+    assert [field.name for field in form.color_fields] == list(COLOR_FIELDS)
+    assert [field.name for field in form.typography_fields] == ["heading_font", "body_font", "radius", *ASSETS]
+    assert [field.name for field in form.section_fields] == [f"section_{i}" for i in range(len(SECTIONS))]
+    assert [field.name for field in form.menu_fields] == [f"menu_{i}" for i in range(len(MENU_LABELS))]
+    groups = form.color_fields + form.typography_fields + form.section_fields + form.menu_fields
+    assert {field.name for field in groups} == set(form.fields) - {"expected", "preset", "reset", "portal_nav"}
+
+
+def test_read_only_page_projection_matches_object_policy(local_cms):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    _, scoped = account("page-projection", EDIT_CONTENT, scope=("content", "history"))
+    request = scoped.get(reverse("accounts:home")).wsgi_request
+    # Compare independent requests, so a warm scope cache cannot hide query costs.
+    request._cms_scope_cache = {}
+    with CaptureQueriesContext(connection) as projected:
+        keys = cms.editable_page_keys(request)
+    with CaptureQueriesContext(connection) as individual:
+        expected = tuple(key for key in cms.PAGES if any(
+            cms.authorized(request, key, publish=publish) for publish in (False, True)
+        ))
+    assert keys == expected == ("history",)
+    assert len(projected) < len(individual)
+    assert [entry["key"] for entry in scoped.get(reverse("website:cms")).context["entries"]] == ["history"]
+    assert scoped.get(path("edit", "goals")).status_code == 403
+    _, publisher = account("page-projection-publish", PUBLISH_CONTENT)
+    assert cms.editable_page_keys(publisher.get(reverse("accounts:home")).wsgi_request) == tuple(cms.PAGES)
+    _, unverified = account("page-projection-mfa", EDIT_CONTENT, verified=False)
+    assert not cms.editable_page_keys(unverified.get(reverse("accounts:home")).wsgi_request)
+
+
+def test_theme_publication_rejects_identity_only_draft(local_cms):
+    _, editor = account("theme-noop-publish", EDIT_THEME, PUBLISH_THEME)
+    initial = draft_theme(editor, "b")
+    assert publish(editor, "theme", initial).status_code == 302
+    doc = Document.objects.get(pk="theme")
+    doc.draft = Revision.objects.create(document=doc, author=initial.author, payload={
+        **initial.payload, "name": "Alter Identitätsentwurf",
+    })
+    doc.save(update_fields=["draft"])
+    version = doc.publication_version
+    response = publish(editor, "theme", doc.draft)
+    assert response.status_code == 409
+    doc.refresh_from_db()
+    assert doc.published_id == initial.pk
+    assert doc.publication_version == version

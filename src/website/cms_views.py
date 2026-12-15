@@ -14,6 +14,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import mfa, role_admin
 
 from . import cms, news, richtext
+from .publication_status import publication_state
 from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, MediaAsset, Publication, Revision
@@ -99,33 +100,22 @@ def editor_context(request, key, *, form=None, message=None):
             # Never silently change a private default to public.
             form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
-    now = timezone.now()
-    effective = news.effective(doc, now) if doc and cms.is_news(key) else (doc.published if doc else None)
-    pending = bool(doc and doc.scheduled_for and doc.scheduled_for > now)
-    planned = cms.checked_revision(doc, doc.scheduled) if pending else None
-    if draft and effective and draft.pk == effective.pk:
-        draft_status = "published"
-    elif draft and planned and draft.pk == planned.pk:
-        draft_status = "scheduled"
-    else:
-        draft_status = "changed" if effective or planned else "draft"
+    state = publication_state(key, doc, timezone.now())
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
-        "effective_revision": effective,
-        "pending_schedule": pending,
-        "planned_revision": planned,
-        "draft_status": draft_status,
+        "effective_revision": state.effective,
+        "pending_schedule": state.planned is not None,
+        "planned_revision": state.planned,
+        "draft_status": state.draft_status,
         "can_discard": bool(doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
                             and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
-        "theme_pending": cms.theme_draft_pending(doc) if key == "theme" else False,
-        "pending_publication": (cms.theme_draft_pending(doc) if key == "theme" else bool(
-            doc and draft and (doc.archived_at or draft.pk not in (doc.published_id, doc.scheduled_id))
-        )),
+        "theme_pending": state.pending_publication if key == "theme" else False,
+        "pending_publication": state.pending_publication,
         "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
     }
 
@@ -194,12 +184,7 @@ def identity(request):
 @never_cache
 @require_safe
 def overview(request):
-    entries = []
-    for key, label in cms.PAGES.items():
-        edit = cms.authorized(request, key)
-        publish = cms.authorized(request, key, publish=True)
-        if edit or publish:
-            entries.append({"key": key, "label": label})
+    entries = [{"key": key, "label": cms.PAGES[key]} for key in cms.editable_page_keys(request)]
     can_news = cms.authorized(request, "news") or cms.authorized(request, "news", publish=True) or cms.editor_documents(request).exists()
     if not entries:
         if cms.authorized(request, "theme") or cms.authorized(request, "theme", publish=True):
@@ -374,18 +359,13 @@ def news_admin(request):
             title = cms.validate(doc.pk, draft.payload)["title"] if draft else "Neuer Entwurf"
         except ValidationError:
             title = "Ungültiger Entwurf"
-        effective = news.effective(doc, now)
-        pending = bool(doc.scheduled_for and doc.scheduled_for > now)
-        planned = doc.scheduled if pending else None
-
+        state = publication_state(doc.pk, doc, now)
         entries.append({
-            "document": doc, "title": title, "effective": effective, "pending": pending,
-            "live_audience": effective.payload.get("audience") if effective else None,
-            "planned_audience": planned.payload.get("audience") if planned else None,
-            "draft_audience": doc.draft.payload.get("audience") if doc.draft else None,
-            "has_new_draft": bool(doc.draft_id and doc.draft_id not in (
-                effective.pk if effective else None, planned.pk if planned else None,
-            )),
+            "document": doc, "title": title, "effective": state.effective, "pending": state.planned is not None,
+            "live_audience": state.audience(state.effective),
+            "planned_audience": state.audience(state.planned),
+            "draft_audience": state.audience(state.draft),
+            "has_new_draft": state.pending_publication,
         })
     return render(request, "website/news_admin.html", {
         "entries": entries, "can_create": can_create, "search": search,

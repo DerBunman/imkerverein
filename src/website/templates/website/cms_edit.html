@@ -79,11 +79,11 @@
   <div class="cms-fields"><div class="cms-field">{{ form.preset.label_tag }}{{ form.preset }}{{ form.preset.errors }}</div></div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
   <h2>Schriften, Formen und Medienplatzhalter</h2>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"12:19" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
-  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"19:24" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"24:28" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <div class="cms-fields">{{ form.portal_nav.as_hidden }}{% for field in form.typography_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.section_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Navigation</h2><div class="cms-fields">{% for field in form.menu_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"2:12" %}
+  <div class="cms-fields">{% for field in form.color_fields %}
     <div class="cms-field">
       {{ field.label_tag }}
       <div class="theme-color-control">

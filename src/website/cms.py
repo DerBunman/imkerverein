@@ -99,6 +99,19 @@ def permission_scopes(request, code):
     return result
 
 
+def editable_page_keys(request):
+    """Read-only page navigation/list projection; never authorize a mutation."""
+    if request.method not in {"GET", "HEAD"}:
+        return tuple(key for key in PAGES if any(
+            authorized(request, key, publish=publish) for publish in (False, True)
+        ))
+    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
+    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    if edit is None or publish is None:
+        return tuple(PAGES)
+    return tuple(key for key in PAGES if key in edit or key in publish)
+
+
 def scope_q(scopes):
     return Q() if scopes is None else Q(pk__in=scopes)
 
@@ -349,6 +362,8 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
+    if key == "theme" and not theme_draft_pending(doc):
+        raise ValidationError("Keine ausstehenden Designänderungen.")
     payload = draft.payload
     if key == "theme":
         # Old combined revisions may contain identity changes. Publishing design

@@ -105,8 +105,7 @@ def can_manage_roles(request):
 
 
 def can_manage_pages(request):
-    return any(cms.authorized(request, key, publish=publish)
-               for key in cms.PAGES for publish in (False, True))
+    return bool(cms.editable_page_keys(request))
 
 
 def can_manage_theme(request):
