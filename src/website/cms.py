@@ -155,7 +155,8 @@ def has_permission(request, key, code, *, write=False):
 
 
 def can_read_downloads(request):
-    return has_permission(request, INTERNAL_DOWNLOADS, PermissionCode.CONTENT_READ_INTERNAL)
+    return (has_permission(request, INTERNAL_DOWNLOADS, PermissionCode.DOWNLOADS_READ_INTERNAL)
+            or has_permission(request, INTERNAL_DOWNLOADS, PermissionCode.CONTENT_READ_INTERNAL))
 
 
 def require_access(request, key, *, publish=False, write=False):

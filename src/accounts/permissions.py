@@ -18,6 +18,7 @@ class PermissionCode(models.TextChoices):
     WEBSITE_MANAGE_THEME = "website.manage_theme", "Design bearbeiten"
     WEBSITE_PUBLISH_THEME = "website.publish_theme", "Design veröffentlichen"
     CONTENT_READ_INTERNAL = "content.read_internal", "Interne Nachrichten lesen"
+    DOWNLOADS_READ_INTERNAL = "downloads.read_internal", "Interne Downloads lesen"
     CONTENT_READ_BOARD = "content.read_board", "Vorstandsnachrichten lesen"
     CONTENT_EDIT = "content.edit", "Inhalte bearbeiten"
     CONTENT_PUBLISH = "content.publish", "Inhalte veröffentlichen"
@@ -53,6 +54,7 @@ CATALOG = MappingProxyType({
     PermissionCode.WEBSITE_MANAGE_THEME: PermissionRule("website", True, True),
     PermissionCode.WEBSITE_PUBLISH_THEME: PermissionRule("website", True, True),
     PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", True, True),
+    PermissionCode.DOWNLOADS_READ_INTERNAL: PermissionRule("content", False, True),
     PermissionCode.CONTENT_READ_BOARD: PermissionRule("content", True, True),
     PermissionCode.CONTENT_EDIT: PermissionRule("content", True, True),
     PermissionCode.CONTENT_PUBLISH: PermissionRule("content", True, True),

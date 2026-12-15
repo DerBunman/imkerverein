@@ -8,6 +8,8 @@ from django.core.management.base import CommandError
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from accounts import mfa
+from accounts.models import DirectPermissionGrant, MFADevice, User
 from accounts.permissions import PermissionCode
 from website import media
 from website.models import Document, MediaAsset
@@ -242,12 +244,18 @@ def test_public_downloads_page_uses_cms_publication_and_attachment_permissions(l
 def test_internal_downloads_are_never_public(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
         key = "internal-downloads"
-        read = PermissionCode.CONTENT_READ_INTERNAL
+        read = PermissionCode.DOWNLOADS_READ_INTERNAL
         _, editor = account("internal-download-editor", EDIT_CONTENT, PUBLISH_CONTENT, read)
         _, reader = account("internal-download-reader", read, scope=("content", key))
         _, unrelated = account("internal-download-unrelated", read, scope=("content", "history"))
         _, public_editor = account("public-download-editor", EDIT_CONTENT, PUBLISH_CONTENT)
         _, unverified = account("internal-download-unverified", read, verified=False)
+        ordinary = User.objects.create_user("ordinary-download@example.invalid", password="Synthetic download test only 123!")
+        grant = DirectPermissionGrant.objects.create(user=ordinary, permission=read)
+        password_only = Client()
+        password_only.force_login(ordinary)
+        assert not MFADevice.objects.filter(user=ordinary).exists()
+        assert not mfa.requires_mfa(ordinary)
         page = reverse("website:internal_downloads")
         public_page = reverse("website:page", kwargs={"key": key})
         assert Client().get(page).status_code == 404
@@ -270,6 +278,17 @@ def test_internal_downloads_are_never_public(local_cms, tmp_path):
         assert publish(editor, key, draft).status_code == 302
         assert reader.get(page).status_code == 200
         assert private.encode() in reader.get(page).content
+        assert password_only.get(reverse("accounts:home")).status_code == 200
+        assert page.encode() in password_only.get(reverse("accounts:home")).content
+        assert private.encode() in password_only.get(page).content
+        result = password_only.get(private)
+        assert result.status_code == 200 and b"".join(result.streaming_content) == pdf_bytes()
+        assert password_only.get(path("edit", key)).status_code == 403
+        assert upload_pdf(password_only, key, audience="internal").status_code == 403
+        assert publish(password_only, key, draft).status_code == 403
+        grant.delete()
+        assert password_only.get(page).status_code == 404
+        assert password_only.get(private).status_code == 404
         assert page.encode() in reader.get(reverse("accounts:home")).content
         assert page.encode() not in unrelated.get(reverse("accounts:home")).content
         assert Client().get(page).status_code == 404
