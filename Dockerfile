@@ -53,6 +53,10 @@ RUN python -m pip uninstall --yes pip \
 COPY --from=production-deps /opt/venv /opt/venv
 COPY --from=editor-build /build/dist /opt/editor-assets
 COPY --chown=10001:10001 src/ src/
+# CVE-2026-91094: the vulnerable Debian source unpacker must not be in runtime.
+RUN ! command -v dpkg-source \
+    && test ! -e /usr/bin/dpkg-source \
+    && test "$(dpkg-query -W -f='${db:Status-Status}' dpkg-dev 2>/dev/null || true)" != installed
 USER 10001:10001
 RUN DJANGO_SECRET_KEY=build-only-not-for-runtime python src/manage.py collectstatic --noinput
 CMD ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s", "--error-logfile", "-", "config.wsgi:application"]
