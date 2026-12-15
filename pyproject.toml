@@ -11,6 +11,7 @@ dependencies = [
     "qrcode>=8,<9",
     "cryptography>=51,<52",
     "pillow>=13,<14",
+    "whitenoise>=6.12,<7",
 ]
 
 [dependency-groups]

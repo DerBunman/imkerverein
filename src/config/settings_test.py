@@ -40,3 +40,11 @@ AUTH_RESET_ORIGIN = "https://testserver"
 AUTH_TRUST_PROXY = False
 
 NOTIFICATION_ORIGIN = "https://testserver"
+
+# Test clients run without collectstatic; production image smoke tests verify the manifest.
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
+WHITENOISE_USE_FINDERS = True
+WHITENOISE_AUTOREFRESH = True

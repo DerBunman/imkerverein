@@ -85,7 +85,9 @@ def test_public_and_login_theme_with_independent_portal(client, local_preview, p
     assert reverse("accounts:security") in portal.links
     assert b"<h1>Dashboard</h1>" in client.get(reverse("accounts:home")).content
     assert b"Designvorschau" not in client.get(reverse("accounts:home")).content
-    assert b"--paper:#f5f7f6" in client.get(reverse("accounts:home")).content
+    assert "/static/website/portal.css" in portal.links
+    assert "/static/website/styles.css" in portal.links
+    assert "/static/website/portal.css" not in public.links
     assert b"Zwei-Faktor-Authentifizierung" in client.get(reverse("accounts:security")).content
     assert user.email.encode() in client.get(reverse("accounts:profile")).content
     assert client.get(reverse("accounts:logout")).status_code == 405
@@ -138,3 +140,14 @@ def test_favicon_is_code_owned_and_read_only(client):
     assert b"<svg" in response.content
     assert b"<script" not in response.content
     assert client.post(reverse("website:favicon")).status_code == 405
+
+
+def test_static_css_is_served_by_the_application(client):
+    for path in ("/static/website/styles.css", "/static/website/portal.css"):
+        response = client.get(path)
+        assert response.status_code == 200
+        assert response["Content-Type"].startswith("text/css")
+        content = b"".join(response.streaming_content) if response.streaming else response.content
+        assert b"{%" not in content
+        if path.endswith("portal.css"):
+            assert b"--paper:#f5f7f6" in content
