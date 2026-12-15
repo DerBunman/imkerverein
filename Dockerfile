@@ -37,6 +37,8 @@ COPY pyproject.toml uv.lock ./
 FROM dependencies AS development
 COPY --from=editor-build /build/dist /opt/editor-assets
 RUN uv sync --locked --no-install-project --group security
+# The non-root dev user has no home directory; use a writable, container-local cache.
+ENV UV_CACHE_DIR=/tmp/uv-cache
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
 USER 10001:10001
