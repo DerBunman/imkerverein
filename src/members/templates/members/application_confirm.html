@@ -1,0 +1,8 @@
+{% extends "website/public_base.html" %}
+{% block title %}E-Mail-Adresse bestätigen – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap"><article class="card content-detail">
+<h1>E-Mail-Adresse bestätigen</h1><p>Bestätige die E-Mail-Adresse nur, wenn du selbst einen Mitgliedsantrag gestellt hast. Damit wird dein Antrag zur Prüfung vorgemerkt. Ein Benutzerkonto wird nicht erstellt.</p>
+<form method="post" class="admin-form">{% csrf_token %}<button type="submit">E-Mail-Adresse bestätigen</button></form>
+</article></div></section>
+{% endblock %}

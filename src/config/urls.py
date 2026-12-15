@@ -6,6 +6,8 @@ from .views import health, ready
 urlpatterns = [
     path("konto/", include("accounts.urls")),
     path("verwaltung/mitgliedschaftstypen/", include("members.urls")),
+    path("mitglied-werden/", include("members.application_urls")),
+    path("verwaltung/mitgliedsantraege/", include("members.application_admin_urls")),
     path("verwaltung/mitglieder/import/", include("members.import_urls")),
     path("healthz/", health, name="health"),
     path("readyz/", ready, name="ready"),

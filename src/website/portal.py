@@ -9,7 +9,7 @@ from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
 
 from accounts import role_admin
-from members import import_service, type_admin
+from members import applications, import_service, type_admin
 from notifications import contact_settings
 
 from . import cms, news
@@ -215,6 +215,10 @@ register_navigation(NavigationAdapter(
 register_navigation(NavigationAdapter(
     "contact-settings", "website", "website:contact_settings", "Kontakteinstellungen",
     contact_settings.can_manage, route_matches("website", "contact_settings"), icon="website",
+))
+register_navigation(NavigationAdapter(
+    "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",
+    applications.can_review, route_matches("member_application_admin", "index"), icon="member",
 ))
 register_navigation(NavigationAdapter(
     "member-import", "club", "member_import:index", "Mitglieder importieren",

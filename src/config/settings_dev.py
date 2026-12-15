@@ -30,3 +30,5 @@ CONTACT_FORM_ENABLED = True
 CONTACT_RECIPIENT = os.environ.get("CONTACT_RECIPIENT", "kontakt@example.invalid")
 
 NOTIFICATION_ORIGIN = "http://localhost:8000"
+
+MEMBER_APPLICATIONS_ENABLED = True

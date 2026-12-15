@@ -12,8 +12,10 @@ from django.core.exceptions import ValidationError
 from django.core.mail import get_connection
 from django.db import connection, transaction
 from django.db.models import Count, Q
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
+from django.views.decorators.debug import sensitive_variables
 
 from accounts import role_admin
 
@@ -93,6 +95,55 @@ def enqueue_contact(data):
         id=event, dedup_key=key, payload_digest=contents, kind="contact",
         encrypted_payload=encode(payload), available_at=now, expires_at=now + LIFETIME,
     )
+
+
+@sensitive_variables()
+@transaction.atomic
+def enqueue_application(application, token):
+    """Persist only the current application verification, not an account invitation."""
+    from members import applications
+
+    path = reverse("member_applications:link", kwargs={"token": token})
+    context = {"path": path}
+    recipients = [application.email]
+    now = timezone.now()
+    event = uuid4()
+    payload = {
+        "event": str(event), "kind": "application", "application_id": str(application.pk),
+        "recipients": recipients, "context": context, "reply_to": [],
+    }
+    if not applications.delivery_allowed(payload):
+        raise ValidationError("Antragsbestätigung nicht mehr verfügbar.")
+    mail.message_for("application", recipients, context)
+    key = digest(str(application.pk), "application.event")
+    contents = digest(str(application.token_digest), "application.contents")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    previous = OutboxMessage.objects.filter(dedup_key=key).first()
+    if previous:
+        if not constant_time_compare(previous.payload_digest, contents):
+            raise ValidationError("Antragsereignis bereits vergeben.")
+        return previous
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=key, payload_digest=contents, kind="application",
+        encrypted_payload=encode(payload), available_at=now, expires_at=application.expires_at,
+    )
+
+
+def delivery_allowed(job, payload):
+    if job.kind == "contact":
+        config = contact_settings.current()
+        return (
+            contact_settings.available() and config.revision == payload["revision"]
+            and config.recipients == payload["recipients"]
+        )
+    if job.kind == "application":
+        from members import applications
+
+        return applications.delivery_allowed(payload)
+    return False
 
 
 @transaction.atomic
@@ -175,14 +226,9 @@ def process(job):
         return "pending"
     try:
         payload = decode(job)
-        # Only contact events have a qualified domain guard at this stage.
-        # #38/#39 must add token/recipient/state guards before enqueueing personal mail.
-        if job.kind != "contact":
-            return finish(job, "cancelled", "unsupported_kind")
-        config = contact_settings.current()
-        if (not contact_settings.available() or config.revision != payload["revision"]
-                or config.recipients != payload["recipients"]):
-            return finish(job, "cancelled", "configuration_changed")
+        if not delivery_allowed(job, payload):
+            code = "configuration_changed" if job.kind == "contact" else "application_unavailable"
+            return finish(job, "cancelled", code)
         message = mail.message_for(
             job.kind, payload["recipients"], payload["context"], reply_to=payload["reply_to"],
         )
@@ -205,6 +251,9 @@ def process(job):
             return finish(job, "expired", "expired")
         if not lease_valid(job):
             return "uncertain"
+        if not delivery_allowed(job, payload):
+            code = "configuration_changed" if job.kind == "contact" else "application_unavailable"
+            return finish(job, "cancelled", code)
         try:
             accepted = backend.send_messages([message])
         except (OSError, SMTPException, ValueError):
@@ -222,6 +271,9 @@ def run_batch():
     if not mail.transport_ready():
         raise ValidationError("Mailtransport nicht freigegeben.")
     maintain()
+    from members import applications
+
+    applications.purge_unverified()
     counts = {}
     deadline = monotonic() + MAX_SECONDS
     for _ in range(MAX_BATCH):

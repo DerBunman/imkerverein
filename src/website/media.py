@@ -57,7 +57,7 @@ class UploadLimitMiddleware:
                     # Confirmation transports the 256 KiB CSV as bounded base64.
                     limit = 448 * 1024
                 else:
-                    limit = 32 * 1024 if request.path_info == "/kontakt/" else (MAX_INPUT + 65536 if upload else 2560 * 1024)
+                    limit = 32 * 1024 if request.path_info in {"/kontakt/", "/mitglied-werden/", "/mitglied-werden/bestaetigen/"} else (MAX_INPUT + 65536 if upload else 2560 * 1024)
                 if int(raw) > limit:
                     if upload:
                         message = ("Die PDF-Datei überschreitet die Upload-Grenze von 4 MiB."

@@ -6,6 +6,7 @@ RESET_PATH = re.compile(r"(/konto/passwort-zuruecksetzen/)[^\s/?]+/[^\s/?]+")
 
 
 INVITATION_PATH = re.compile(r"(/konto/einladung/link/)[^\s/?]+")
+APPLICATION_PATH = re.compile(r"(/mitglied-werden/link/)[^\s/?]+")
 
 
 class RedactResetPath(logging.Filter):
@@ -13,6 +14,7 @@ class RedactResetPath(logging.Filter):
         message = record.getMessage()
         redacted = RESET_PATH.sub(r"\1[redacted]/[redacted]", message)
         redacted = INVITATION_PATH.sub(r"\1[redacted]", redacted)
+        redacted = APPLICATION_PATH.sub(r"\1[redacted]", redacted)
         if redacted != message:
             record.msg = redacted
             record.args = ()

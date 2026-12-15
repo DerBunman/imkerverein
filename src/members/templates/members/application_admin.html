@@ -1,0 +1,11 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliedsanträge{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Mitgliedsanträge</h1><p class="muted">E-Mail-bestätigte Anträge zur Prüfung. Es wurden noch keine Mitgliedschaften angelegt.</p></div></header>
+<section class="card"><p>{{ page_obj.paginator.count }} bestätigt · {{ waiting }} warten auf Bestätigung · {{ expired }} Bestätigungsfrist abgelaufen</p></section>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Bestätigte Mitgliedsanträge"><table class="portal-table"><thead><tr><th scope="col">Name</th><th scope="col">Gewünschter Typ</th><th scope="col">Eingang</th><th scope="col">Status</th><th scope="col">Kontaktdaten</th></tr></thead><tbody>
+{% for item in page_obj %}<tr><th scope="row">{{ item.given_names }} {{ item.family_name }}</th><td>{{ item.requested_type.name }}</td><td>{{ item.created_at|date:"d.m.Y H:i" }}</td><td>E-Mail bestätigt<br><small>{{ item.verified_at|date:"d.m.Y H:i" }}</small></td><td><details><summary>Kontaktdaten anzeigen</summary><p>{{ item.email }}</p><p>{{ item.street }}<br>{{ item.postal_code }} {{ item.locality }}</p>{% if item.phone %}<p>{{ item.phone }}</p>{% endif %}</details></td></tr>{% empty %}<tr><td colspan="5">Keine bestätigten Mitgliedsanträge vorhanden.</td></tr>{% endfor %}
+</tbody></table>
+{% if page_obj.has_other_pages %}<nav class="actions" aria-label="Seitennavigation">{% if page_obj.has_previous %}<a class="button secondary" href="?page={{ page_obj.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ page_obj.number }} von {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a class="button secondary" href="?page={{ page_obj.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}
+</section>
+{% endblock %}

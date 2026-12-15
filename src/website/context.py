@@ -4,6 +4,8 @@ import os
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
+from members import applications
+
 from . import cms, contact, media, portal
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
 
@@ -52,6 +54,7 @@ def design(request):
         "theme_options": tuple(LABELS.items()),
         "local_theme_preview": preview,
         "contact_form_available": contact.available(),
+        "member_application_available": applications.available(),
         "temporary_preset": preset,
         **portal.navigation_context(request),
     }
