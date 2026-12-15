@@ -1,0 +1,24 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ kind.name }} – Mitgliedschaftstyp{% endblock %}
+{% block content %}
+<p><a href="{% url 'members:types' %}">← Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">Stabile Kennung: {{ kind.key }} · {% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}</p></div></header>
+<p class="notice">Ausschließlich synthetischer Testbetrieb. Fachliche Regeln bleiben bis zur Satzungsprüfung und Vorstandsfestlegung unverbindlich. Typen vergeben keine Rollen oder Zugriffsrechte.</p>
+<section class="card"><h2>Aktueller Regelstand</h2>{% if current %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p>Gültig ab {{ current.valid_from|date:"d.m.Y" }}</p>{% include "members/flags.html" with rows=current_flags only %}{% else %}<p>Keine wirksame Testregel. Offene Werte bleiben ungeklärt.</p>{% endif %}
+{% if latest and not latest.approved_at %}<h3>Letzter gespeicherter Entwurf #{{ latest.pk }}</h3>{% include "website/components/cms_badge.html" with kind="draft" only %}{% include "members/flags.html" with rows=latest_flags only %}
+<p>Gültig ab {{ latest.valid_from|date:"d.m.Y"|default:"Offen" }} · bis {{ latest.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>
+{% if can_approve and kind.is_active %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="approve">{{ approval.as_p }}<button type="submit">Testregel freigeben</button></form>{% endif %}{% endif %}</section>
+{% if can_manage %}
+<section class="card"><h2>Bezeichnung und Status</h2><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="metadata">{{ metadata.as_p }}<p class="muted">Deaktivierung verhindert neue Zuordnungen nach Integration der Mitgliederverwaltung. Historische Zuordnungen bleiben erhalten.</p><button type="submit">Stammdaten speichern</button></form></section>
+{% if kind.is_active %}<section class="card"><h2>Neue Regelversion</h2><p class="muted">Speichert einen neuen Entwurf. Bestehende Versionen und ihre Werte bleiben erhalten.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="draft">{{ draft.as_p }}<button type="submit">Regelentwurf speichern</button></form></section>{% endif %}
+{% endif %}
+<section class="card"><h2>Regelversionen</h2>{% for version in history %}<details><summary>Version #{{ version.pk }} · {% if version.approved_at %}Testfreigabe{% else %}Entwurf{% endif %} · {{ version.created_at|date:"d.m.Y H:i" }}</summary><p>Gültig ab {{ version.valid_from|date:"d.m.Y"|default:"Offen" }} bis {{ version.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p><dl>
+<dt>Ortsvereinsbeitragsbefreiung</dt><dd>{{ version.local_fee_exempt|yesno:"Ja,Nein,Ungeklärt" }}</dd>
+<dt>Völkermeldung</dt><dd>{{ version.colony_reporting_required|yesno:"Ja,Nein,Ungeklärt" }}</dd>
+<dt>Stimmrecht</dt><dd>{{ version.voting_eligible|yesno:"Ja,Nein,Ungeklärt" }}</dd>
+<dt>Sammelbestellungen</dt><dd>{{ version.collective_orders_eligible|yesno:"Ja,Nein,Ungeklärt" }}</dd>
+<dt>Geräteausleihe</dt><dd>{{ version.equipment_loans_eligible|yesno:"Ja,Nein,Ungeklärt" }}</dd>
+<dt>Verbandsgruppe (Vorschlag)</dt><dd>{{ version.default_association_fee_group|default:"Offen" }}</dd></dl></details>{% empty %}<p>Keine Regelversionen vorhanden.</p>{% endfor %}
+{% if history.has_other_pages %}<nav class="admin-actions" aria-label="Versionsnavigation">{% if history.has_previous %}<a class="button secondary" href="?page={{ history.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ history.number }} von {{ history.paginator.num_pages }}</span>{% if history.has_next %}<a class="button secondary" href="?page={{ history.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}</section>
+<section class="card"><h2>Letzte Änderungen</h2>{% for event in audit %}<p>{{ event.created_at|date:"d.m.Y H:i" }} · {% if event.action == "create" %}Typ angelegt{% elif event.action == "metadata" %}Stammdaten geändert{% elif event.action == "draft" %}Entwurf gespeichert{% elif event.action == "approve_demo" %}Testregel freigegeben{% elif event.action == "close_interval" %}Gültigkeitszeitraum beendet{% endif %}</p>{% empty %}<p>Noch keine Änderungen protokolliert.</p>{% endfor %}</section>
+{% endblock %}

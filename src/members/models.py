@@ -169,3 +169,15 @@ class MembershipPolicyVersion(models.Model):
                              function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
             ], condition=models.Q(approved_at__isnull=False)),
         ]
+
+
+class MembershipTypeAudit(models.Model):
+    """Append-only domain audit written in the same transaction as the change."""
+
+    membership_type = models.ForeignKey(
+        MembershipType, on_delete=models.PROTECT, related_name="audit_events",
+    )
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=32)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)

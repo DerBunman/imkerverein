@@ -1,6 +1,7 @@
 <span class="cms-badge" data-status="{{ kind|default:'unknown' }}">
   {% if kind == "published" %}{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>Veröffentlicht</span>
   {% elif kind == "unpublished" %}{% include "website/components/portal_icon.html" with icon="circle-dash" only %}<span>Nicht veröffentlicht</span>
+  {% elif kind == "approved" %}{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>Testfreigabe</span>
   {% elif kind == "draft" %}{% include "website/components/portal_icon.html" with icon="edit" only %}<span>Entwurf</span>
   {% elif kind == "changed" %}{% include "website/components/portal_icon.html" with icon="edit" only %}<span>Unveröffentlichter Entwurf</span>
   {% elif kind == "scheduled" %}{% include "website/components/portal_icon.html" with icon="clock" only %}<span>Geplant</span>

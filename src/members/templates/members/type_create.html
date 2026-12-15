@@ -1,0 +1,7 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliedschaftstyp anlegen{% endblock %}
+{% block content %}
+<p><a href="{% url 'members:types' %}">← Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>Mitgliedschaftstyp anlegen</h1><p class="muted">Neue Typen erhalten keine automatischen Regeln oder Rechte.</p></div></header>
+<form class="card admin-form" method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Typ anlegen</button></form>
+{% endblock %}

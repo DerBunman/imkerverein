@@ -1,0 +1,109 @@
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.shortcuts import redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.http import require_http_methods, require_safe
+
+from . import type_admin as service
+from .forms import DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
+from .models import MembershipType
+from .selectors import honorary_policy
+
+
+@never_cache
+@require_safe
+def types(request):
+    if not service.can_list(request):
+        raise PermissionDenied
+    kinds = service.visible_types(request)
+    search = request.GET.get("q", "")[:120].strip()
+    if search:
+        kinds = kinds.filter(name__icontains=search)
+    page = Paginator(kinds, 25).get_page(request.GET.get("page"))
+    rows = [{"kind": kind, "latest": service.latest(kind), "current": service.current_version(kind)}
+            for kind in page]
+    return render(request, "members/types.html", {
+        "rows": rows, "page": page, "search": search, "can_create": service.can_create(request),
+        "honorary_mode": honorary_policy(timezone.localdate()),
+    })
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def type_create(request):
+    if not service.can_create(request):
+        raise PermissionDenied
+    form = TypeCreateForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            kind = service.create_type(request, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            return redirect("members:type_detail", key=kind.key)
+    return render(request, "members/type_create.html", {"form": form})
+
+
+def detail_context(request, kind):
+    can_manage = service.allowed(request, kind.key, service.MANAGE)
+    can_approve = service.allowed(request, kind.key, service.APPROVE)
+    if not (can_manage or can_approve):
+        raise PermissionDenied
+    latest = service.latest(kind)
+    token = service.revision_token(kind)
+    metadata = MetadataForm(initial={**service.snapshot(kind), "expected": token})
+    initial = {"expected": token}
+    if latest:
+        initial.update({name: {None: "unknown", True: "yes", False: "no"}[getattr(latest, name)]
+                        for name, _ in service.FLAGS})
+        initial.update(valid_from=latest.valid_from, valid_until=latest.valid_until,
+                       default_association_fee_group=latest.default_association_fee_group)
+    current = service.current_version(kind)
+    return {
+        "kind": kind, "can_manage": can_manage, "can_approve": can_approve,
+        "metadata": metadata, "draft": PolicyDraftForm(initial=initial), "latest": latest,
+        "current": current, "current_flags": service.flag_rows(current),
+        "latest_flags": service.flag_rows(latest),
+        "approval": DemoApprovalForm(initial={"expected": token, "version": latest.pk if latest else 0}),
+        "history": Paginator(kind.versions.order_by("-pk"), 20).get_page(request.GET.get("page")),
+        "audit": kind.audit_events.order_by("-pk")[:20],
+    }
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def type_detail(request, key):
+    # Check scopes before looking up the object or disclosing its metadata.
+    if not any(service.allowed(request, key, code) for code in (service.MANAGE, service.APPROVE)):
+        raise PermissionDenied
+    kind = MembershipType.objects.filter(key=key).first()
+    if kind is None:
+        raise PermissionDenied
+    ctx = detail_context(request, kind)
+    if request.method == "GET":
+        return render(request, "members/type_detail.html", ctx)
+    action = request.POST.get("action")
+    actions = {
+        "metadata": ("metadata", MetadataForm, service.MANAGE, service.save_metadata),
+        "draft": ("draft", PolicyDraftForm, service.MANAGE, service.save_draft),
+        "approve": ("approval", DemoApprovalForm, service.APPROVE, service.approve_demo),
+    }
+    if action not in actions:
+        raise PermissionDenied
+    field, form_class, code, handler = actions[action]
+    if not service.allowed(request, key, code):
+        raise PermissionDenied
+    form = form_class(request.POST)
+    if form.is_valid():
+        try:
+            handler(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            return redirect("members:type_detail", key=key)
+    ctx[field] = form
+    return render(request, "members/type_detail.html", ctx, status=400)
