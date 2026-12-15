@@ -7,7 +7,13 @@ from django.utils import timezone
 
 from accounts.permissions import PermissionCode
 from members import member_admin
-from members.models import ApplicationDecision, Member, MemberChange, MembershipApplication, MembershipType
+from members.models import (
+    ApplicationDecision,
+    Member,
+    MemberChange,
+    MembershipApplication,
+    MembershipType,
+)
 
 from .helpers import account
 
@@ -73,3 +79,20 @@ def test_admission_once_and_rejection(local_cms):
     assert Member.objects.count() == 1
     unverified = application("unverified@example.invalid", verified=False)
     assert board.post(reverse("member_application_admin:decide", kwargs={"key": unverified.pk}), data).status_code == 404
+
+
+def test_admission_duplicate_and_mfa(local_cms):
+    create_member("IV-existing", "Demo")
+    Member.objects.filter(member_number="IV-existing").update(contact_email="existing@example.invalid")
+    app = application("existing@example.invalid")
+    url = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    kind = MembershipType.objects.filter(is_active=True).first()
+    data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
+            "confirm": "on"}
+    _, no_mfa = account("admission-no-mfa", PermissionCode.MEMBERS_MANAGE,
+                        PermissionCode.MEMBERS_APPLICATIONS, verified=False)
+    assert no_mfa.post(url, data).status_code == 403
+    _, board = account("admission-duplicate", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    assert board.post(url, data).status_code == 400
+    assert Member.objects.count() == 1
+    assert not ApplicationDecision.objects.exists()

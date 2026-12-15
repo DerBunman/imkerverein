@@ -1,3 +1,5 @@
+from typing import ClassVar
+
 from django import forms
 from django.utils import timezone
 
@@ -11,7 +13,7 @@ class ContactForm(forms.ModelForm):
     class Meta:
         model = Member
         fields = import_csv.CONTACT_FIELDS
-        labels = {key: import_csv.LABELS[key] for key in import_csv.CONTACT_FIELDS}
+        labels: ClassVar[dict[str, str]] = {key: import_csv.LABELS[key] for key in import_csv.CONTACT_FIELDS}
 
 
 class DecisionForm(forms.Form):

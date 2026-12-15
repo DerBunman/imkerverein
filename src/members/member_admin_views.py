@@ -9,7 +9,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import member_admin as admin
+from . import member_admin
 from .member_admin_forms import ContactForm, DecisionForm
 from .models import MembershipApplication
 from .selectors import membership_snapshot
@@ -18,17 +18,17 @@ from .selectors import membership_snapshot
 @never_cache
 @require_safe
 def index(request):
-    if not admin.can_list(request):
+    if not member_admin.can_list(request):
         raise PermissionDenied
     query = request.GET.get("q", "").strip()[:150]
-    members = admin.visible(request).select_related("user")
+    members = member_admin.visible(request).select_related("user")
     if query:
         members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
                                  | Q(member_number__icontains=query) | Q(contact_email__icontains=query))
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
     for member in page.object_list:
         member.snapshot = membership_snapshot(member, timezone.localdate())
-    return render(request, "members/member_admin.html", {"page_obj": page, "query": query})
+    return render(request, "members/member_member_admin.html", {"page_obj": page, "query": query})
 
 
 @never_cache
@@ -36,17 +36,17 @@ def index(request):
 @sensitive_post_parameters()
 @require_http_methods(["GET", "HEAD", "POST"])
 def detail(request, key):
-    member = get_object_or_404(admin.visible(request).select_related("user"), pk=key)
-    editable = admin.allowed(request, member, admin.MANAGE)
-    if not editable and not admin.allowed(request, member, admin.READ):
+    member = get_object_or_404(member_admin.visible(request).select_related("user"), pk=key)
+    editable = member_admin.allowed(request, member, member_admin.MANAGE)
+    if not editable and not member_admin.allowed(request, member, member_admin.READ):
         raise PermissionDenied
     if request.method == "POST" and not editable:
         raise PermissionDenied
     form = ContactForm(request.POST if request.method == "POST" else None, instance=member,
-                       initial={"expected": admin.revision(member)})
+                       initial={"expected": member_admin.revision(member)})
     if request.method == "POST" and form.is_valid():
         try:
-            admin.update_contact(request, key, form.cleaned_data)
+            member_admin.update_contact(request, key, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
         else:
@@ -66,7 +66,7 @@ def detail(request, key):
 @sensitive_post_parameters()
 @require_http_methods(["GET", "HEAD", "POST"])
 def decide(request, key):
-    if not admin.can_decide(request):
+    if not member_admin.can_decide(request):
         raise PermissionDenied
     application = get_object_or_404(MembershipApplication, pk=key, verified_at__isnull=False)
     if hasattr(application, "decision"):
@@ -74,7 +74,7 @@ def decide(request, key):
     form = DecisionForm(request.POST if request.method == "POST" else None)
     if request.method == "POST" and form.is_valid():
         try:
-            decision = admin.decide(request, key, form.cleaned_data)
+            decision = member_admin.decide(request, key, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
         else:

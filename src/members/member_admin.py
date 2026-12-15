@@ -1,5 +1,5 @@
 """Local member administration; no production activation or account lifecycle writes."""
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -11,8 +11,13 @@ from accounts.permissions import PermissionCode
 
 from . import applications, import_csv, import_service, type_admin
 from .models import (
-    ApplicationDecision, Member, MemberChange, Membership, MembershipApplication,
-    MembershipStatusPeriod, MembershipType,
+    ApplicationDecision,
+    Member,
+    MemberChange,
+    Membership,
+    MembershipApplication,
+    MembershipStatusPeriod,
+    MembershipType,
 )
 from .selectors import membership_snapshot
 
@@ -51,7 +56,6 @@ def visible(request):
     if read is None or manage is None:
         return Member.objects.all()
     # Discard malformed scope IDs without querying a UUID field with invalid input.
-    from uuid import UUID
     keys = []
     for key in read | manage:
         try:
@@ -120,9 +124,11 @@ def decide(request, key, data):
     if ApplicationDecision.objects.filter(application=application).exists():
         raise ValidationError("Dieser Antrag wurde bereits entschieden.")
     member = None
+    if not data.get("confirm"):
+        raise ValidationError("Bitte die Vorstandsentscheidung bestätigen.")
     outcome = data["outcome"]
     if outcome == "approved":
-        kind = MembershipType.objects.select_for_update().filter(pk=data["membership_type"].pk, is_active=True).first()
+        kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True).first()
         day = data["entry_date"]
         if kind is None or day is None or day > timezone.localdate():
             raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")
