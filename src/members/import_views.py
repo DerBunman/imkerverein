@@ -49,7 +49,8 @@ def index(request):
             data = form.cleaned_data
             try:
                 action = request.POST.get("action")
-                args = (data["csv_file"], data["delimiter"], data["source"], form.overrides())
+                args = (data["csv_file"], data["delimiter"], data["source"], form.overrides(),
+                        data["default_type"], data["default_status"], data["default_day"])
                 if action == "preview":
                     preview = import_service.build_preview(*args)
                     token = import_service.issue_token(request, preview)

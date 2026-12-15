@@ -75,7 +75,9 @@ class Row:
     member_number: str = ""
     changes: dict = field(default_factory=dict)
     type_id: int | None = None
+    type_label: str = ""
     status: str = ""
+    status_label: str = ""
     effective_from: object = None
     previous: dict = field(default_factory=dict)
 
@@ -111,14 +113,22 @@ def lookup_unique(items, value, keys):
     return matches[0] if len(matches) == 1 else None
 
 
-def resolve_domain(row, kinds, existing):
+def resolve_domain(row, kinds, existing, default_type, default_status, default_day):
     data = row.values
     type_value, status_value = data.get("membership_type", ""), data.get("status", "")
     day = data.get("effective_from")
-    if type_value or status_value:
+    if existing is None:
+        # An explicitly confirmed classification date, not a reconstructed entry date.
+        day = day or default_day
+        type_value = type_value or default_type
+        status_value = status_value or default_status
+        if not type_value or not status_value or day is None:
+            raise ValidationError("Mitgliedschaftstyp, Status und Gültigkeitsdatum für neue Mitglieder wählen.")
+    elif type_value or status_value:
+        day = day or default_day
         if day is None:
             raise ValidationError("Für Mitgliedschaftstyp oder Status ein genaues Gültigkeitsdatum angeben.")
-        row.effective_from = day
+    row.effective_from = day
     if type_value:
         kind = lookup_unique(kinds, type_value, ("key", "name"))
         if kind is None:
@@ -126,16 +136,18 @@ def resolve_domain(row, kinds, existing):
         if existing is None and not kind.is_active:
             raise ValidationError("Mitgliedschaftstyp ist deaktiviert.")
         row.type_id = kind.pk
-    else:
-        row.messages.append("Mitgliedschaftstyp nicht angegeben; keine automatische Zuordnung.")
+        row.type_label = kind.name
+        if existing is None and not data.get("membership_type"):
+            row.messages.append("Mitgliedschaftstyp aus Importstandard übernommen.")
     if status_value:
         matches = [key for key, label in STATUS_LABELS.items()
                    if normalize(status_value) in {normalize(key), normalize(label)}]
         if len(matches) != 1:
             raise ValidationError("Mitgliedschaftsstatus unbekannt.")
         row.status = matches[0]
-    else:
-        row.messages.append("Status nicht angegeben; keine automatische Aktivierung.")
+        row.status_label = STATUS_LABELS[row.status]
+        if existing is None and not data.get("status"):
+            row.messages.append("Status aus Importstandard übernommen.")
     if existing is not None and (type_value or status_value):
         snapshot = membership_snapshot(existing, day)
         if type_value and (
@@ -146,7 +158,7 @@ def resolve_domain(row, kinds, existing):
             raise ValidationError("Bestehende Statushistorie wird nicht per CSV überschrieben.")
 
 
-def build_preview(upload, delimiter, source, overrides, *, lock=False):
+def build_preview(upload, delimiter, source, overrides, default_type, default_status, default_day, *, lock=False):
     headers, records, resolved_delimiter = import_csv.read_csv(upload, delimiter)
     mapping = import_csv.resolve_mapping(headers, overrides)
     qs = Member.objects.order_by("pk")
@@ -156,6 +168,9 @@ def build_preview(upload, delimiter, source, overrides, *, lock=False):
     if len(members) > MAX_MEMBERS:
         raise ValidationError("Mitgliederbestand überschreitet das Importlimit.")
     kinds = list(MembershipType.objects.order_by("pk"))
+    selected_type = next((kind for kind in kinds if kind.key == default_type and kind.is_active), None)
+    if selected_type is None or default_status not in STATUS_LABELS or default_day is None:
+        raise ValidationError("Gültigen Importstandard für Mitgliedschaftstyp, Status und Datum wählen.")
     by_number = {member.member_number: member for member in members}
     by_ref, by_name = {}, {}
     email_counts = Counter()
@@ -242,7 +257,7 @@ def build_preview(upload, delimiter, source, overrides, *, lock=False):
                     row.messages.append("Bestehenden Eintritt separat als historische Korrektur bearbeiten.")
                     continue
         try:
-            resolve_domain(row, kinds, existing)
+            resolve_domain(row, kinds, existing, default_type, default_status, default_day)
         except ValidationError as error:
             row.state = "conflict"
             row.messages.extend(error.messages)
@@ -267,6 +282,7 @@ def build_preview(upload, delimiter, source, overrides, *, lock=False):
     digest = fingerprint({
         "headers": headers, "records": records, "delimiter": resolved_delimiter,
         "source": source, "mapping": mapping, "state": state,
+        "defaults": [default_type, default_status, default_day],
         "types": [(kind.pk, kind.key, kind.name, kind.is_active) for kind in kinds],
         "rows": [asdict(row) for row in rows],
     })
@@ -298,12 +314,13 @@ def verify_token(request, actor, token, preview):
 
 
 @transaction.atomic
-def apply_import(request, upload, delimiter, source, overrides, token, selected_updates):
+def apply_import(request, upload, delimiter, source, overrides, default_type, default_status, default_day,
+                 token, selected_updates):
     # Serialize with role changes and membership-type administration. Future member
     # writers must use the same control lock before writing member identity/history.
     role_admin.lock_control()
     actor = authorized_actor(request, lock=True)
-    preview = build_preview(upload, delimiter, source, overrides, lock=True)
+    preview = build_preview(upload, delimiter, source, overrides, default_type, default_status, default_day, lock=True)
     verify_token(request, actor, token, preview)
     if preview.blocked:
         raise ValidationError("Konflikte und Fehler vor dem Import korrigieren.")
@@ -329,7 +346,8 @@ def apply_import(request, upload, delimiter, source, overrides, token, selected_
                 MembershipStatusPeriod.objects.create(member=member, status=row.status,
                                                        valid_from=row.effective_from, recorded_by=actor)
             counts["created"] += 1
-            audit.append({"member": str(member.pk), "action": "create"})
+            audit.append({"member": str(member.pk), "action": "create", "type": row.type_id,
+                          "status": row.status, "effective_from": row.effective_from.isoformat()})
         elif row.state == "update" and row.number in selected_updates:
             member = Member.objects.get(pk=row.target)
             for key, value in row.changes.items():

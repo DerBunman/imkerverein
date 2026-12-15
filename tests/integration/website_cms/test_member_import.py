@@ -5,6 +5,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError
 from django.test import Client
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import User
 from accounts.permissions import PermissionCode
@@ -27,9 +28,11 @@ def upload(text):
 
 
 def submit(client, text=CSV, action="preview", **data):
+    MembershipType.objects.get_or_create(key="ORDINARY", defaults={"name": "Ordentliches Mitglied"})
     return client.post(reverse("member_import:index"), {
         "csv_file": upload(text), "source": "Altbestand-Test", "delimiter": "auto",
-        "action": action, **data,
+        "action": action, "default_type": "ORDINARY", "default_status": "active",
+        "default_day": timezone.localdate().isoformat(), **data,
     })
 
 
@@ -79,7 +82,10 @@ def test_preview_apply_and_repeat_without_accounts_or_mail(local_cms, mailoutbox
     first = Member.objects.get(given_names="Änne")
     assert first.postal_code == "01234" and first.phone == "012345" and first.mobile == "+49123"
     assert first.first_entry_year == 1998 and first.first_entry_date is None
-    assert not first.memberships.exists() and not first.status_periods.exists()
+    assert first.memberships.get().membership_type.key == "ORDINARY"
+    assert first.status_periods.get().status == "active"
+    assert first.memberships.get().valid_from == timezone.localdate()
+    assert first.status_periods.get().valid_from == timezone.localdate()
     assert Member.objects.filter(contact_email="team@example.invalid", user__isnull=True).count() == 2
     assert Member.objects.get(given_names="Jörg").first_entry_date.isoformat() == "2000-06-15"
     assert User.objects.count() == initial_accounts
@@ -156,3 +162,24 @@ def test_invalid_and_duplicate_rows_and_atomic_rollback(local_cms):
     with patch("members.import_service.MemberImportRun.objects.create", side_effect=IntegrityError):
         assert submit(client, action="apply", token=proof, confirm="on").status_code == 400
     assert not Member.objects.exists() and not MemberImportRun.objects.exists()
+
+
+def test_import_defaults_are_configurable_and_bound_to_preview(local_cms):
+    _, client = account("import-defaults", PermissionCode.MEMBERS_IMPORT)
+    passive, _ = MembershipType.objects.get_or_create(key="PASSIVE", defaults={"name": "Passives Mitglied"})
+    data = "Vorname;Name;Mitglied seit\nDemo;Biene;1998\n"
+    preview = submit(client, data, default_type=passive.key)
+    row = preview.context["preview"].rows[0]
+    assert row.type_label == passive.name and row.status == "active"
+    proof = token(preview)
+    assert submit(client, data, action="apply", token=proof, confirm="on").status_code == 400
+    assert submit(client, data, action="apply", token=proof, confirm="on",
+                  default_type=passive.key).status_code == 200
+    person = Member.objects.get()
+    assert person.memberships.get().membership_type_id == passive.pk
+    assert person.first_entry_year == 1998 and person.first_entry_date is None
+    # Defaults never replace the membership/status of an existing record.
+    assert submit(client, data).context["preview"].counts == {"unchanged": 1}
+    passive.is_active = False
+    passive.save(update_fields=["is_active"])
+    assert submit(client, "Vorname;Name\nAndere;Biene", default_type=passive.key).status_code == 400
