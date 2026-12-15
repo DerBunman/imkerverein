@@ -157,6 +157,8 @@ img,svg { max-width:100%; }
 .editor-tools summary { min-height:44px; cursor:pointer; padding:.55rem; font-weight:700; }
 .editor-surface { border:1px solid var(--line); border-radius:var(--radius); padding:.9rem; min-height:16rem; background:var(--surface); overflow-wrap:anywhere; }
 .editor-surface [contenteditable=true] { min-height:14rem; }
+/* Form layout must not turn rich text's inline marks into grid items. */
+form .editor-surface p { display:block; }
 .editor-surface h2,.editor-surface h3,.rich-content h2,.rich-content h3 { margin-top:1rem; }
 .editor-surface table,.rich-content table { border-collapse:collapse; width:100%; table-layout:fixed; }
 .editor-surface td,.editor-surface th,.rich-content td,.rich-content th { border:1px solid var(--line); padding:.5rem; vertical-align:top; overflow-wrap:anywhere; }

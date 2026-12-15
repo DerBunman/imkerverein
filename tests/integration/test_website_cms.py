@@ -977,7 +977,7 @@ def test_theme_upload_before_first_draft_and_visible_library(local_cms, tmp_path
         assert not Document.objects.get(pk="theme").draft_id
         private_url = media_url("editor", "theme", asset)
         assert private_url.encode() in response.content
-        assert b"Noch nicht zugeordnet" in response.content
+        assert b"Aktuell nicht verwendet" in response.content
         assert Client().get(private_url).status_code == 404
         assert Client().get(media_url("public", "theme", asset)).status_code == 404
         preview = editor.get(private_url)
@@ -1352,3 +1352,12 @@ def test_news_editor_status_badges_follow_saved_revisions(local_cms):
     assert b'data-status="archived"' in response.content
     assert b'data-status="published"' not in response.content
     assert "für keine Zielgruppe veröffentlicht" in response.content.decode()
+
+
+def test_editor_paragraphs_override_form_grid_layout(local_cms):
+    _, editor = account("inline-format-editor", EDIT_CONTENT)
+    key, _ = create_news(editor, title="Inline-Formatierung", audience="public")
+    response = editor.get(path("edit", key))
+    assert response.status_code == 200
+    assert b"form .editor-surface p { display:block; }" in response.content
+    assert b"data-editor-surface" in response.content
