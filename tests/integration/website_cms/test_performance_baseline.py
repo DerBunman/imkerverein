@@ -5,7 +5,10 @@ import os
 import resource
 import statistics
 import time
+from collections import Counter
 from datetime import timedelta
+from pathlib import Path
+from traceback import extract_stack
 
 import pytest
 from django.db import connection
@@ -67,6 +70,28 @@ def seed_news(actor, count):
     return docs
 
 
+def query_origins(client, url):
+    """Separate, untimed request; report only source locations, never SQL or parameters."""
+    counts = Counter()
+    source = Path(__file__).resolve().parents[3] / "src"
+
+    def record(execute, sql, params, many, context):
+        frames = [
+            f"{path.relative_to(source)}:{frame.lineno}:{frame.name}"
+            for frame in extract_stack()
+            if (path := Path(frame.filename)).is_relative_to(source)
+        ]
+        counts[tuple(frames[-6:])] += 1
+        return execute(sql, params, many, context)
+
+    with connection.execute_wrapper(record):
+        assert client.get(url).status_code == 200
+    return {
+        "total": sum(counts.values()),
+        "top": [{"calls": calls, "stack": list(stack)} for stack, calls in counts.most_common(20)],
+    }
+
+
 def measure(client, url, *, samples=7):
     assert client.get(url).status_code == 200
     timings, sql_times, counts, sizes = [], [], [], []
@@ -109,3 +134,6 @@ def test_synthetic_baseline(local_cms, member_count, news_count):
     }
     result = {name: measure(*route) for name, route in routes.items()}
     print(json.dumps({"members": member_count, "news": news_count, "routes": result}, sort_keys=True))
+    if member_count == 100:
+        origins = {name: query_origins(*route) for name, route in routes.items() if route[0] is client}
+        print(json.dumps({"query_origins": origins}, sort_keys=True))
