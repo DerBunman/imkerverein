@@ -1,58 +1,22 @@
 """Bounded public contact form; no production delivery until the mail gate."""
-from smtplib import SMTPException
-
 from django import forms
-from django.conf import settings
-from django.core.exceptions import ValidationError
-from django.core.mail import EmailMessage
-from django.core.validators import validate_email
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
-from accounts import rate_limits, role_admin
+from accounts import rate_limits
+from notifications import contact_settings, mail
 
 from . import cms
 
 
-def synthetic_address(value):
-    if not isinstance(value, str) or not value.lower().endswith("@example.invalid"):
-        return False
-    try:
-        validate_email(value)
-    except ValidationError:
-        return False
-    return True
+synthetic_address = mail.synthetic_address
 
 
 def available():
-    if not settings.CONTACT_FORM_ENABLED or not synthetic_address(settings.CONTACT_RECIPIENT):
-        return False
-    if not synthetic_address(settings.DEFAULT_FROM_EMAIL):
-        return False
-    if settings.CONTACT_FORM_TEST_MODE:
-        # Explicit test profile, never a production SMTP escape hatch. The
-        # runner must have switched to its isolated PostgreSQL test database.
-        db = settings.DATABASES["default"]
-        test_name = db.get("TEST", {}).get("NAME")
-        return (
-            not settings.DEBUG
-            and db["ENGINE"] == "django.db.backends.postgresql"
-            and isinstance(test_name, str)
-            and test_name.startswith("test_")
-            and db["NAME"] == test_name
-            and settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
-        )
-    return (
-        role_admin.local_enabled()
-        and settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
-        and settings.EMAIL_HOST == "mailpit"
-        and settings.EMAIL_PORT == 1025
-        and not settings.EMAIL_USE_TLS
-        and not settings.EMAIL_USE_SSL
-    )
+    return contact_settings.available()
 
 
 class ContactForm(forms.Form):
@@ -68,26 +32,11 @@ class ContactForm(forms.Form):
 
 
 def deliver(data):
-    """Fixed server recipient and envelope; no auto-reply or local message storage."""
-    if not available():
+    """Use the central transport; #47 replaces this synchronous local call."""
+    config = contact_settings.current()
+    if not contact_settings.valid(config) or not config.enabled:
         return False
-    body = (
-        f"Name: {data['name'] or 'Nicht angegeben'}\n"
-        f"E-Mail: {data['email']}\n"
-        f"Betreff: {data['subject'] or 'Nicht angegeben'}\n\n"
-        f"{data['message']}"
-    )
-    try:
-        return EmailMessage(
-            subject="Kontaktformular – Imkerverein",
-            body=body,
-            from_email=settings.DEFAULT_FROM_EMAIL,
-            to=[settings.CONTACT_RECIPIENT],
-            reply_to=[data["email"]],
-        ).send() == 1
-    except (OSError, SMTPException, ValueError):
-        # Do not log user data or SMTP responses; no blind automatic retry.
-        return False
+    return mail.deliver("contact", config.recipients, data, reply_to=[data["email"]])
 
 
 @never_cache
@@ -98,10 +47,12 @@ def contact_form(request):
         raise Http404
     page = cms.published_payload("contact")
     context = {"page": page, "content_key": "contact"}
+    config = contact_settings.current()
     if request.method != "POST":
         return render(request, "website/contact.html", {
             **context, "form": ContactForm(),
             "sent": request.session.pop("contact_sent", False) if request.method == "GET" else False,
+            "confirmation": config.confirmation,
         })
     wait = rate_limits.retry_after(request, "contact")
     if wait:

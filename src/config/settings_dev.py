@@ -28,3 +28,5 @@ AUTH_LOCAL_RESET_ORIGIN = True
 
 CONTACT_FORM_ENABLED = True
 CONTACT_RECIPIENT = os.environ.get("CONTACT_RECIPIENT", "kontakt@example.invalid")
+
+NOTIFICATION_ORIGIN = "http://localhost:8000"

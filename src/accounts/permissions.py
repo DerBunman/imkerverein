@@ -16,6 +16,7 @@ class PermissionCode(models.TextChoices):
     MEMBERSHIP_TYPES_APPROVE = "membership_types.approve", "Mitgliedschaftstypen freigeben"
     ROLES_MANAGE = "roles.manage", "Rollen pflegen"
     ROLES_ASSIGN = "roles.assign", "Rollen und Einzelrechte zuweisen"
+    WEBSITE_MANAGE_CONTACT = "website.manage_contact", "Kontakteinstellungen verwalten"
     WEBSITE_MANAGE_THEME = "website.manage_theme", "Design bearbeiten"
     WEBSITE_PUBLISH_THEME = "website.publish_theme", "Design veröffentlichen"
     CONTENT_READ_INTERNAL = "content.read_internal", "Interne Nachrichten lesen"
@@ -53,6 +54,7 @@ CATALOG = MappingProxyType({
     PermissionCode.MEMBERSHIP_TYPES_APPROVE: PermissionRule("membership_types", True, True),
     PermissionCode.ROLES_MANAGE: PermissionRule("roles", True, True),
     PermissionCode.ROLES_ASSIGN: PermissionRule("roles", True, True),
+    PermissionCode.WEBSITE_MANAGE_CONTACT: PermissionRule("website", True, False),
     PermissionCode.WEBSITE_MANAGE_THEME: PermissionRule("website", True, True),
     PermissionCode.WEBSITE_PUBLISH_THEME: PermissionRule("website", True, True),
     PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", True, True),

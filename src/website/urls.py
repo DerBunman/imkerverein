@@ -1,5 +1,7 @@
 from django.urls import path
 
+from notifications import contact_settings
+
 from . import cms_views, contact, media_views, views
 
 app_name = "website"
@@ -30,6 +32,7 @@ urlpatterns = [
     path("interne-downloads/", views.internal_downloads, name="internal_downloads"),
     path("interne-nachrichten/", views.news_list, {"internal": True}, name="news_internal"),
     path("interne-nachrichten/<str:key>/", views.news_detail, {"internal": True}, name="news_internal_detail"),
+    path("verwaltung/webseite/kontakteinstellungen/", contact_settings.edit, name="contact_settings"),
     path("verwaltung/webseite/vereinsidentitaet/", cms_views.identity, name="identity"),
     path("verwaltung/webseite/anlegen/", cms_views.page_create, name="cms_page_create"),
     path("verwaltung/webseite/<str:key>/", cms_views.edit, name="cms_edit"),

@@ -1,0 +1,5 @@
+{% autoescape off %}Bitte bestätige deine E-Mail-Adresse für deinen Mitgliedsantrag:
+{{ url }}
+
+Die Bestätigung ist noch keine Aufnahme in den Verein.
+{% endautoescape %}

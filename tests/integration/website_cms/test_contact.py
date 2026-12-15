@@ -92,7 +92,7 @@ def test_honeypot_invalid_and_rate_limit(enabled, mailoutbox):
 
 
 def test_mail_failure_does_not_claim_success(enabled, mailoutbox):
-    with patch("website.contact.EmailMessage.send", side_effect=OSError):
+    with patch("notifications.mail.EmailMultiAlternatives.send", side_effect=OSError):
         response = Client().post(enabled, payload())
     assert response.status_code == 503
     assert not mailoutbox

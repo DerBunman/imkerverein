@@ -22,6 +22,7 @@ INSTALLED_APPS = [
     "accounts",
     "website",
     "members",
+    "notifications",
 ]
 
 MIDDLEWARE = [
@@ -138,3 +139,5 @@ PUBLIC_MEDIA_ROOT = Path(os.environ.get("PUBLIC_MEDIA_ROOT", BASE_DIR / "media" 
 CONTACT_FORM_ENABLED = False
 CONTACT_FORM_TEST_MODE = False
 CONTACT_RECIPIENT = ""
+
+NOTIFICATION_ORIGIN = os.environ.get("DJANGO_NOTIFICATION_ORIGIN", "")

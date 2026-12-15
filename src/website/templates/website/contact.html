@@ -8,7 +8,7 @@
     {% if page %}{% render_cover page %}<div class="rich-content">{% render_content page %}</div>{% endif %}
     <h2>Nachricht schreiben</h2>
     <p class="notice">Lokales Testformular. Nachrichten werden ausschließlich an den Test-Mailserver übertragen. Bitte keine echten personenbezogenen oder vertraulichen Daten eingeben.</p>
-    {% if sent %}<p role="status" class="notice">Vielen Dank. Deine Testnachricht wurde entgegengenommen.</p>{% endif %}
+    {% if sent %}<p role="status" class="notice">{{ confirmation }}</p>{% endif %}
     {% if limited %}<p role="alert" class="notice">Zu viele Anfragen. Bitte versuche es in einigen Minuten erneut.</p>{% endif %}
     <form method="post" class="admin-form" action="{% url 'website:contact_form' %}">
       {% csrf_token %}

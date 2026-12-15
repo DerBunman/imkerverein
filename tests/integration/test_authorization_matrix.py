@@ -35,6 +35,7 @@ EXPECTED = {
     "membership_types.approve": ("membership_types", True, True, False),
     "roles.manage": ("roles", True, True, False),
     "roles.assign": ("roles", True, True, False),
+    "website.manage_contact": ("website", True, False, False),
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
     "content.read_internal": ("content", True, True, False),

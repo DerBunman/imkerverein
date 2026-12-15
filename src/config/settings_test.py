@@ -38,3 +38,5 @@ DEFAULT_FROM_EMAIL = "dev@example.invalid"
 AUTH_RESET_EMAIL_ENABLED = True
 AUTH_RESET_ORIGIN = "https://testserver"
 AUTH_TRUST_PROXY = False
+
+NOTIFICATION_ORIGIN = "https://testserver"

@@ -1,0 +1,121 @@
+"""Central local/test transport; live SMTP is not enabled by this module."""
+from smtplib import SMTPException
+from urllib.parse import urlsplit
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.mail import EmailMultiAlternatives
+from django.core.validators import validate_email
+from django.template.loader import render_to_string
+
+from accounts import role_admin
+
+MAX_RECIPIENTS = 10
+SUBJECTS = {
+    "contact": "Kontaktformular – Imkerverein",
+    "application": "E-Mail-Adresse bestätigen – Imkerverein",
+    "invitation": "Einladung zum Mitgliederbereich",
+    "reminder": "Dein Zugang zum Mitgliederbereich",
+}
+
+
+def synthetic_address(value):
+    if not isinstance(value, str) or len(value) > 254 or not value.lower().endswith("@example.invalid"):
+        return False
+    try:
+        validate_email(value)
+    except ValidationError:
+        return False
+    return True
+
+
+def valid_recipients(values):
+    return (
+        isinstance(values, list) and 1 <= len(values) <= MAX_RECIPIENTS
+        and all(synthetic_address(value) for value in values)
+        and len({value.casefold() for value in values}) == len(values)
+    )
+
+
+def transport_ready():
+    if not synthetic_address(settings.DEFAULT_FROM_EMAIL):
+        return False
+    if settings.CONTACT_FORM_TEST_MODE:
+        db = settings.DATABASES["default"]
+        test_name = db.get("TEST", {}).get("NAME")
+        return (
+            not settings.DEBUG
+            and db["ENGINE"] == "django.db.backends.postgresql"
+            and isinstance(test_name, str) and test_name.startswith("test_")
+            and db["NAME"] == test_name
+            and settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
+        )
+    return (
+        role_admin.local_enabled()
+        and settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+        and settings.EMAIL_HOST == "mailpit" and settings.EMAIL_PORT == 1025
+        and not settings.EMAIL_USE_TLS and not settings.EMAIL_USE_SSL
+        and not settings.EMAIL_HOST_USER and not settings.EMAIL_HOST_PASSWORD
+        and isinstance(settings.EMAIL_TIMEOUT, (int, float))
+        and 0 < settings.EMAIL_TIMEOUT <= 5
+    )
+
+
+def canonical_link(path):
+    """Use a configured origin, never an incoming Host/forwarded header."""
+    try:
+        origin = urlsplit(settings.NOTIFICATION_ORIGIN)
+        if not isinstance(path, str):
+            raise ValueError
+        target = urlsplit(path)
+        if (
+            origin.username or origin.password or origin.query or origin.fragment
+            or origin.path not in ("", "/") or origin.hostname not in settings.ALLOWED_HOSTS
+            or not path.startswith("/") or path.startswith("//")
+            or target.scheme or target.netloc or target.fragment or "\\" in path
+            or any(ord(char) < 33 or ord(char) == 127 for char in path)
+        ):
+            raise ValueError
+        secure = origin.scheme == "https" and origin.port in (None, 443)
+        local = (
+            origin.scheme == "http" and origin.hostname == "localhost" and origin.port == 8000
+            and role_admin.local_enabled()
+        )
+        if not (secure or local):
+            raise ValueError
+    except (ValueError, TypeError, AttributeError) as error:
+        raise ValidationError("Ungültige kanonische Mail-URL.") from error
+    return f"{origin.scheme}://{origin.netloc}{path}"
+
+
+def message_for(kind, recipients, context, *, reply_to=None):
+    if kind not in SUBJECTS or not valid_recipients(recipients) or not transport_ready():
+        raise ValidationError("Mailversand nicht freigegeben oder Empfänger ungültig.")
+    if kind != "contact" and len(recipients) != 1:
+        raise ValidationError("Persönliche Nachrichten benötigen genau einen Empfänger.")
+    context = dict(context)
+    if kind != "contact":
+        context["url"] = canonical_link(context.pop("path", ""))
+    if reply_to:
+        if kind != "contact" or len(reply_to) != 1:
+            raise ValidationError("Ungültige Antwortadresse.")
+        validate_email(reply_to[0])
+    # BCC protects other configured recipients from unnecessary disclosure.
+    message = EmailMultiAlternatives(
+        subject=SUBJECTS[kind],
+        body=render_to_string(f"notifications/{kind}.txt", context),
+        from_email=settings.DEFAULT_FROM_EMAIL,
+        to=recipients if len(recipients) == 1 else [],
+        bcc=recipients if len(recipients) > 1 else [],
+        reply_to=reply_to,
+    )
+    message.attach_alternative(render_to_string(f"notifications/{kind}.html", context), "text/html")
+    return message
+
+
+def deliver(kind, recipients, context, *, reply_to=None):
+    """Synchronous local adapter. #47 owns persistent state and retry semantics."""
+    try:
+        return message_for(kind, recipients, context, reply_to=reply_to).send() == 1
+    except (OSError, SMTPException, ValueError, ValidationError):
+        return False

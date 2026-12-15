@@ -10,6 +10,7 @@ from django.urls import ResolverMatch, reverse
 
 from accounts import role_admin
 from members import import_service, type_admin
+from notifications import contact_settings
 
 from . import cms, news
 
@@ -210,6 +211,10 @@ register_navigation(NavigationAdapter(
     "news", "website", "website:news_admin", "Nachrichten verwalten",
     can_manage_news, lambda match: content_route(match, "news"),
     icon="news",
+))
+register_navigation(NavigationAdapter(
+    "contact-settings", "website", "website:contact_settings", "Kontakteinstellungen",
+    contact_settings.can_manage, route_matches("website", "contact_settings"), icon="website",
 ))
 register_navigation(NavigationAdapter(
     "member-import", "club", "member_import:index", "Mitglieder importieren",
