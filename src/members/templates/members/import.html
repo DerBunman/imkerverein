@@ -1,7 +1,7 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Mitglieder importieren{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><p class="eyebrow muted">Schritt 1 von 2 · Vereinsverwaltung</p><h1>Mitglieder importieren</h1><p class="muted">CSV prüfen, Zuordnungen bestätigen und Mitgliederstammdaten übernehmen.</p></div><a class="button secondary" href="{% url 'member_import:template' %}">CSV-Vorlage herunterladen</a></header>
+<header class="admin-heading"><div><p class="eyebrow muted">Schritt 1 von 2 · Vereinsverwaltung</p><h1>Mitglieder importieren</h1><p class="muted">CSV prüfen, Zuordnungen bestätigen und Mitgliederstammdaten übernehmen.</p></div><a class="button secondary" href="{% url 'member_import:template' %}">{% include "website/components/portal_icon.html" with icon="download" only %}<span>CSV-Vorlage herunterladen</span></a></header>
 {% if result %}<section class="card" role="status"><h2>Import abgeschlossen</h2><p>{{ result.created_count }} angelegt · {{ result.updated_count }} geändert · {{ result.unchanged_count }} unverändert · {{ result.skipped_count }} übersprungen</p><p>Es wurden keine Benutzerkonten angelegt und keine Einladungen verschickt.</p></section>{% endif %}
 <form method="post" enctype="multipart/form-data" class="admin-form">
 {% csrf_token %}{{ form.non_field_errors }}{{ form.token.errors }}{{ form.preview_payload.errors }}
@@ -13,7 +13,7 @@
 <h3>Standardzuordnung für neue Mitglieder</h3><p class="muted">Fehlende Angaben werden mit diesen Werten ergänzt. Angaben in der CSV haben Vorrang. Bestehende Mitglieder behalten ihre bisherigen Zuordnungen.</p>
 <div class="cms-fields">{% for field in form %}{% if field.name == "default_type" or field.name == "default_status" or field.name == "default_day" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endif %}{% endfor %}</div>
 <details{% if form.errors %} open{% endif %}><summary>Spaltenzuordnung anpassen</summary><p class="muted">Deutsche Standardüberschriften werden automatisch erkannt. Bei abweichenden Überschriften hier den exakten CSV-Spaltennamen eingeben. Ein Bindestrich ignoriert das Feld.</p><div class="cms-fields">{% for field in form.mapping_fields %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div></details>
-<button type="submit" name="action" value="preview">Vorschau erstellen</button>
+<button type="submit" name="action" value="preview">{% include "website/components/portal_icon.html" with icon="file" only %}<span>Vorschau erstellen</span></button>
 </section>
 
 </form>

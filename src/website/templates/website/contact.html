@@ -8,7 +8,7 @@
     {% if page %}{% render_cover page %}<div class="rich-content">{% render_content page %}</div>{% endif %}
     <h2>Nachricht schreiben</h2>
     <p class="notice">Lokales Testformular. Nachrichten werden ausschließlich an den Test-Mailserver übertragen. Bitte keine echten personenbezogenen oder vertraulichen Daten eingeben.</p>
-    {% if sent %}<p role="status" class="notice">{{ confirmation }}</p>{% endif %}
+    {% if sent %}<p role="status" class="notice icon-label feedback" data-feedback="success">{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>{{ confirmation }}</span></p>{% endif %}
     {% if limited %}<p role="alert" class="notice">Zu viele Anfragen. Bitte versuche es in einigen Minuten erneut.</p>{% endif %}
     <form method="post" class="admin-form" action="{% url 'website:contact_form' %}">
       {% csrf_token %}
@@ -20,7 +20,7 @@
       <p>{{ form.message.label_tag }}{{ form.message }}{{ form.message.errors }}</p>
       <div hidden aria-hidden="true">{{ form.website.label_tag }}{{ form.website }}</div>
       <p>Wir verwenden die angegebenen Daten ausschließlich zur Bearbeitung der Nachricht. Für eine Antwort benötigen wir deine E-Mail-Adresse. Eine produktive Datenschutzerklärung steht noch aus.</p>
-      <button type="submit">Nachricht senden</button>
+      <button type="submit">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Nachricht senden</span></button>
     </form>
   </article>
 </div></section>

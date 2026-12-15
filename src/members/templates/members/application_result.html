@@ -2,10 +2,10 @@
 {% block title %}Mitgliedsantrag – {{ site_name }}{% endblock %}
 {% block content %}
 <section class="section"><div class="wrap"><article class="card content-detail">
-{% if limited %}<h1>Zu viele Anfragen</h1><p>Bitte später erneut versuchen.</p>
-{% elif submitted %}<h1>Anfrage entgegengenommen</h1><p>Wenn für diese Adresse eine neue Bestätigung erforderlich ist, wird eine E-Mail mit einem 24 Stunden gültigen Link bereitgestellt. Der Versand erfolgt über die Warteschlange und kann kurz dauern. Öffne anschließend den Link und bestätige deine E-Mail-Adresse. Bitte prüfe auch den Spam-Ordner. Im lokalen Test findest du die Nachricht in Mailpit.</p>
-{% elif confirmed %}<h1>E-Mail-Adresse bestätigt</h1><p>Dein Antrag liegt jetzt zur Prüfung vor. Du bist noch kein aufgenommenes Mitglied.</p>
-{% else %}<h1>Bestätigung nicht verfügbar</h1><p>Der Link ist ungültig, wurde bereits verwendet oder ist abgelaufen.</p><a class="button" href="{% url 'member_applications:apply' %}">Zum Mitgliedsantrag</a>{% endif %}
+{% if limited %}<h1 class="icon-label status-inline" data-tone="error">{% include "website/components/portal_icon.html" with icon="alert-circle" only %}<span>Zu viele Anfragen</span></h1><p>Bitte später erneut versuchen.</p>
+{% elif submitted %}<h1 class="icon-label status-inline" data-tone="neutral">{% include "website/components/portal_icon.html" with icon="mail" only %}<span>Anfrage entgegengenommen</span></h1><p>Wenn für diese Adresse eine neue Bestätigung erforderlich ist, wird eine E-Mail mit einem 24 Stunden gültigen Link bereitgestellt. Der Versand erfolgt über die Warteschlange und kann kurz dauern. Öffne anschließend den Link und bestätige deine E-Mail-Adresse. Bitte prüfe auch den Spam-Ordner. Im lokalen Test findest du die Nachricht in Mailpit.</p>
+{% elif confirmed %}<h1 class="icon-label status-inline" data-tone="success">{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>E-Mail-Adresse bestätigt</span></h1><p>Dein Antrag liegt jetzt zur Prüfung vor. Du bist noch kein aufgenommenes Mitglied.</p>
+{% else %}<h1 class="icon-label status-inline" data-tone="error">{% include "website/components/portal_icon.html" with icon="alert-circle" only %}<span>Bestätigung nicht verfügbar</span></h1><p>Der Link ist ungültig, wurde bereits verwendet oder ist abgelaufen.</p><a class="button" href="{% url 'member_applications:apply' %}">Zum Mitgliedsantrag</a>{% endif %}
 <p><a href="{% url 'website:home' %}">Zur Startseite</a></p>
 </article></div></section>
 {% endblock %}
