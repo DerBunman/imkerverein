@@ -16,10 +16,10 @@ from accounts.permissions import PermissionCode
 from notifications import mail, outbox
 
 from . import type_admin
-from .models import MembershipApplication
+from .models import BEEKEEPING_KINDS, MembershipApplication
 
 PENDING = "membership_application_digest"
-NOTICE_VERSION = "local-v2"
+NOTICE_VERSION = "local-v3"
 LIFETIME = timedelta(hours=24)
 UNVERIFIED_RETENTION = timedelta(days=7)
 MAX_PENDING = 500
@@ -52,6 +52,17 @@ def submit(data):
     organization = (data.get("organization_name") or "").strip()
     if kind not in {"adult", "minor", "legal"} or (kind == "legal") != bool(organization) or len(organization) > 200:
         raise ValidationError("Personenart und gegebenenfalls Organisationsname angeben.")
+    if not data.get("statute_acknowledged") or not all(data.get(field) for field in ("street", "postal_code", "locality")):
+        raise ValidationError("Anschrift und Anerkennung der Satzung erforderlich.")
+    beekeeping = data.get("beekeeping")
+    count = data.get("colony_count")
+    birth = data.get("birth_date")
+    if beekeeping not in dict(BEEKEEPING_KINDS) or (beekeeping == "keeping") != (count is not None):
+        raise ValidationError("Angaben zur Bienenhaltung prüfen.")
+    if count is not None and not 1 <= count <= 1000000:
+        raise ValidationError("Völkerzahl ungültig.")
+    if birth and (kind == "legal" or birth > timezone.localdate()):
+        raise ValidationError("Geburtsdatum ungültig.")
     email = data["email"].strip().lower()
     now = timezone.now()
     # Serialize duplicate-email checks and the bounded local queue.
@@ -70,7 +81,9 @@ def submit(data):
         given_names=data["given_names"], family_name=data["family_name"], email=email,
         person_kind=kind, organization_name=organization,
         street=data["street"], postal_code=data["postal_code"], locality=data["locality"], phone=data["phone"],
-        token_digest=proof, notice_version=NOTICE_VERSION,
+        salutation=data.get("salutation", ""), mobile=data.get("mobile", ""), birth_date=birth,
+        beekeeping=beekeeping, colony_count=count, applicant_message=data.get("applicant_message", ""),
+        statute_acknowledged=True, token_digest=proof, notice_version=NOTICE_VERSION,
         created_at=now, expires_at=now + LIFETIME,
     )
     outbox.enqueue_application(application, token)

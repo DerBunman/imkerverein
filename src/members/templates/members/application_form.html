@@ -4,14 +4,18 @@
 {% block content %}
 <section class="section"><div class="wrap"><article class="card content-detail">
 <h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %}<span>Mitgliedsantrag stellen</span></h1>
-<p>Fülle den Antrag aus und bestätige anschließend deine E-Mail-Adresse. Der Vorstand entscheidet nach der Bestätigung über deine Aufnahme und den Mitgliedschaftstyp. Die E-Mail-Bestätigung bedeutet noch keine Mitgliedschaft.</p>
+<p>Fülle den Antrag aus und bestätige anschließend deine E-Mail-Adresse. Der Vorstand entscheidet über Aufnahme und Mitgliedschaftstyp. Die E-Mail-Bestätigung bedeutet noch keine Mitgliedschaft.</p>
 <p class="notice">Lokales Testformular. Bitte ausschließlich synthetische Daten und Testadressen verwenden.</p>
 <form method="post" class="admin-form" data-membership-fields>{% csrf_token %}{{ form.non_field_errors }}
-<div class="cms-fields">{% for field in form %}{% if field.name != "privacy" and field.name != "website" %}<div class="cms-field"{% if field.name == "organization_name" %} data-person-kinds="legal"{% endif %}>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+<p class="muted">Alle nicht als optional gekennzeichneten Angaben sind erforderlich. Organisationsname und Völkerzahl nur bei zutreffender Auswahl.</p>
+{% include "members/application_fields.html" %}
 <div hidden aria-hidden="true">{{ form.website.label_tag }}{{ form.website }}</div>
-<h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %}<span>Hinweise zur Datenverarbeitung</span></h2><p>Die angegebenen Daten dienen der Prüfung deines Mitgliedsantrags und der Kontaktaufnahme dazu. Berechtigte Vereinsverwaltende sehen bereits Name, E-Mail und Bestätigungs-/Versandstatus; weitere Kontaktdaten erst nach der Bestätigung. Unbestätigte Testanträge werden nach Ablauf der Bestätigungsfrist und einer weiteren Woche bereinigt. Eine produktive Datenschutzerklärung und Aufbewahrungsregelung müssen vor Freigabe beschlossen werden.</p>
+<h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %}<span>Satzung und Datenschutz</span></h2>
+<p>Die Satzung muss dir vor Abgabe des Antrags vorliegen. Die veröffentlichte verbindliche Fassung und Formwirksamkeit werden vor dem Produktivbetrieb geprüft.</p>
+<label class="form-choice" for="{{ form.statute_acknowledged.id_for_label }}">{{ form.statute_acknowledged }}<span>{{ form.statute_acknowledged.label }}</span></label>{{ form.statute_acknowledged.errors }}
+<p>Die angegebenen Daten dienen der Prüfung deines Mitgliedsantrags und der Kontaktaufnahme dazu. Das freiwillige Geburtsdatum dient der persönlichen Zuordnung. Berechtigte Vereinsverwaltende sehen bereits Name, E-Mail und Bestätigungs-/Versandstatus; weitere Angaben erst nach der Bestätigung. Unbestätigte Testanträge werden nach Ablauf der Bestätigungsfrist und einer weiteren Woche bereinigt. Eine produktive Datenschutzerklärung und Aufbewahrungsregelung müssen vor Freigabe beschlossen werden.</p>
 <label class="form-choice" for="{{ form.privacy.id_for_label }}">{{ form.privacy }}<span>{{ form.privacy.label }}</span></label>{{ form.privacy.errors }}
-<button type="submit">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Mitgliedsantrag absenden</span></button>
+<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Mitgliedsantrag absenden</span></button>
 </form>
 </article></div></section>
 {% endblock %}

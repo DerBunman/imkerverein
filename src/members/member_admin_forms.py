@@ -9,16 +9,26 @@ from .models import PERSON_KINDS, Member, MembershipType
 
 class ContactForm(forms.ModelForm):
     expected = forms.CharField(max_length=64, widget=forms.HiddenInput)
+    birth_date = forms.DateField(label="Geburtsdatum (optional)", required=False,
+                                 widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
         if self.instance.person_kind == "legal":
+            self.fields.pop("birth_date")
             self.fields["given_names"].disabled = True
             self.fields["family_name"].disabled = True
 
+    def clean_birth_date(self):
+        value = self.cleaned_data["birth_date"]
+        if value and value > timezone.localdate():
+            raise forms.ValidationError("Das Geburtsdatum darf nicht in der Zukunft liegen.")
+        return value
+
     class Meta:
         model = Member
-        fields = import_csv.CONTACT_FIELDS
+        fields = (*import_csv.CONTACT_FIELDS, "birth_date")
         labels: ClassVar[dict[str, str]] = {key: import_csv.LABELS[key] for key in import_csv.CONTACT_FIELDS}
 
 

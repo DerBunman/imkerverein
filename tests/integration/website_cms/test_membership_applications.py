@@ -12,7 +12,7 @@ from accounts.logging import RedactResetPath
 from accounts.models import Invitation, User
 from accounts.permissions import PermissionCode
 from members import applications
-from members.models import Member, MembershipApplication
+from members.models import Member, MembershipApplication, MembershipType
 from notifications import outbox
 from notifications.models import OutboxMessage
 
@@ -32,7 +32,8 @@ def enabled(settings, mailoutbox):
 
 def data(**changes):
     return {"given_names": "Demo", "family_name": "Biene", "email": "visitor@example.invalid", "person_kind": "adult",
-            "privacy": "on", "postal_code": "01234", **changes}
+            "privacy": "on", "statute_acknowledged": "on", "postal_code": "01234",
+            "street": "Teststraße 1", "locality": "Testort", "beekeeping": "planning", **changes}
 
 
 def submit(client, **changes):
@@ -259,3 +260,47 @@ def test_application_resend_permissions_and_rollback(enabled, local_cms):
     current = MembershipApplication.objects.get()
     assert current.token_digest == application.token_digest and current.expires_at == application.expires_at
     assert OutboxMessage.objects.count() == 1
+
+
+
+def test_application_intake_fields_and_admission(enabled, local_cms):
+    _, board = account("app-intake", CODE, PermissionCode.MEMBERS_MANAGE)
+    client = Client()
+    assert submit(client, birth_date="1980-03-15", salutation="Herr", mobile="0123456789",
+                  beekeeping="keeping", colony_count="5", applicant_message="Synthetische Mitteilung").status_code == 302
+    application = MembershipApplication.objects.get()
+    assert application.birth_date.isoformat() == "1980-03-15"
+    assert application.colony_count == 5 and application.statute_acknowledged is True
+    assert application.mobile == "0123456789"
+    overview = reverse("member_application_admin:index")
+    assert b"Synthetische Mitteilung" not in board.get(overview).content
+    assert client.get(link()).status_code == 302
+    assert client.post(reverse("member_applications:confirm")).status_code == 302
+    url = reverse("member_application_admin:decide", kwargs={"key": application.pk})
+    assert b"Synthetische Mitteilung" in board.get(url).content
+    assert board.post(url, {
+        "outcome": "approved", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+        "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+        "resolution_reference": "Vorstand Test", "confirm": "on",
+    }).status_code == 302
+    member = Member.objects.get()
+    assert member.birth_date == application.birth_date and member.mobile == application.mobile
+    assert member.salutation == "Herr" and member.initial_colony_count == 5
+    assert member.initial_beekeeping == "keeping" and member.initial_reported_on is not None
+    assert member.user_id is None
+
+
+@pytest.mark.parametrize("changes", [
+    {"email": ""}, {"street": ""}, {"statute_acknowledged": ""},
+    {"beekeeping": "keeping", "colony_count": ""}, {"beekeeping": "keeping", "colony_count": "-1"},
+    {"birth_date": "2999-01-01"},
+])
+def test_application_intake_required_and_optional_validation(enabled, changes):
+    assert submit(Client(), **changes).status_code == 400
+    assert not MembershipApplication.objects.exists()
+
+
+def test_application_intake_without_optional_birth_date(enabled):
+    assert submit(Client(), beekeeping="supporting", colony_count="99").status_code == 302
+    application = MembershipApplication.objects.get()
+    assert application.birth_date is None and application.colony_count is None

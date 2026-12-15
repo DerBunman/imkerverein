@@ -83,7 +83,7 @@ def can_decide(request):
 
 def revision(member):
     return import_service.fingerprint({
-        "id": member.pk, "user": member.user_id, "archive": member.archived_at,
+        "id": member.pk, "user": member.user_id, "archive": member.archived_at, "birth_date": member.birth_date,
         **{key: getattr(member, key) for key in import_csv.CONTACT_FIELDS},
     })
 
@@ -110,7 +110,10 @@ def update_contact(request, key, data):
             raise ValidationError("Diese E-Mail ist bereits einem Mitglied zugeordnet.")
         member_invites.revoke_pending(member)
     data = {**data, "contact_email": email}
-    changed = [key for key in import_csv.CONTACT_FIELDS if getattr(member, key) != data[key]]
+    fields = (*import_csv.CONTACT_FIELDS, "birth_date") if "birth_date" in data else import_csv.CONTACT_FIELDS
+    if data.get("birth_date") and (member.person_kind == "legal" or data["birth_date"] > timezone.localdate()):
+        raise ValidationError("Geburtsdatum ungültig.")
+    changed = [key for key in fields if getattr(member, key) != data[key]]
     if changed:
         for field in changed:
             setattr(member, field, data[field])
@@ -168,7 +171,10 @@ def decide(request, key, data):
             given_names=application.given_names, family_name=application.family_name,
             person_kind=person_kind, organization_name=organization,
             contact_email=application.email, street=application.street, postal_code=application.postal_code,
-            locality=application.locality, phone=application.phone,
+            locality=application.locality, phone=application.phone, mobile=application.mobile,
+            salutation=application.salutation, birth_date=application.birth_date if person_kind != "legal" else None,
+            initial_beekeeping=application.beekeeping, initial_colony_count=application.colony_count,
+            initial_reported_on=timezone.localtime(application.created_at).date() if application.beekeeping else None,
             first_entry_date=day, first_entry_year=day.year,
         )
         Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)

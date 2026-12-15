@@ -16,6 +16,13 @@ PERSON_KINDS = (
 )
 
 
+BEEKEEPING_KINDS = (
+    ("keeping", "Hält bereits Bienenvölker"),
+    ("planning", "Möchte mit der Imkerei beginnen"),
+    ("supporting", "Unterstützt den Verein ohne eigene Bienenhaltung"),
+)
+
+
 class Member(models.Model):
     """Stable club identity; optional account binding is owned by #39."""
 
@@ -23,6 +30,7 @@ class Member(models.Model):
     member_number = models.CharField(max_length=40, unique=True, editable=False)
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="club_member")
     salutation = models.CharField(max_length=80, blank=True)
+    birth_date = models.DateField(null=True, blank=True)
     given_names = models.CharField(max_length=150)
     family_name = models.CharField(max_length=150)
     person_kind = models.CharField(max_length=12, choices=PERSON_KINDS, default="unknown")
@@ -33,6 +41,9 @@ class Member(models.Model):
     phone = models.CharField(max_length=80, blank=True)
     mobile = models.CharField(max_length=80, blank=True)
     contact_email = models.EmailField(blank=True)
+    initial_beekeeping = models.CharField(max_length=12, choices=BEEKEEPING_KINDS, blank=True, default="")
+    initial_colony_count = models.PositiveIntegerField(null=True, blank=True)
+    initial_reported_on = models.DateField(null=True, blank=True)
     legacy_source = models.CharField(max_length=100, blank=True)
     legacy_reference = models.CharField(max_length=100, blank=True)
     first_entry_year = models.PositiveSmallIntegerField(null=True, blank=True)
@@ -236,6 +247,13 @@ class MembershipApplication(models.Model):
     """An email-verified request, not a member, account or approved type assignment."""
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False, serialize=False)
+    salutation = models.CharField(max_length=80, blank=True, default="")
+    birth_date = models.DateField(null=True, blank=True)
+    mobile = models.CharField(max_length=80, blank=True, default="")
+    beekeeping = models.CharField(max_length=12, choices=BEEKEEPING_KINDS, blank=True, default="")
+    colony_count = models.PositiveIntegerField(null=True, blank=True)
+    applicant_message = models.TextField(max_length=2000, blank=True, default="")
+    statute_acknowledged = models.BooleanField(null=True, blank=True)
     given_names = models.CharField(max_length=150)
     family_name = models.CharField(max_length=150)
     person_kind = models.CharField(max_length=12, choices=PERSON_KINDS, default="unknown")

@@ -4,6 +4,7 @@
 {% block content %}
 <p><a href="{% url 'member_application_admin:index' %}">← Mitgliedsanträge</a></p>
 <header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Mitgliedsantrag entscheiden</h1><p>{{ application.given_names }} {{ application.family_name }} · {{ application.email }}</p></div></header>
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Angaben des Antragstellers</h2>{% include "members/application_summary.html" with item=application only %}{% if application.beekeeping %}<p class="muted">Naheliegender Typ nach Angaben zur Imkerei: {% if application.beekeeping == "supporting" %}fördernd{% else %}ordentlich{% endif %}. Die Entscheidung bleibt beim Vorstand.</p>{% endif %}</section>
 <section class="card">
 <h2>Vorstandsentscheidung</h2>
 <p>Eine Aufnahme legt einen Mitgliedsdatensatz ohne Onlinekonto an. Bei einer Ablehnung wird kein Mitglied angelegt.</p>
