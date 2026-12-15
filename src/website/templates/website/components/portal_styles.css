@@ -124,3 +124,9 @@
 .cms-editor-status .cms-badge { font-size:.9rem; }
 .cms-editor-status p { margin:.35rem 0 0; }
 .cms-audience-help { font-size:.85rem; margin:.25rem 0 .7rem; }
+
+/* Publication controls belong to the status card, not a second full-width panel. */
+.cms-publication-actions { border-top:1px solid var(--line); margin-top:1rem; padding-top:.85rem; }
+.cms-publication-actions p { margin:0 0 .65rem; }
+.cms-publication-actions input[type="datetime-local"] { width:100%; min-width:0; max-width:23rem; }
+.cms-editor-status { align-items:start; }

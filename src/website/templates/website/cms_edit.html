@@ -5,19 +5,12 @@
 {% if is_news %}<p><a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a></p>{% elif key != "theme" %}<p><a href="{% url 'website:cms' %}">← Seiteninhalte</a></p>{% endif %}
 <header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen sind während deiner MFA-bestätigten Anmeldung möglich.</p></div>
 {% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a></div>{% endif %}</header>
-{% if can_publish and not restricted %}
-  {% if draft and pending_publication %}
-    {% include "website/components/cms_publication.html" %}
-  {% elif key == "theme" %}
-    <section class="card"><h2>Veröffentlichung</h2><p class="muted">Keine ausstehenden Designänderungen. Änderungen zuerst als Entwurf speichern.</p><button type="button" disabled>Veröffentlichen</button></section>
-  {% endif %}
-{% endif %}
-{% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout. {% if can_manage_identity %}<a href="{% url 'website:identity' %}">Vereinsname und Bilder verwalten</a>{% endif %}</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
+
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
-{% if is_news %}
 <div class="admin-columns cms-editor-status">
   <section class="card">
+    {% if is_news %}
     <h2>Gespeicherte Fassung</h2>
     {% if draft %}
       <div class="cms-status-line">
@@ -29,9 +22,14 @@
       <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="draft" only %}</div>
       <p class="muted">Noch kein Entwurf gespeichert.</p>
     {% endif %}
+    {% else %}
+    <h2>Entwurf</h2>
+    {% if key == "theme" and not theme_pending %}<p>Keine ausstehenden Designänderungen.</p>{% elif draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}
+    {% endif %}
   </section>
-  <section class="card">
+  <section class="card" id="publication-status">
     <h2>Veröffentlichungsstatus</h2>
+    {% if is_news %}
     {% if document.archived_at %}
       <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}</div>
       <p class="muted">Die Nachricht ist derzeit für keine Zielgruppe veröffentlicht.</p>
@@ -52,14 +50,25 @@
       </div>
       <p class="muted">Version {{ planned_revision.pk }} · {{ document.scheduled_for|date:"d.m.Y H:i" }} Uhr</p>
     {% endif %}
+    {% else %}
+      {% if effective_revision %}
+        <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="published" only %}</div>
+        <p class="muted">Version {{ effective_revision.pk }}</p>
+      {% else %}
+        <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="unpublished" only %}</div>
+        <p class="muted">Standarddarstellung / keine veröffentlichte Seite.</p>
+      {% endif %}
+    {% endif %}
+    {% if can_publish and not restricted %}
+      {% if draft and pending_publication %}
+        {% include "website/components/cms_publication.html" %}
+      {% elif key == "theme" %}
+        <div class="cms-publication-actions"><button type="button" disabled>Veröffentlichen</button></div>
+      {% endif %}
+    {% endif %}
   </section>
 </div>
-{% else %}
-<div class="admin-columns">
-  <section class="card"><h2>Entwurf</h2>{% if key == "theme" and not theme_pending %}<p>Keine ausstehenden Designänderungen.</p>{% elif draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
-  <section class="card"><h2>Veröffentlicht</h2>{% if document.archived_at %}<p>Archiviert.</p>{% elif effective_revision %}<p>Version {{ effective_revision.pk }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}{% if pending_schedule %}<p>Geplant: Version {{ document.scheduled_id }} · {{ document.scheduled_for }}</p>{% endif %}</section>
-</div>
-{% endif %}
+{% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout. {% if can_manage_identity %}<a href="{% url 'website:identity' %}">Vereinsname und Bilder verwalten</a>{% endif %}</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
 {% if can_edit %}
 <form class="card cms-editor" method="post">
   {% csrf_token %}

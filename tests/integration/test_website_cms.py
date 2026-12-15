@@ -1146,13 +1146,15 @@ def test_identity_direct_save_preserves_pending_design_and_legacy_draft(local_cm
 def test_theme_publication_action_is_above_editor(local_cms):
     _, editor = account("theme-publish-position", EDIT_THEME, PUBLISH_THEME)
     page = editor.get(path("edit")).content.decode()
-    assert page.index("<h2>Veröffentlichung</h2>") < page.index('<form class="card cms-editor"')
+    assert page.index('id="publication-status"') < page.index('<form class="card cms-editor"')
     assert '<button type="button" disabled>Veröffentlichen</button>' in page
     assert f'action="{path("publish")}"' not in page
     draft = draft_theme(editor, "b")
     page = editor.get(path("edit")).content.decode()
     action = f'action="{path("publish")}"'
     assert page.count(action) == 1
+    status_start = page.index('id="publication-status"')
+    assert status_start < page.index(action) < page.index("</section>", status_start)
     assert page.index(action) < page.index('<form class="card cms-editor"')
     assert 'name="confirm" required' in page
     assert publish(editor, "theme", draft).status_code == 302
@@ -1160,7 +1162,7 @@ def test_theme_publication_action_is_above_editor(local_cms):
     assert '<button type="button" disabled>Veröffentlichen</button>' in page
     assert action not in page
     _, edit_only = account("theme-edit-position", EDIT_THEME)
-    assert "<h2>Veröffentlichung</h2>" not in edit_only.get(path("edit")).content.decode()
+    assert '<button type="button" disabled>Veröffentlichen</button>' not in edit_only.get(path("edit")).content.decode()
 
 
 def test_delete_inactive_theme_images_preserves_design_history(local_cms, tmp_path, django_capture_on_commit_callbacks):
@@ -1398,6 +1400,8 @@ def test_publication_action_is_above_page_and_news_editors(local_cms):
         action = f'action="{path("publish", key)}"'
         page = editor.get(url).content.decode()
         assert page.count(action) == 1
+        status_start = page.index('id="publication-status"')
+        assert status_start < page.index(action) < page.index("</section>", status_start)
         assert page.index(action) < page.index('<form class="card cms-editor"')
         assert page.index(action) < page.index("<h2>Versionshistorie</h2>")
         assert 'name="confirm" required' in page
