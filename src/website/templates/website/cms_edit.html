@@ -49,7 +49,8 @@
         <summary>{{ item.label }} hochladen</summary>
         <label for="theme-image-{{ item.slot }}">JPEG oder PNG</label>
         <input id="theme-image-{{ item.slot }}" form="upload-{{ item.slot }}" name="image" type="file" accept="image/jpeg,image/png" required>
-        <small>Max. 4 MiB, 4 Megapixel.</small>
+        <small>JPEG/PNG bis 20 MiB. Größere Bilder werden bei Bedarf automatisch im Browser verkleinert (max. 1.600 Pixel Kantenlänge). Ohne JavaScript gelten 4 MiB und 4 Megapixel.</small>
+        <p class="theme-upload-status" role="status" aria-live="polite" id="theme-upload-status-{{ item.slot }}" hidden></p>
         <label for="theme-alt-{{ item.slot }}">Alternativtext / Bezeichnung (optional)</label>
         <input id="theme-alt-{{ item.slot }}" form="upload-{{ item.slot }}" name="alt" maxlength="240">
         <label for="theme-caption-{{ item.slot }}">Bildunterschrift (optional)</label>
@@ -70,6 +71,7 @@
   <input type="hidden" name="audience" value="public">
   <input type="hidden" name="theme_slot" value="{{ item.slot }}">
   <input type="hidden" name="expected_revision" value="{{ expected }}">
+  <input type="hidden" name="browser_optimized" value="">
 </form>
 {% endfor %}
 <section class="card" id="vereinsbilder">

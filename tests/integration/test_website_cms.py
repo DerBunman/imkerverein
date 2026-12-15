@@ -1030,3 +1030,34 @@ def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
         for slot in assigned:
             assert f'form="upload-{slot}" name="image"' in page
             assert f'id="upload-{slot}"' in page
+
+
+def test_theme_upload_limit_and_browser_optimization_feedback(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("optimized-theme", EDIT_THEME)
+        url = reverse("website:media_upload", kwargs={"key": "theme"})
+        too_large = editor.post(url, {
+            "image": image_upload(data=b"x" * (4 * 1024 * 1024 + 65537)),
+            "audience": "public", "theme_slot": "logo", "expected_revision": 0,
+        })
+        assert too_large.status_code == 413
+        assert "Bild konnte nicht hochgeladen werden" in too_large.content.decode()
+        assert path("edit").encode() in too_large.content
+        assert MediaAsset.objects.count() == 0
+        # The browser flag is only feedback; normal server validation still applies.
+        response = editor.post(url, {
+            "image": image_upload(), "audience": "public", "theme_slot": "logo",
+            "expected_revision": 0, "browser_optimized": "on",
+        }, follow=True)
+        assert response.status_code == 200
+        assert "automatisch verkleinert bzw. komprimiert" in response.content.decode()
+        assert "30 × 20 Pixel" in response.content.decode()
+        assert MediaAsset.objects.count() == 1
+        doc = Document.objects.get(pk="theme")
+        assert doc.published_id is None
+        invalid = editor.post(url, {
+            "image": image_upload(data=b"invalid"), "audience": "public",
+            "theme_slot": "logo", "expected_revision": doc.draft_id, "browser_optimized": "on",
+        })
+        assert invalid.status_code == 400
+        assert MediaAsset.objects.count() == 1

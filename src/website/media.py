@@ -9,7 +9,8 @@ from django.core.files.base import ContentFile
 from django.core.files.storage import FileSystemStorage
 from django.db import transaction
 from django.db.models import Sum
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import FileResponse, Http404, HttpResponse, JsonResponse
+from django.template.loader import render_to_string
 from django.urls import reverse
 from PIL import Image, ImageOps, PngImagePlugin
 
@@ -46,6 +47,15 @@ class UploadLimitMiddleware:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
                 if int(raw) > (MAX_INPUT + 65536 if upload else 2560 * 1024):
+                    if upload:
+                        message = "Das Bild überschreitet die Upload-Grenze von 4 MiB. Bitte verkleinern oder die automatische Bildverkleinerung nutzen."
+                        if request.headers.get("Accept") == "application/json":
+                            return JsonResponse({"error": message}, status=413)
+                        if request.path_info == reverse("website:media_upload", kwargs={"key": "theme"}):
+                            # Runs before session/auth/CSRF middleware: no protected context.
+                            return HttpResponse(render_to_string("website/theme_upload_limit.html", {
+                                "message": message,
+                            }), status=413)
                     return HttpResponse("Anfrage zu groß.", status=413)
             elif upload or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
