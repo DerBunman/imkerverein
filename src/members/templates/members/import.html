@@ -16,7 +16,7 @@
 </section>
 {% if preview %}
 <section class="card"><h2>Ergebnis der Vorschau</h2><p>{{ preview.counts.new|default:0 }} neu · {{ preview.counts.update|default:0 }} Änderungen · {{ preview.counts.unchanged|default:0 }} unverändert · {{ preview.counts.conflict|default:0 }} Konflikte · {{ preview.counts.error|default:0 }} Fehler</p>
-<details><summary>Erkannte Spaltenzuordnung</summary><dl>{% for field, column in preview.mapping %}<dt>{{ field }}</dt><dd>{{ column }}</dd>{% endfor %}</dl></details>
+<details><summary>Erkannte Spaltenzuordnung</summary><dl>{% for field, column in preview.mapping %}<dt>{{ field }}</dt><dd>{{ column }}</dd>{% endfor %}</dl>{% if preview.ignored_headers %}<p>Übersprungene Spalten: {{ preview.ignored_headers|join:", " }}</p>{% endif %}</details>
 {% if preview.blocked %}<p role="alert">Bitte Konflikte und Fehler korrigieren und eine neue Vorschau erstellen. Es wurden noch keine Daten übernommen.</p>{% endif %}
 </section>
 <section class="card portal-table-wrap" tabindex="0" aria-label="Importvorschau"><table class="portal-table"><thead><tr><th scope="col">Zeile</th><th scope="col">Mitglied</th><th scope="col">Ergebnis</th><th scope="col">Details</th><th scope="col">Übernehmen</th></tr></thead><tbody>

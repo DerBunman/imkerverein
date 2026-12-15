@@ -25,3 +25,5 @@ Die lokalen synthetischen Testkonten und ihre Rechte sind keine echten Vereinsmi
 
 ## Erweiterung #34/#39 (15.12.2026)
 Historische 20-Rechte-Abnahme oben bleibt erhalten; aktueller Katalog enthält 25 Rechte. `downloads.read_internal` ist nicht privilegiert und muss in der unabhängigen Katalogmatrix enthalten sein. Passwort-only ohne Gerät mit explizitem Grant erlaubt nur allgemeine Downloads; anonym, falscher Scope, widerrufener Grant, inaktive Mitgliedschaft und öffentliche Medienroute verweigern. Bereits eingerichtete/sonstige verpflichtende MFA bleibt erforderlich. Upload, Bearbeitung und Veröffentlichung bleiben MFA-pflichtig. Standardrolle initial leer; #39 prüft reale Aufnahme/Wiederaufnahme, konfiguriertes Zuweisen, Widerruf, Offline-Mitglieder und unabhängige Grants. #44 prüft persönliche/vertrauliche Dokumente separat. Aktuelle Laufzeitabnahme ausstehend.
+
+#37: 26 Permission-Codes nach `members.import` (privilegiert, keine Objekt-Scopes). Unabhängige Matrix plus Endpunkttests für anonym, andere Rechte, scoped Grant, MFA, CSRF, Produktionsguard. Aktuelle Laufzeitausführung offen.

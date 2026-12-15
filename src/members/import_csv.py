@@ -59,7 +59,7 @@ def read_csv(upload, delimiter):
         if "\x00" in text:
             raise ValidationError("CSV enthält unzulässige Steuerzeichen.")
         if delimiter == "auto":
-            first = text.splitlines()[0] if text.splitlines() else ""
+            first = text.partition("\n")[0]
             delimiter = ";" if first.count(";") >= first.count(",") else ","
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
         headers = [value.strip() for value in next(reader)]

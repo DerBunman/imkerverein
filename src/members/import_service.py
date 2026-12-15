@@ -97,6 +97,7 @@ class Preview:
     digest: str
     headers: list
     mapping: list
+    ignored_headers: list
 
     @property
     def blocked(self):
@@ -270,7 +271,8 @@ def build_preview(upload, delimiter, source, overrides, *, lock=False):
         "rows": [asdict(row) for row in rows],
     })
     return Preview(rows, counts, digest, headers,
-                   [(import_csv.LABELS[key], headers[index]) for key, index in mapping.items()])
+                   [(import_csv.LABELS[key], headers[index]) for key, index in mapping.items()],
+                   [header for index, header in enumerate(headers) if index not in mapping.values()])
 
 
 def issue_token(request, preview):
