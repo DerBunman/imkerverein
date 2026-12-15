@@ -11,7 +11,12 @@ from django.utils.text import slugify
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from accounts.policy import AccessContext, allows_request, local_object_scopes_batch_request, object_scopes_batch_request
+from accounts.policy import (
+    AccessContext,
+    allows_request,
+    local_object_scopes_batch_request,
+    object_scopes_batch_request,
+)
 from accounts.request_cache import read_cached
 
 from . import media, news_projection, richtext

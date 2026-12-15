@@ -294,3 +294,23 @@ def test_member_list_admission_button_matches_current_policy(local_cms):
     response = client.get(url)
     assert response.status_code == 200
     assert response.context["can_admit_manually"] is member_admin.can_decide(response.wsgi_request) is False
+
+
+def test_local_scope_projection_rechecks_bound_membership_on_same_request(local_cms):
+    code = PermissionCode.MEMBERS_READ
+    actor, client = account("local-bound-projection", code)
+    member = Member.objects.create(member_number="LOCAL-BOUND", given_names="Demo",
+                                   family_name="Biene", user=actor)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    assert member_admin.scopes_many(request, code) == {code: frozenset()}
+    today = timezone.localdate()
+    status = MembershipStatusPeriod.objects.create(
+        member=member, status="active", valid_from=today, recorded_by=actor,
+    )
+    assert member_admin.scopes_many(request, code) == {code: frozenset()}
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=today, recorded_by=actor)
+    assert member_admin.scopes_many(request, code) == {code: None}
+    status.status = "ended"
+    status.save(update_fields=["status"])
+    assert member_admin.scopes_many(request, code) == {code: frozenset()}
