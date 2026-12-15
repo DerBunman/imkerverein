@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred.",
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred. Performance/code quality #172–180 in v0.3.0 precedes further member/finance feature development; final G4 resource/security qualification remains mandatory.",
   "tasks": [
     {
       "id": "16",
@@ -288,11 +288,117 @@
       "issue": 39
     },
     {
+      "id": "172",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "39",
+        "166",
+        "33",
+        "23"
+      ],
+      "issue": 172
+    },
+    {
+      "id": "173",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "172",
+        "85",
+        "29"
+      ],
+      "issue": 173
+    },
+    {
+      "id": "174",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "173",
+        "39"
+      ],
+      "issue": 174
+    },
+    {
+      "id": "175",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "172",
+        "31",
+        "33",
+        "166"
+      ],
+      "issue": 175
+    },
+    {
+      "id": "176",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "173",
+        "31",
+        "33"
+      ],
+      "issue": 176
+    },
+    {
+      "id": "177",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "175",
+        "176",
+        "34"
+      ],
+      "issue": 177
+    },
+    {
+      "id": "178",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "174",
+        "176"
+      ],
+      "issue": 178
+    },
+    {
+      "id": "179",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "174",
+        "175",
+        "176",
+        "177"
+      ],
+      "issue": 179
+    },
+    {
+      "id": "180",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "172",
+        "173",
+        "174",
+        "175",
+        "176",
+        "177",
+        "178",
+        "179"
+      ],
+      "issue": 180
+    },
+    {
       "id": "40",
       "release": "v0.3.0",
       "scope": "core",
       "depends": [
-        "39"
+        "39",
+        "180"
       ],
       "issue": 40
     },
@@ -302,7 +408,8 @@
       "scope": "core",
       "depends": [
         "39",
-        "166"
+        "166",
+        "180"
       ],
       "issue": 41
     },
@@ -312,7 +419,8 @@
       "scope": "core",
       "depends": [
         "39",
-        "166"
+        "166",
+        "180"
       ],
       "issue": 42
     },
@@ -321,7 +429,8 @@
       "release": "v0.3.0",
       "scope": "core",
       "depends": [
-        "39"
+        "39",
+        "180"
       ],
       "issue": 43
     },
@@ -331,7 +440,8 @@
       "scope": "core",
       "depends": [
         "39",
-        "166"
+        "166",
+        "180"
       ],
       "issue": 44
     },
@@ -351,7 +461,8 @@
       "scope": "core",
       "depends": [
         "36",
-        "39"
+        "39",
+        "180"
       ],
       "issue": 61
     },
@@ -360,7 +471,8 @@
       "release": "v0.3.0",
       "scope": "core",
       "depends": [
-        "89"
+        "89",
+        "180"
       ],
       "issue": 92
     },
@@ -370,7 +482,8 @@
       "scope": "core",
       "depends": [
         "92",
-        "85"
+        "85",
+        "180"
       ],
       "issue": 93
     },
@@ -779,7 +892,8 @@
         "125",
         "126",
         "127-core",
-        "141"
+        "141",
+        "180"
       ],
       "issue": 68
     },
