@@ -1,0 +1,214 @@
+"""Local-only membership transitions. Technical authority remains independent."""
+from datetime import date
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from accounts import member_base_role, mfa, role_admin
+from accounts.models import DirectPermissionGrant, RoleAssignment, User
+
+from . import import_service, member_admin, member_invites
+from .models import (
+    Member,
+    MemberChange,
+    MemberLifecycleEvent,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+)
+from .selectors import membership_snapshot
+
+END_STATES = {"resign": "ended", "exclude": "excluded", "death": "deceased", "dissolve": "dissolved"}
+TERMINAL = frozenset(END_STATES.values())
+MAX_DUE = 25
+
+
+def resignation_boundary(notice):
+    """First day outside membership, not last active day."""
+    return date(notice.year + (1 if (notice.month, notice.day) <= (9, 30) else 2), 1, 1)
+
+
+def revision(member):
+    return import_service.fingerprint({
+        "member": member.pk,
+        "archive": member.archived_at,
+        "user": member.user_id,
+        "memberships": list(member.memberships.order_by("pk").values_list("pk", "membership_type_id",
+                                                                          "valid_from", "valid_until")),
+        "statuses": list(member.status_periods.order_by("pk").values_list("pk", "status",
+                                                                         "valid_from", "valid_until")),
+        "event": member.lifecycle_events.order_by("-pk").values_list("pk", flat=True).first(),
+    })
+
+
+def can_manage(request, member):
+    return member_admin.allowed(request, member, member_admin.MANAGE)
+
+
+def end_access(member, event):
+    """Under RoleControl lock. Keep account identity, independent recovery authority and history."""
+    member_invites.revoke_pending(member)
+    if member.user_id:
+        user = User.objects.select_for_update().get(pk=member.user_id)
+        now = timezone.now()
+        # Business grants all require active membership; no implicit resurrection on rejoin.
+        # Technical RoleAdministration is independent and is deliberately never changed here.
+        for grant in role_admin.live_grants(RoleAssignment.objects.filter(user=user)):
+            grant.revoked_at = now
+            grant.save(update_fields=["revoked_at"])
+            role_admin.audit(event.actor, "member.lifecycle.revoke_role", target=user, role=grant.role,
+                             details={"grant_id": grant.pk, "event": event.pk})
+        for grant in role_admin.live_grants(DirectPermissionGrant.objects.filter(user=user)):
+            grant.revoked_at = now
+            grant.save(update_fields=["revoked_at"])
+            role_admin.audit(event.actor, "member.lifecycle.revoke_direct", target=user,
+                             details={"grant_id": grant.pk, "event": event.pk})
+        mfa.advance_epoch(user)
+    event.processed_at = timezone.now()
+    event.save(update_fields=["processed_at"])
+    MemberChange.objects.create(member=member, actor=event.actor, action="lifecycle_access_revoked",
+                                details={"event": event.pk})
+
+
+def close_period(period, day):
+    if day <= period.valid_from or (period.valid_until and day > period.valid_until):
+        raise ValidationError("Das Wirksamkeitsdatum liegt außerhalb des änderbaren Zeitraums.")
+    period.valid_until = day
+    period.save(update_fields=["valid_until"])
+
+
+def record(member, actor, kind, day, reference, *, notice=None, related=None, processed=True):
+    event = MemberLifecycleEvent.objects.create(
+        member=member, actor=actor, kind=kind, effective_date=day, notice_date=notice,
+        reference=reference, related_event=related, processed_at=timezone.now() if processed else None,
+    )
+    MemberChange.objects.create(member=member, actor=actor, action="lifecycle",
+                                details={"event": event.pk, "kind": kind, "date": day.isoformat()})
+    return event
+
+
+@transaction.atomic
+def apply(request, key, data):
+    control = role_admin.lock_control()
+    actor = member_admin.actor_for(request, lock=True)
+    member = Member.objects.select_for_update().filter(pk=key).first()
+    if actor is None or member is None or not can_manage(request, member):
+        raise PermissionDenied
+    if data.get("expected") != revision(member):
+        raise ValidationError("Mitgliedschaft wurde inzwischen geändert. Bitte neu laden.")
+    if not data.get("confirm"):
+        raise ValidationError("Die dokumentierte Änderung ausdrücklich bestätigen.")
+    reference = (data.get("reference") or "").strip()
+    if not reference or len(reference) > 200:
+        raise ValidationError("Nachweis oder Beschlussreferenz angeben.")
+    kind = data.get("kind")
+    today = timezone.localdate()
+    day = data.get("effective_date")
+    notice = data.get("notice_date")
+    snapshot = membership_snapshot(member, today)
+    membership, status = snapshot["membership"], snapshot["status"]
+
+    if kind == "appeal":
+        if not day or day > today:
+            raise ValidationError("Gültiges Eingangsdatum der Berufung angeben.")
+        excluded = member.lifecycle_events.filter(kind="exclude").order_by("-effective_date", "-pk").first()
+        if excluded is None or day < excluded.created_at.date():
+            raise ValidationError("Kein nachvollziehbarer Ausschluss für diese Berufung vorhanden.")
+        if excluded.related_events.filter(kind="appeal").exists():
+            raise ValidationError("Eine Berufung wurde bereits dokumentiert.")
+        return record(member, actor, kind, day, reference, related=excluded)
+
+    if member.lifecycle_events.filter(processed_at__isnull=True).exists():
+        raise ValidationError("Eine vorgemerkte Beendigung muss zuerst wirksam und verarbeitet sein.")
+
+    if kind in END_STATES:
+        if not membership or not status or status.status not in {"active", "suspended"} or member.archived_at:
+            raise ValidationError("Keine änderbare laufende Mitgliedschaft.")
+        if kind == "resign":
+            if not notice or notice > today:
+                raise ValidationError("Eingangsdatum der Kündigung angeben.")
+            day = resignation_boundary(notice)
+        elif not day or day > today:
+            raise ValidationError("Bestätigtes Wirksamkeitsdatum bis heute angeben.")
+        if member.memberships.filter(valid_from__gte=day).exclude(pk=membership.pk).exists() or (
+            member.status_periods.filter(valid_from__gte=day).exclude(pk=status.pk).exists()
+        ):
+            raise ValidationError("Künftige Zuordnungen oder Statusänderungen zuerst klären.")
+        close_period(membership, day)
+        close_period(status, day)
+        MembershipStatusPeriod.objects.create(member=member, status=END_STATES[kind],
+                                               valid_from=day, recorded_by=actor)
+        event = record(member, actor, kind, day, reference, notice=notice if kind == "resign" else None,
+                       processed=False)
+        if day <= today:
+            end_access(member, event)
+        return event
+
+    if kind == "archive":
+        if not status or status.status not in TERMINAL or member.archived_at:
+            raise ValidationError("Nur bereits beendete Mitgliedschaften archivieren.")
+        member.archived_at = timezone.now()
+        member.save(update_fields=["archived_at"])
+        event = record(member, actor, kind, today, reference, processed=False)
+        end_access(member, event)
+        return event
+
+    if kind not in {"type_change", "rejoin"}:
+        raise ValidationError("Unbekannter Vorgang.")
+    if not day or day > today:
+        raise ValidationError("Gültigkeitsdatum bis heute angeben.")
+    new_type = MembershipType.objects.select_for_update().filter(
+        pk=getattr(data.get("membership_type"), "pk", None), is_active=True,
+        key__in=("ORDINARY", "PASSIVE"),
+    ).first()
+    if new_type is None:
+        raise ValidationError("Ordentlichen oder fördernden Mitgliedschaftstyp wählen.")
+    if member.memberships.filter(valid_from__gte=day).exists():
+        raise ValidationError("Datum überschneidet eine vorhandene oder zukünftige Typzuordnung.")
+    if kind == "type_change":
+        if not membership or not status or status.status != "active" or member.archived_at:
+            raise ValidationError("Aktive Mitgliedschaft erforderlich.")
+        if membership.membership_type.key not in {"ORDINARY", "PASSIVE"}:
+            raise ValidationError("Ehrenstatus erst gemäß bestätigter B01-Regel ändern.")
+        if membership.membership_type_id == new_type.pk:
+            raise ValidationError("Der Mitgliedschaftstyp ist bereits zugeordnet.")
+        close_period(membership, day)
+    else:
+        if membership or not status or status.status not in {"ended", "excluded"}:
+            raise ValidationError("Nur beendete, wiederaufnahmefähige Mitgliedschaft wählen.")
+        if member.status_periods.filter(valid_from__gte=day).exists():
+            raise ValidationError("Datum überschneidet eine vorhandene Statuszuordnung.")
+        close_period(status, day)
+        MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day,
+                                               recorded_by=actor)
+        if member.archived_at:
+            member.archived_at = None
+            member.save(update_fields=["archived_at"])
+    Membership.objects.create(member=member, membership_type=new_type, valid_from=day, recorded_by=actor)
+    event = record(member, actor, kind, day, reference)
+    if kind == "rejoin":
+        member_base_role.assign_member(member, actor, control=control)
+    return event
+
+
+def process_due():
+    """Bounded local scheduler; effective-date policy already denies access before cleanup."""
+    if not role_admin.local_enabled():
+        return 0
+    due = list(MemberLifecycleEvent.objects.filter(processed_at__isnull=True,
+                                                   effective_date__lte=timezone.localdate())
+               .order_by("effective_date", "pk").values_list("pk", flat=True)[:MAX_DUE])
+    count = 0
+    for key in due:
+        with transaction.atomic():
+            role_admin.lock_control()
+            event = MemberLifecycleEvent.objects.select_for_update().filter(
+                pk=key, processed_at__isnull=True, kind__in=END_STATES,
+            ).first()
+            if event is None:
+                continue
+            member = Member.objects.select_for_update().get(pk=event.member_id)
+            end_access(member, event)
+            count += 1
+    return count

@@ -131,3 +131,5 @@ Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess gepr
 #39 Driftkorrektur (Tests ergänzt, Ausführung ausstehend): getrennte Konto-/Einladungsrechte in unabhängiger Katalogmatrix, fehlende Rechte verweigern Versand und Loginmetadaten, normale Aufnahme mit HONORARY sowie ohne Beschlussnachweis verweigern; bekannte Typflag-Vorschläge, unbekannte Auswahl nicht als Nein speichern. Vollständige Lifecycle-/Recovery-/Minderjährigen-/Vertretungsregression noch offen.
 
 #39: Regression für gebundenes Konto ohne Typintervall, mit vollständiger aktiver Mitgliedschaft und nach Statusende am zentralen HTTP-Policy-Einstieg ergänzt; Laufzeitausführung offen.
+
+#39 Lifecycle: zusätzliche Tests zu Kündigungsgrenzen, gültigen Perioden, Token-/Grant-/Sessionwiderruf und Wiederaufnahme; technische Recovery-Autorität und Identität erhalten; Berufung ohne automatische Entscheidung. PostgreSQL-/Worker-/Browserprüfung offen.

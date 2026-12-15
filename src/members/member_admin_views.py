@@ -9,7 +9,8 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from . import member_admin, member_invites
+from . import lifecycle, member_admin, member_invites
+from .lifecycle_forms import LifecycleForm
 from .member_admin_forms import ContactForm, DecisionForm
 from .models import MembershipApplication
 from .selectors import membership_snapshot
@@ -69,6 +70,7 @@ def detail(request, key):
         "types": member.memberships.select_related("membership_type").order_by("-valid_from")[:50],
         "statuses": member.status_periods.order_by("-valid_from")[:50],
         "audit": audit[:20],
+        "lifecycle_events": member.lifecycle_events.order_by("-created_at")[:20],
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -124,3 +126,24 @@ def invite_selected(request):
     else:
         messages.success(request, f"{count} persönliche Mailaufträge gespeichert.")
     return redirect("member_admin:index")
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def lifecycle_change(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if not lifecycle.can_manage(request, member):
+        raise PermissionDenied
+    form = LifecycleForm(request.POST if request.method == "POST" else None,
+                         initial={"expected": lifecycle.revision(member)})
+    if request.method == "POST" and form.is_valid():
+        try:
+            event = lifecycle.apply(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"{event.get_kind_display()} dokumentiert.")
+            return redirect("member_admin:detail", key=key)
+    return render(request, "members/lifecycle.html", {"member": member, "form": form},
+                  status=400 if request.method == "POST" else 200)

@@ -109,7 +109,7 @@ class MembershipStatusPeriod(models.Model):
     """Status history independent of the membership type and authentication account."""
 
     member = models.ForeignKey("Member", on_delete=models.PROTECT, related_name="status_periods")
-    status = models.CharField(max_length=16, choices=[("pending", "Offen"), ("active", "Aktiv"), ("suspended", "Gesperrt"), ("ended", "Ausgetreten"), ("deceased", "Verstorben")])
+    status = models.CharField(max_length=16, choices=[("pending", "Offen"), ("active", "Aktiv"), ("suspended", "Gesperrt"), ("ended", "Ausgetreten"), ("deceased", "Verstorben"), ("excluded", "Ausgeschlossen"), ("dissolved", "Aufgelöst")])
     valid_from = models.DateField()
     valid_until = models.DateField(null=True, blank=True)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
@@ -118,7 +118,7 @@ class MembershipStatusPeriod(models.Model):
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(name="members_status_interval", condition=(models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))),
-            models.CheckConstraint(name="members_status_valid", condition=models.Q(status__in=["pending", "active", "suspended", "ended", "deceased"])),
+            models.CheckConstraint(name="members_status_valid", condition=models.Q(status__in=["pending", "active", "suspended", "ended", "deceased", "excluded", "dissolved"])),
             ExclusionConstraint(name="members_status_no_overlap", expressions=[
                 ("member", RangeOperators.EQUAL),
                 (models.Func("valid_from", "valid_until", models.Value("[)"),
@@ -266,3 +266,47 @@ class MemberInvitation(models.Model):
     invitation = models.OneToOneField("accounts.Invitation", on_delete=models.PROTECT, related_name="member_binding")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+
+class MemberLifecycleEvent(models.Model):
+    """Effective-dated, explicitly recorded domain events; never delete history."""
+
+    class Kind(models.TextChoices):
+        RESIGN = "resign", "Austritt"
+        EXCLUDE = "exclude", "Ausschluss"
+        DEATH = "death", "Tod"
+        DISSOLVE = "dissolve", "Auflösung juristischer Person"
+        TYPE_CHANGE = "type_change", "Typwechsel"
+        REJOIN = "rejoin", "Wiederaufnahme"
+        ARCHIVE = "archive", "Archivierung"
+        APPEAL = "appeal", "Berufung"
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="lifecycle_events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    effective_date = models.DateField()
+    notice_date = models.DateField(null=True, blank=True)
+    reference = models.CharField(max_length=200)
+    related_event = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True,
+                                      related_name="related_events")
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_lifecycle_kind_valid",
+                                   condition=models.Q(kind__in=["resign", "exclude", "death", "dissolve",
+                                                               "type_change", "rejoin", "archive", "appeal"])),
+            models.CheckConstraint(name="members_lifecycle_reference_required",
+                                   condition=~models.Q(reference="")),
+            models.CheckConstraint(name="members_lifecycle_notice_pair", condition=(
+                models.Q(kind="resign", notice_date__isnull=False)
+                | (~models.Q(kind="resign") & models.Q(notice_date__isnull=True))
+            )),
+            models.CheckConstraint(name="members_lifecycle_appeal_pair", condition=(
+                models.Q(kind="appeal", related_event__isnull=False)
+                | (~models.Q(kind="appeal") & models.Q(related_event__isnull=True))
+            )),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["processed_at", "effective_date"], name="members_lifecycle_due"),
+        ]

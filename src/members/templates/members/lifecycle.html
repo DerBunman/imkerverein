@@ -1,0 +1,7 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliedschaft ändern{% endblock %}
+{% block content %}
+<p><a href="{% url 'member_admin:detail' key=member.pk %}">← Mitglied</a></p>
+<header class="admin-heading"><div><h1>Mitgliedschaft ändern</h1><p>{{ member.given_names }} {{ member.family_name }} · {{ member.member_number }}</p></div></header>
+<section class="card"><h2>Dokumentierter Vorgang</h2><p>Beim regulären Austritt wird das Ende aus dem Eingang der Kündigung berechnet: drei Monate Frist zum Jahresende. Eine Berufung wird nur dokumentiert und ändert den Status nicht automatisch. Bestehende Datensätze und technische Recovery-Autorität bleiben erhalten.</p><form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Änderung speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form></section>
+{% endblock %}

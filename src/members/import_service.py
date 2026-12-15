@@ -31,6 +31,7 @@ FIELDS = (*import_csv.CONTACT_FIELDS, "first_entry_year", "first_entry_date")
 STATUS_LABELS = {
     "pending": "Offen", "active": "Aktiv", "suspended": "Gesperrt",
     "ended": "Ausgetreten", "deceased": "Verstorben",
+    "excluded": "Ausgeschlossen", "dissolved": "Aufgelöst",
 }
 
 

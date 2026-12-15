@@ -48,3 +48,5 @@ Recovery-Administration konfiguriert genau eine aktive Rolle anhand stabiler Dat
 #39: Beschlussdatum und Protokollreferenz bei neuer Aufnahme/Ablehnung Pflicht; historische Entscheidungen ohne Nachweis nicht nachträglich erfinden.
 
 #39: zentrale HTTP-Policy und Scope-Listen lehnen eine ungültige bestehende Mitgliedsbindung ab, selbst wenn ein älterer Adapter synthetische aktive Mitgliedschaft meldet. Aktives Typ- UND Statusintervall, nicht archiviert. Ungebundene lokale Testkonten und Recovery-Verwaltungsautorität bleiben separat; kein produktiver Bypass.
+
+#39: dokumentierter Lifecycle über objektbezogenes members.manage und gültige MFA/aktive Sitzung. Beim Mitgliedschaftsende Geschäftsgrants mit Audit widerrufen (unabhängige technische RoleAdministration unverändert), Token/Sitzungsepoch widerrufen; keine Kontolöschung oder implizite Recovery-Autoritätsentfernung. Rejoin nur konfigurierte Grundrolle. Eine technische Kontodeaktivierung/Recovery-Übertragung ist ein separater Vorgang und bleibt vor Produktivfreigabe zu qualifizieren.

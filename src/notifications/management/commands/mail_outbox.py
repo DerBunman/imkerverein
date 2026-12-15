@@ -27,6 +27,9 @@ class Command(BaseCommand):
             self.stdout.write(f"Wiederhergestellte Mailaufträge zur Prüfung gesperrt: {count}")
             return
         if options["scheduled"]:
+            from members import lifecycle
+
+            lifecycle.process_due()
             # Production scaffold remains idle until the explicit transport gate.
             if not mail.transport_ready():
                 return
