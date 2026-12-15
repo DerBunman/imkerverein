@@ -10,3 +10,7 @@ RUN gosu --version \
     && test ! -u /usr/local/bin/gosu && test ! -g /usr/local/bin/gosu \
     && test "$(gosu postgres id -un)" = postgres \
     && test "$(dpkg-query -W -f='${db:Status-Status}' python3-libxml2 2>/dev/null || true)" != installed
+# CVE-2026-91094: the vulnerable Debian source unpacker must not be in runtime.
+RUN ! command -v dpkg-source \
+    && test ! -e /usr/bin/dpkg-source \
+    && test "$(dpkg-query -W -f='${db:Status-Status}' dpkg-dev 2>/dev/null || true)" != installed
