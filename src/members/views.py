@@ -6,6 +6,9 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
+from accounts.audit_display import snapshot_changes
+
+from . import audit_history
 from . import type_admin as service
 from .forms import DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
 from .models import MembershipType
@@ -45,6 +48,32 @@ def type_create(request):
     return render(request, "members/type_create.html", {"form": form})
 
 
+def type_audit_entries(request, kind, events):
+    events = list(events)
+    actors = {event.actor_id: event.actor for event in events}
+    actor_labels = audit_history.actor_labels(request, actors, reveal_account=True)
+    titles = {"create": "Typ angelegt", "metadata": "Stammdaten geändert", "draft": "Entwurf gespeichert",
+              "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet"}
+    labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv",
+              "statutory_class": "Satzungsklasse", "valid_from": "Gültig ab", "valid_until": "Gültig bis",
+              "default_association_fee_group": "Verbandsgruppe", "approved": "Freigegeben", **dict(service.FLAGS)}
+    result = []
+    for event in events:
+        details = event.details
+        changes = snapshot_changes(details.get("before") or {}, details.get("after") or {}, labels)
+        notes = []
+        if details.get("version"):
+            notes.append({"label": "Regelversion", "value": f"#{details['version']}"})
+        if details.get("until"):
+            notes.append({"label": "Gültig bis", "value": details["until"]})
+        if not changes:
+            notes.append({"label": "Details", "value": "Keine weiteren Änderungswerte gespeichert oder keine Wertänderung."})
+        result.append({"title": titles.get(event.action, event.action), "created_at": event.created_at,
+                       "actor": actor_labels[event.actor_id], "target": details.get("type_name") or kind.name,
+                       "target_number": kind.key, "notes": notes, "changes": changes})
+    return result
+
+
 def detail_context(request, kind):
     can_manage = service.allowed(request, kind.key, service.MANAGE)
     can_approve = service.allowed(request, kind.key, service.APPROVE)
@@ -68,6 +97,7 @@ def detail_context(request, kind):
         if not initial.get("local_fee_exempt"):
             initial["local_fee_exempt"] = "yes" if kind.statutory_class == "honorary" else "no"
     current = service.current_version(kind)
+    audit_page = Paginator(kind.audit_events.select_related("actor").order_by("-pk"), 20).get_page(request.GET.get("audit_page"))
     return {
         "kind": kind, "can_manage": can_manage, "can_approve": can_approve,
         "metadata": metadata, "draft": PolicyDraftForm(initial=initial), "latest": latest,
@@ -76,7 +106,7 @@ def detail_context(request, kind):
         "latest_complete": service.complete(latest),
         "approval": DemoApprovalForm(initial={"expected": token, "version": latest.pk if latest else 0}),
         "history": Paginator(kind.versions.order_by("-pk"), 20).get_page(request.GET.get("page")),
-        "audit": kind.audit_events.order_by("-pk")[:20],
+        "audit": type_audit_entries(request, kind, audit_page), "audit_page": audit_page,
     }
 
 

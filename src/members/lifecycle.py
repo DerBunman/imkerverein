@@ -89,16 +89,19 @@ def end_access(member, event, *, scheduled=False):
             access_details["account_deactivated"] = True
         # Business grants all require active membership; no implicit resurrection on rejoin.
         # Technical RoleAdministration is independent and is deliberately never changed here.
+        access_details.update(active=user.is_active, revoked_roles=0, revoked_permissions=0)
         for grant in role_admin.live_grants(RoleAssignment.objects.filter(user=user)):
             grant.revoked_at = now
             grant.save(update_fields=["revoked_at"])
+            access_details["revoked_roles"] += 1
             role_admin.audit(event.actor, "member.lifecycle.revoke_role", target=user, role=grant.role,
                              details={"grant_id": grant.pk, "event": event.pk})
         for grant in role_admin.live_grants(DirectPermissionGrant.objects.filter(user=user)):
             grant.revoked_at = now
             grant.save(update_fields=["revoked_at"])
+            access_details["revoked_permissions"] += 1
             role_admin.audit(event.actor, "member.lifecycle.revoke_direct", target=user,
-                             details={"grant_id": grant.pk, "event": event.pk})
+                             details={"grant_id": grant.pk, "event": event.pk, "permission": grant.permission})
         mfa.advance_epoch(user)
         access_details["revoked_epoch"] = user.mfa_epoch
     event.processed_at = timezone.now()
@@ -231,6 +234,8 @@ def correct_death(request, member, actor, reference, data, control):
     return record(member, actor, "death_correct", day, reference, related=event, details={
         "corrected_event": event.pk, "restored_membership": previous_type.pk,
         "restored_status": previous_status.pk, "superseded_status": deceased.pk,
+        "old_status": "deceased", "new_status": previous_status.status,
+        "new_type_name": previous_type.membership_type.name,
         "account_reactivated": reactivated,
     })
 
@@ -277,6 +282,7 @@ def correct_resignation(member, actor, reference):
     return record(member, actor, "resign_correct", day, reference, related=event, details={
         "corrected_event": event.pk, "restored_membership": previous_type.pk,
         "restored_status": previous_status.pk, "superseded_status": ended.pk,
+        "new_type_name": previous_type.membership_type.name,
     })
 
 
@@ -331,7 +337,8 @@ def correct_event(request, member, actor, reference, data, control):
         restore_period(previous_type, details["prior_membership_end"])
         restore_period(previous_status, details["prior_status_end"])
         facts.update(restored_membership=previous_type.pk, restored_status=previous_status.pk,
-                     superseded_status=status.pk)
+                     superseded_status=status.pk, old_status=status.status, new_status=previous_status.status,
+                     new_type_name=previous_type.membership_type.name)
     elif event.kind == "type_change":
         details = correction_details(member, event, ("closed_membership", "opened_membership",
                                                      "prior_membership_end", "new_type_id"))
@@ -344,7 +351,8 @@ def correct_event(request, member, actor, reference, data, control):
         previous = correction_predecessor(member.memberships.all(), event, details, "closed_membership")
         close_period(membership, day)
         restore_period(previous, details["prior_membership_end"])
-        facts.update(restored_membership=previous.pk, superseded_membership=membership.pk)
+        facts.update(restored_membership=previous.pk, superseded_membership=membership.pk,
+                     old_type_name=membership.membership_type.name, new_type_name=previous.membership_type.name)
     elif event.kind == "rejoin":
         details = correction_details(member, event, ("closed_status", "opened_status", "opened_membership",
                                                      "prior_status_end", "prior_archive", "new_type_id"))
@@ -367,7 +375,9 @@ def correct_event(request, member, actor, reference, data, control):
         member.archived_at = datetime.fromisoformat(details["prior_archive"]) if details["prior_archive"] else None
         member.save(update_fields=["archived_at"])
         facts.update(restored_status=previous_status.pk, superseded_membership=membership.pk,
-                     superseded_status=status.pk, restored_archive=details["prior_archive"])
+                     superseded_status=status.pk, restored_archive=details["prior_archive"],
+                     old_status=status.status, new_status=previous_status.status,
+                     old_type_name=membership.membership_type.name, new_type_name="Keine aktive Zuordnung")
     elif event.kind == "archive":
         if (not member.archived_at or timezone.localtime(member.archived_at).date() != day
                 or membership is not None or not status or status.status not in TERMINAL):
@@ -463,7 +473,9 @@ def apply(request, key, data):
                                                valid_from=day, recorded_by=actor)
         event = record(member, actor, kind, day, reference, notice=notice if kind == "resign" else None,
                        processed=False, details={"closed_membership": membership.pk, "closed_status": status.pk,
-                                                 **prior_ends})
+                                                 "old_status": status.status, "new_status": END_STATES[kind],
+                                                  "old_type_name": membership.membership_type.name,
+                                                  "new_type_name": "Keine aktive Zuordnung", **prior_ends})
         if day <= today:
             end_access(member, event)
         return event
@@ -523,6 +535,7 @@ def apply(request, key, data):
         if statuses.filter(valid_from__gte=day).exclude(pk=status.pk).exists():
             raise ValidationError("Datum überschneidet eine vorhandene Statuszuordnung.")
         details = {"closed_status": status.pk, "new_type_id": new_type.pk, "new_type_name": new_type.name,
+                   "old_status": status.status, "new_status": "active",
                    "prior_status_end": status.valid_until.isoformat() if status.valid_until else None,
                    "prior_archive": member.archived_at.isoformat() if member.archived_at else None}
         close_period(status, day)

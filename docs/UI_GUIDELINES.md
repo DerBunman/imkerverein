@@ -104,3 +104,6 @@ Mit dem jeweiligen Modul ergänzen: EPIC-05 Völkermeldung (Meldejahr, letzte g�
 
 
 #39 Beendigung deaktiviert den Onlinezugang; Konto-Status berücksichtigt auch bereits wirksame, noch nicht bereinigte Endzustände. Beim Korrigieren wirksamer Beendigungen optionaler Entsperr-Checkbox nur bei Recovery-Berechtigung; gewöhnliche Entsperrung während Ende/Archivierung blockiert. Wiederaufnahme und Kontoentsperrung bleiben getrennte dokumentierte Vorgänge.
+
+## Gemeinsame fachliche Historie (alle Module)
+Jedes Protokoll zeigt in verständlichem Deutsch Zeitpunkt (inkl. Uhrzeit), handelnde Person bzw. eindeutig gekennzeichnete Automatik, betroffenes Objekt (Name/stabile Kennung), konkrete Aktion und tatsächlich geänderte Felder mit Vorher/Nachher bzw. hinzugefügt/entzogen. Wirksamkeit, Erfassungszeit, Grund/Nachweis und Ergebnis bei Bedarf getrennt. Keine rein technischen Codes, Konto-IDs oder pauschale Meldung, soweit autorisierte Klartextidentität verfügbar ist. Fehlende Altwerte ausdrücklich als nicht erfasst; keine erfundene Rekonstruktion. Responsive gemeinsame Komponente, chronologische Sortierung, paginierte längere Historie, objekt-/feldbezogene Prüfung vor Ausgabe. Technische Logs bleiben separat und redigiert.

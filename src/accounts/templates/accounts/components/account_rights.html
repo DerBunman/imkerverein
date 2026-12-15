@@ -22,6 +22,7 @@
     <p>{{ rights.form.valid_until.label_tag }} {{ rights.form.valid_until }}</p>
     <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Zuordnungen speichern</button></div>
   </form>{% endif %}
+  {% if rights.can_view_audit %}<details><summary>Letzte 20 Rechteänderungen</summary>{% include "website/components/audit_entries.html" with entries=rights.audit_entries only %}</details>{% endif %}
   <p class="muted">Angezeigt werden globale Zuordnungen im eigenen Vergaberahmen. Verwaltungsdelegation und objektbezogene Rechte bleiben getrennt.</p>
   {% endif %}
 </section>

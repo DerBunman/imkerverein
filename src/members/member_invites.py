@@ -53,8 +53,9 @@ def bind_accepted(invitation, user):
     from accounts import member_base_role
 
     member_base_role.assign_member(member, binding.actor)
-    MemberChange.objects.create(member=member, actor=binding.actor, action="account_activation",
-                                details={"invitation": invitation.pk, "user": user.pk})
+    MemberChange.objects.create(member=member, actor=user, action="account_activation",
+                                details={"invitation": invitation.pk, "user": user.pk,
+                                         "activated_by_member": True, "invited_by": binding.actor_id})
 
 
 def revoke_pending(member):
@@ -158,14 +159,15 @@ def send(request, key, *, expected_action=None):
         MemberChange.objects.create(member=member, actor=actor, action="login_reminder",
                                     details={"event": str(event.pk)})
         return
-    revoke_pending(member)
+    revoked_count = revoke_pending(member)
     try:
         invite, token = invitations.issue(member.contact_email, member_bound=True)
     except invitations.InvitationUnavailable as error:
         raise ValidationError("Für diese Adresse ist keine Einladung möglich.") from error
     MemberInvitation.objects.create(member=member, invitation=invite, actor=actor)
     outbox.enqueue_member_mail(member, kind="invitation", invitation=invite, token=token)
-    MemberChange.objects.create(member=member, actor=actor, action="invitation", details={"invitation": invite.pk})
+    MemberChange.objects.create(member=member, actor=actor, action="invitation", details={"invitation": invite.pk, "expires_at": invite.expires_at.isoformat(),
+                                         "revoked_count": revoked_count})
 
 
 @sensitive_variables()

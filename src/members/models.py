@@ -292,7 +292,7 @@ class MembershipApplication(models.Model):
 
 
 class MemberChange(models.Model):
-    """Minimal audit, without duplicating personal contact values."""
+    """Protected domain audit; only changed, explicitly allowed values, never secrets."""
 
     member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="changes")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
