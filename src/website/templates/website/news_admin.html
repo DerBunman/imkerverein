@@ -10,7 +10,7 @@
 {% for entry in entries %}<article class="card role-card"><h2>{{ entry.title }}</h2>
 <div class="cms-status-stack">
   {% if entry.document.archived_at %}
-    <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}</div>
+    <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}{% if entry.archived_audience %}<small>Zuletzt:</small>{% include "website/components/cms_badge.html" with kind=entry.archived_audience only %}{% endif %}</div>
   {% endif %}
   {% if entry.effective %}
     <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="published" only %}{% include "website/components/cms_badge.html" with kind=entry.live_audience only %}</div>

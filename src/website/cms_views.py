@@ -364,16 +364,16 @@ def news_admin(request):
         effective = news.effective(doc, now)
         pending = bool(doc.scheduled_for and doc.scheduled_for > now)
         planned = doc.scheduled if pending else None
-        def audience(revision):
-            return revision.payload.get("audience") if revision else None
+        last_publication = doc.published if doc.archived_at else effective
 
         entries.append({
             "document": doc, "title": title, "effective": effective, "pending": pending,
-            "live_audience": audience(effective),
-            "planned_audience": audience(planned),
-            "draft_audience": audience(doc.draft),
+            "live_audience": effective.payload.get("audience") if effective else None,
+            "planned_audience": planned.payload.get("audience") if planned else None,
+            "draft_audience": doc.draft.payload.get("audience") if doc.draft else None,
+            "archived_audience": last_publication.payload.get("audience") if doc.archived_at and last_publication else None,
             "has_new_draft": bool(doc.draft_id and doc.draft_id not in (
-                effective.pk if effective else None, planned.pk if planned else None,
+                last_publication.pk if last_publication else None, planned.pk if planned else None,
             )),
         })
     return render(request, "website/news_admin.html", {
