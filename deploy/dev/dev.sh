@@ -122,6 +122,38 @@ local_images() {
     done
     return "$status"
 }
+runtime_compose() {
+    env -i HOME="$HOME" PATH="$PATH" RESOURCE_APP_IMAGE=imkerverein-local-check:app \
+        RESOURCE_POSTGRES_IMAGE=imkerverein-local-check:postgres \
+        RESOURCE_CADDY_IMAGE=imkerverein-local-check:caddy RESOURCE_PORT=18080 \
+        RESOURCE_WORKER_CLASS="$worker_class" RESOURCE_THREADS="$threads" RESOURCE_DB_AGE="$db_age" \
+        docker --context default compose -p imkerverein-local-perf --env-file /dev/null \
+        -f "$ROOT/deploy/ci/compose.resource.yaml" "$@"
+}
+benchmark_runtime() {
+    # Never use the development DB or production volumes. Reject an occupied project.
+    [ -z "$(docker_local ps -aq --filter label=com.docker.compose.project=imkerverein-local-perf)" ] ||
+        die "Remove the previous isolated performance project first."
+    [ -z "$(docker_local volume ls -q --filter label=com.docker.compose.project=imkerverein-local-perf)" ] ||
+        die "Remove the previous isolated performance volume first."
+    docker_local build --target production -t imkerverein-local-check:app .
+    docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
+    docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
+    for mode in sync gthread gthread-persistent; do
+        worker_class=sync; threads=1; db_age=0
+        if [ "$mode" != sync ]; then worker_class=gthread; threads=4; fi
+        if [ "$mode" = gthread-persistent ]; then db_age=60; fi
+        trap 'runtime_compose down --volumes --remove-orphans' EXIT
+        runtime_compose up -d --wait db
+        runtime_compose run --rm --no-deps -T app python src/manage.py migrate --noinput
+        runtime_compose up -d --wait
+        printf '\nRuntime smoke: %s\n' "$mode"
+        python3 devtools/benchmark_runtime.py
+        docker_local stats --no-stream $(runtime_compose ps -q)
+        runtime_compose down --volumes --remove-orphans
+        trap - EXIT
+    done
+}
 verify_volumes
 case "$action" in
     init) dc build app db; dc stop worker app; migrate; seed ;;
@@ -153,6 +185,7 @@ case "$action" in
         ;;
     check-security) dc build app; local_security ;;
     check-images) local_images ;;
+    benchmark-runtime) benchmark_runtime ;;
     benchmark)
         dc build app db
         trap 'tc down --volumes --remove-orphans' EXIT
