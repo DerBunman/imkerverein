@@ -84,6 +84,7 @@ def can_decide(request):
 def revision(member):
     return import_service.fingerprint({
         "id": member.pk, "user": member.user_id, "archive": member.archived_at, "birth_date": member.birth_date,
+        "person_kind": member.person_kind, "organization_name": member.organization_name,
         **{key: getattr(member, key) for key in import_csv.CONTACT_FIELDS},
     })
 
@@ -248,5 +249,52 @@ def admit_manually(request, data):
     MemberChange.objects.create(member=member, actor=actor, action="manual_admission", details={
         "type": kind.pk, "date": day.isoformat(), "decision_date": decision_day.isoformat(),
         "resolution_reference": reference, "paper_reference": paper, "representation_reference": representation,
+    })
+    return member
+
+
+def can_classify(request, member):
+    return not member.archived_at and member.person_kind == "unknown" and allowed(request, member, MANAGE)
+
+
+@transaction.atomic
+def classify_person(request, key, data):
+    """Classify a previously unknown identity without changing membership or account."""
+    from . import member_invites
+
+    role_admin.lock_control()
+    actor = actor_for(request, lock=True)
+    member = Member.objects.select_for_update().filter(pk=key).first()
+    if actor is None or member is None or not allowed(request, member, MANAGE):
+        raise PermissionDenied
+    if not can_classify(request, member) or revision(member) != data.get("expected"):
+        raise ValidationError("Die Personenart oder der Datensatz wurde inzwischen geändert. Bitte neu laden.")
+    kind = data.get("person_kind")
+    organization = (data.get("organization_name") or "").strip()
+    reference = (data.get("reference") or "").strip()
+    representation = (data.get("representation_reference") or "").strip()
+    if kind not in {"adult", "minor", "legal"} or not data.get("confirm") or not reference:
+        raise ValidationError("Personenart und Nachweis der Prüfung bestätigen.")
+    if max(len(organization), len(reference), len(representation)) > 200:
+        raise ValidationError("Angaben dürfen höchstens 200 Zeichen umfassen.")
+    if (kind == "legal") != bool(organization):
+        raise ValidationError("Organisationsname nur bei juristischen Personen angeben.")
+    if kind in {"minor", "legal"}:
+        if not representation:
+            raise ValidationError("Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
+        if member.user_id:
+            raise ValidationError("Bestehendes Onlinekonto zuerst im geschützten Vertretungsprozess klären.")
+        if kind == "legal" and member.birth_date:
+            raise ValidationError("Vor der Zuordnung als juristische Person ein vorhandenes Geburtsdatum klären.")
+        member_invites.revoke_pending(member)
+    if kind == "legal" and Member.objects.exclude(pk=key).filter(organization_name__iexact=organization).exists():
+        raise ValidationError("Möglicher Bestandsdatensatz. Organisation zuerst eindeutig klären.")
+    member.person_kind = kind
+    member.organization_name = organization
+    member.full_clean()
+    member.save(update_fields=["person_kind", "organization_name"])
+    MemberChange.objects.create(member=member, actor=actor, action="person_classified", details={
+        "previous": "unknown", "kind": kind, "reference": reference,
+        "representation_reference": representation if kind in {"minor", "legal"} else "",
     })
     return member

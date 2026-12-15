@@ -66,3 +66,6 @@ Regulärer Austritt/Ausschluss lässt ein ansonsten aktives Authentifizierungsko
 
 
 #39 Konto-UX: farblich semantische, tastaturbedienbare Sperr-/Entsperrbuttons; Grund, Bestätigung und alle serverseitigen Schutzbedingungen unverändert. MFA-Step-up nutzt den bestehenden validierten lokalen einmaligen Rücksprung, auch nach abgewiesenem Konto-POST; keine automatische Mutation nach Bestätigung. Einladung und Mailstatus nach erstem vollständig erfolgreichen Login nur noch historisch, keine Löschung. Kompakte Stammdaten-/Rechtekarten mit responsiver Anordnung. Regressionstests ergänzt, Laufzeit-/Browserabnahme offen.
+
+
+#39 Abschlussnacharbeit: ungeklärte Personenart bei Bestandsmitgliedern über eigene berechtigte GET-/POST-Ansicht mit Nachweis und Bestätigung nachtragen. Kein stiller Wechsel bekannter Personenarten, keine Änderung von Konto/Typ/Status/Eintritt; Minderjährige und juristische Personen nur ohne gebundenes Konto und mit Vertretungsnachweis, ausstehende Einladungen widerrufen. Organisationsduplikate und vorhandenes Geburtsdatum bei juristischer Person blockieren. Audit und Revisionsschutz, kein Datenmodellwechsel. Gesicherter E-Mail-Wechsel gebundener Konten bleibt offen: neue Adresse muss separat verifiziert werden, bestehender Login darf nicht durch reinen Stammdaten-POST ersetzt werden. Laufzeitprüfung der neuen Tests offen.

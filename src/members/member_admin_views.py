@@ -14,7 +14,7 @@ from accounts import role_admin_views
 
 from . import lifecycle, member_accounts, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
-from .member_admin_forms import ContactForm, DecisionForm, ManualAdmissionForm
+from .member_admin_forms import ContactForm, DecisionForm, ManualAdmissionForm, PersonClassificationForm
 from .models import MemberLifecycleEvent, MembershipApplication
 from .selectors import membership_snapshot
 
@@ -90,6 +90,7 @@ def detail(request, key):
                                           "account_locked", "account_unlocked"))
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
+        "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
         "can_invite": member_admin.can_invite(request, member),
@@ -228,3 +229,27 @@ def account_access(request, key):
     else:
         messages.success(request, "Konto entsperrt." if active else "Konto gesperrt. Bestehende Sitzungen sind ungültig.")
     return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-online-account")
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def person_classification(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if not member_admin.allowed(request, member, member_admin.MANAGE):
+        raise PermissionDenied
+    if request.method != "POST" and not member_admin.can_classify(request, member):
+        return redirect("member_admin:detail", key=key)
+    form = PersonClassificationForm(request.POST if request.method == "POST" else None,
+                                    initial={"expected": member_admin.revision(member)})
+    if request.method == "POST" and form.is_valid():
+        try:
+            member_admin.classify_person(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Personenart zugeordnet.")
+            return redirect("member_admin:detail", key=key)
+    return render(request, "members/person_classification.html", {"member": member, "form": form},
+                  status=400 if request.method == "POST" else 200)

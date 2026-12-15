@@ -140,3 +140,15 @@ class ManualAdmissionForm(ApplicationForm):
         if data.get("person_kind") in {"minor", "legal"} and not data.get("representation_reference"):
             self.add_error("representation_reference", "Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
         return data
+
+
+class PersonClassificationForm(forms.Form):
+    expected = forms.CharField(max_length=64, widget=forms.HiddenInput)
+    person_kind = forms.ChoiceField(label="Geprüfte Personenart",
+                                    choices=[("", "Bitte auswählen"), *PERSON_KINDS[1:]])
+    organization_name = forms.CharField(label="Organisationsname (nur juristische Personen)", max_length=200,
+                                        required=False)
+    reference = forms.CharField(label="Nachweis der Prüfung", max_length=200)
+    representation_reference = forms.CharField(label="Zustimmungs- / Vertretungsnachweis", max_length=200,
+                                               required=False)
+    confirm = forms.BooleanField(label="Ich bestätige die geprüfte Zuordnung.")

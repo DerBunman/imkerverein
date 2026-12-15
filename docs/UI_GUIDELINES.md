@@ -89,3 +89,6 @@ Mit dem jeweiligen Modul ergänzen: EPIC-05 Völkermeldung (Meldejahr, letzte g�
 
 
 #39 Responsive Mitgliederliste: Desktop behält die bestehende Tabelle; bis 850 CSS-Pixel werden dieselben semantischen Zeilen als kompakte Karten dargestellt, ohne horizontales Scrollen. Name/Nummer, Typ/Status, E-Mail, Onlinekonto und letzter Login, berechtigte Versand-/Detailaktionen und Sammelauswahl bleiben nutzbar. Keine duplizierten Formulare oder Checkboxen, keine Änderung der Serverrechte; gemeinsame Suche und Pagination. Druck behält die Tabelle. Browserabnahme (360px, 850px, Desktop, lange Namen/E-Mails, Auswahl und Tastatur) offen.
+
+
+#39 Bestandsdaten: bei ungeklärter Personenart berechtigter kontextbezogener Button „Personenart zuordnen“, gesondertes Formular mit Nachweis/Bestätigung, keine freie Änderung bekannter Identitäten. Vertretung bei gebundenem Onlinekonto bleibt gesperrt bis zur gesonderten Freigabe.

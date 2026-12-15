@@ -290,3 +290,53 @@ def test_member_detail_overview_keeps_intake_separate(local_cms):
     assert content.index(b'id="member-online-account"') < content.index(b'id="member-intake"')
     assert b"<dd>12</dd>" in content
     assert b"Keine verbindliche Jahresmeldung oder Beitragsgrundlage." in content
+
+
+def test_classify_unknown_person_with_scope_and_audit(local_cms):
+    first = create_member("IV-person-kind", "Bestand")
+    second = create_member("IV-person-kind-other", "Andere")
+    actor, manager = account("person-kind-manager", PermissionCode.MEMBERS_MANAGE,
+                             scope=("members", str(first.pk)))
+    _, reader = account("person-kind-reader", PermissionCode.MEMBERS_READ)
+    url = reverse("member_admin:person_classification", kwargs={"key": first.pk})
+    detail = reverse("member_admin:detail", kwargs={"key": first.pk})
+    assert url.encode() in manager.get(detail).content
+    assert url.encode() not in reader.get(detail).content
+    assert reader.get(url).status_code == 403
+    assert manager.get(reverse("member_admin:person_classification", kwargs={"key": second.pk})).status_code == 404
+    data = {"expected": member_admin.revision(first), "person_kind": "adult",
+            "reference": "Bestandsprüfung", "confirm": "on"}
+    assert reader.post(url, data).status_code == 403
+    assert manager.post(url, {**data, "reference": ""}).status_code == 400
+    assert manager.post(url, data).status_code == 302
+    first.refresh_from_db()
+    assert first.person_kind == "adult" and first.user_id is None
+    assert first.changes.get(action="person_classified").actor == actor
+    assert manager.post(url, data).status_code == 400
+    assert first.changes.count() == 1
+    assert url.encode() not in manager.get(detail).content
+
+
+def test_person_classification_representation_and_bound_account(local_cms):
+    _, manager = account("person-kind-board", PermissionCode.MEMBERS_MANAGE)
+    obj = create_member("IV-person-legal", "Vertretung")
+    url = reverse("member_admin:person_classification", kwargs={"key": obj.pk})
+    data = {"expected": member_admin.revision(obj), "person_kind": "legal",
+            "organization_name": "Demo Organisation", "reference": "Bestandsprüfung", "confirm": "on"}
+    assert manager.post(url, data).status_code == 400
+    assert manager.post(url, {**data, "representation_reference": "Vertretungsnachweis"}).status_code == 302
+    obj.refresh_from_db()
+    assert obj.person_kind == "legal" and obj.organization_name == "Demo Organisation"
+    other = create_member("IV-person-bound", "Konto")
+    user, _ = account("person-kind-bound-user")
+    other.user = user
+    other.save(update_fields=["user"])
+    other_url = reverse("member_admin:person_classification", kwargs={"key": other.pk})
+    bound = {"expected": member_admin.revision(other), "person_kind": "minor", "reference": "Prüfung",
+             "representation_reference": "Zustimmung", "confirm": "on"}
+    assert manager.post(other_url, bound).status_code == 400
+    other.refresh_from_db()
+    assert other.person_kind == "unknown" and other.user_id == user.pk
+    assert manager.post(other_url, {**bound, "person_kind": "adult"}).status_code == 302
+    other.refresh_from_db()
+    assert other.person_kind == "adult" and other.user_id == user.pk
