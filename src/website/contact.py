@@ -11,7 +11,6 @@ from notifications import contact_settings, mail
 
 from . import cms
 
-
 synthetic_address = mail.synthetic_address
 
 
