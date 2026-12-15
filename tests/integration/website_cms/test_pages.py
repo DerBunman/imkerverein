@@ -1,0 +1,174 @@
+import json
+import pytest
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+from accounts import mfa
+from accounts.permissions import PermissionCode
+from website import cms
+from website.models import Document
+
+from .helpers import (
+    EDIT_CONTENT,
+    PUBLISH_CONTENT,
+    account,
+    create_news,
+    page_data,
+    paragraph,
+    path,
+    publish,
+    rich_document,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def test_plain_text_cms_drafts_and_publication_do_not_leak(local_cms):
+    _, editor = account("page-editor", EDIT_CONTENT)
+    _, publisher = account("page-publisher", PUBLISH_CONTENT)
+    text = '<script>alert(1)</script> & "draft"'
+    assert editor.post(path("edit", "history"), page_data(body=text)).status_code == 302
+    draft = Document.objects.get(pk="history").draft
+    public_url = reverse("website:page", kwargs={"key": "history"})
+    preview = path("preview", "history", revision_id=draft.pk, layout="public")
+    assert Client().get(public_url).status_code == 404
+    assert Client().get(preview).status_code == 403
+    assert b"&lt;script&gt;" in editor.get(preview).content
+    assert publish(editor, "history", draft).status_code == 403
+    assert publish(publisher, "history", draft).status_code == 302
+    public = Client().get(public_url)
+    assert public.status_code == 200
+    assert b"<script>" not in public.content and b"&lt;script&gt;" in public.content
+    assert b'Testbeschreibung' in public.content
+    assert editor.post(path("edit", "history"), page_data(draft.pk, body="Private draft")).status_code == 302
+    assert b"Private draft" not in Client().get(public_url).content
+    for key in ("board", "imprint", "privacy"):
+        assert editor.post(path("edit", key), page_data()).status_code == 302
+        revision = Document.objects.get(pk=key).draft
+        assert publish(publisher, key, revision).status_code == 409
+        assert Client().get(reverse("website:page", kwargs={"key": key})).status_code == 404
+
+
+def test_rich_content_pages_preserve_legacy_revisions_and_reject_invalid_json(local_cms):
+    _, client = account("rich-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+    assert client.post(path("edit", "history"), page_data(body="Legacy\nText")).status_code == 302
+    old = Document.objects.get(pk="history").draft
+    data = page_data(old.pk)
+    data["rich"] = json.dumps(rich_document({"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "<script>"}]}))
+    assert client.post(path("edit", "history"), data).status_code == 302
+    draft = Document.objects.get(pk="history").draft
+    assert draft.payload["rich"]["content"][0]["type"] == "heading"
+    assert draft.payload["body"] == "<script>"
+    old.refresh_from_db()
+    assert old.payload["body"] == "Legacy\nText" and "rich" not in old.payload
+    assert publish(client, "history", draft).status_code == 302
+    html = Client().get(reverse("website:page", kwargs={"key": "history"})).content
+    assert b"<h2>&lt;script&gt;</h2>" in html and b"<script>" not in html
+    data = page_data(draft.pk)
+    data["rich"] = json.dumps(rich_document({"type": "script"}))
+    response = client.post(path("edit", "history"), data)
+    assert response.status_code == 200 and response.context["form"].errors
+    assert response.context["editor_initial"] == draft.payload["rich"]
+    assert client.post(path("edit", "history"), page_data(draft.pk)).context["form"].errors
+    assert Document.objects.get(pk="history").draft_id == draft.pk
+
+
+def test_valid_rich_text_survives_invalid_title_and_session_mfa(local_cms):
+    user, client = account("unsaved-editor", EDIT_CONTENT)
+    value = rich_document(paragraph("Ungespeicherte Änderung"))
+    data = page_data()
+    data.update(title="", rich=json.dumps(value))
+    response = client.post(path("edit", "history"), data)
+    assert response.context["form"].errors
+    assert response.context["editor_initial"] == value
+    data["title"] = "Korrigierter Titel"
+    session = client.session
+    session[mfa.MARKER] = {"user": user.pk, "epoch": user.mfa_epoch,
+                           "at": int(timezone.now().timestamp()) - mfa.RECENT_SECONDS - 1}
+    session.save()
+    response = client.post(path("edit", "history"), data)
+    assert response.status_code == 302
+    assert Document.objects.get(pk="history").draft.payload["rich"] == value
+    session = client.session
+    marker = session[mfa.MARKER]
+    marker["at"] -= 8 * 60 * 60
+    session[mfa.MARKER] = marker
+    session.save()
+    assert client.post(path("edit", "history"), data).status_code == 403
+    assert Document.objects.get(pk="history").draft.payload["rich"] == value
+
+
+def test_protected_typed_link_never_resolves_publicly(local_cms):
+    _, editor = account("protected-link-editor", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
+    target_key, target = create_news(editor, title="Internes Linkziel", audience="internal")
+    assert publish(editor, target_key, target).status_code == 302
+    value = rich_document({"type": "paragraph", "content": [
+        {"type": "clubLink", "attrs": {"target": f"news:{target_key}", "label": "Vertraulicher Link", "button": True}},
+    ]})
+    key, draft = create_news(editor, title="Interne Quelle", audience="internal", rich=value)
+    assert publish(editor, key, draft).status_code == 302
+    detail = editor.get(reverse("website:news_internal_detail", kwargs={"key": key}))
+    assert reverse("website:news_internal_detail", kwargs={"key": target_key}).encode() in detail.content
+    public_key, public = create_news(editor, title="Öffentliche Quelle", audience="public", rich=value)
+    assert publish(editor, public_key, public).status_code == 302
+    html = Client().get(reverse("website:news_detail", kwargs={"key": public_key})).content
+    assert b"Vertraulicher Link" not in html and b"Link nicht verf" in html
+    assert b"Internes Linkziel" not in Client().get(reverse("website:news_list")).content
+
+
+def test_editor_paragraphs_override_form_grid_layout(local_cms):
+    _, editor = account("inline-format-editor", EDIT_CONTENT)
+    key, _ = create_news(editor, title="Inline-Formatierung", audience="public")
+    response = editor.get(path("edit", key))
+    assert response.status_code == 200
+    assert b"form p:not(.editor-surface p) { display:grid; gap:.4rem; }" in response.content
+    assert b"data-editor-surface" in response.content
+
+
+def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):
+    _, editor = account("editor-toolbar", EDIT_CONTENT)
+    key, _ = create_news(editor, title="Werkzeugleiste", audience="public")
+    response = editor.get(path("edit", key))
+    assert response.status_code == 200
+    html = response.content.decode()
+    start = html.index('class="editor-toolbar editor-toolbar-main')
+    end = html.index('data-editor-surface', start)
+    toolbar = html[start:end]
+    for command in ("paragraph", "h2", "h3", "bold", "italic", "underline",
+                    "bulletList", "orderedList", "blockquote", "undo", "redo"):
+        assert f'data-command="{command}"' in toolbar
+    assert 'aria-label="Fett"' in toolbar
+    assert 'title="Fett"' in toolbar
+    assert 'data-portal-icon="bold"' in toolbar
+    assert 'data-table-menu' in toolbar
+    for command in ("table", "row", "column", "deleteRow", "deleteColumn", "deleteTable"):
+        assert html.count(f'data-command="{command}"') == 1
+        assert f'data-command="{command}"' in toolbar
+    assert 'data-command="row" disabled' in toolbar
+    assert 'Links und Tabelle' not in html
+    assert 'data-image-upload' not in toolbar
+
+
+def test_publication_action_is_above_page_and_news_editors(local_cms):
+    _, editor = account("content-publish-position", EDIT_CONTENT, PUBLISH_CONTENT)
+    _, edit_only = account("content-edit-position", EDIT_CONTENT)
+    _, publish_only = account("content-publish-only-position", PUBLISH_CONTENT)
+    assert editor.post(path("edit", "history"), page_data()).status_code == 302
+    news_key, news_draft = create_news(editor, title="Veröffentlichung oben", audience="public")
+    for key, draft in (("history", Document.objects.get(pk="history").draft), (news_key, news_draft)):
+        url = path("edit", key)
+        action = f'action="{path("publish", key)}"'
+        page = editor.get(url).content.decode()
+        assert page.count(action) == 1
+        status_start = page.index('id="publication-status"')
+        assert status_start < page.index(action) < page.index("</section>", status_start)
+        assert page.index(action) < page.index('<form class="card cms-editor"')
+        assert page.index(action) < page.index("<h2>Versionshistorie</h2>")
+        assert 'name="confirm" required' in page
+        assert ('name="publish_at"' in page) == (key == news_key)
+        assert action not in edit_only.get(url).content.decode()
+        assert action in publish_only.get(url).content.decode()
+        assert publish(editor, key, draft).status_code == 302
+        assert action not in editor.get(url).content.decode()
+    for key in ("board", "imprint", "privacy"):
+        assert f'action="{path("publish", key)}"' not in editor.get(path("edit", key)).content.decode()
