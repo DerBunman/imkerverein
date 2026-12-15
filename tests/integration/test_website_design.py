@@ -66,7 +66,7 @@ def test_public_and_login_theme_with_independent_portal(client, local_preview, p
     public = assert_page_contract(client.get(reverse("website:home")), preset)
     assert {"hero", "news", "events", "about", "contact"} <= set(public.ids)
     for link in public.links:
-        if link.startswith("/#") or link.startswith("#"):
+        if link.startswith(("/#", "#")):
             assert link.split("#", 1)[1] in public.ids
     assert_page_contract(client.get(reverse("accounts:login")), preset)
     assert client.get(reverse("accounts:home")).status_code == 302

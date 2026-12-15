@@ -128,12 +128,11 @@ def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
             "expected_revision": expected, "publication_version": version - 1,
         }).status_code == 400
         assert set(tmp_path.rglob("*.png")) == before
-        with patch("website.club_identity.save", side_effect=ValueError("test rollback")):
-            with pytest.raises(ValueError):
-                editor.post(url, {
-                    "image": image_upload(), "audience": "public", "theme_slot": "logo",
-                    "expected_revision": expected, "publication_version": version,
-                })
+        with patch("website.club_identity.save", side_effect=ValueError("test rollback")), pytest.raises(ValueError):
+            editor.post(url, {
+                "image": image_upload(), "audience": "public", "theme_slot": "logo",
+                "expected_revision": expected, "publication_version": version,
+            })
         assert set(tmp_path.rglob("*.png")) == before
         assert MediaAsset.objects.filter(document_id="theme").count() == 3
         assert Document.objects.get(pk="theme").draft_id == expected

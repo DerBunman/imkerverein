@@ -109,21 +109,7 @@ def valid_sequence(value, allowed, *, required=()):
     return tuple(value)
 
 
-def resolve_theme(preset=None, overrides=None):
-    """Missing configuration means A. Invalid explicit values are rejected.
-
-    #31 will validate persisted drafts using this function before publication.
-    Only fixed built-in asset keys exist today; approved media references need
-    a separate typed adapter, never a free URL or template path.
-    """
-    if preset is None:
-        preset = "a"
-    if not isinstance(preset, str) or preset not in PRESETS:
-        raise ValidationError("Unbekanntes Design.")
-    if overrides is None:
-        overrides = {}
-    if not isinstance(overrides, dict) or not set(overrides) <= {f.name for f in fields(Theme)} - {"preset"}:
-        raise ValidationError("Unbekannte Gestaltungseinstellung.")
+def _validated_overrides(overrides):
     values = overrides.copy()
     for name in COLOR_FIELDS:
         if name in values:
@@ -140,6 +126,25 @@ def resolve_theme(preset=None, overrides=None):
         values["sections"] = valid_sequence(values["sections"], SECTIONS, required=("hero",))
     if "menu" in values:
         values["menu"] = valid_sequence(values["menu"], MENU_LABELS)
+    return values
+
+
+def resolve_theme(preset=None, overrides=None):
+    """Missing configuration means A. Invalid explicit values are rejected.
+
+    #31 will validate persisted drafts using this function before publication.
+    Only fixed built-in asset keys exist today; approved media references need
+    a separate typed adapter, never a free URL or template path.
+    """
+    if preset is None:
+        preset = "a"
+    if not isinstance(preset, str) or preset not in PRESETS:
+        raise ValidationError("Unbekanntes Design.")
+    if overrides is None:
+        overrides = {}
+    if not isinstance(overrides, dict) or not set(overrides) <= {f.name for f in fields(Theme)} - {"preset"}:
+        raise ValidationError("Unbekannte Gestaltungseinstellung.")
+    values = _validated_overrides(overrides)
     theme = replace(PRESETS[preset], **values)
     if not set(theme.menu) <= set(theme.sections):
         raise ValidationError("Menüpunkte benötigen einen vorhandenen Seitenbereich.")

@@ -136,9 +136,8 @@ def test_batch_bound_status_and_transport_guard(queue):
     call_command("mail_outbox", "--status", stdout=status)
     assert "pending: 1" in status.getvalue()
     assert "visitor@example.invalid" not in status.getvalue()
-    with override_settings(CONTACT_FORM_TEST_MODE=False):
-        with pytest.raises(CommandError):
-            call_command("mail_outbox")
+    with override_settings(CONTACT_FORM_TEST_MODE=False), pytest.raises(CommandError):
+        call_command("mail_outbox")
     assert outbox.run_batch() == {"sent": 1}
     assert len(queue) == outbox.MAX_BATCH + 1
 

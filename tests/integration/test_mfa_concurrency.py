@@ -21,10 +21,7 @@ def test_two_sessions_cannot_reuse_same_factor(factor):
     )
     seed = pyotp.random_base32()
     device = MFADevice.objects.create(user=user, encrypted_seed=mfa.encrypt_seed(user, seed))
-    if factor == "totp":
-        code = pyotp.TOTP(seed).now()
-    else:
-        code = mfa.new_recovery_codes(device)[0]
+    code = pyotp.TOTP(seed).now() if factor == "totp" else mfa.new_recovery_codes(device)[0]
     clients = [Client(), Client()]
     for client in clients:
         client.force_login(user)

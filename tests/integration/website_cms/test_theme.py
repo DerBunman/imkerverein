@@ -85,9 +85,8 @@ def test_seed_keeps_existing_revisions_and_publish_rolls_back(local_cms):
     _, client = account("admin", EDIT_THEME, PUBLISH_THEME)
     draft = draft_theme(client)
     request = client.get(path("edit")).wsgi_request
-    with patch("website.cms.Publication.objects.create", side_effect=RuntimeError("test failure")):
-        with pytest.raises(RuntimeError):
-            cms.publish_revision(request, "theme", draft.pk, publication_version=0)
+    with patch("website.cms.Publication.objects.create", side_effect=RuntimeError("test failure")), pytest.raises(RuntimeError):
+        cms.publish_revision(request, "theme", draft.pk, publication_version=0)
     assert Document.objects.get(pk="theme").published_id is None
     assert Document.objects.get(pk="theme").draft_id == draft.pk
 
@@ -200,9 +199,8 @@ def test_theme_identity_snapshot_write_rolls_back_atomically(local_cms):
     _, editor = account("identity-snapshot-rollback", EDIT_THEME, PUBLISH_THEME)
     draft = draft_theme(editor, "b")
     old_count = Revision.objects.count()
-    with patch("website.cms.ClubIdentitySnapshot.objects.create", side_effect=RuntimeError("test rollback")):
-        with pytest.raises(RuntimeError):
-            editor.post(path("edit"), theme_data("c", draft.pk))
+    with patch("website.cms.ClubIdentitySnapshot.objects.create", side_effect=RuntimeError("test rollback")), pytest.raises(RuntimeError):
+        editor.post(path("edit"), theme_data("c", draft.pk))
     assert Document.objects.get(pk="theme").draft_id == draft.pk
     assert Revision.objects.count() == old_count
     assert ClubIdentitySnapshot.objects.filter(revision=draft).count() == 1

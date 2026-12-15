@@ -90,9 +90,8 @@ def test_central_mail_templates_and_transport_guard(mailoutbox):
         mail.message_for("reminder", ["member@example.invalid"], {"path": "/test/token/"})
     with pytest.raises(ValidationError):
         mail.message_for("invitation", ["real@example.com"], {"path": "/test/token/"})
-    with override_settings(NOTIFICATION_ORIGIN="https://elsewhere.invalid"):
-        with pytest.raises(ValidationError):
-            mail.canonical_link("/test/token/")
+    with override_settings(NOTIFICATION_ORIGIN="https://elsewhere.invalid"), pytest.raises(ValidationError):
+        mail.canonical_link("/test/token/")
     with override_settings(CONTACT_FORM_TEST_MODE=False):
         assert not mail.deliver("invitation", ["member@example.invalid"], {"path": "/test/token/"})
     assert not mailoutbox

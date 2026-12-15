@@ -10,6 +10,7 @@ from django.core.exceptions import ValidationError
 MAX_PDF_BYTES = 4 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_PAGES = 100
+MAX_STRUCTURAL_ITEMS = 100_000
 # Conservative static-document policy. No annotations, actions, forms,
 # arbitrary embedded files, multimedia, encryption or external stream references.
 # Narrow exceptions for tagged PDF attributes and C2PA metadata below.
@@ -81,6 +82,29 @@ def content_credentials_exceptions(objects):
     }
 
 
+def _inspect_dictionary(item, exceptions, pending):
+    allowed = exceptions.get(id(item), set())
+    # Tagged PDFs use /A for accessibility/layout attributes on
+    # StructElem. Other dictionaries must not contain /A actions.
+    if item.get("/Type") == "/StructElem":
+        allowed = allowed | {"/A"}
+    blocked = FORBIDDEN_NAMES.intersection(item) - allowed
+    if blocked:
+        raise ValidationError("PDF enthält nicht unterstützte aktive Funktionen oder Dateianhänge.")
+    # qpdf JSON v2 omits /Length for stream dictionaries. Check the
+    # actual stream wrapper, not the presence of /Length.
+    stream = item.get("stream")
+    if isinstance(stream, dict) and isinstance(stream.get("dict"), dict) and "/F" in stream["dict"]:
+        raise ValidationError("PDF enthält externe Datenströme.")
+    if "/F" in item and "/Length" in item:
+        raise ValidationError("PDF enthält externe Datenströme.")
+    for key, child in item.items():
+        # Only the /Type value of the recognized credential objects
+        # can use the normally forbidden type names.
+        permitted = frozenset(allowed) if key == "/Type" else frozenset()
+        pending.append((child, permitted))
+
+
 def inspect_structure(report):
     if not isinstance(report, dict) or report.get("version") != 2:
         raise ValidationError("PDF-Struktur konnte nicht geprüft werden.")
@@ -98,33 +122,15 @@ def inspect_structure(report):
     while pending:
         item, allowed_name = pending.pop()
         seen += 1
-        if seen > 100000:
+        if seen > MAX_STRUCTURAL_ITEMS:
             raise ValidationError("PDF-Struktur ist zu komplex.")
         if isinstance(item, dict):
-            allowed = exceptions.get(id(item), set())
-            # Tagged PDFs use /A for accessibility/layout attributes on
-            # StructElem. Other dictionaries must not contain /A actions.
-            if item.get("/Type") == "/StructElem":
-                allowed = allowed | {"/A"}
-            blocked = FORBIDDEN_NAMES.intersection(item) - allowed
-            if blocked:
-                raise ValidationError("PDF enthält nicht unterstützte aktive Funktionen oder Dateianhänge.")
-            # qpdf JSON v2 omits /Length for stream dictionaries. Check the
-            # actual stream wrapper, not the presence of /Length.
-            stream = item.get("stream")
-            if isinstance(stream, dict) and isinstance(stream.get("dict"), dict) and "/F" in stream["dict"]:
-                raise ValidationError("PDF enthält externe Datenströme.")
-            if "/F" in item and "/Length" in item:
-                raise ValidationError("PDF enthält externe Datenströme.")
-            for key, child in item.items():
-                # Only the /Type value of the recognized credential objects
-                # can use the normally forbidden type names.
-                permitted = frozenset(allowed) if key == "/Type" else frozenset()
-                pending.append((child, permitted))
+            _inspect_dictionary(item, exceptions, pending)
         elif isinstance(item, list):
             pending.extend((child, frozenset()) for child in item)
         elif isinstance(item, str) and item in FORBIDDEN_NAMES and item not in allowed_name:
             raise ValidationError("PDF enthält nicht unterstützte aktive Funktionen oder Dateianhänge.")
+
 
 
 def run_validator(source, output, *options):

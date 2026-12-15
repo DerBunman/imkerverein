@@ -481,6 +481,23 @@ def check_expected(document, expected):
         raise ValidationError("Der Entwurf wurde inzwischen geändert. Bitte neu laden.")
 
 
+def _draft_payload(doc, key, payload, restore_id):
+    restored = None
+    if restore_id is not None:
+        restored = Revision.objects.filter(document=doc, pk=restore_id).first()
+        if restored is None:
+            raise PermissionDenied
+        payload = restored.payload
+    if key == "theme":
+        # Restoring or editing design must not restore or edit the identity.
+        current = checked_revision(doc, doc.draft or doc.published)
+        payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
+    if key == INTERNAL_DOWNLOADS and restore_id is None and isinstance(payload, dict):
+        payload = {"audience": "internal", **payload}
+    payload = validate(key, payload, enforce_link_limit=restore_id is None)
+    return payload, restored
+
+
 def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media=False):
     created_files = []
     try:
@@ -489,19 +506,7 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
             if is_page(key) and doc.archived_at is not None:
                 raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
             check_expected(doc, expected)
-            restored = None
-            if restore_id is not None:
-                restored = Revision.objects.filter(document=doc, pk=restore_id).first()
-                if restored is None:
-                    raise PermissionDenied
-                payload = restored.payload
-            if key == "theme":
-                # Restoring or editing design must not restore or edit the identity.
-                current = checked_revision(doc, doc.draft or doc.published)
-                payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
-            if key == INTERNAL_DOWNLOADS and restore_id is None and isinstance(payload, dict):
-                payload = {"audience": "internal", **payload}
-            payload = validate(key, payload, enforce_link_limit=restore_id is None)
+            payload, restored = _draft_payload(doc, key, payload, restore_id)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)
                 if rebind_media and restore_id is None:

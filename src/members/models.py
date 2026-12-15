@@ -51,10 +51,6 @@ class Member(models.Model):
     archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
-    @property
-    def display_name(self):
-        return self.organization_name if self.person_kind == "legal" else f"{self.given_names} {self.family_name}"
-
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(name="members_person_kind_valid",
@@ -68,6 +64,10 @@ class Member(models.Model):
             models.CheckConstraint(name="members_entry_year_range", condition=(models.Q(first_entry_year__isnull=True) | models.Q(first_entry_year__gte=1, first_entry_year__lte=9999))),
             models.CheckConstraint(name="members_entry_date_precision", condition=(models.Q(first_entry_date__isnull=True) | (models.Q(first_entry_year__isnull=False) & models.Q(first_entry_year=ExtractYear("first_entry_date"))))),
         ]
+
+    @property
+    def display_name(self):
+        return self.organization_name if self.person_kind == "legal" else f"{self.given_names} {self.family_name}"
 
 
 class MembershipType(models.Model):
