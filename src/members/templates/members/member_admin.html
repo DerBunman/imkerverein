@@ -2,6 +2,7 @@
 {% block title %}Mitglieder{% endblock %}
 {% block content %}
 <header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder</h1><p class="muted">Mitgliedschaft und Onlinekonto werden unabhängig verwaltet.</p></div></header>
+{% if can_admit_manually %}<p><a class="button icon-label" href="{% url 'member_admin:manual_admission' %}">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglied manuell aufnehmen</a></p>{% endif %}
 <section class="card">
 <form method="get" class="admin-form"><label for="member-search">Mitglieder suchen</label><input id="member-search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, Mitgliedsnummer oder E-Mail"><div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div></form>
 <p>{{ page_obj.paginator.count }} Mitglieder</p></section>

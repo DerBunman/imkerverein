@@ -245,3 +245,25 @@ def test_member_status_pictograms(local_cms, state, symbol, label):
         assert b'data-portal-icon="mail"' in response.content
         assert b"icons@example.invalid" in response.content
         assert b"aria-hidden=\"true\"" in response.content
+
+
+def test_manual_admission_without_email(local_cms):
+    _, board = account("manual-admit", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    _, reader = account("manual-reader", PermissionCode.MEMBERS_READ)
+    path = reverse("member_admin:manual_admission")
+    assert reader.get(path).status_code == 403
+    assert reader.post(path).status_code == 403
+    assert path.encode() in board.get(reverse("member_admin:index")).content
+    data = {"person_kind": "adult", "given_names": "Papier", "family_name": "Biene",
+            "street": "Teststraße 1", "postal_code": "01234", "locality": "Testort",
+            "birth_date": "", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Vorstand Test", "paper_reference": "Papierantrag Test", "confirm": "on"}
+    assert board.post(path, {**data, "paper_reference": ""}).status_code == 400
+    assert board.post(path, data).status_code == 302
+    member = Member.objects.get()
+    assert member.contact_email == "" and member.user_id is None and member.birth_date is None
+    assert not MembershipApplication.objects.exists() and not ApplicationDecision.objects.exists()
+    assert member.changes.get(action="manual_admission").details["paper_reference"] == "Papierantrag Test"
+    assert board.post(path, data).status_code == 400
+    assert Member.objects.count() == 1

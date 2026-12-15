@@ -186,3 +186,67 @@ def decide(request, key, data):
     return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome,
                                               decision_date=decision_date, resolution_reference=reference,
                                               representation_reference=representation)
+
+
+
+@transaction.atomic
+def admit_manually(request, data):
+    """Record a documented offline admission without pretending an email was verified."""
+    role_admin.lock_control()
+    actor = actor_for(request, lock=True)
+    if actor is None or not can_decide(request):
+        raise PermissionDenied
+    now = timezone.localdate()
+    person = data.get("person_kind")
+    organization = (data.get("organization_name") or "").strip()
+    representation = (data.get("representation_reference") or "").strip() if person in {"minor", "legal"} else ""
+    reference = (data.get("resolution_reference") or "").strip()
+    paper = (data.get("paper_reference") or "").strip()
+    day, decision_day = data.get("entry_date"), data.get("decision_date")
+    if not data.get("confirm") or not reference or not paper or not day or not decision_day or max(day, decision_day) > now:
+        raise ValidationError("Schriftlichen Antrag und Vorstandsentscheidung mit Datum und Nachweis bestätigen.")
+    if max(len(reference), len(paper), len(representation)) > 200:
+        raise ValidationError("Nachweise dürfen höchstens 200 Zeichen umfassen.")
+    if person not in {"adult", "minor", "legal"} or (person == "legal") != bool(organization):
+        raise ValidationError("Personenart und Organisationsname prüfen.")
+    if person in {"minor", "legal"} and not representation:
+        raise ValidationError("Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
+    if data.get("birth_date") and (person == "legal" or data["birth_date"] > now):
+        raise ValidationError("Geburtsdatum ungültig.")
+    kind = MembershipType.objects.select_for_update().filter(
+        pk=getattr(data.get("membership_type"), "pk", None), is_active=True,
+        statutory_class__in=("ordinary", "passive"),
+    ).first()
+    if kind is None:
+        raise ValidationError("Aktiven regulären Mitgliedschaftstyp wählen.")
+    email = (data.get("email") or "").strip().lower()
+    duplicate = (Q(organization_name__iexact=organization) if person == "legal" else
+                 Q(given_names__iexact=data["given_names"], family_name__iexact=data["family_name"]))
+    if email:
+        duplicate |= Q(contact_email__iexact=email)
+    if Member.objects.filter(duplicate).exists():
+        raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
+    if email and MembershipApplication.objects.filter(email__iexact=email).exclude(
+        decision__outcome="rejected",
+    ).exists():
+        raise ValidationError("Zu dieser Adresse liegt ein Onlineantrag vor. Bitte diesen separat klären.")
+    identity = uuid4()
+    member = Member(
+        id=identity, member_number="IV-" + identity.hex,
+        given_names=data["given_names"], family_name=data["family_name"],
+        person_kind=person, organization_name=organization, salutation=data.get("salutation", ""),
+        birth_date=data.get("birth_date"), contact_email=email, street=data["street"],
+        postal_code=data["postal_code"], locality=data["locality"], phone=data.get("phone", ""),
+        mobile=data.get("mobile", ""), first_entry_date=day, first_entry_year=day.year,
+        initial_beekeeping=data.get("beekeeping", ""), initial_colony_count=data.get("colony_count"),
+        initial_reported_on=None,  # Paper application date not recorded; do not invent it.
+    )
+    member.full_clean()
+    member.save()
+    Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
+    MemberChange.objects.create(member=member, actor=actor, action="manual_admission", details={
+        "type": kind.pk, "date": day.isoformat(), "decision_date": decision_day.isoformat(),
+        "resolution_reference": reference, "paper_reference": paper, "representation_reference": representation,
+    })
+    return member

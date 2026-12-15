@@ -14,7 +14,7 @@ from accounts import role_admin_views
 
 from . import lifecycle, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
-from .member_admin_forms import ContactForm, DecisionForm
+from .member_admin_forms import ContactForm, DecisionForm, ManualAdmissionForm
 from .models import MemberLifecycleEvent, MembershipApplication
 from .selectors import membership_snapshot
 
@@ -38,8 +38,29 @@ def index(request):
         member.can_invite = member_admin.can_invite(request, member)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
+                  "can_admit_manually": member_admin.can_decide(request),
                   "missing_account_read": any(not row.can_read_account for row in page.object_list),
                   "missing_invite": any(not row.can_invite for row in page.object_list)})
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def manual_admission(request):
+    if not member_admin.can_decide(request):
+        raise PermissionDenied
+    form = ManualAdmissionForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            member = member_admin.admit_manually(request, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Mitglied aufgenommen. Es wurde kein Onlinekonto angelegt.")
+            return redirect("member_admin:detail", key=member.pk)
+    return render(request, "members/manual_admission.html", {"form": form},
+                  status=400 if request.method == "POST" else 200)
 
 
 @never_cache

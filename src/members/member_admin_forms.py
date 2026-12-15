@@ -4,6 +4,7 @@ from django import forms
 from django.utils import timezone
 
 from . import import_csv
+from .application_forms import ApplicationForm
 from .models import PERSON_KINDS, Member, MembershipType
 
 
@@ -97,4 +98,45 @@ class DecisionForm(forms.Form):
             day = data.get("entry_date")
             if not day or day > timezone.localdate():
                 self.add_error("entry_date", "Gültiges Eintrittsdatum bis heute wählen.")
+        return data
+
+
+class ManualAdmissionForm(ApplicationForm):
+    email = forms.EmailField(label="E-Mail-Adresse (optional)", max_length=254, required=False)
+    beekeeping = forms.ChoiceField(label="Angabe zur Bienenhaltung (falls bekannt)", required=False,
+                                   choices=ApplicationForm.base_fields["beekeeping"].choices)
+    membership_type = forms.ModelChoiceField(label="Mitgliedschaftstyp", queryset=MembershipType.objects.none())
+    entry_date = forms.DateField(label="Eintrittsdatum", initial=timezone.localdate,
+                                 widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    decision_date = forms.DateField(label="Beschlussdatum", initial=timezone.localdate,
+                                    widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    resolution_reference = forms.CharField(label="Beschlussnachweis", max_length=200)
+    paper_reference = forms.CharField(label="Nachweis des schriftlichen Aufnahmeantrags", max_length=200)
+    representation_reference = forms.CharField(label="Nachweis gesetzliche Zustimmung / Vertretung",
+                                               max_length=200, required=False)
+    confirm = forms.BooleanField(label="Ich bestätige den vorliegenden Antrag und die Aufnahmeentscheidung des Vorstands.")
+    # No simulated email verification or digital acknowledgments for paper applicants.
+    website = None
+    privacy = None
+    statute_acknowledged = None
+    applicant_message = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["membership_type"].queryset = MembershipType.objects.filter(
+            is_active=True, statutory_class__in=("ordinary", "passive"),
+        ).order_by("name")
+        self.fields["membership_type"].label_from_instance = lambda kind: kind.name
+        for name in ("entry_date", "decision_date"):
+            self.fields[name].widget.attrs["max"] = timezone.localdate().isoformat()
+        if self.is_bound and self.data.get(self.add_prefix("person_kind")) == "adult":
+            self.data.pop(self.add_prefix("representation_reference"), None)
+
+    def clean(self):
+        data = super().clean()
+        for name in ("entry_date", "decision_date"):
+            if data.get(name) and data[name] > timezone.localdate():
+                self.add_error(name, "Datum darf nicht in der Zukunft liegen.")
+        if data.get("person_kind") in {"minor", "legal"} and not data.get("representation_reference"):
+            self.add_error("representation_reference", "Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
         return data

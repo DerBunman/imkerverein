@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Mitglied manuell aufnehmen{% endblock %}
+{% block content %}
+<p><a href="{% url 'member_admin:index' %}">← Mitgliederübersicht</a></p>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglied manuell aufnehmen</h1><p>Für schriftliche Anträge mit dokumentiertem Vorstandsbeschluss. E-Mail und Onlinekonto sind optional.</p></div></header>
+<section class="card"><form method="post" class="admin-form" data-membership-fields>{% csrf_token %}{{ form.non_field_errors }}
+{% include "members/application_fields.html" %}
+<h2>Vorstandsentscheidung</h2>
+<div class="cms-fields">{% for field in form %}{% if field.name == "membership_type" or field.name == "entry_date" or field.name == "decision_date" or field.name == "resolution_reference" or field.name == "paper_reference" or field.name == "representation_reference" %}<div class="cms-field"{% if field.name == "representation_reference" %} data-person-kinds="minor legal"{% endif %}>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+<label class="form-choice" for="{{ form.confirm.id_for_label }}">{{ form.confirm }}<span>{{ form.confirm.label }}</span></label>{{ form.confirm.errors }}
+<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Mitglied aufnehmen</button><a class="button secondary" href="{% url 'member_admin:index' %}">Abbrechen</a></div>
+</form></section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'website/membership-fields.js' %}" defer></script>{% endblock %}
