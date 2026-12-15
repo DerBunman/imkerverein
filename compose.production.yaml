@@ -24,7 +24,7 @@ services:
     image: ${APP_IMAGE:?Set approved immutable GHCR image}
     entrypoint: ["/bin/sh", "/opt/imkerverein/state-guard.sh", "/app/media/public", "/app/media/private", "--"]
     command: ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s", "--error-logfile", "-", "config.wsgi:application"]
-    environment:
+    environment: &app-environment
       DJANGO_DEBUG: "0"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set production secret}
       DJANGO_ALLOWED_HOSTS: ${DOMAIN:?Set approved domain},localhost
@@ -56,6 +56,27 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     networks: [frontend, backend]
+  worker:
+    image: ${APP_IMAGE:?Set approved immutable GHCR image}
+    entrypoint: ["/bin/sh", "/opt/imkerverein/state-guard.sh", "/app/media/public", "/app/media/private", "--"]
+    command: ["/bin/sh", "src/notifications/worker.sh"]
+    environment: *app-environment
+    user: "10001:10001"
+    volumes:
+      - media_public:/app/media/public:ro
+      - media_private:/app/media/private:ro
+      - ./deploy/production/state-guard.sh:/opt/imkerverein/state-guard.sh:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 70s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [backend]
   caddy:
     image: ${CADDY_IMAGE:?Set approved immutable Caddy image}
     entrypoint: ["/bin/sh", "/opt/imkerverein/state-guard.sh", "/data", "/config", "--"]

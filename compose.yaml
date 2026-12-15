@@ -21,7 +21,7 @@ services:
     build:
       context: .
       target: development
-    environment:
+    environment: &app-environment
       DJANGO_DEBUG: "1"
       DJANGO_SETTINGS_MODULE: config.settings_dev
       PYTHONPATH: /app/src
@@ -52,6 +52,23 @@ services:
       interval: 5s
       timeout: 8s
       retries: 12
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  worker:
+    image: imkerverein-app:dev
+    command: ["/bin/sh", "src/notifications/worker.sh"]
+    environment: *app-environment
+    volumes:
+      - ./src:/app/src:ro
+    depends_on:
+      app:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 70s
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]

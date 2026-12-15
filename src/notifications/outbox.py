@@ -252,5 +252,18 @@ def retry_dead(event):
     job.save(update_fields=["state", "attempts", "manual_retries", "error_code", "available_at", "updated_at"])
 
 
+@transaction.atomic
+def quarantine_restored():
+    """Local restore only: no old pending or retryable mail may replay blindly."""
+    from accounts import role_admin
+
+    if not role_admin.local_enabled():
+        raise ValidationError("Nur im isolierten lokalen Restore zulässig.")
+    return OutboxMessage.objects.filter(
+        Q(state__in=["pending", "sending"]) | Q(state="dead", error_code="connect"),
+    ).update(state="uncertain", error_code="restore_review", encrypted_payload="",
+             lease_until=None, lease_token=None, updated_at=timezone.now())
+
+
 def status():
     return {row["state"]: row["count"] for row in OutboxMessage.objects.values("state").annotate(count=Count("pk"))}

@@ -141,3 +141,33 @@ def test_batch_bound_status_and_transport_guard(queue):
             call_command("mail_outbox")
     assert outbox.run_batch() == {"sent": 1}
     assert len(queue) == outbox.MAX_BATCH + 1
+
+
+def test_scheduled_mode_is_quiet_when_idle_or_disabled(queue):
+    stdout = StringIO()
+    call_command("mail_outbox", "--scheduled", stdout=stdout)
+    assert stdout.getvalue() == ""
+    job = outbox.enqueue_contact(data())
+    with override_settings(CONTACT_FORM_TEST_MODE=False):
+        call_command("mail_outbox", "--scheduled", stdout=stdout)
+    job.refresh_from_db()
+    assert job.state == "pending" and not queue
+    call_command("mail_outbox", "--scheduled", stdout=stdout)
+    assert "sent=1" in stdout.getvalue()
+    assert len(queue) == 1
+
+
+def test_local_restore_quarantines_old_mail(queue):
+    pending = outbox.enqueue_contact(data())
+    sending = outbox.claim()
+    assert sending.pk == pending.pk
+    other = outbox.enqueue_contact(data())
+    with pytest.raises(CommandError):
+        call_command("mail_outbox", "--quarantine-restored")
+    with patch("accounts.role_admin.local_enabled", return_value=True):
+        call_command("mail_outbox", "--quarantine-restored", stdout=StringIO())
+    for job in (pending, other):
+        job.refresh_from_db()
+        assert job.state == "uncertain" and job.error_code == "restore_review"
+        assert not job.encrypted_payload and job.lease_token is None
+    assert outbox.run_batch() == {} and not queue
