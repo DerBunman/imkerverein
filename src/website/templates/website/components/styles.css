@@ -192,3 +192,18 @@ img,svg { max-width:100%; }
 }
 
 .content-edit-heading:not(:has(> .content-edit-link)),.content-link-group:not(:has(> .content-edit-link)) { display:contents; }
+
+/* Shared account identity and MFA actions, independent of public theme colors. */
+.account-identity { display:flex; align-items:center; gap:.65rem; min-width:0; line-height:1.35; }
+.account-identity .portal-icon,.account-actions .portal-icon { width:1.15rem; height:1.15rem; flex:none; }
+.account-identity-text { min-width:0; overflow-wrap:anywhere; }
+.account-identity-label { display:block; font-size:.8rem; font-weight:400; }
+.account-identity-name,.account-identity-email { display:block; font-size:.9rem; }
+.account-card > .account-identity { margin-bottom:1.25rem; padding-bottom:.8rem; border-bottom:1px solid var(--line); }
+.account-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin-top:.85rem; }
+.account-actions form { margin:0; }
+.account-actions button { gap:.45rem; }
+.account-actions .account-confirm { background:#294638; border-color:#294638; color:#fff; }
+.account-actions .account-confirm:hover { background:#365b49; }
+.account-actions .account-logout { background:#fff; border-color:#9b2424; color:#9b2424; }
+.account-actions .account-logout:hover { background:#fbeaea; }

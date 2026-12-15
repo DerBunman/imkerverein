@@ -109,3 +109,22 @@ def test_portal_navigation_adapter_and_dashboard_use_authorized_data(local_cms):
         assert "Synthetisches Modul" in allowed
         assert "Synthetischer Eintrag" in allowed
         assert allowed.index("Synthetischer Handlungsbedarf") < allowed.index("Öffentliche Nachrichten")
+
+
+def test_account_identity_in_shared_portal_shell(local_cms):
+    user, editor = account("identity-editor", EDIT_THEME)
+    user.first_name = "Portal"
+    user.last_name = "Testkonto"
+    user.save(update_fields=["first_name", "last_name"])
+    for target in (reverse("accounts:home"), reverse("accounts:profile"), path("edit")):
+        response = editor.get(target)
+        assert response.status_code == 200
+        html = response.content.decode()
+        identity = html.split('<div class="account-identity">', 1)[1]
+        assert "Angemeldet als" in identity
+        assert "Portal Testkonto" in identity
+        assert user.email in identity
+        assert html.index('class="account-identity"') < html.index('class="portal-menu"')
+    public = Client().get(reverse("website:home")).content.decode()
+    assert 'class="account-identity"' not in public
+    assert user.email not in public

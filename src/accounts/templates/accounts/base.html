@@ -3,6 +3,9 @@
 {% block layout %}
 <header class="site-header"><div class="wrap header-inner">{% include "website/components/brand.html" %}</div></header>
 <main class="account-wrap" id="main-content" tabindex="-1">
-  <div class="card account-card">{% block content %}{% endblock %}</div>
+  <div class="card account-card">
+    {% include "website/components/account_identity.html" with account=request.user identity_label="Konto für diese Anmeldung" only %}
+    {% block content %}{% endblock %}
+  </div>
 </main>
 {% endblock %}

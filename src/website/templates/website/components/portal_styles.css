@@ -130,3 +130,6 @@
 .cms-publication-actions p { margin:0 0 .65rem; }
 .cms-publication-actions input[type="datetime-local"] { width:100%; min-width:0; max-width:23rem; }
 .cms-editor-status { align-items:start; }
+
+.portal-nav > .account-identity { margin:0 0 .75rem; padding:.75rem .45rem; border-block:1px solid #587467; color:#fff; }
+.portal-nav .account-identity-label { color:#d5e2d9; }
