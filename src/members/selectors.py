@@ -1,5 +1,6 @@
 """Read-only domain snapshots, not authentication or authorization decisions."""
 from django.db.models import Q
+from django.utils import timezone
 
 from .models import MembershipPolicyVersion, MembershipTypeVersion
 

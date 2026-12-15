@@ -12,7 +12,6 @@ class EmailLoginForm(AuthenticationForm):
         widget=forms.EmailInput(attrs={"autocomplete": "username", "autofocus": True}),
     )
 
-
     def confirm_login_allowed(self, user):
         super().confirm_login_allowed(user)
         if not account_login_allowed(user):

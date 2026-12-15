@@ -594,3 +594,79 @@ def test_rejoin_correction_protects_technical_authority(local_cms):
     assert authority.revoked_at is None and future.revoked_at is None
     assert membership_snapshot(member, today)["status"].status == "active"
     assert not member.lifecycle_events.filter(kind="event_correct").exists()
+
+
+@pytest.mark.parametrize("kind", ["exclude", "dissolve", "resign"])
+@pytest.mark.parametrize("previously_locked", [False, True])
+def test_termination_correction_recovery_unlock(local_cms, kind, previously_locked):
+    from accounts import invitations, role_admin
+    from accounts.reset_tokens import token_generator
+
+    actor, manager = account("termination-recovery", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ)
+    role_admin.bootstrap_local(actor.email)
+    _, token = invitations.issue("termination-correction@example.invalid")
+    password = "Synthetic termination correction 92!"
+    user = invitations.accept(invitations.token_digest(token), password)
+    member = create_member(actor, user=user)
+    member.contact_email = user.email
+    member.save(update_fields=["contact_email"])
+    if previously_locked:
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+    reset = token_generator.make_token(user)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    data = {"kind": kind, "effective_date": timezone.localdate().isoformat()}
+    if kind == "resign":
+        notice = date(timezone.localdate().year - 1, 9, 30)
+        member.memberships.update(valid_from=notice - timedelta(days=1))
+        member.status_periods.update(valid_from=notice - timedelta(days=1))
+        data = {"kind": kind, "notice_date": notice.isoformat()}
+    assert manager.post(path, payload(member, **data)).status_code == 302
+    user.refresh_from_db()
+    assert not user.is_active and not token_generator.check_token(user, reset)
+    assert b'name="reactivate_account"' in manager.get(path, {"vorgang": "event_correct"}).content
+    values = payload(member, kind="event_correct", reactivate_account="on")
+    _, ordinary = account("termination-no-recovery", PermissionCode.MEMBERS_MANAGE,
+                          PermissionCode.MEMBER_LIFECYCLE_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ)
+    assert ordinary.post(path, values).status_code == 403
+    response = manager.post(path, values)
+    if previously_locked:
+        assert response.status_code == 400
+        assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    else:
+        assert response.status_code == 302
+    user.refresh_from_db()
+    grant.refresh_from_db()
+    assert user.is_active == (not previously_locked)
+    assert grant.revoked_at is not None
+    assert Client().post(reverse("accounts:login"), {"username": user.email, "password": password}).status_code == (
+        200 if previously_locked else 302
+    )
+
+
+def test_due_resignation_blocks_login_before_scheduler(local_cms):
+    from unittest.mock import patch
+
+    from accounts.reset_tokens import token_generator
+
+    actor, manager = account("due-termination-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    password = "Synthetic due termination test 42!"
+    user = User.objects.create_user("due-termination@example.invalid", password=password)
+    member = create_member(actor, user=user)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="resign", notice_date=timezone.localdate().isoformat())).status_code == 302
+    event = member.lifecycle_events.get(kind="resign")
+    old_session = Client()
+    old_session.force_login(user)
+    reset = token_generator.make_token(user)
+    assert Client().post(reverse("accounts:login"), {"username": user.email, "password": password}).status_code == 302
+    with patch("django.utils.timezone.localdate", return_value=event.effective_date):
+        assert Client().post(reverse("accounts:login"), {"username": user.email, "password": password}).status_code == 200
+        assert old_session.get(reverse("accounts:home")).status_code == 302
+        assert lifecycle.process_due() == 1
+        assert lifecycle.process_due() == 0
+    user.refresh_from_db()
+    assert not user.is_active and not token_generator.check_token(user, reset)
