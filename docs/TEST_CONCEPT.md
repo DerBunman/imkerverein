@@ -98,3 +98,5 @@ Lokale Rückmeldung zu #34: 328/332 Tests erfolgreich, vier Kontaktformular-Test
 #89: lokale Abnahme #36 auf 390716c (341 Tests erfolgreich; Ruff und Validator grün). Neue Verwaltungsansicht separat auf Scope/MFA, CSRF, globales Anlagerecht, getrennte Freigabe, Stale-Token, offene Flags, Intervallgrenzen, Audit, aktive Sortierung und keine Produktionsverfügbarkeit testen. Migration 0003 auf PostgreSQL und Browserabnahme noch offen.
 
 #89 zusätzliche Integrationstests `test_membership_types.py`: Navigation/Scope/Revocation/MFA, Produktionsguard, globales Anlagerecht, Groß-/Kleinschreibung bei Dubletten, Statuswechsel, stale token, explizite Bestätigung/CSRF, getrennte Freigabe und unveränderte historische Flags inklusive auditierter Zeitgrenze. Ausführung im aktuellen Branch ausstehend.
+
+#89 Owner-UI-Änderung: Integrationstest für ausschließlich Ja/Nein, bisherige NULL-Werte als bearbeitbare Nein-Vorschläge, Zurückweisung alter unknown-POSTs und unvollständiger Altentwürfe bei Freigabe, Erhalt historischer NULL-Werte, normale UI-Texte. Tests noch lokal auszuführen.

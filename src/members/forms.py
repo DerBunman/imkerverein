@@ -14,8 +14,8 @@ class MetadataForm(TypeCreateForm):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
 
 
-def tri_state(value):
-    return {"yes": True, "no": False, "unknown": None}[value]
+def yes_no(value):
+    return {"yes": True, "no": False}[value]
 
 
 class PolicyDraftForm(forms.Form):
@@ -33,8 +33,8 @@ class PolicyDraftForm(forms.Form):
         super().__init__(*args, **kwargs)
         for key, label in FLAGS:
             self.fields[key] = forms.TypedChoiceField(
-                label=label, choices=[("unknown", "Ungeklärt"), ("yes", "Ja"), ("no", "Nein")],
-                coerce=tri_state, initial="unknown",
+                label=label, choices=[("yes", "Ja"), ("no", "Nein")],
+                coerce=yes_no, initial="no",
             )
 
     def clean(self):
@@ -48,4 +48,4 @@ class PolicyDraftForm(forms.Form):
 class DemoApprovalForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
-    confirm = forms.BooleanField(label="Ausschließlich als lokale Testregel freigeben")
+    confirm = forms.BooleanField(label="Regelversion ausdrücklich freigeben")

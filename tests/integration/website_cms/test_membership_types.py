@@ -37,7 +37,7 @@ def draft_data(kind, **changes):
         "action": "draft", "expected": type_admin.revision_token(kind),
         "valid_from": timezone.localdate().isoformat(), "valid_until": "",
         "default_association_fee_group": "",
-        **{field: "unknown" for field, _ in type_admin.FLAGS}, **changes,
+        **{field: "no" for field, _ in type_admin.FLAGS}, **changes,
     }
 
 
@@ -115,7 +115,7 @@ def test_versions_demo_approval_and_history(ordinary):
     assert edit_client.post(url, draft_data(ordinary, local_fee_exempt="yes")).status_code == 302
     first = type_admin.latest(ordinary)
     assert first.created_by_id == editor.pk
-    assert first.local_fee_exempt is True and first.voting_eligible is None
+    assert first.local_fee_exempt is True and first.voting_eligible is False
     assert approved_type_version(ordinary, today) is None
     assert edit_client.post(url, approval_data(ordinary)).status_code == 403
     assert approve_client.post(url, approval_data(ordinary, confirm="")).status_code == 400
@@ -140,5 +140,27 @@ def test_versions_demo_approval_and_history(ordinary):
     assert approved_type_version(ordinary, tomorrow) == second
     assert ordinary.versions.count() == original_count + 2
     assert MembershipTypeAudit.objects.filter(membership_type=ordinary, action="close_interval").count() == 1
-    assert "Testfreigabe" in approve_client.get(url).content.decode()
+    assert "Freigegeben" in approve_client.get(url).content.decode()
     assert approve_client.post(url, metadata_data(ordinary)).status_code == 403
+
+
+
+def test_binary_flags_and_existing_incomplete_draft(ordinary):
+    _, client = account("types-binary", MANAGE, APPROVE)
+    old = ordinary.versions.create(local_fee_exempt=True)
+    response = client.get(detail(ordinary))
+    form = response.context["draft"]
+    for field, _ in type_admin.FLAGS:
+        assert list(form.fields[field].choices) == [("yes", "Ja"), ("no", "Nein")]
+    assert form.initial["local_fee_exempt"] == "yes"
+    assert form.initial["voting_eligible"] == "no"
+    assert form.initial["valid_from"] == timezone.localdate()
+    html = response.content.decode()
+    assert "Ungeklärt" not in html and "Testbetrieb" not in html and "Testfreigabe" not in html
+    assert client.post(detail(ordinary), approval_data(ordinary)).status_code == 400
+    assert client.post(detail(ordinary), draft_data(ordinary, voting_eligible="unknown")).status_code == 400
+    assert client.post(detail(ordinary), draft_data(ordinary, local_fee_exempt="yes")).status_code == 302
+    old.refresh_from_db()
+    assert old.approved_at is None and old.voting_eligible is None
+    assert type_admin.complete(type_admin.latest(ordinary))
+    assert client.post(detail(ordinary), approval_data(ordinary)).status_code == 302

@@ -143,6 +143,8 @@ def save_draft(request, key, data):
     actor, kind = lock_type(request, key, MANAGE, data["expected"])
     if not kind.is_active:
         raise ValidationError("Inaktiven Typ zuerst wieder aktivieren.")
+    if any(type(data.get(field)) is not bool for field, _ in FLAGS):
+        raise ValidationError("Für jede Regel Ja oder Nein auswählen.")
     version = MembershipTypeVersion.objects.create(
         membership_type=kind, created_by=actor, valid_from=data["valid_from"],
         valid_until=data["valid_until"], default_association_fee_group=data["default_association_fee_group"],
@@ -156,11 +158,13 @@ def approve_demo(request, key, data):
     actor, kind = lock_type(request, key, APPROVE, data["expected"])
     version = latest(kind)
     if not data["confirm"]:
-        raise ValidationError("Die lokale Testfreigabe muss ausdrücklich bestätigt werden.")
+        raise ValidationError("Die Freigabe muss ausdrücklich bestätigt werden.")
     if not kind.is_active or version is None or version.pk != data["version"] or version.approved_at:
         raise ValidationError("Nur der aktuelle, noch nicht freigegebene Entwurf ist zulässig.")
+    if not complete(version):
+        raise ValidationError("Bitte zuerst eine vollständige Regelversion mit Ja/Nein speichern.")
     if not version.valid_from or version.valid_from < timezone.localdate():
-        raise ValidationError("Für die Testfreigabe ist ein heutiges oder zukünftiges Gültigkeitsdatum erforderlich.")
+        raise ValidationError("Für die Freigabe ist ein heutiges oder zukünftiges Gültigkeitsdatum erforderlich.")
     # Do not silently change or shorten a previously approved interval.
     overlapping = kind.versions.filter(approved_at__isnull=False).filter(
         Q(valid_until__isnull=True) | Q(valid_until__gt=version.valid_from),
@@ -185,6 +189,10 @@ def approve_demo(request, key, data):
 
 def current_version(kind):
     return approved_type_version(kind, timezone.localdate())
+
+
+def complete(version):
+    return version is not None and all(type(getattr(version, field)) is bool for field, _ in FLAGS)
 
 
 def flag_rows(version):

@@ -9,7 +9,6 @@ from django.views.decorators.http import require_http_methods, require_safe
 from . import type_admin as service
 from .forms import DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
 from .models import MembershipType
-from .selectors import honorary_policy
 
 
 @never_cache
@@ -26,7 +25,6 @@ def types(request):
             for kind in page]
     return render(request, "members/types.html", {
         "rows": rows, "page": page, "search": search, "can_create": service.can_create(request),
-        "honorary_mode": honorary_policy(timezone.localdate()),
     })
 
 
@@ -55,11 +53,11 @@ def detail_context(request, kind):
     latest = service.latest(kind)
     token = service.revision_token(kind)
     metadata = MetadataForm(initial={**service.snapshot(kind), "expected": token})
-    initial = {"expected": token}
+    initial = {"expected": token, "valid_from": timezone.localdate()}
     if latest:
-        initial.update({name: {None: "unknown", True: "yes", False: "no"}[getattr(latest, name)]
+        initial.update({name: "yes" if getattr(latest, name) is True else "no"
                         for name, _ in service.FLAGS})
-        initial.update(valid_from=None if latest.approved_at else latest.valid_from,
+        initial.update(valid_from=timezone.localdate() if latest.approved_at else (latest.valid_from or timezone.localdate()),
                        valid_until=None if latest.approved_at else latest.valid_until,
                        default_association_fee_group=latest.default_association_fee_group)
     current = service.current_version(kind)
@@ -68,6 +66,7 @@ def detail_context(request, kind):
         "metadata": metadata, "draft": PolicyDraftForm(initial=initial), "latest": latest,
         "current": current, "current_flags": service.flag_rows(current),
         "latest_flags": service.flag_rows(latest),
+        "latest_complete": service.complete(latest),
         "approval": DemoApprovalForm(initial={"expected": token, "version": latest.pk if latest else 0}),
         "history": Paginator(kind.versions.order_by("-pk"), 20).get_page(request.GET.get("page")),
         "audit": kind.audit_events.order_by("-pk")[:20],
