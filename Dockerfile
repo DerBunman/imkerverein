@@ -17,6 +17,8 @@ COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --ignore-scripts --no-fund --no-audit \
     && npm audit --audit-level=high
 COPY frontend/editor.js frontend/collect-licenses.mjs ./
+COPY frontend/editor/ ./editor/
+COPY src/website/static/website/image-processing.js /src/website/static/website/image-processing.js
 RUN npm run build \
     && node collect-licenses.mjs \
     && cp package-lock.json dist/package-lock.json \

@@ -1,104 +1,9 @@
-import { Editor, Node, mergeAttributes } from '@tiptap/core';
+import { Editor } from '@tiptap/core';
+import { secureUrl, ClubLink, MediaImage } from './editor/extensions.js';
+import { commands, syncFormattingControls } from './editor/toolbar.js';
+import { prepareImage } from '../src/website/static/website/image-processing.js';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
-
-const secureUrl = value => {
-  try {
-    const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password &&
-      (!url.port || url.port === '443') && !/[\s\\]/u.test(value);
-  } catch {
-    return false;
-  }
-};
-
-const ClubLink = Node.create({
-  name: 'clubLink',
-  group: 'inline',
-  inline: true,
-  atom: true,
-  selectable: true,
-  marks: '',
-  addAttributes() {
-    return {
-      target: { default: 'action:account' },
-      label: { default: '' },
-      button: { default: false },
-    };
-  },
-  // Copy/paste preserves only bounded typed references; never trusts HTML URLs.
-  parseHTML() {
-    return [{ tag: 'span[data-club-link][data-club-target]', getAttrs: el => {
-      const target = el.getAttribute('data-club-target') || '';
-      const label = el.textContent || '';
-      if (!/^(action:account|page:(home|history|goals|board|join|contact|imprint|privacy)|news:news-[0-9a-f]{24})$/.test(target) ||
-          !label.trim() || label.length > 120) return false;
-      return { target, label, button: el.getAttribute('data-club-button') === 'true' };
-    } }];
-  },
-  renderHTML({ node }) {
-    return ['span', mergeAttributes({ 'data-club-link': '', contenteditable: 'false',
-      'data-club-target': node.attrs.target, 'data-club-button': String(node.attrs.button) }), node.attrs.label];
-  },
-});
-
-const MediaImage = Node.create({
-  name: 'mediaImage',
-  group: 'block',
-  atom: true,
-  draggable: true,
-  addOptions() { return { template: '' }; },
-  addAttributes() { return { id: { default: '' }, alt: { default: '' }, caption: { default: '' } }; },
-  parseHTML() {
-    return [{ tag: 'figure[data-media-id]', getAttrs: el => {
-      const id = el.getAttribute('data-media-id') || '';
-      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return false;
-      const alt = el.querySelector('img')?.getAttribute('alt') || '';
-      const caption = el.querySelector('figcaption')?.textContent || '';
-      if (alt.length > 240 || caption.length > 240) return false;
-      return { id, alt, caption };
-    } }];
-  },
-  renderHTML({ node }) {
-    const { id, alt, caption } = node.attrs;
-    if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)) return ['p', {}, 'Bild nicht verfügbar'];
-    const src = this.options.template.replace('00000000-0000-0000-0000-000000000000', id);
-    return ['figure', { 'data-media-id': id }, ['img', { src, alt }], ...(caption ? [['figcaption', {}, caption]] : [])];
-  },
-});
-
-async function prepareImage(file) {
-  const maxInput = 4 * 1024 * 1024;
-  if (!['image/jpeg', 'image/png'].includes(file.type) || file.size > 20 * 1024 * 1024) {
-    throw new Error('Nur JPEG/PNG bis 20 MiB vor der lokalen Verkleinerung sind zulässig.');
-  }
-  if (typeof createImageBitmap !== 'function') {
-    if (file.size > maxInput) throw new Error('Bitte das Bild vor dem Hochladen verkleinern.');
-    return file;
-  }
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  try {
-    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 40_000_000) {
-      throw new Error('Bildabmessungen zu groß. Bitte zuerst verkleinern.');
-    }
-    if (file.size <= maxInput && bitmap.width * bitmap.height <= 4_000_000 && Math.max(bitmap.width, bitmap.height) <= 4096) {
-      return file;
-    }
-    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-    const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Bild konnte nicht lokal verkleinert werden.');
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    const blob = await new Promise(resolve => canvas.toBlob(resolve, file.type, 0.85));
-    canvas.width = canvas.height = 1;
-    if (!blob || blob.size > maxInput || blob.type !== file.type) throw new Error('Verkleinertes Bild ist zu groß oder hat ein falsches Format.');
-    return new File([blob], file.type === 'image/png' ? 'bild.png' : 'bild.jpg', { type: blob.type });
-  } finally {
-    bitmap.close();
-  }
-}
 
 function checkEditorLimits(doc) {
   let nodes = 0;
@@ -160,26 +65,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       } else {
         selectedImage = null;
       }
-      for (const button of root.querySelectorAll('button[aria-pressed]')) {
-        const command = button.dataset.command;
-        const heading = /^h([23])$/.exec(command);
-        const active = heading ? editor.isActive('heading', { level: Number(heading[1]) }) : editor.isActive(command);
-        button.setAttribute('aria-pressed', String(active));
-      }
-      for (const command of ['undo', 'redo']) {
-        root.querySelector(`[data-command="${command}"]`).disabled = !editor.can()[command]();
-      }
-      const tableMenu = root.querySelector('[data-table-menu]');
-      const inTable = editor.isActive('table');
-      tableMenu.dataset.inTable = String(inTable);
-      const tableActions = {
-        row: 'addRowAfter', column: 'addColumnAfter', deleteRow: 'deleteRow',
-        deleteColumn: 'deleteColumn', deleteTable: 'deleteTable',
-      };
-      tableMenu.querySelector('[data-command="table"]').disabled = inTable;
-      for (const [command, action] of Object.entries(tableActions)) {
-        tableMenu.querySelector(`[data-command="${command}"]`).disabled = !inTable || !editor.can()[action]();
-      }
+      syncFormattingControls(root, editor);
     };
     const sync = () => {
       hidden.value = JSON.stringify(editor.getJSON());
@@ -288,26 +174,6 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     root.querySelector('[data-editor-surface]').addEventListener('dragover', event => {
       if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
     });
-    const commands = {
-      paragraph: chain => chain.setParagraph(),
-      h2: chain => chain.toggleHeading({ level: 2 }),
-      h3: chain => chain.toggleHeading({ level: 3 }),
-      bold: chain => chain.toggleBold(),
-      italic: chain => chain.toggleItalic(),
-      underline: chain => chain.toggleUnderline(),
-      bulletList: chain => chain.toggleBulletList(),
-      orderedList: chain => chain.toggleOrderedList(),
-      blockquote: chain => chain.toggleBlockquote(),
-      undo: chain => chain.undo(),
-      redo: chain => chain.redo(),
-      table: chain => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true }),
-      row: chain => chain.addRowAfter(),
-      column: chain => chain.addColumnAfter(),
-      deleteRow: chain => chain.deleteRow(),
-      deleteColumn: chain => chain.deleteColumn(),
-      deleteTable: chain => chain.deleteTable(),
-      unlink: chain => chain.unsetLink(),
-    };
     root.querySelector('[data-target-search-button]').addEventListener('click', async () => {
       const select = root.querySelector('#editor-target');
       const search = root.querySelector('#editor-target-search').value.trim();

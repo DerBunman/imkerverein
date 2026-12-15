@@ -1,3 +1,5 @@
+import { prepareImage } from "./image-processing.js";
+
 // Preview only authorized, server-rendered library images; no upload or publication here.
 {
   const library = new Map(
@@ -29,49 +31,6 @@
 
 // Keep the server's 4 MiB / 4 MP decoder envelope unchanged.
 // Browser preparation is convenience only, not a security boundary.
-async function prepareThemeImage(file) {
-  const maxInput = 4 * 1024 * 1024;
-  if (!["image/jpeg", "image/png"].includes(file.type)) {
-    throw new Error("Bitte ein JPEG- oder PNG-Bild auswählen.");
-  }
-  if (file.size > 20 * 1024 * 1024) {
-    throw new Error("Das Originalbild ist größer als 20 MiB. Bitte vor dem Upload verkleinern.");
-  }
-  if (typeof createImageBitmap !== "function" || typeof DataTransfer !== "function") {
-    if (file.size > maxInput) throw new Error("Dieser Browser unterstützt keine automatische Verkleinerung. Bitte das Bild auf maximal 4 MiB verkleinern.");
-    return file;
-  }
-  const bitmap = await createImageBitmap(file, { imageOrientation: "from-image" });
-  try {
-    if (!bitmap.width || !bitmap.height || bitmap.width * bitmap.height > 40_000_000) {
-      throw new Error("Das Originalbild hat mehr als 40 Megapixel. Bitte zuerst verkleinern.");
-    }
-    if (file.size <= maxInput && Math.max(bitmap.width, bitmap.height) <= 1600) return file;
-    const canvas = document.createElement("canvas");
-    let scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-    try {
-      // PNG keeps transparency. Retry at smaller dimensions if encoding is still too large.
-      for (let attempt = 0; attempt < 8; attempt++) {
-        canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-        canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) throw new Error("Bild konnte nicht lokal verkleinert werden.");
-        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-        const blob = await new Promise(resolve => canvas.toBlob(resolve, file.type, 0.85));
-        if (blob && blob.type === file.type && blob.size > 0 && blob.size <= maxInput) {
-          return new File([blob], file.type === "image/png" ? "bild.png" : "bild.jpg", { type: blob.type });
-        }
-        scale *= 0.75;
-      }
-      throw new Error("Das Bild konnte nicht ausreichend verkleinert werden. Bitte eine kleinere Datei auswählen.");
-    } finally {
-      canvas.width = canvas.height = 1;
-    }
-  } finally {
-    bitmap.close();
-  }
-}
-
 // Separate uploads apply only their own slot; warn before a reload loses other edits.
 {
   const editor = document.querySelector(".cms-editor");
@@ -98,13 +57,14 @@ async function prepareThemeImage(file) {
         if (!original) return;
         const status = document.getElementById("theme-upload-status-" + upload.elements.namedItem("theme_slot").value);
         const flag = upload.elements.namedItem("browser_optimized");
+        flag.value = "";
         const buttons = Array.from(document.querySelectorAll(".theme-slot-upload button[type=submit]"));
         uploading = true;
         buttons.forEach(button => { button.disabled = true; });
         status.hidden = false;
         status.textContent = "Bild wird geprüft und bei Bedarf verkleinert …";
         try {
-          const prepared = await prepareThemeImage(original);
+          const prepared = await prepareImage(original, { maxOriginalEdge: 1600, canReplaceFile: typeof DataTransfer === "function" });
           if (prepared !== original) {
             const transfer = new DataTransfer();
             transfer.items.add(prepared);

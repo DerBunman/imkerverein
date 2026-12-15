@@ -1361,7 +1361,7 @@ def test_editor_paragraphs_override_form_grid_layout(local_cms):
     key, _ = create_news(editor, title="Inline-Formatierung", audience="public")
     response = editor.get(path("edit", key))
     assert response.status_code == 200
-    assert b"form .editor-surface p { display:block; }" in response.content
+    assert b"form p:not(.editor-surface p) { display:grid; gap:.4rem; }" in response.content
     assert b"data-editor-surface" in response.content
 
 
