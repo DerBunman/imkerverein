@@ -82,7 +82,8 @@ def audit(kind, actor, action, details):
 
 
 def snapshot(kind):
-    return {"name": kind.name, "description": kind.description, "is_active": kind.is_active}
+    return {"name": kind.name, "description": kind.description, "is_active": kind.is_active,
+            "statutory_class": kind.statutory_class}
 
 
 def locked_actor(request):
@@ -110,12 +111,16 @@ def create_type(request, data):
     actor = locked_actor(request)
     if not can_create(request):
         raise PermissionDenied
+    category = data.get("statutory_class") or "unclassified"
+    if category not in MembershipType.StatutoryClass.values:
+        raise ValidationError("Ungültige Satzungszuordnung.")
     if MembershipType.objects.count() >= 250:
         raise ValidationError("Maximalzahl der Mitgliedschaftstypen erreicht.")
     try:
         with transaction.atomic():
             kind = MembershipType.objects.create(
                 key="CUSTOM-" + uuid4().hex, name=data["name"], description=data["description"],
+                statutory_class=category,
             )
     except IntegrityError as error:
         raise ValidationError("Dieser Name ist bereits vergeben.") from error
@@ -127,12 +132,18 @@ def create_type(request, data):
 def save_metadata(request, key, data):
     actor, kind = lock_type(request, key, MANAGE, data["expected"])
     before = snapshot(kind)
+    category = data.get("statutory_class") or kind.statutory_class
+    if category not in MembershipType.StatutoryClass.values or (
+        kind.statutory_class != "unclassified" and category != kind.statutory_class
+    ):
+        raise ValidationError("Satzungszuordnung ist nach Festlegung unveränderlich. Neuen Typ anlegen.")
+    kind.statutory_class = category
     kind.name = data["name"]
     kind.description = data["description"]
     kind.is_active = data["is_active"]
     try:
         with transaction.atomic():
-            kind.save(update_fields=["name", "description", "is_active"])
+            kind.save(update_fields=["name", "description", "is_active", "statutory_class"])
     except IntegrityError as error:
         raise ValidationError("Dieser Name ist bereits vergeben.") from error
     audit(kind, actor, "metadata", {"before": before, "after": snapshot(kind)})

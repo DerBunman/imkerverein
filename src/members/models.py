@@ -60,8 +60,15 @@ class Member(models.Model):
 
 
 class MembershipType(models.Model):
-    """Configurable label; stable seed key never confers permissions."""
+    """Configurable label and statutory category; no implicit technical permissions."""
 
+    class StatutoryClass(models.TextChoices):
+        UNCLASSIFIED = "unclassified", "Nicht zugeordnet"
+        ORDINARY = "ordinary", "Ordentliche Mitgliedschaft"
+        PASSIVE = "passive", "Fördernde Mitgliedschaft"
+        HONORARY = "honorary", "Ehrenmitgliedschaft"
+
+    statutory_class = models.CharField(max_length=16, choices=StatutoryClass.choices, default="unclassified")
     key = models.CharField(max_length=40, unique=True, editable=False)
     name = models.CharField(max_length=120, unique=True)
     description = models.TextField(blank=True)
@@ -71,6 +78,8 @@ class MembershipType(models.Model):
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(Lower("name"), name="members_type_name_ci_unique"),
+            models.CheckConstraint(name="members_type_statutory_class", condition=models.Q(
+                statutory_class__in=["unclassified", "ordinary", "passive", "honorary"])),
             models.CheckConstraint(name="members_type_nonempty", condition=~models.Q(key="") & ~models.Q(name="")),
         ]
 

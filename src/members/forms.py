@@ -1,10 +1,14 @@
 from django import forms
 
+from .models import MembershipType
 from .type_admin import FLAGS
 
 
 class TypeCreateForm(forms.Form):
     name = forms.CharField(label="Bezeichnung", max_length=120)
+    statutory_class = forms.ChoiceField(label="Satzungszuordnung", required=False,
+                                        choices=MembershipType.StatutoryClass.choices,
+                                        help_text="Nach Festlegung unveränderlich; offene Typen nicht für reguläre Aufnahme.")
     description = forms.CharField(label="Beschreibung", max_length=2000, required=False,
                                   widget=forms.Textarea(attrs={"rows": 3}))
 

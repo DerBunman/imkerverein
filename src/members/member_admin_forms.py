@@ -47,7 +47,7 @@ class DecisionForm(forms.Form):
             self.fields["person_kind"].disabled = True
             self.fields["organization_name"].initial = application.organization_name
             self.fields["organization_name"].disabled = True
-        self.fields["membership_type"].queryset = MembershipType.objects.filter(is_active=True, key__in=("ORDINARY", "PASSIVE")).order_by("name")
+        self.fields["membership_type"].queryset = MembershipType.objects.filter(is_active=True, statutory_class__in=("ordinary", "passive")).order_by("name")
         self.fields["membership_type"].label_from_instance = lambda kind: kind.name
 
     def clean(self):

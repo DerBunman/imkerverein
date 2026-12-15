@@ -164,3 +164,15 @@ def test_binary_flags_and_existing_incomplete_draft(ordinary):
     assert old.approved_at is None and old.voting_eligible is None
     assert type_admin.complete(type_admin.latest(ordinary))
     assert client.post(detail(ordinary), approval_data(ordinary)).status_code == 302
+
+def test_statutory_class_cannot_be_reinterpreted(ordinary):
+    _, client = account("types-classification", MANAGE)
+    result = client.post(reverse("members:type_create"), {
+        "name": "Zusatztyp", "statutory_class": "ordinary",
+    })
+    assert result.status_code == 302
+    kind = MembershipType.objects.get(name="Zusatztyp")
+    assert kind.statutory_class == "ordinary"
+    assert client.post(detail(kind), metadata_data(kind, statutory_class="honorary")).status_code == 400
+    kind.refresh_from_db()
+    assert kind.statutory_class == "ordinary"

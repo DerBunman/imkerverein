@@ -180,7 +180,7 @@ def apply(request, key, data):
         raise ValidationError("Gültigkeitsdatum bis heute angeben.")
     new_type = MembershipType.objects.select_for_update().filter(
         pk=getattr(data.get("membership_type"), "pk", None), is_active=True,
-        key__in=("ORDINARY", "PASSIVE"),
+        statutory_class__in=("ordinary", "passive"),
     ).first()
     if new_type is None:
         raise ValidationError("Ordentlichen oder fördernden Mitgliedschaftstyp wählen.")
@@ -189,7 +189,7 @@ def apply(request, key, data):
     if kind == "type_change":
         if not membership or not status or status.status != "active" or member.archived_at:
             raise ValidationError("Aktive Mitgliedschaft erforderlich.")
-        if membership.membership_type.key not in {"ORDINARY", "PASSIVE"}:
+        if membership.membership_type.statutory_class not in {"ordinary", "passive"}:
             raise ValidationError("Ehrenstatus erst gemäß bestätigter B01-Regel ändern.")
         if membership.membership_type_id == new_type.pk:
             raise ValidationError("Der Mitgliedschaftstyp ist bereits zugeordnet.")

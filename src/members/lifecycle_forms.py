@@ -19,6 +19,6 @@ class LifecycleForm(forms.Form):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["membership_type"].queryset = MembershipType.objects.filter(
-            is_active=True, key__in=("ORDINARY", "PASSIVE"),
+            is_active=True, statutory_class__in=("ordinary", "passive"),
         ).order_by("name")
         self.fields["membership_type"].label_from_instance = lambda kind: kind.name

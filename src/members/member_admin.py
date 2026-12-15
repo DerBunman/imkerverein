@@ -151,7 +151,7 @@ def decide(request, key, data):
             raise ValidationError("Abweichende Personenart oder Organisation separat mit Nachweis klären.")
         if len(organization) > 200 or len(representation) > 200 or (person_kind in {"minor", "legal"} and not representation):
             raise ValidationError("Zustimmung gesetzlicher Vertreter bzw. Vertretungsnachweis erforderlich.")
-        kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, key__in=("ORDINARY", "PASSIVE")).first()
+        kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, statutory_class__in=("ordinary", "passive")).first()
         day = data["entry_date"]
         if kind is None or day is None or day > timezone.localdate():
             raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")

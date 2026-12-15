@@ -135,3 +135,15 @@ def test_minor_and_legal_admission_require_representation(local_cms):
     assert board.post(path, data).status_code == 302
     assert Member.objects.get().person_kind == "minor"
     assert ApplicationDecision.objects.get().representation_reference == data["representation_reference"]
+
+def test_configured_custom_ordinary_type_is_admissible(local_cms):
+    _, board = account("custom-type-board", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("custom-type@example.invalid")
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    kind = MembershipType.objects.create(key="CUSTOM-ADMISSION", name="Ordentlicher Sondertyp",
+                                         statutory_class="ordinary")
+    data = {"outcome": "approved", "person_kind": "adult", "membership_type": kind.pk,
+            "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Vorstand Test", "confirm": "on"}
+    assert board.post(path, data).status_code == 302
+    assert Member.objects.get().memberships.get().membership_type == kind

@@ -61,12 +61,12 @@ def detail_context(request, kind):
         initial.update(valid_from=timezone.localdate() if latest.approved_at else (latest.valid_from or timezone.localdate()),
                        valid_until=None if latest.approved_at else latest.valid_until,
                        default_association_fee_group=latest.default_association_fee_group)
-    if kind.key in {"ORDINARY", "PASSIVE", "HONORARY"}:
+    if kind.statutory_class != "unclassified":
         for name in ("voting_eligible", "collective_orders_eligible", "equipment_loans_eligible"):
             if not initial.get(name):
                 initial[name] = "yes"
         if not initial.get("local_fee_exempt"):
-            initial["local_fee_exempt"] = "yes" if kind.key == "HONORARY" else "no"
+            initial["local_fee_exempt"] = "yes" if kind.statutory_class == "honorary" else "no"
     current = service.current_version(kind)
     return {
         "kind": kind, "can_manage": can_manage, "can_approve": can_approve,
