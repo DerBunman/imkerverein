@@ -275,7 +275,7 @@ def claim():
 def finish(job, state, code="", *, keep_payload=False, available_at=None):
     """Fence stale workers: an expired or replaced lease cannot overwrite another result."""
     changes = {
-        "state": state, "error_code": code, "lease_until": None, "lease_token": None,
+        "state": state, "error_code": code,
         "updated_at": timezone.now(),
     }
     if not keep_payload:
@@ -284,7 +284,7 @@ def finish(job, state, code="", *, keep_payload=False, available_at=None):
         changes["available_at"] = available_at
     changed = OutboxMessage.objects.filter(
         pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
-    ).update(**changes)
+    ).update(lease_until=None, lease_token=None, **changes)
     return state if changed else "uncertain"
 
 
