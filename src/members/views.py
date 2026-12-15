@@ -59,7 +59,8 @@ def detail_context(request, kind):
     if latest:
         initial.update({name: {None: "unknown", True: "yes", False: "no"}[getattr(latest, name)]
                         for name, _ in service.FLAGS})
-        initial.update(valid_from=latest.valid_from, valid_until=latest.valid_until,
+        initial.update(valid_from=None if latest.approved_at else latest.valid_from,
+                       valid_until=None if latest.approved_at else latest.valid_until,
                        default_association_fee_group=latest.default_association_fee_group)
     current = service.current_version(kind)
     return {

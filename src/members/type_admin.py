@@ -55,7 +55,9 @@ def visible_types(request):
 
 def can_list(request):
     manage, approve = scopes(request, MANAGE), scopes(request, APPROVE)
-    return manage is None or approve is None or visible_types(request).exists()
+    if manage is None or approve is None:
+        return True
+    return bool(manage or approve) and MembershipType.objects.filter(key__in=manage | approve).exists()
 
 
 def can_create(request):
@@ -153,6 +155,8 @@ def save_draft(request, key, data):
 def approve_demo(request, key, data):
     actor, kind = lock_type(request, key, APPROVE, data["expected"])
     version = latest(kind)
+    if not data["confirm"]:
+        raise ValidationError("Die lokale Testfreigabe muss ausdrücklich bestätigt werden.")
     if not kind.is_active or version is None or version.pk != data["version"] or version.approved_at:
         raise ValidationError("Nur der aktuelle, noch nicht freigegebene Entwurf ist zulässig.")
     if not version.valid_from or version.valid_from < timezone.localdate():

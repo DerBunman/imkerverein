@@ -1,0 +1,144 @@
+from datetime import timedelta
+from unittest.mock import patch
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import DirectPermissionGrant
+from accounts.permissions import PermissionCode
+from members import type_admin
+from members.models import MembershipType, MembershipTypeAudit
+from members.selectors import approved_type_version
+
+from .helpers import account
+
+pytestmark = pytest.mark.django_db
+
+MANAGE = PermissionCode.MEMBERSHIP_TYPES_MANAGE
+APPROVE = PermissionCode.MEMBERSHIP_TYPES_APPROVE
+
+
+@pytest.fixture
+def ordinary(local_cms):
+    kind, _ = MembershipType.objects.get_or_create(
+        key="ORDINARY", defaults={"name": "Ordentliches Mitglied"},
+    )
+    return kind
+
+
+def detail(kind):
+    return reverse("members:type_detail", kwargs={"key": kind.key})
+
+
+def draft_data(kind, **changes):
+    return {
+        "action": "draft", "expected": type_admin.revision_token(kind),
+        "valid_from": timezone.localdate().isoformat(), "valid_until": "",
+        "default_association_fee_group": "",
+        **{field: "unknown" for field, _ in type_admin.FLAGS}, **changes,
+    }
+
+
+def approval_data(kind, **changes):
+    return {"action": "approve", "expected": type_admin.revision_token(kind),
+            "version": type_admin.latest(kind).pk, "confirm": "on", **changes}
+
+
+def metadata_data(kind, **changes):
+    return {"action": "metadata", "expected": type_admin.revision_token(kind),
+            "name": kind.name, "description": kind.description, "is_active": "on", **changes}
+
+
+def test_type_navigation_scope_mfa_and_revocation(ordinary):
+    MembershipType.objects.get_or_create(key="PASSIVE", defaults={"name": "Passiv"})
+    index = reverse("members:types")
+    create = reverse("members:type_create")
+    user, scoped = account("types-scoped", MANAGE, scope=("membership_types", ordinary.key))
+    _, unverified = account("types-unverified", MANAGE, verified=False)
+    _, outsider = account("types-outsider")
+    _, approver = account("types-approve-only", APPROVE)
+    for client in (Client(), unverified, outsider):
+        assert client.get(index).status_code == 403
+        assert client.get(detail(ordinary)).status_code == 403
+        assert client.post(detail(ordinary), draft_data(ordinary)).status_code == 403
+    response = scoped.get(index)
+    assert response.status_code == 200
+    assert [row["kind"].key for row in response.context["rows"]] == [ordinary.key]
+    assert index.encode() in scoped.get(reverse("accounts:home")).content
+    assert scoped.get(reverse("members:type_detail", kwargs={"key": "PASSIVE"})).status_code == 403
+    assert scoped.post(create, {"name": "Nicht erlaubt"}).status_code == 403
+    assert approver.post(create, {"name": "Nicht erlaubt"}).status_code == 403
+    assert approver.post(detail(ordinary), draft_data(ordinary)).status_code == 403
+    grant = DirectPermissionGrant.objects.get(user=user, permission=MANAGE)
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    assert scoped.get(index).status_code == 403
+    with patch("accounts.role_admin.local_enabled", return_value=False):
+        assert approver.get(index).status_code == 403
+
+
+def test_create_metadata_deactivate_and_stale_token(ordinary):
+    actor, client = account("types-manage", MANAGE)
+    create = reverse("members:type_create")
+    assert client.post(create, {"name": ordinary.name.upper()}).status_code == 200
+    result = client.post(create, {"name": "Fördermitglied Test", "description": "Synthetisch"})
+    assert result.status_code == 302
+    kind = MembershipType.objects.get(name="Fördermitglied Test")
+    assert kind.key.startswith("CUSTOM-") and kind.is_active
+    assert not kind.versions.exists()
+    assert kind.audit_events.get().actor_id == actor.pk
+    old = metadata_data(kind, name="Umbenannt")
+    assert client.post(detail(kind), old).status_code == 302
+    assert client.post(detail(kind), old).status_code == 400
+    kind.refresh_from_db()
+    assert kind.name == "Umbenannt"
+    assert client.post(detail(kind), metadata_data(kind, is_active="")).status_code == 302
+    kind.refresh_from_db()
+    assert not kind.is_active
+    assert client.post(detail(kind), draft_data(kind)).status_code == 400
+    rows = client.get(reverse("members:types")).context["rows"]
+    assert rows[-1]["kind"].pk == kind.pk
+    assert client.post(detail(kind), metadata_data(kind)).status_code == 302
+    assert kind.audit_events.count() == 4
+
+
+def test_versions_demo_approval_and_history(ordinary):
+    editor, edit_client = account("types-editor", MANAGE)
+    publisher, approve_client = account("types-publisher", APPROVE)
+    url = detail(ordinary)
+    today = timezone.localdate()
+    tomorrow = today + timedelta(days=1)
+    original_count = ordinary.versions.count()
+    assert edit_client.post(url, draft_data(ordinary, valid_until=today.isoformat())).status_code == 400
+    assert edit_client.post(url, draft_data(ordinary, local_fee_exempt="yes")).status_code == 302
+    first = type_admin.latest(ordinary)
+    assert first.created_by_id == editor.pk
+    assert first.local_fee_exempt is True and first.voting_eligible is None
+    assert approved_type_version(ordinary, today) is None
+    assert edit_client.post(url, approval_data(ordinary)).status_code == 403
+    assert approve_client.post(url, approval_data(ordinary, confirm="")).status_code == 400
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = approve_client.cookies
+    assert strict.post(url, approval_data(ordinary)).status_code == 403
+    assert approve_client.post(url, approval_data(ordinary)).status_code == 302
+    first.refresh_from_db()
+    assert first.approved_by_id == publisher.pk
+    assert approved_type_version(ordinary, today) == first
+    assert edit_client.post(url, draft_data(ordinary, valid_from=tomorrow.isoformat(),
+                                            local_fee_exempt="no")).status_code == 302
+    second = type_admin.latest(ordinary)
+    assert second.pk != first.pk and second.approved_at is None
+    assert approve_client.post(url, approval_data(ordinary, version=first.pk)).status_code == 400
+    assert approve_client.post(url, approval_data(ordinary)).status_code == 302
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.local_fee_exempt is True and first.valid_until == tomorrow
+    assert second.local_fee_exempt is False and second.approved_by_id == publisher.pk
+    assert approved_type_version(ordinary, today) == first
+    assert approved_type_version(ordinary, tomorrow) == second
+    assert ordinary.versions.count() == original_count + 2
+    assert MembershipTypeAudit.objects.filter(membership_type=ordinary, action="close_interval").count() == 1
+    assert "Testfreigabe" in approve_client.get(url).content.decode()
+    assert approve_client.post(url, metadata_data(ordinary)).status_code == 403
