@@ -153,3 +153,18 @@ Local GET/HEAD object-scope projections resolve the current synthetic account on
 Measured fourth-round synthetic route counts were 13/7 public home/news and 81/81/95/131 dashboard/editor/member list/member detail at 5, 25 and 100 members. The normal deterministic tests now enforce initial budgets of 20/12/100/100/115/150 queries for the representative fixture, allowing modest headroom while retaining the existing growth tests. These are regression ceilings, not production capacity measurements. The optional profile additionally aggregates all captured queries by deepest application module. Detail presentation shares a fresh GET/HEAD scope projection for action buttons and audit actor visibility; direct object, account-data and POST guards remain independent.
 
 Fifth-round measured route counts at all three fixture sizes were 13/7 public home/news and 60/60/74/104 dashboard/editor/member list/member detail; at 100 members and 1,000 news records, internal p95 values were 63.70/65.32/94.13/86.35 ms (seven samples each, local test client). Tightened deterministic internal query budgets to 75/75/90/120, retaining the public 20/12 limits and the query-growth tests. The CMS navigation includes board-reader scopes in its existing grouped GET/HEAD projection; no direct object or write policy changes. The tightened ceilings and new grouping still require local verification.
+
+### SQL optimization measurement checkpoint (2026-12-15)
+
+Local benchmark of `d436b8e`: all three scenarios passed in 13.12 s. Query counts were identical at 5/25/100 members with 50/250/1,000 news records. The following latency comparison uses the 100-member/1,000-news fixture and seven samples per route (nearest-rank p95, i.e. the maximum of seven observations).
+
+| Route | Initial queries | Final queries | Initial p95 (ms) | Final p95 (ms) | Regression ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Public home | 13 | 13 | 39.79 | 37.66 | 20 |
+| Public news | 7 | 7 | 34.18 | 37.76 | 12 |
+| Dashboard | 208 | 60 | 153.83 | 60.71 | 75 |
+| News editor | 211 | 60 | 153.76 | 64.22 | 75 |
+| Member list | 301 | 68 | 227.44 | 89.25 | 90 |
+| Member detail | 342 | 98 | 235.74 | 84.50 | 120 |
+
+Combined internal route query counts decreased from 1,062 to 286 (73.1%). The measured member-detail count is below the optimization target of 100; no further SQL optimization is planned for this fixture unless a regression or new workload justifies it. Preserve the independent direct object, account-state, revocation and write guards rather than optimizing to an arbitrary number. The public news latency increase is a local timing observation, not a demonstrated SQL regression. Peak test-process RSS was 222,336 KiB; this is not production stack memory. The supplied log only proves the optional benchmark; current-head full functional/security checks, code-quality review and authenticated concurrent/runtime qualification remain separate acceptance evidence. No production capacity or security approval is implied.
