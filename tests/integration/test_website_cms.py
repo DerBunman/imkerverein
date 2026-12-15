@@ -1361,3 +1361,22 @@ def test_editor_paragraphs_override_form_grid_layout(local_cms):
     assert response.status_code == 200
     assert b"form .editor-surface p { display:block; }" in response.content
     assert b"data-editor-surface" in response.content
+
+
+def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):
+    _, editor = account("editor-toolbar", EDIT_CONTENT)
+    key, _ = create_news(editor, title="Werkzeugleiste", audience="public")
+    response = editor.get(path("edit", key))
+    assert response.status_code == 200
+    html = response.content.decode()
+    start = html.index('class="editor-toolbar editor-toolbar-main')
+    end = html.index('data-editor-surface', start)
+    toolbar = html[start:end]
+    for command in ("paragraph", "h2", "h3", "bold", "italic", "underline",
+                    "bulletList", "orderedList", "blockquote", "undo", "redo"):
+        assert f'data-command="{command}"' in toolbar
+    assert 'aria-label="Fett"' in toolbar
+    assert 'title="Fett"' in toolbar
+    assert 'data-portal-icon="bold"' in toolbar
+    assert '<details' not in toolbar
+    assert 'data-image-upload' not in toolbar

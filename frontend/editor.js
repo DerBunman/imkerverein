@@ -161,7 +161,13 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         selectedImage = null;
       }
       for (const button of root.querySelectorAll('button[aria-pressed]')) {
-        button.setAttribute('aria-pressed', String(editor.isActive(button.dataset.command)));
+        const command = button.dataset.command;
+        const heading = /^h([23])$/.exec(command);
+        const active = heading ? editor.isActive('heading', { level: Number(heading[1]) }) : editor.isActive(command);
+        button.setAttribute('aria-pressed', String(active));
+      }
+      for (const command of ['undo', 'redo']) {
+        root.querySelector(`[data-command="${command}"]`).disabled = !editor.can()[command]();
       }
     };
     const sync = () => {
@@ -190,6 +196,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       },
       onUpdate: () => { if (editor) sync(); },
       onSelectionUpdate: () => { if (editor) syncToolbar(); },
+      onTransaction: () => { if (editor) syncToolbar(); },
     });
     sync();
     ui.hidden = false;
@@ -305,6 +312,10 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         status.textContent = error.message || 'Linksuche fehlgeschlagen.';
       }
     });
+    // Mouse toolbar actions should preserve the editor's text selection.
+    root.querySelector('.editor-toolbar-main').addEventListener('mousedown', event => {
+      if (event.target.closest('button')) event.preventDefault();
+    });
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
       if (!button || uploading || saving) return;
@@ -388,6 +399,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         fields.forEach(field => { field.disabled = false; });
         syncUploadButton();
         editor.setEditable(true);
+        syncToolbar();
       }
     });
   } catch {
