@@ -449,6 +449,15 @@ def image_info(asset, *, preview_id=None, internal=False):
             "mime": MIMES[asset.suffix]}
 
 
+def rich_image_info(key, document, *, audience, preview_id=None, internal=False):
+    ids = reference_types({"rich": document})[0]
+    if not ids:
+        return {}
+    return {str(asset.pk): image_info(asset, preview_id=preview_id, internal=internal)
+            for asset in MediaAsset.objects.filter(pk__in=ids, document_id=key, audience=audience,
+                                                  suffix__in=MIMES)}
+
+
 def theme_assets(payload, preview_id=None):
     if not role_admin.local_enabled() or not payload.get("media"):
         return {}

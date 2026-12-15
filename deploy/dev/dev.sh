@@ -165,11 +165,11 @@ case "$action" in
         python3 -m unittest discover -s deploy/ci -p 'test_*.py'
         sh -n deploy/dev/dev.sh
         dc build app db
+        docker_local run --rm -v "$ROOT:/repo:ro" -w /repo imkerverein-app:dev ruff check --no-cache .
         trap 'tc down --volumes --remove-orphans' EXIT
         tc up -d --wait test-db
         tc run --rm -T test sh -ec '
             uv lock --check --offline
-            ruff check src tests devtools
             python src/manage.py makemigrations --check --dry-run
             python src/manage.py migrate --noinput
             python src/manage.py migrate --check
@@ -182,6 +182,11 @@ case "$action" in
             local_security
             local_images
         fi
+        ;;
+    quality-report)
+        dc build app
+        docker_local run --rm -v "$ROOT:/repo:ro" -w /repo imkerverein-app:dev \
+            ruff check --no-cache --select C90,PLR,SIM,B,PERF,DJ,PIE .
         ;;
     check-security) dc build app; local_security ;;
     check-images) local_images ;;

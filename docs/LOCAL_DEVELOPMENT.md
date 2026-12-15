@@ -137,3 +137,7 @@ Nach `make update` öffentliche Seite `/mitglied-werden/` öffnen. Ausschließli
 ### Runtime smoke comparison
 
 `make benchmark-runtime` builds disposable production-profile images and compares one sync worker, four gthread threads, and gthread with 60-second database connections at 1/4/20 concurrent HTTP requests. It uses its own Compose project, test database, loopback port 18080 and resource limits. It prints TTFB, total latency and a Docker memory snapshot; production feature guards remain enabled, so this is not a representative authenticated CMS load test. Use `make benchmark` for synthetic application query growth and the browser for actual network timings. Keep production defaults until representative load, memory and restore gates have been measured.
+
+### Code quality preflight
+
+`make quality-report` reports additional Ruff complexity, simplification, Python/Django correctness and performance rules (C90, PLR, SIM, B, PERF, DJ, PIE). It is deliberately separate from the current blocking lint gate: review findings before enabling additional rules, never blanket-ignore the repository. B006 (mutable argument defaults) joins blocking lint. `make check` runs lint over the whole repository. Existing images without variants continue serving their original data; new uploads and audience copies generate bounded 320/800 px JPEG/PNG derivatives only if smaller. Backfill of old media and WebP qualification are separate measurement tasks, not read-side effects.

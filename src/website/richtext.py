@@ -307,7 +307,7 @@ def join(parts):
     return format_html_join("", "{}", ((part,) for part in parts))
 
 
-def render_node(node, *, key, preview_id=None, internal=False, resolve_target=target_url):
+def render_node(node, *, key, preview_id=None, internal=False, resolve_target=target_url, images=None):
     kind = node["type"]
     if kind == "text":
         output = conditional_escape(node["text"])
@@ -324,7 +324,12 @@ def render_node(node, *, key, preview_id=None, internal=False, resolve_target=ta
         attrs = node["attrs"]
         src = media.url(key, attrs["id"], preview_id=preview_id, internal=internal)
         caption = format_html("<figcaption>{}</figcaption>", attrs["caption"]) if attrs["caption"] else SafeString("")
-        return format_html('<figure><img src="{}" alt="{}" loading="lazy">{}</figure>', src, attrs["alt"], caption)
+        image = (images or {}).get(attrs["id"])
+        dimensions = format_html(' width="{}" height="{}"', image["width"], image["height"]) if image else ""
+        responsive = (format_html(' srcset="{}" sizes="(max-width: 800px) 100vw, 800px"', image["srcset"])
+                      if image and image["srcset"] else "")
+        return format_html('<figure><img src="{}" alt="{}"{}{} loading="lazy" decoding="async">{}</figure>',
+                           src, attrs["alt"], dimensions, responsive, caption)
     if kind == "clubLink":
         attrs = node["attrs"]
         url = resolve_target(attrs["target"])
@@ -335,7 +340,7 @@ def render_node(node, *, key, preview_id=None, internal=False, resolve_target=ta
         return SafeString("<br>")
     if kind == "horizontalRule":
         return SafeString("<hr>")
-    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal, resolve_target=resolve_target) for child in node.get("content", []))
+    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal, resolve_target=resolve_target, images=images) for child in node.get("content", []))
     if kind == "doc":
         return children
     if kind == "table":
@@ -354,5 +359,8 @@ def render_document(value, *, key=None, preview_id=None, internal=False, request
     # link budget. Resolve at most MAX_CLUB_LINKS distinct targets per render.
     resolver = target_resolver(request=request, source_audience=source_audience)
 
-    return render_node(validate_document(value, enforce_link_limit=False), key=key, preview_id=preview_id,
-                       internal=internal, resolve_target=resolver)
+    document = validate_document(value, enforce_link_limit=False)
+    images = media.rich_image_info(key, document, audience=source_audience,
+                                   preview_id=preview_id, internal=internal) if key and request is not None else {}
+    return render_node(document, key=key, preview_id=preview_id,
+                       internal=internal, resolve_target=resolver, images=images)

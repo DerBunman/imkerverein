@@ -4,7 +4,7 @@ import math
 import statistics
 import time
 from concurrent.futures import ThreadPoolExecutor
-from urllib.request import build_opener, ProxyHandler
+from urllib.request import ProxyHandler, build_opener
 
 
 URL = "http://127.0.0.1:18080/"
