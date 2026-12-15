@@ -202,6 +202,23 @@ def require_access(request, key, *, publish=False, write=False):
         raise PermissionDenied
 
 
+def theme_navigation_permissions(request):
+    """Only for rendering theme/identity navigation; endpoint checks stay fresh."""
+    if request.method not in {"GET", "HEAD"}:
+        edit = authorized(request, "theme")
+        publish = authorized(request, "theme", publish=True)
+    else:
+        edit = publish = False
+        actor = mfa.current_account(request) if role_admin.local_enabled() else None
+        if actor is not None and role_admin.eligible_account(actor):
+            codes = (PermissionCode.WEBSITE_MANAGE_THEME, PermissionCode.WEBSITE_PUBLISH_THEME)
+            scopes = object_scopes_batch_request(request, codes, context=AccessContext(
+                user_id=actor.pk, active_membership=True, resource="website", object_allowed=True,
+            ))
+            edit, publish = (scopes[code] is None or "theme" in scopes[code] for code in codes)
+    return {"theme": edit or publish, "identity": edit and publish}
+
+
 def can_manage_identity(request, *, write=False):
     return authorized(request, "theme", write=write) and authorized(
         request, "theme", publish=True, write=write,

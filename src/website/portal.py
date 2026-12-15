@@ -136,12 +136,14 @@ def navigation_context(request):
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
     restricted = not bound_account_allows(request.user, timezone.localdate())
+    theme_links = cms.theme_navigation_permissions(request) if not restricted else {}
     for adapter in NAVIGATION.values():
         # Technical role administration is independent of membership, and still
         # requires its own existing explicit authority and MFA checks.
         if restricted and adapter.key not in {"profile", "security", "roles"}:
             continue
-        if not adapter.allowed(request):
+        allowed = theme_links[adapter.key] if adapter.key in theme_links else adapter.allowed(request)
+        if not allowed:
             continue
         visible[adapter.key] = True
         selected = adapter.matches(match) and not active

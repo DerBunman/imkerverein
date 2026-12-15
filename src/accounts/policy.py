@@ -149,25 +149,55 @@ def object_scopes_batch_request(request, permissions, *, context):
     if not verified and mfa.requires_mfa(user):
         return denied
     now = timezone.now()
+    # Privileged codes can never come from the automatic member base role.
+    privileged = tuple(code for code, rule in rules.items() if rule.privileged and verified)
+    if privileged:
+        denied.update(_privileged_object_scopes(user, privileged, context.resource, now))
     for code, rule in rules.items():
-        if verified or not rule.privileged:
+        if not rule.privileged:
             denied[code] = _granted_object_scopes(user, code, rule, now)
     return denied
 
 
-def _granted_object_scopes(user, permission, rule, now):
+def _active_object_grants(resource, now):
     active = Q(valid_from__lte=now, revoked_at__isnull=True) & (
         Q(valid_until__isnull=True) | Q(valid_until__gt=now)
     )
-    scope = Q(scope_resource="", scope_id="") | Q(scope_resource=rule.resource)
+    return active & (Q(scope_resource="", scope_id="") | Q(scope_resource=resource))
+
+
+def _privileged_object_scopes(user, codes, resource, now):
+    """Two grant queries for explicitly grouped privileged object permissions."""
+    eligible = _active_object_grants(resource, now)
     roles = RoleAssignment.objects.filter(
-        active & scope & member_base_role.grant_scope(user, permission), user_id=user.pk, role__is_active=True,
+        eligible & member_base_role.grant_scope(user, codes[0]),
+        user_id=user.pk, role__is_active=True,
+    ).values_list("role__permissions__permission", "scope_resource", "scope_id")
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", "scope_resource", "scope_id")
+    grants = {code: set() for code in codes}
+    for code, scope_resource, key in roles.iterator():
+        if code in grants:
+            grants[code].add((scope_resource, key))
+    for code, scope_resource, key in direct.iterator():
+        grants[code].add((scope_resource, key))
+    return {code: _scope_result(values, resource) for code, values in grants.items()}
+
+
+def _scope_result(grants, resource):
+    if ("", "") in grants:
+        return None
+    return frozenset(key for scope_resource, key in grants if scope_resource == resource and key)
+
+
+def _granted_object_scopes(user, permission, rule, now):
+    eligible = _active_object_grants(rule.resource, now)
+    roles = RoleAssignment.objects.filter(
+        eligible & member_base_role.grant_scope(user, permission), user_id=user.pk, role__is_active=True,
         role__permissions__permission=permission,
     ).values_list("scope_resource", "scope_id")
     direct = DirectPermissionGrant.objects.filter(
-        active & scope, user_id=user.pk, permission=permission,
+        eligible, user_id=user.pk, permission=permission,
     ).values_list("scope_resource", "scope_id")
-    grants = set(roles) | set(direct)
-    if ("", "") in grants:
-        return None
-    return frozenset(key for resource, key in grants if resource == rule.resource and key)
+    return _scope_result(set(roles) | set(direct), rule.resource)

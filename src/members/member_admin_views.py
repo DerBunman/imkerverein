@@ -134,7 +134,7 @@ def detail(request, key):
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,
-        "can_invite": member_admin.can_invite(request, member),
+        **member_admin.detail_action_flags(request, member),
         "account_control": member_accounts.panel(request, member),
         "account_state": member_invites.state(member) if can_read_account else None,
         "snapshot": membership_snapshot(member, timezone.localdate()),
@@ -142,7 +142,6 @@ def detail(request, key):
         "audit": audit_history.member_entries(member, audit_page, labels, editable=editable,
                                                account_read=can_read_account, lifecycle_by_id=lifecycle_by_id),
         "audit_page": audit_page, "lifecycle_events": lifecycle_events,
-        "can_manage_lifecycle": lifecycle.can_manage(request, member),
         "pending_resignation": lifecycle.correctable_resignation(member),
         "correctable_event": lifecycle.correctable_event(member),
     }, status=400 if request.method == "POST" else 200)

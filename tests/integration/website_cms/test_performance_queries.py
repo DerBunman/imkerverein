@@ -10,9 +10,10 @@ from django.utils import timezone
 from accounts import mfa, policy
 from accounts.models import DirectPermissionGrant, Role, RoleAssignment, RolePermission, User
 from accounts.permissions import PermissionCode
-from members import member_admin, member_invites
+from members import lifecycle, member_admin, member_invites
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from members.selectors import membership_snapshot, membership_snapshots
+from website import cms
 
 from .helpers import account
 
@@ -141,3 +142,69 @@ def test_scope_batch_matches_fresh_checks_and_reduces_queries(local_cms):
     request.session.pop(mfa.MARKER, None)
     assert all(value == frozenset() for value in
                policy.object_scopes_batch_request(request, codes, context=context).values())
+
+
+def test_privileged_scope_batch_does_not_mix_role_codes_or_scopes(local_cms):
+    read, manage, account_read = (PermissionCode.MEMBERS_READ, PermissionCode.MEMBERS_MANAGE,
+                                  PermissionCode.MEMBER_ACCOUNTS_READ)
+    actor, client = account("batch-role-scopes")
+    first, second = add_members(actor, 0, 2)
+    reader = Role.objects.create(name="Scoped reader")
+    RolePermission.objects.create(role=reader, permission=read)
+    RolePermission.objects.create(role=reader, permission=PermissionCode.CONTENT_EDIT)
+    manager = Role.objects.create(name="Scoped manager")
+    RolePermission.objects.create(role=manager, permission=manage)
+    RoleAssignment.objects.create(user=actor, role=reader, scope_resource="members", scope_id=str(first.pk))
+    RoleAssignment.objects.create(user=actor, role=manager, scope_resource="members", scope_id=str(second.pk))
+    RoleAssignment.objects.create(user=actor, role=manager, automatic_member_role=True)
+    RoleAssignment.objects.create(user=actor, role=reader, scope_resource="content", scope_id="home")
+    grant = DirectPermissionGrant.objects.create(user=actor, permission=account_read)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    context = member_admin.context(actor)
+    codes = (read, manage, account_read)
+    expected = {read: frozenset({str(first.pk)}), manage: frozenset({str(second.pk)}), account_read: None}
+    assert policy.object_scopes_batch_request(request, codes, context=context) == expected
+    assert {code: policy.object_scopes_request(request, code, context=context) for code in codes} == expected
+    manager.is_active = False
+    manager.save(update_fields=["is_active"])
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    assert policy.object_scopes_batch_request(request, codes, context=context) == {
+        read: frozenset({str(first.pk)}), manage: frozenset(), account_read: frozenset(),
+    }
+
+
+@pytest.mark.parametrize("codes", [
+    (), (PermissionCode.WEBSITE_MANAGE_THEME,), (PermissionCode.WEBSITE_PUBLISH_THEME,),
+    (PermissionCode.WEBSITE_MANAGE_THEME, PermissionCode.WEBSITE_PUBLISH_THEME),
+])
+def test_theme_navigation_projection_matches_object_policy(local_cms, codes):
+    actor, client = account("theme-projection", *codes, scope=("website", "theme"))
+    request = client.get(reverse("accounts:home")).wsgi_request
+    def expected():
+        return {
+            "theme": any(cms.authorized(request, "theme", publish=publish) for publish in (False, True)),
+            "identity": cms.can_manage_identity(request),
+        }
+    assert cms.theme_navigation_permissions(request) == expected()
+    DirectPermissionGrant.objects.filter(user=actor).update(revoked_at=timezone.now())
+    assert cms.theme_navigation_permissions(request) == expected() == {"theme": False, "identity": False}
+
+
+def test_member_detail_action_projection_matches_fresh_object_policy(local_cms):
+    actor, client = account("detail-projection", PermissionCode.MEMBERS_READ)
+    first, second = add_members(actor, 0, 2)
+    for code in (PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                 PermissionCode.MEMBER_INVITATIONS_SEND, PermissionCode.MEMBER_LIFECYCLE_MANAGE):
+        DirectPermissionGrant.objects.create(
+            user=actor, permission=code, scope_resource="members", scope_id=str(first.pk),
+        )
+    for member, allowed in ((first, True), (second, False)):
+        response = client.get(reverse("member_admin:detail", kwargs={"key": member.pk}))
+        assert response.status_code == 200
+        assert response.context["can_invite"] == member_admin.can_invite(response.wsgi_request, member) == allowed
+        assert response.context["can_manage_lifecycle"] == lifecycle.can_manage(response.wsgi_request, member) == allowed
+    DirectPermissionGrant.objects.filter(user=actor, permission=PermissionCode.MEMBER_INVITATIONS_SEND).update(
+        revoked_at=timezone.now(),
+    )
+    assert member_admin.detail_action_flags(response.wsgi_request, first)["can_invite"] is False
