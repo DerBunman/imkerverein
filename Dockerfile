@@ -19,7 +19,8 @@ RUN npm ci --ignore-scripts --no-fund --no-audit \
 COPY frontend/editor.js frontend/collect-licenses.mjs ./
 COPY frontend/editor/ ./editor/
 COPY src/website/static/website/image-processing.js /src/website/static/website/image-processing.js
-RUN npm run build \
+RUN node --test editor/image-processing.test.mjs \
+    && npm run build \
     && node collect-licenses.mjs \
     && cp package-lock.json dist/package-lock.json \
     && test -s dist/editor.js \

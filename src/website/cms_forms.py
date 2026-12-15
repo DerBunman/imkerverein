@@ -147,7 +147,7 @@ class IdentityForm(RevisionForm):
             for asset in self.assets
         ]
         for name, label in media.THEME_SLOTS:
-            self.fields[f"media_{name}"] = forms.ChoiceField(label=f"Eigenes {label}" if name != "hero" else "Eigenes Titelbild", choices=choices, required=False)
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=f"Eigenes {label}", choices=choices, required=False)
             self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):

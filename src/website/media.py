@@ -69,7 +69,7 @@ class UploadLimitMiddleware:
 def theme_library():
     return MediaAsset.objects.filter(
         document_id="theme", audience="public", suffix__in=MIMES,
-    ).order_by("-created_at", "-pk")
+    ).order_by("-created_at", "-pk")[:MAX_DOCUMENT_ASSETS]
 
 
 def valid_id(value):
