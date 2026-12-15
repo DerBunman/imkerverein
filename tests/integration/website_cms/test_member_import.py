@@ -1,3 +1,4 @@
+import base64
 from unittest.mock import patch
 
 import pytest
@@ -30,7 +31,10 @@ def upload(text):
 def submit(client, text=CSV, action="preview", **data):
     MembershipType.objects.get_or_create(key="ORDINARY", defaults={"name": "Ordentliches Mitglied"})
     return client.post(reverse("member_import:index"), {
-        "csv_file": upload(text), "source": "Altbestand-Test", "delimiter": "auto",
+        **({"csv_file": upload(text)} if action == "preview" else {
+            "preview_payload": base64.b64encode(text.encode("utf-8-sig")).decode("ascii"),
+        }),
+        "source": "Altbestand-Test", "delimiter": "auto",
         "action": action, "default_type": "ORDINARY", "default_status": "active",
         "default_day": timezone.localdate().isoformat(), **data,
     })
@@ -74,8 +78,8 @@ def test_preview_apply_and_repeat_without_accounts_or_mail(local_cms, mailoutbox
     assert not Member.objects.exists()
     assert not MemberImportRun.objects.exists()
     assert "Kontozuordnung separat prüfen" in response.content.decode()
-    assert submit(client, action="apply", token=proof).status_code == 400
-    result = submit(client, action="apply", token=proof, confirm="on")
+    assert submit(client, action="apply", token=proof, preview_payload="").status_code == 400
+    result = submit(client, action="apply", token=proof)
     assert result.status_code == 200
     assert result.context["result"].created_count == 3
     assert Member.objects.count() == 3
@@ -93,10 +97,10 @@ def test_preview_apply_and_repeat_without_accounts_or_mail(local_cms, mailoutbox
     run = MemberImportRun.objects.get()
     assert run.actor_id == actor.pk and run.created_count == 3
     assert "Änne" not in str(run.changes)
-    assert submit(client, action="apply", token=proof, confirm="on").status_code == 400
+    assert submit(client, action="apply", token=proof).status_code == 400
     repeat = submit(client)
     assert repeat.context["preview"].counts == {"unchanged": 3}
-    repeated = submit(client, action="apply", token=token(repeat), confirm="on")
+    repeated = submit(client, action="apply", token=token(repeat))
     assert repeated.status_code == 200
     assert repeated.context["result"].unchanged_count == 3
     assert Member.objects.count() == 3
@@ -112,16 +116,16 @@ def test_explicit_update_and_stale_preview(local_cms):
     proof = token(response)
     person.locality = "Zwischenstand"
     person.save(update_fields=["locality"])
-    assert submit(client, data, action="apply", token=proof, confirm="on", update_rows=["2"]).status_code == 400
+    assert submit(client, data, action="apply", token=proof, update_rows=["2"]).status_code == 400
     person.refresh_from_db()
     assert person.locality == "Zwischenstand"
     preview = submit(client, data)
-    skipped = submit(client, data, action="apply", token=token(preview), confirm="on")
+    skipped = submit(client, data, action="apply", token=token(preview))
     assert skipped.context["result"].skipped_count == 1
     person.refresh_from_db()
     assert person.locality == "Zwischenstand"
     proof = token(submit(client, data))
-    changed = submit(client, data, action="apply", token=proof, confirm="on", update_rows=["2"])
+    changed = submit(client, data, action="apply", token=proof, update_rows=["2"])
     assert changed.status_code == 200
     assert changed.context["result"].updated_count == 1
     person.refresh_from_db()
@@ -137,7 +141,7 @@ def test_mapping_domain_and_conflicts(local_cms):
                "map_membership_type": "Art", "map_effective_from": "Datum"}
     response = submit(client, data, **mapping)
     assert response.context["preview"].counts == {"new": 1}
-    assert submit(client, data, action="apply", token=token(response), confirm="on", **mapping).status_code == 200
+    assert submit(client, data, action="apply", token=token(response), **mapping).status_code == 200
     person = Member.objects.get()
     assert person.memberships.get().membership_type.key == "ORDINARY"
     assert person.status_periods.get().status == "active"
@@ -145,7 +149,7 @@ def test_mapping_domain_and_conflicts(local_cms):
     conflict = submit(client, data.replace("Aktiv", "Ausgetreten"), **mapping)
     assert conflict.context["preview"].blocked
     assert submit(client, data.replace("Aktiv", "Ausgetreten"), action="apply",
-                  token=token(conflict), confirm="on", **mapping).status_code == 400
+                  token=token(conflict), **mapping).status_code == 400
     person.refresh_from_db()
     assert person.status_periods.get().status == "active"
 
@@ -160,7 +164,7 @@ def test_invalid_and_duplicate_rows_and_atomic_rollback(local_cms):
     assert submit(client, "Vorname;Vorname;Name\nA;B;C").status_code == 400
     proof = token(submit(client))
     with patch("members.import_service.MemberImportRun.objects.create", side_effect=IntegrityError):
-        assert submit(client, action="apply", token=proof, confirm="on").status_code == 400
+        assert submit(client, action="apply", token=proof).status_code == 400
     assert not Member.objects.exists() and not MemberImportRun.objects.exists()
 
 
@@ -172,8 +176,8 @@ def test_import_defaults_are_configurable_and_bound_to_preview(local_cms):
     row = preview.context["preview"].rows[0]
     assert row.type_label == passive.name and row.status == "active"
     proof = token(preview)
-    assert submit(client, data, action="apply", token=proof, confirm="on").status_code == 400
-    assert submit(client, data, action="apply", token=proof, confirm="on",
+    assert submit(client, data, action="apply", token=proof).status_code == 400
+    assert submit(client, data, action="apply", token=proof,
                   default_type=passive.key).status_code == 200
     person = Member.objects.get()
     assert person.memberships.get().membership_type_id == passive.pk
@@ -183,3 +187,25 @@ def test_import_defaults_are_configurable_and_bound_to_preview(local_cms):
     passive.is_active = False
     passive.save(update_fields=["is_active"])
     assert submit(client, "Vorname;Name\nAndere;Biene", default_type=passive.key).status_code == 400
+
+
+def test_confirmation_is_separate_page_without_second_upload(local_cms):
+    _, client = account("import-two-steps", PermissionCode.MEMBERS_IMPORT)
+    response = submit(client)
+    proof = token(response)
+    html = response.content.decode()
+    assert "Schritt 2 von 2" in html
+    assert 'type="file"' not in html
+    assert 'name="confirm"' not in html
+    assert 'name="preview_payload"' in html
+    assert "no-store" in response["Cache-Control"]
+    assert submit(client, action="apply", token=proof, preview_payload="!").status_code == 400
+    assert submit(client, CSV.replace("Änne", "Andere"), action="apply", token=proof).status_code == 400
+    assert not Member.objects.exists()
+    # Submit exactly the values from the preview, no uploaded file and no checkbox.
+    values = response.context["form"].initial
+    result = client.post(reverse("member_import:index"), {**values, "action": "apply"})
+    assert result.status_code == 200
+    assert result.context["result"].created_count == 3
+    assert 'name="preview_payload"' not in result.content.decode()
+    assert client.get(reverse("member_import:index")).status_code == 200

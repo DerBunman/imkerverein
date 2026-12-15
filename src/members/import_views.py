@@ -4,6 +4,7 @@ from django.http import HttpResponse
 from django.shortcuts import render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
 from . import import_csv, import_service
@@ -35,11 +36,13 @@ def selected_rows(request):
 
 
 @never_cache
+@sensitive_post_parameters()
 @csrf_protect
 @require_http_methods(["GET", "POST"])
 def index(request):
     actor = import_service.authorized_actor(request)
-    form = MemberImportForm(request.POST or None, request.FILES or None)
+    action = request.POST.get("action") if request.method == "POST" else None
+    form = MemberImportForm(request.POST or None, request.FILES or None, confirmation=action == "apply")
     preview = None
     result = None
     status = 200
@@ -48,22 +51,23 @@ def index(request):
         if form.is_valid():
             data = form.cleaned_data
             try:
-                action = request.POST.get("action")
-                args = (data["csv_file"], data["delimiter"], data["source"], form.overrides(),
-                        data["default_type"], data["default_status"], data["default_day"])
+                options = (data["delimiter"], data["source"], form.overrides(),
+                           data["default_type"], data["default_status"], data["default_day"])
                 if action == "preview":
-                    preview = import_service.build_preview(*args)
-                    token = import_service.issue_token(request, preview)
-                    # Preserve mapping and source, but never embed CSV content or a file path in HTML.
+                    upload = data["csv_file"]
+                    preview = import_service.build_preview(upload, *options)
                     initial = {key: value for key, value in data.items() if key != "csv_file"}
-                    initial.update(token=token, confirm=False)
-                    form = MemberImportForm(initial=initial)
+                    if not preview.blocked:
+                        initial.update(token=import_service.issue_token(request, preview),
+                                       preview_payload=import_csv.preview_payload(upload))
+                    form = MemberImportForm(initial=initial, confirmation=True)
                     status = 200
                 elif action == "apply":
-                    if not data["confirm"]:
-                        raise ValidationError("Bitte die Übernahme ausdrücklich bestätigen.")
+                    if data["csv_file"] is not None:
+                        raise ValidationError("Bitte eine neue Datei zuerst in der Vorschau prüfen.")
+                    upload = import_csv.restore_upload(data["preview_payload"])
                     result = import_service.apply_import(
-                        request, *args, data["token"], selected_rows(request),
+                        request, upload, *options, data["token"], selected_rows(request),
                     )
                     form = MemberImportForm()
                     status = 200
@@ -74,7 +78,8 @@ def index(request):
             except IntegrityError:
                 # The whole transaction rolls back; never expose database errors or row data.
                 form.add_error(None, "Import wegen einer Datenbankkollision vollständig zurückgerollt. Bitte neu prüfen.")
-    return render(request, "members/import.html", {
+    page = "members/import_preview.html" if preview is not None else "members/import.html"
+    return render(request, page, {
         "form": form, "preview": preview, "result": result,
         "runs": MemberImportRun.objects.filter(actor=actor).order_by("-pk")[:10],
     }, status=status)

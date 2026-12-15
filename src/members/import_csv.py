@@ -1,13 +1,17 @@
 """Bounded CSV input and shared member CSV column contract."""
+import base64
+import binascii
 import csv
 import io
 import re
 from datetime import date
 
 from django.core.exceptions import ValidationError
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.validators import validate_email
 
 MAX_BYTES = 256 * 1024
+MAX_PAYLOAD = 4 * ((MAX_BYTES + 2) // 3)
 MAX_ROWS = 500
 MAX_COLUMNS = 32
 
@@ -46,6 +50,28 @@ REQUIRED = {"given_names", "family_name"}
 
 def normalize_header(value):
     return value.strip().casefold()
+
+
+def preview_payload(upload):
+    """Carry the bounded file only in the no-store confirmation page."""
+    upload.seek(0)
+    raw = upload.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValidationError("Die CSV darf maximal 256 KiB groß sein.")
+    upload.seek(0)
+    return base64.b64encode(raw).decode("ascii")
+
+
+def restore_upload(payload):
+    if not payload or len(payload) > MAX_PAYLOAD:
+        raise ValidationError("Vorschau fehlt oder ist zu groß. Bitte neu prüfen.")
+    try:
+        raw = base64.b64decode(payload, validate=True)
+    except (ValueError, binascii.Error) as error:
+        raise ValidationError("Vorschaudaten ungültig. Bitte neu prüfen.") from error
+    if not raw or len(raw) > MAX_BYTES:
+        raise ValidationError("Vorschaudaten ungültig. Bitte neu prüfen.")
+    return SimpleUploadedFile("preview.csv", raw, content_type="text/csv")
 
 
 def read_csv(upload, delimiter):

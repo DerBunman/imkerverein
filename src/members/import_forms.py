@@ -1,7 +1,7 @@
 from django import forms
 from django.utils import timezone
 
-from .import_csv import COLUMNS, MAX_BYTES
+from .import_csv import COLUMNS, MAX_BYTES, MAX_PAYLOAD
 from .import_service import STATUS_LABELS
 from .models import MembershipType
 
@@ -22,10 +22,13 @@ class MemberImportForm(forms.Form):
                                   widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
                                   help_text="Beginn der bestätigten Typ-/Statuszuordnung, nicht das historische Eintrittsdatum.")
     token = forms.CharField(required=False, max_length=2048, widget=forms.HiddenInput)
-    confirm = forms.BooleanField(label="Neue Mitglieder und ausdrücklich ausgewählte Änderungen übernehmen", required=False)
+    preview_payload = forms.CharField(required=False, max_length=MAX_PAYLOAD, widget=forms.HiddenInput)
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, confirmation=False, **kwargs):
         super().__init__(*args, **kwargs)
+        self.fields["csv_file"].required = not confirmation
+        self.fields["token"].required = confirmation
+        self.fields["preview_payload"].required = confirmation
         kinds = list(MembershipType.objects.filter(is_active=True).order_by("name", "key").values_list("key", "name"))
         self.fields["default_type"].choices = [("", "Bitte auswählen"), *kinds]
         if any(key == "ORDINARY" for key, _ in kinds):
@@ -36,7 +39,7 @@ class MemberImportForm(forms.Form):
 
     def clean_csv_file(self):
         upload = self.cleaned_data["csv_file"]
-        if upload.size > MAX_BYTES:
+        if upload is not None and upload.size > MAX_BYTES:
             raise forms.ValidationError("Die CSV darf maximal 256 KiB groß sein.")
         return upload
 

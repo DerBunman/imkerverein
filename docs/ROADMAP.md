@@ -123,3 +123,5 @@ Kontakt-Konfiguration (Owner-Freigabe 15.12.2026): #45 implementiert unter Webse
 #89 lokal abgenommen (Owner-Bestätigung grün nach 5501e76). #37 gestapelt: CSV-Stammdatenimport unter Vereinsverwaltung, UTF-8/Komma/Semikolon, automatische und manuelle Header-Zuordnung, Vorschau/Bestätigung, neue UUID-basierte Mitgliedsnummern, explizite Bestandsänderungen, separate Importberechtigung, Audit. Keine echte Datenübernahme. Aktuelle Laufzeit-/Browserabnahme und vollständige CI offen.
 
 #37 Owner-Feedback: fehlende CSV-Typen/Status für Neuanlagen nicht mehr offen lassen, sondern pro Import konfigurierte Standardzuordnung (Ordentliches Mitglied/Aktiv, bestätigtes Gültigkeitsdatum). Eintrittspräzision bleibt unverändert. Bestehende Zuordnungen bleiben unberührt, Grundrolle Mitglied erst bei Kontobindung #39.
+
+#37 Owner-UX: getrennte Upload-/Bestätigungsansicht, einmalige Dateiauswahl und eindeutiger Importbutton, Einzeländerungen weiterhin auswählbar. Begrenzter Browser-Payload, keine dauerhafte Dateiablage, bestehende signierte Vorschau und atomare erneute Prüfung bleiben erhalten.
