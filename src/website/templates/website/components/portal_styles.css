@@ -133,3 +133,19 @@
 
 .portal-nav > .account-identity { margin:0 0 .75rem; padding:.75rem .45rem; border-block:1px solid #587467; color:#fff; }
 .portal-nav .account-identity-label { color:#d5e2d9; }
+
+/* Shared table footer stays outside horizontal table scrolling. */
+.portal-main .portal-table-card { padding:0; min-width:0; }
+.portal-table-card > .portal-table-wrap { border-radius:var(--radius) var(--radius) 0 0; }
+.portal-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem 1.5rem; border-top:1px solid var(--line); padding:1rem 1.2rem; }
+.portal-pagination-range { margin:0; font-size:.9rem; }
+.portal-pagination-nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.75rem; }
+.portal-pagination-current { font-weight:650; text-align:center; font-variant-numeric:tabular-nums; }
+.portal-pagination .button { min-width:6.5rem; }
+.portal-pagination .pagination-disabled { gap:.45rem; color:var(--muted); border-color:var(--line); background:var(--paper); cursor:default; }
+@media(max-width:700px) {
+  .portal-pagination { justify-content:center; padding:1rem .75rem; }
+  .portal-pagination-nav { width:100%; gap:.5rem; }
+  .portal-pagination .button { min-width:0; padding:.5rem .65rem; }
+}
+@media print { .portal-pagination { display:none !important; } }

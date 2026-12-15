@@ -147,3 +147,23 @@ def test_configured_custom_ordinary_type_is_admissible(local_cms):
             "resolution_reference": "Vorstand Test", "confirm": "on"}
     assert board.post(path, data).status_code == 302
     assert Member.objects.get().memberships.get().membership_type == kind
+
+
+def test_member_pagination_keeps_search_and_page_boundaries(local_cms):
+    for index in range(26):
+        create_member(f"IV-page-{index}", f"Treffer {index:02}")
+    create_member("IV-other", "Andere")
+    _, reader = account("pagination-reader", PermissionCode.MEMBERS_READ)
+    index_url = reverse("member_admin:index")
+    first = reader.get(index_url, {"q": "Treffer"})
+    assert first.context["page_obj"].paginator.count == 26
+    assert b'class="portal-pagination"' in first.content
+    assert "1–25 von 26".encode() in first.content
+    assert b"Seite 1 von 2" in first.content
+    assert b'rel="prev"' not in first.content
+    assert b'href="?q=Treffer&amp;page=2"' in first.content
+    last = reader.get(index_url, {"q": "Treffer", "page": 2})
+    assert "26–26 von 26".encode() in last.content
+    assert b"Seite 2 von 2" in last.content
+    assert b'rel="next"' not in last.content
+    assert b'href="?q=Treffer&amp;page=1"' in last.content

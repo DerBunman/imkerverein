@@ -51,7 +51,7 @@
       <div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'accounts:role_admin' %}#assignments">Zurücksetzen</a></div>
     </form>
   </section>
-  <div class="card portal-table-wrap" tabindex="0" aria-label="Personen und ihre Rechte">
+  <div class="card portal-table-card"><div class="portal-table-wrap" tabindex="0" aria-label="Personen und ihre Rechte">
     <table class="portal-table"><thead><tr><th scope="col">Person / Konto</th><th scope="col">Rollen</th><th scope="col">Einzelrechte</th><th scope="col">Aktion</th></tr></thead><tbody>
     {% for row in account_rows %}<tr>
       <th scope="row"><strong>{{ row.name }}</strong>{% if row.member %}<br><small>{{ row.email }}</small>{% else %}<br><small>Kein sichtbares Mitgliedsprofil</small>{% endif %}</th>
@@ -60,11 +60,8 @@
       <td><a class="button secondary icon-label" href="{{ row.url }}">{% include "website/components/portal_icon.html" with icon="shield" only %} Rechte verwalten</a></td>
     </tr>{% empty %}<tr><td colspan="4">Keine passenden Konten.</td></tr>{% endfor %}
     </tbody></table>
-    {% if people.has_other_pages %}<nav class="pagination" aria-label="Konten">
-      {% if people.has_previous %}<a href="?q={{ query|urlencode }}&amp;people={{ people.previous_page_number }}#assignments">Zurück</a>{% endif %}
-      Seite {{ people.number }} von {{ people.paginator.num_pages }}
-      {% if people.has_next %}<a href="?q={{ query|urlencode }}&amp;people={{ people.next_page_number }}#assignments">Weiter</a>{% endif %}
-    </nav>{% endif %}
+    </div>
+{% include "website/components/portal_pagination.html" with page=people label="Personen und ihre Rechte" page_param="people" fragment="#assignments" query=query only %}
   </div>
 </section>
 {% if authority.recovery %}
