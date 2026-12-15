@@ -9,6 +9,7 @@
     <details class="portal-menu" open>
       <summary>Menü</summary>
       <nav class="nav" aria-label="Kontonavigation">
+        <a href="{% url 'website:home' %}">Öffentliche Webseite</a>
         <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>Dashboard</a>
         {% for group in portal_groups %}
         <details class="portal-group" data-group="{{ group.key }}" open>
@@ -18,7 +19,6 @@
           {% endfor %}
         </details>
         {% endfor %}
-        <a href="{% url 'website:home' %}">Öffentliche Webseite</a>
       </nav>
     </details>
     <form class="portal-logout" method="post" action="{% url 'accounts:logout' %}">
