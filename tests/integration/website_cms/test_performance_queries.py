@@ -11,13 +11,13 @@ from django.utils import timezone
 from accounts import mfa, policy
 from accounts.models import DirectPermissionGrant, Role, RoleAssignment, RolePermission, User
 from accounts.permissions import PermissionCode
-from members import lifecycle, member_admin, member_invites, type_admin
+from members import audit_history, lifecycle, member_admin, member_invites, type_admin
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from members.selectors import membership_snapshot, membership_snapshots
 from website import cms, portal
 
 from .helpers import account
-from .test_performance_baseline import seed_members, seed_news
+from .performance_fixtures import seed_members, seed_news
 
 pytestmark = pytest.mark.django_db
 
@@ -243,6 +243,7 @@ def test_collection_navigation_matches_registered_policies_and_revocation(local_
 @pytest.mark.parametrize(("code", "scope"), [
     (PermissionCode.CONTENT_EDIT, ("content", "news")),
     (PermissionCode.CONTENT_PUBLISH, ("content", "home")),
+    (PermissionCode.CONTENT_EDIT, ("content", cms.INTERNAL_DOWNLOADS)),
     (PermissionCode.DOWNLOADS_READ_INTERNAL, ("content", cms.INTERNAL_DOWNLOADS)),
     (PermissionCode.CONTENT_READ_INTERNAL, ("content", "home")),
 ])
@@ -318,7 +319,6 @@ def test_local_scope_projection_rechecks_bound_membership_on_same_request(local_
     assert member_admin.scopes_many(request, code) == {code: frozenset()}
 
 
-
 def test_representative_route_query_budgets(local_cms):
     """Deterministic SQL limits, separate from optional wall-clock benchmarks."""
     actor, client = account(
@@ -343,3 +343,34 @@ def test_representative_route_query_budgets(local_cms):
             response = browser.get(url)
         assert response.status_code == 200
         assert len(captured) <= budget, (url, len(captured), budget)
+
+
+def test_detail_audit_actor_projection_preserves_privacy(local_cms):
+    viewer, client = account("audit-viewer")
+    first, second = add_members(viewer, 0, 2)
+    visible_user = User.objects.create_user("visible-actor@example.invalid")
+    hidden_user = User.objects.create_user("hidden-actor@example.invalid")
+    first.user, second.user = visible_user, hidden_user
+    first.save(update_fields=["user"])
+    second.save(update_fields=["user"])
+    grant = DirectPermissionGrant.objects.create(
+        user=viewer, permission=PermissionCode.MEMBERS_READ, scope_resource="members", scope_id=str(first.pk),
+    )
+    request = client.get(reverse("accounts:home")).wsgi_request
+    actors = {visible_user.pk: visible_user, hidden_user.pk: hidden_user}
+    scopes = member_admin.detail_display_scopes(request)
+    labels = audit_history.actor_labels(request, actors, display_scopes=scopes)
+    assert labels == audit_history.actor_labels(request, actors) == {
+        visible_user.pk: first.display_name, hidden_user.pk: f"Konto #{hidden_user.pk}",
+    }
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    scopes = member_admin.detail_display_scopes(request)
+    assert audit_history.actor_labels(request, actors, display_scopes=scopes) == {
+        user_id: f"Konto #{user_id}" for user_id in actors
+    }
+    request.method = "POST"
+    # An earlier GET projection must never be accepted on the POST path.
+    assert audit_history.actor_labels(request, actors, display_scopes={
+        member_admin.READ: None, member_admin.MANAGE: None,
+    }) == {user_id: f"Konto #{user_id}" for user_id in actors}
