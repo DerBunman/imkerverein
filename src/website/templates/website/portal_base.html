@@ -7,8 +7,8 @@
   <aside class="portal-nav dark">
     <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
     {% include "website/components/account_identity.html" with account=request.user identity_label="Angemeldet als" only %}
-    <details class="portal-menu" open>
-      <summary>Menü</summary>
+    <details class="portal-menu">
+      <summary>{% include "website/components/portal_icon.html" with icon="menu" only %}<span>Menü</span></summary>
       <nav class="nav" aria-label="Kontonavigation">
         <a href="{% url 'website:home' %}">{% include "website/components/portal_icon.html" with icon="external" only %}<span>Öffentliche Webseite</span></a>
         <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon="dashboard" only %}<span>Dashboard</span></a>

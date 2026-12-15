@@ -128,3 +128,18 @@ def test_account_identity_in_shared_portal_shell(local_cms):
     public = Client().get(reverse("website:home")).content.decode()
     assert 'class="account-identity"' not in public
     assert user.email not in public
+
+
+def test_portal_mobile_menu_is_native_and_initially_closed(local_cms):
+    _, client = account("mobile-navigation", EDIT_THEME)
+    html = client.get(reverse("accounts:home")).content.decode()
+    assert '<details class="portal-menu">' in html
+    assert '<details class="portal-menu" open>' not in html
+    menu = html.split('<details class="portal-menu">', 1)[1]
+    assert 'data-portal-icon="menu"' in menu.split("</summary>", 1)[0]
+    assert "<span>Menü</span>" in menu
+    assert 'aria-label="Kontonavigation"' in menu
+    assert html.index('class="account-identity"') < html.index('class="portal-menu"')
+    assert html.index('class="portal-menu"') < html.index('class="portal-logout"')
+    assert f'action="{reverse("accounts:logout")}"' in menu
+    assert "portal.js" in html

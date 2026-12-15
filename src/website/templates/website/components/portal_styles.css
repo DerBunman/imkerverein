@@ -44,12 +44,21 @@
 .dashboard-panel .admin-row p { margin-top:.25rem; }
 @media(max-width:850px) {
   .portal { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
-  .portal-nav { position:static; height:auto; overflow:visible; }
-  .portal-menu { overflow:visible; }
-  .portal-menu > summary { display:list-item; cursor:pointer; font-weight:650; min-height:44px; padding:.6rem; }
-  .portal-brand { margin:0; }
+  .portal-nav { position:relative; height:auto; overflow:visible; padding:.75rem 1rem; }
+  .portal-menu { flex:none; overflow:visible; }
+  .portal-menu > summary,.portal-menu:not([open]) > summary {
+    display:flex; align-items:center; justify-content:center; gap:.45rem;
+    position:absolute; top:.75rem; right:1rem;
+    cursor:pointer; font-weight:650; min-height:44px; padding:.45rem .65rem;
+    border:1px solid #a1b5a8; border-radius:var(--radius); list-style:none;
+  }
+  .portal-menu > summary::-webkit-details-marker { display:none; }
+  .portal-menu > summary:hover,.portal-menu[open] > summary { background:#446454; }
+  .portal-brand { margin:0; padding-right:6.5rem; min-height:44px; overflow-wrap:anywhere; }
+  .portal-nav .portal-menu .nav { margin-top:.5rem; }
   .portal-logout { margin-top:.5rem; }
-  .portal-logout button { width:auto; }
+  .portal-logout button { width:100%; }
+  .portal-menu:not([open]) + .portal-logout { display:none; }
 }
 @media(max-width:520px) {
   .portal-table th,.portal-table td { padding:.6rem .4rem; }
@@ -192,3 +201,12 @@
 .account-access-action[data-action="unlock"] .account-access-submit { color:#fff; background:#176139; border-color:#176139; }
 .account-access-action > summary:hover { filter:brightness(.96); }
 .account-access-action > form { border-top:1px solid var(--line); padding-top:.75rem; }
+
+/* Keep the account identity visible without spending a full navigation row on it. */
+@media(max-width:850px) {
+  .portal-nav > .account-identity { margin:.35rem 0 0; padding:.45rem 0 0; border-bottom:0; }
+  .portal-nav .account-identity-label { font-size:.75rem; }
+  .portal-nav .account-identity-name,.portal-nav .account-identity-email { font-size:.85rem; }
+}
+.portal-menu:not([open]) > summary { align-items:center; gap:.45rem; }
+@media(min-width:851px) { .portal-menu:not([open]) > summary { display:flex; } }
