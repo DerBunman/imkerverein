@@ -54,9 +54,9 @@
   <div class="card portal-table-card"><div class="portal-table-wrap" tabindex="0" aria-label="Personen und ihre Rechte">
     <table class="portal-table"><thead><tr><th scope="col">Person / Konto</th><th scope="col">Rollen</th><th scope="col">Einzelrechte</th><th scope="col">Aktion</th></tr></thead><tbody>
     {% for row in account_rows %}<tr>
-      <th scope="row"><strong>{{ row.name }}</strong>{% if row.member %}<br><small>{{ row.email }}</small>{% else %}<br><small>Kein sichtbares Mitgliedsprofil</small>{% endif %}</th>
-      <td>{% for grant in row.roles %}<div>{{ grant.role.name }}{% if grant.automatic_member_role %} <small>· automatisch</small>{% endif %}{% if grant.valid_until %}<br><small>Bis {{ grant.valid_until|date:"d.m.Y H:i" }}</small>{% endif %}</div>{% empty %}<span class="muted">Keine Rollen</span>{% endfor %}</td>
-      <td>{% for grant in row.permissions %}<div>{{ grant.get_permission_display }}{% if grant.valid_until %}<br><small>Bis {{ grant.valid_until|date:"d.m.Y H:i" }}</small>{% endif %}</div>{% empty %}<span class="muted">Keine Einzelrechte</span>{% endfor %}</td>
+      <th scope="row"><strong>{% if row.member %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %}<span>{{ row.name }}</span></span>{% else %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %}<span>{{ row.name }}</span></span>{% endif %}</strong>{% if row.member %}<br><small>{% include "website/components/email_inline.html" with email=row.email only %}</small>{% else %}<br><small>Kein sichtbares Mitgliedsprofil</small>{% endif %}</th>
+      <td>{% for grant in row.roles %}<div><span class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %}<span>{{ grant.role.name }}</span></span>{% if grant.automatic_member_role %} <small>· automatisch</small>{% endif %}{% if grant.valid_until %}<br><small>Bis {{ grant.valid_until|date:"d.m.Y H:i" }}</small>{% endif %}</div>{% empty %}<span class="muted">Keine Rollen</span>{% endfor %}</td>
+      <td>{% for grant in row.permissions %}<div><span class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %}<span>{{ grant.get_permission_display }}</span></span>{% if grant.valid_until %}<br><small>Bis {{ grant.valid_until|date:"d.m.Y H:i" }}</small>{% endif %}</div>{% empty %}<span class="muted">Keine Einzelrechte</span>{% endfor %}</td>
       <td><a class="button secondary icon-label" href="{{ row.url }}">{% include "website/components/portal_icon.html" with icon="shield" only %} Rechte verwalten</a></td>
     </tr>{% empty %}<tr><td colspan="4">Keine passenden Konten.</td></tr>{% endfor %}
     </tbody></table>
@@ -70,7 +70,7 @@
   <div class="section-heading"><div><h2 id="delegation-heading">Verwaltungsdelegation</h2><p class="muted">Administratoren und ausdrücklich delegierbare Rechte.</p></div><a class="button secondary" href="{% url 'accounts:role_authority' %}">Verwaltungsrechte festlegen</a></div>
   <div class="card list-card">
   {% for item in administrators %}
-    <div class="admin-row"><div class="row-copy"><strong>{{ item.identity.name }}</strong>{% if item.identity.member %}<br><small>{{ item.user.email }}</small>{% endif %}{% if item.user_id == authority.user_id %} <span class="status-label">Eigenes Konto</span>{% endif %}
+    <div class="admin-row"><div class="row-copy"><strong>{{ item.identity.name }}</strong>{% if item.identity.member %}<br><small>{% include "website/components/email_inline.html" with email=item.user.email only %}</small>{% endif %}{% if item.user_id == authority.user_id %} <span class="status-label">Eigenes Konto</span>{% endif %}
       <p>{% if item.recovery %}Recovery-Administration{% else %}{% if item.can_manage %}Rollenpflege {% endif %}{% if item.can_assign %}Rechtevergabe{% endif %}{% endif %}</p>
       {% if not item.recovery %}<details class="permission-details"><summary>Delegierbare Rechte</summary><p>{{ item.delegable_codes|join:", " }}</p></details>{% endif %}</div>
       {% if item.user_id != authority.user_id %}<form method="post" action="{% url 'accounts:role_authority_revoke' item.user_id %}">{% csrf_token %}<button class="button secondary" type="submit" aria-label="Verwaltung für {{ item.user.email }} entziehen">Entziehen</button></form>{% endif %}

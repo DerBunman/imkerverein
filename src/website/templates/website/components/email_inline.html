@@ -1,0 +1,1 @@
+{% if email %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %}<span>{{ email }}</span></span>{% else %}<span class="icon-label muted">{% include "website/components/portal_icon.html" with icon="mail-off" only %}<span>{{ empty_label|default:"Keine E-Mail hinterlegt" }}</span></span>{% endif %}

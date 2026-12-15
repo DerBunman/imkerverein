@@ -149,3 +149,7 @@
   .portal-pagination .button { min-width:0; padding:.5rem .65rem; }
 }
 @media print { .portal-pagination { display:none !important; } }
+
+/* Keep contact and status pictograms aligned with the first line on narrow tables. */
+.portal-table .icon-label { align-items:flex-start; max-width:100%; }
+.portal-table .icon-label > .portal-icon { margin-top:.15em; width:1rem; height:1rem; }

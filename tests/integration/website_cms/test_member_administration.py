@@ -12,6 +12,7 @@ from members.models import (
     Member,
     MemberChange,
     MembershipApplication,
+    MembershipStatusPeriod,
     MembershipType,
 )
 
@@ -218,3 +219,29 @@ def test_decision_legal_application_preserves_identity_and_requires_proof(local_
     assert board.post(path, data).status_code == 302
     member = Member.objects.get()
     assert member.person_kind == "legal" and member.organization_name == "Demo Verein"
+
+
+@pytest.mark.parametrize(("state", "symbol", "label"), [
+    ("active", "check-circle", "Aktiv"),
+    ("deceased", "skull", "Verstorben"),
+    ("excluded", "ban", "Ausgeschlossen"),
+    ("ended", "logout", "Ausgetreten"),
+    ("dissolved", "building-off", "Aufgelöst"),
+    ("suspended", "lock", "Gesperrt"),
+    ("pending", "clock", "Offen"),
+])
+def test_member_status_pictograms(local_cms, state, symbol, label):
+    actor, reader = account("pictogram-reader", PermissionCode.MEMBERS_READ)
+    member = create_member("IV-icons", "Demo")
+    member.contact_email = "icons@example.invalid"
+    member.save(update_fields=["contact_email"])
+    MembershipStatusPeriod.objects.create(member=member, status=state, valid_from=timezone.localdate(),
+                                          recorded_by=actor)
+    for url in (reverse("member_admin:index"), reverse("member_admin:detail", kwargs={"key": member.pk})):
+        response = reader.get(url)
+        assert response.status_code == 200
+        assert f'data-portal-icon="{symbol}"'.encode() in response.content
+        assert label.encode() in response.content
+        assert b'data-portal-icon="mail"' in response.content
+        assert b"icons@example.invalid" in response.content
+        assert b"aria-hidden=\"true\"" in response.content

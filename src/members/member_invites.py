@@ -113,19 +113,20 @@ def state(member):
     if member.user_id:
         label = "Konto aktiviert" if member.user.is_active else "Konto gesperrt"
         tone = "success" if member.user.is_active else "error"
+        icon = "user-check" if member.user.is_active else "lock"
         if member.user.is_active and member.user.completed_login_at is None:
             label = "Aktiviert – noch kein bestätigter Login"
     elif not member.contact_email:
-        label, tone = "Keine E-Mail hinterlegt", "warning"
+        label, tone, icon = "Keine E-Mail hinterlegt", "warning", "mail-off"
     elif invite and not invite.revoked_at and not invite.accepted_at:
         if invite.expires_at <= timezone.now():
-            label, tone = "Einladung abgelaufen", "error"
+            label, tone, icon = "Einladung abgelaufen", "error", "clock"
         else:
-            label, tone = "Einladung ausstehend", "warning"
+            label, tone, icon = "Einladung ausstehend", "warning", "mail-open"
     else:
-        label, tone = "Kein Onlinekonto", "neutral"
+        label, tone, icon = "Kein Onlinekonto", "neutral", "user-x"
     action = action_for(member)
-    return {"label": label, "tone": tone, "action": action, "invite": invite,
+    return {"label": label, "tone": tone, "icon": icon, "action": action, "invite": invite,
             "blocked_reason": "" if action else blocked_reason(member),
             "activation": invite.accepted_at if invite and member.user_id == invite.accepted_user_id else None,
             "mail_state": job.get_state_display() if job else "",
