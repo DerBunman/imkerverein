@@ -5,6 +5,13 @@
 {% if is_news %}<p><a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a></p>{% elif key != "theme" %}<p><a href="{% url 'website:cms' %}">← Seiteninhalte</a></p>{% endif %}
 <header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen sind während deiner MFA-bestätigten Anmeldung möglich.</p></div>
 {% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a></div>{% endif %}</header>
+{% if key == "theme" and can_publish and not restricted %}
+  {% if draft and pending_publication %}
+    {% include "website/components/cms_publication.html" %}
+  {% else %}
+    <section class="card"><h2>Veröffentlichung</h2><p class="muted">Keine ausstehenden Designänderungen. Änderungen zuerst als Entwurf speichern.</p><button type="button" disabled>Veröffentlichen</button></section>
+  {% endif %}
+{% endif %}
 {% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout. {% if can_manage_identity %}<a href="{% url 'website:identity' %}">Vereinsname und Bilder verwalten</a>{% endif %}</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
@@ -41,12 +48,8 @@
 </form>
 {% endif %}
 {% if can_publish and draft and not restricted %}
-{% if pending_publication %}
-<section class="card"><h2>Veröffentlichung</h2>
-<form method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
-{% if is_news %}<p><label for="publish-at">Geplante Veröffentlichung (optional, Ortszeit)</label><input id="publish-at" type="datetime-local" name="publish_at"></p>{% endif %}
-<p><label><input type="checkbox" name="confirm" required> Version {{ expected }} ausdrücklich veröffentlichen</label></p>
-<button type="submit">Veröffentlichen</button></form></section>
+{% if pending_publication and key != "theme" %}
+{% include "website/components/cms_publication.html" %}
 {% endif %}
 {% if is_news and not document.archived_at %}{% if document.published_id or document.scheduled_id %}<section class="card"><h2>Archivieren</h2><form method="post" action="{% url 'website:news_archive' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}"><p><label><input type="checkbox" name="confirm" required> Veröffentlichung und geplanten Termin zurücknehmen</label></p><button class="button secondary" type="submit">Archivieren</button></form></section>{% endif %}{% endif %}
 {% endif %}
