@@ -66,7 +66,9 @@ def upload(request, key):
                         messages.info(request, f"Das Bild wurde im Browser automatisch verkleinert bzw. komprimiert. Gespeichert: {asset.width} × {asset.height} Pixel, {asset.size / 1024:.0f} KiB.")
                     return redirect(reverse("website:identity") + "#eigene-vereinsbilder")
                 messages.success(request, "Bild erfolgreich hochgeladen. Du kannst es jetzt als Logo, Favicon oder Titelbild auswählen.")
-                return redirect(reverse("website:identity") + "#vereinsbilder" if cms.can_manage_identity(request) else reverse("website:cms_edit", kwargs={"key": key}))
+                if cms.can_manage_identity(request):
+                    return redirect(reverse("website:identity") + "#vereinsbilder")
+                return redirect("website:cms_edit", key=key)
             return redirect("website:cms_edit", key=key)
     else:
         message = "Bitte genau ein JPEG/PNG und die Sichtbarkeit angeben."

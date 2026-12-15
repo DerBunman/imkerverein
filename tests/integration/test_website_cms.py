@@ -63,8 +63,7 @@ def account(name, *codes, verified=True, scope=None):
 
 def theme_data(preset="a", expected=0, **changes):
     return {
-        "expected": expected, "preset": preset, "name": "Testverein",
-        "tagline": "Testuntertitel",
+        "expected": expected, "preset": preset,
         **{f"section_{index}": value for index, value in enumerate(SECTIONS)},
         **{f"menu_{index}": value for index, value in enumerate(MENU_LABELS)},
         **changes,
@@ -75,6 +74,19 @@ def draft_theme(client, preset="a", expected=0, **changes):
     response = client.post(path("edit"), theme_data(preset, expected, **changes))
     assert response.status_code == 302, response.context["form"].errors if response.context else ""
     return Document.objects.get(pk="theme").draft
+
+
+def identity_data(**changes):
+    doc = Document.objects.filter(pk="theme").select_related("draft", "published").first()
+    revision = (doc.draft or doc.published) if doc else None
+    payload = revision.payload if revision else cms.DEFAULT_THEME
+    return {
+        "expected": doc.draft_id or 0 if doc else 0,
+        "publication_version": doc.publication_version if doc else 0,
+        "name": payload["name"], "tagline": payload["tagline"],
+        **{f"media_{slot}": payload.get("media", {}).get(slot, "") for slot in ("logo", "favicon", "hero")},
+        **changes,
+    }
 
 
 def publish(client, key, revision):
@@ -106,7 +118,7 @@ def test_theme_permissions_separate_from_content_and_password_only(local_cms):
 def test_theme_draft_preview_publish_restore_and_session_switch(local_cms):
     user, editor = account("theme-owner", EDIT_THEME, PUBLISH_THEME)
     public = Client()
-    original = draft_theme(editor, "b", name="Synthetischer Verein")
+    original = draft_theme(editor, "b", name="Synthetischer Verein")  # injected identity must be ignored
     assert public.get("/").context["site_theme"].preset == "a"
     assert b"Synthetischer Verein" not in public.get("/").content
     preview = path("preview", revision_id=original.pk, layout="public")
@@ -116,7 +128,7 @@ def test_theme_draft_preview_publish_restore_and_session_switch(local_cms):
     assert "no-store" in response["Cache-Control"]
     assert publish(editor, "theme", original).status_code == 302
     assert public.get("/").context["site_theme"].preset == "b"
-    assert b"Synthetischer Verein" in public.get("/").content
+    assert b"Synthetischer Verein" not in public.get("/").content
     second = draft_theme(editor, "c", original.pk, radius="compact")
     assert public.get("/").context["site_theme"].preset == "b"
     assert publish(editor, "theme", second).status_code == 302
@@ -500,23 +512,28 @@ def test_image_upload_without_optional_metadata(local_cms, tmp_path):
         assert Client().get(reverse("website:news_detail", kwargs={"key": key})).status_code == 404
 
 
-def test_theme_image_selection_requires_publish(local_cms, tmp_path):
+def test_theme_image_selection_applies_directly_and_reset_preserves_identity(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
         _, client = account("design-media", EDIT_THEME, PUBLISH_THEME)
         result = upload_image(client, "theme")
         assert result.status_code == 201
         asset = MediaAsset.objects.get(pk=result.json()["id"])
-        draft = draft_theme(client, media_logo=str(asset.pk), media_favicon=str(asset.pk), media_hero=str(asset.pk))
         url = media_url("public", "theme", asset)
         assert Client().get(url).status_code == 404
-        assert publish(client, "theme", draft).status_code == 302
+        assert client.post(reverse("website:identity"), identity_data(
+            media_logo=str(asset.pk), media_favicon=str(asset.pk), media_hero=str(asset.pk),
+        )).status_code == 302
         html = Client().get("/").content
         assert url.encode() in html and b"brand-logo" in html
         response = Client().get(url)
         assert response.status_code == 200
-        assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
-        reset = draft_theme(client, expected=draft.pk, reset="on")
+        assert b"".join(response.streaming_content).startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+        reset = draft_theme(client, "b", expected=Document.objects.get(pk="theme").draft_id, reset="on")
         assert publish(client, "theme", reset).status_code == 302
+        assert Client().get(url).status_code == 200
+        assert client.post(reverse("website:identity"), identity_data(
+            media_logo="", media_favicon="", media_hero="",
+        )).status_code == 302
         assert Client().get(url).status_code == 404
         assert MediaAsset.objects.filter(pk=asset.pk).exists()
 
@@ -964,69 +981,74 @@ def test_theme_upload_before_first_draft_and_visible_library(local_cms, tmp_path
         preview = editor.get(private_url)
         assert preview.status_code == 200
         assert b"".join(preview.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
-        draft = draft_theme(editor, media_logo=str(asset.pk))
-        page = editor.get(path("edit")).content.decode()
-        assert "Entwurf: Logo" in page
+        assert editor.post(reverse("website:identity"), identity_data(media_logo=str(asset.pk))).status_code == 302
+        page = editor.get(reverse("website:identity")).content.decode()
+        assert "Veröffentlicht: Logo" in page
         assert f'class="theme-selected-image" src="{private_url}"' in page
-        assert publish(editor, "theme", draft).status_code == 302
-        assert "Veröffentlicht: Logo" in editor.get(path("edit")).content.decode()
+        assert Client().get(media_url("public", "theme", asset)).status_code == 200
 
 
 def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
         _, editor = account("slot-editor", EDIT_THEME, PUBLISH_THEME)
-        first = draft_theme(editor, "b", name="Unveränderter Vereinsname")
-        assert publish(editor, "theme", first).status_code == 302
+        identity_url = reverse("website:identity")
+        assert editor.post(identity_url, identity_data(name="Unveränderter Vereinsname")).status_code == 302
+        first = Document.objects.get(pk="theme").draft
+        pending = draft_theme(editor, "b", first.pk)
         url = reverse("website:media_upload", kwargs={"key": "theme"})
-        expected = first.pk
         assigned = {}
         for slot in ("logo", "favicon", "hero"):
+            doc = Document.objects.get(pk="theme")
             response = editor.post(url, {
                 "image": image_upload(), "audience": "public", "alt": slot,
-                "theme_slot": slot, "expected_revision": expected,
+                "theme_slot": slot, "expected_revision": doc.draft_id,
+                "publication_version": doc.publication_version,
             }, follow=True)
             assert response.status_code == 200
-            assert "im Entwurf gespeichert" in response.content.decode()
-            doc = Document.objects.get(pk="theme")
+            assert "direkt auf der öffentlichen Webseite übernommen" in response.content.decode()
+            doc.refresh_from_db()
             assigned[slot] = str(MediaAsset.objects.get(document=doc, alt=slot).pk)
-            assert doc.draft.payload["media"] == assigned
+            assert doc.draft.payload["media"] == assigned == doc.published.payload["media"]
             assert doc.draft.payload["name"] == "Unveränderter Vereinsname"
             assert doc.draft.payload["preset"] == "b"
-            assert doc.draft.payload["overrides"] == first.payload["overrides"]
-            assert doc.published_id == first.pk
-            expected = doc.draft_id
+            assert doc.draft.payload["overrides"] == pending.payload["overrides"]
+            assert doc.published.payload["preset"] == "a"
             assert Client().get(reverse("website:media_public", kwargs={
                 "key": "theme", "asset_id": assigned[slot],
-            })).status_code == 404
+            })).status_code == 200
 
-        # A stale tab must not upload a file or change a newer draft.
         before = set(tmp_path.rglob("*.png"))
+        doc = Document.objects.get(pk="theme")
+        expected = doc.draft_id
+        version = doc.publication_version
         assert editor.post(url, {
             "image": image_upload(), "audience": "public", "theme_slot": "logo",
-            "expected_revision": first.pk,
+            "expected_revision": first.pk, "publication_version": version,
+        }).status_code == 400
+        assert editor.post(url, {
+            "image": image_upload(), "audience": "public", "theme_slot": "logo",
+            "expected_revision": expected, "publication_version": version - 1,
         }).status_code == 400
         assert set(tmp_path.rglob("*.png")) == before
-        assert MediaAsset.objects.filter(document_id="theme").count() == 3
-        assert Document.objects.get(pk="theme").draft_id == expected
-        # A failed draft save rolls back both the database asset and its file.
-        with patch("website.cms.save_draft", side_effect=ValueError("test rollback")):
+        with patch("website.cms.save_identity", side_effect=ValueError("test rollback")):
             with pytest.raises(ValueError):
                 editor.post(url, {
                     "image": image_upload(), "audience": "public", "theme_slot": "logo",
-                    "expected_revision": expected,
+                    "expected_revision": expected, "publication_version": version,
                 })
         assert set(tmp_path.rglob("*.png")) == before
         assert MediaAsset.objects.filter(document_id="theme").count() == 3
         assert Document.objects.get(pk="theme").draft_id == expected
-        assert Client().post(url, {
-            "image": image_upload(), "audience": "public", "theme_slot": "logo",
-            "expected_revision": expected,
-        }).status_code == 403
+        for client in (Client(), account("upload-edit-only", EDIT_THEME)[1]):
+            assert client.post(url, {
+                "image": image_upload(), "audience": "public", "theme_slot": "logo",
+                "expected_revision": expected, "publication_version": version,
+            }).status_code == 403
         assert editor.post(url, {
             "image": image_upload(), "audience": "public", "theme_slot": "invalid",
-            "expected_revision": expected,
+            "expected_revision": expected, "publication_version": version,
         }).status_code == 400
-        page = editor.get(path("edit")).content.decode()
+        page = editor.get(identity_url).content.decode()
         for slot in assigned:
             assert f'form="upload-{slot}" name="image"' in page
             assert f'id="upload-{slot}"' in page
@@ -1034,30 +1056,78 @@ def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
 
 def test_theme_upload_limit_and_browser_optimization_feedback(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
-        _, editor = account("optimized-theme", EDIT_THEME)
+        _, editor = account("optimized-theme", EDIT_THEME, PUBLISH_THEME)
         url = reverse("website:media_upload", kwargs={"key": "theme"})
         too_large = editor.post(url, {
             "image": image_upload(data=b"x" * (4 * 1024 * 1024 + 65537)),
-            "audience": "public", "theme_slot": "logo", "expected_revision": 0,
+            "audience": "public", "theme_slot": "logo", "expected_revision": 0, "publication_version": 0,
         })
         assert too_large.status_code == 413
         assert "Bild konnte nicht hochgeladen werden" in too_large.content.decode()
-        assert path("edit").encode() in too_large.content
+        assert reverse("website:identity").encode() in too_large.content
         assert MediaAsset.objects.count() == 0
         # The browser flag is only feedback; normal server validation still applies.
         response = editor.post(url, {
             "image": image_upload(), "audience": "public", "theme_slot": "logo",
-            "expected_revision": 0, "browser_optimized": "on",
+            "expected_revision": 0, "publication_version": 0, "browser_optimized": "on",
         }, follow=True)
         assert response.status_code == 200
         assert "automatisch verkleinert bzw. komprimiert" in response.content.decode()
         assert "30 × 20 Pixel" in response.content.decode()
         assert MediaAsset.objects.count() == 1
         doc = Document.objects.get(pk="theme")
-        assert doc.published_id is None
+        assert doc.published_id == doc.draft_id
         invalid = editor.post(url, {
             "image": image_upload(data=b"invalid"), "audience": "public",
-            "theme_slot": "logo", "expected_revision": doc.draft_id, "browser_optimized": "on",
+            "theme_slot": "logo", "expected_revision": doc.draft_id, "publication_version": doc.publication_version, "browser_optimized": "on",
         })
         assert invalid.status_code == 400
         assert MediaAsset.objects.count() == 1
+
+
+def test_identity_direct_save_preserves_pending_design_and_legacy_draft(local_cms):
+    _, editor = account("identity-owner", EDIT_THEME, PUBLISH_THEME)
+    url = reverse("website:identity")
+    for client in (Client(), account("identity-edit", EDIT_THEME)[1],
+                   account("identity-publish", PUBLISH_THEME)[1],
+                   account("identity-no-mfa", EDIT_THEME, PUBLISH_THEME, verified=False)[1]):
+        assert client.get(url).status_code == 403
+        assert client.post(url, identity_data(name="Nicht erlaubt")).status_code == 403
+    pending = draft_theme(editor, "c")
+    # Simulate a historic combined draft from before the UI split.
+    legacy = Revision.objects.create(document=pending.document, author=pending.author, payload={
+        **pending.payload, "name": "Alter Entwurf",
+    })
+    Document.objects.filter(pk="theme").update(draft=legacy)
+    assert editor.get(url).context["pending_identity"]
+    assert publish(editor, "theme", legacy).status_code == 302
+    assert Client().get("/").context["site_name"] == cms.DEFAULT_IDENTITY["name"]
+    assert Document.objects.get(pk="theme").draft_id == legacy.pk
+
+    doc = Document.objects.get(pk="theme")
+    pending = draft_theme(editor, "b", doc.draft_id)
+    stale = identity_data(name="Veraltet")
+    assert editor.post(url, identity_data(name="Aktueller Verein", tagline="Aktuell")).status_code == 302
+    doc.refresh_from_db()
+    assert Client().get("/").context["site_name"] == "Aktueller Verein"
+    assert Client().get("/").context["site_theme"].preset == "c"
+    assert doc.draft.payload["preset"] == "b"
+    assert doc.published.payload["name"] == doc.draft.payload["name"] == "Aktueller Verein"
+    assert editor.post(url, stale).context["form"].errors
+    assert publish(editor, "theme", doc.draft).status_code == 302
+    assert Client().get("/").context["site_name"] == "Aktueller Verein"
+    assert Client().get("/").context["site_theme"].preset == "b"
+    doc.refresh_from_db()
+    assert editor.post(path("restore"), {"expected": doc.draft_id, "revision": legacy.pk}).status_code == 302
+    doc.refresh_from_db()
+    assert publish(editor, "theme", doc.draft).status_code == 302
+    assert Client().get("/").context["site_name"] == "Aktueller Verein"
+    assert Publication.objects.filter(revision__document_id="theme").count() == 4
+    identity_html = editor.get(url).content.decode()
+    theme_html = editor.get(path("edit")).content.decode()
+    assert "Speichern und direkt übernehmen" in identity_html
+    assert 'name="preset"' not in identity_html
+    assert 'name="media_logo"' not in theme_html
+    assert 'name="name"' not in theme_html
+    assert 'name="preset"' in theme_html
+    assert 'href="' + url + '"' in theme_html

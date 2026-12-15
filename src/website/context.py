@@ -36,7 +36,7 @@ def theme_context(payload, preset_override=None, *, preview_id=None):
         "site_theme": theme,
         "site_name": payload["name"],
         "site_tagline": payload["tagline"],
-        "theme_media": {} if preset_override else media.theme_assets(payload, preview_id=preview_id),
+        "theme_media": media.theme_assets(payload, preview_id=preview_id),
         "site_menu": [(key, MENU_LABELS[key]) for key in theme.menu],
     }
 

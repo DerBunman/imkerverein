@@ -5,7 +5,7 @@
 {% if is_news %}<p><a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a></p>{% elif key != "theme" %}<p><a href="{% url 'website:cms' %}">← Seiteninhalte</a></p>{% endif %}
 <header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Entwürfe und veröffentlichte Version sind getrennt. Änderungen sind während deiner MFA-bestätigten Anmeldung möglich.</p></div>
 {% if draft %}<div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key draft.pk 'public' %}">Vorschau</a></div>{% endif %}</header>
-{% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout.</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
+{% if key == "theme" %}<p class="muted">Die Designvorlage betrifft die öffentliche Webseite; das Vereinsportal behält sein einheitliches Layout. {% if can_manage_identity %}<a href="{% url 'website:identity' %}">Vereinsname und Bilder verwalten</a>{% endif %}</p>{% include "website/components/preview.html" with preview_target="theme" %}<p><a href="{% url 'website:home' %}">Öffentliche Webseite mit gewählter Vorschau ansehen</a></p>{% endif %}
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
 <div class="admin-columns">
@@ -22,11 +22,11 @@
   <div class="cms-fields"><div class="cms-field">{{ form.preset.label_tag }}{{ form.preset }}{{ form.preset.errors }}</div></div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
   <h2>Schriften, Formen und Medienplatzhalter</h2>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
-  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:30" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"12:19" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"19:24" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"24:28" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"2:12" %}
     <div class="cms-field">
       {{ field.label_tag }}
       <div class="theme-color-control">

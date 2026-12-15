@@ -112,6 +112,7 @@ def editor_context(request, key, *, form=None, message=None):
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
         "theme_pending": cms.theme_draft_pending(doc) if key == "theme" else False,
+        "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
     }
 
 

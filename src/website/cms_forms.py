@@ -30,8 +30,6 @@ class RevisionForm(forms.Form):
 
 class ThemeForm(RevisionForm):
     preset = forms.ChoiceField(label="Designvorlage", choices=list(LABELS.items()))
-    name = forms.CharField(label="Vereinsname", max_length=100)
-    tagline = forms.CharField(label="Untertitel", max_length=140, required=False)
     reset = forms.BooleanField(
         label="Individuelle öffentliche Designwerte auf die ausgewählte Vorlage zurücksetzen",
         required=False,
@@ -43,9 +41,7 @@ class ThemeForm(RevisionForm):
         theme = resolve_theme(payload["preset"], payload["overrides"])
         self.initial.update({
             "expected": expected, "preset": theme.preset,
-            "name": payload["name"], "tagline": payload["tagline"],
         })
-        self.fields["name"].disabled = self.fields["tagline"].disabled = True
         self.identity = cms.identity_values(payload)
         overrides = payload["overrides"]
         self.legacy_portal_nav = overrides.get("portal_nav")
@@ -97,11 +93,6 @@ class ThemeForm(RevisionForm):
                     choices=[("", "Nicht anzeigen")] + list(labels.items()),
                 )
                 self.initial[name] = values[index] if index < len(values) else ""
-        assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
-        choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}") for asset in assets]
-        for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
-            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False, disabled=True)
-            self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):
         data = super().clean()
