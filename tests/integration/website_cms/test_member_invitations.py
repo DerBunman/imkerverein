@@ -61,6 +61,9 @@ def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
     obj.refresh_from_db()
     assert obj.user.email == obj.contact_email
     assert obj.user.completed_login_at is None
+    detail = reverse("member_admin:detail", kwargs={"key": obj.pk})
+    before = manager.get(detail).content
+    assert b"Letzte Einladung" in before and b"Mailversand" in before
     assert Member.objects.count() == 1
     assert manager.post(send_url(obj)).status_code == 302
     assert Invitation.objects.count() == 2
@@ -68,6 +71,11 @@ def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
     assert client.post(reverse("accounts:login"), {"username": obj.contact_email, "password": PASSWORD}).status_code == 302
     obj.user.refresh_from_db()
     assert obj.user.completed_login_at is not None
+    after = manager.get(detail).content
+    assert b"Letzte Einladung" not in after and b"Mailversand" not in after
+    assert b"Anmeldeerinnerung senden" not in after
+    assert b"Letzte vollst" in after and b"Aktivierung" in after
+    assert Invitation.objects.count() == 2
     assert outbox.run_batch() == {"cancelled": 1}
 
 

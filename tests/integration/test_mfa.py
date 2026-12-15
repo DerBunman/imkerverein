@@ -276,3 +276,15 @@ def test_mfa_account_identity_and_separate_actions(client, account):
     assert client.get(url("home")).url == url("mfa_challenge")
     client.post(url("logout"))
     assert client.get(url("home")).url.startswith(url("login"))
+
+
+def test_explicit_step_up_destination_is_local_and_survives_invalid_code(client, account):
+    _, codes = enroll(client, account)
+    target = url("security") + "?source=step-up#factor"
+    assert client.get(url("mfa_challenge"), {"next": target}).status_code == 200
+    assert client.post(url("mfa_challenge"), {"code": "invalid"}).status_code == 200
+    response = client.post(url("mfa_challenge"), {"code": codes[0], "next": "//attacker.invalid/"})
+    assert response.url == target
+    assert "club_mfa_return_to" not in client.session
+    assert client.get(url("mfa_challenge"), {"next": "//attacker.invalid/redirect"}).status_code == 200
+    assert client.post(url("mfa_challenge"), {"code": codes[1]}).url == url("home")

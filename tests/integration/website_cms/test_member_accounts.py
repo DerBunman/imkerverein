@@ -57,6 +57,8 @@ def test_manual_lock_unlock_keeps_membership_and_revokes_sessions_and_reset_toke
     old_session = Client()
     old_session.force_login(user)
     token = token_generator.make_token(user)
+    assert b'data-action="lock"' in manager.get(detail(member)).content
+    assert b"account-access-button" in manager.get(detail(member)).content
     assert b"Konto sperren" in manager.get(detail(member)).content
     assert manager.get(path(member)).status_code == 405
     data = payload(member, user, "lock")
@@ -66,6 +68,7 @@ def test_manual_lock_unlock_keeps_membership_and_revokes_sessions_and_reset_toke
     assert manager.post(path(member), data).url == detail(member) + "#member-online-account"
     user.refresh_from_db()
     assert not user.is_active and user.mfa_epoch == 1
+    assert b'data-action="unlock"' in manager.get(detail(member)).content
     assert b"Konto entsperren" in manager.get(detail(member)).content
     assert Client().post(reverse("accounts:login"), {"username": user.email, "password": PASSWORD}).status_code == 200
     assert manager.post(path(member), data).status_code == 302
@@ -149,3 +152,31 @@ def test_privileged_and_technical_targets_protected(local_cms):
     assert manager.post(path(member), payload(member, user, "unlock")).status_code == 403
     user.refresh_from_db()
     assert not user.is_active
+
+
+def test_account_step_up_returns_to_member_without_replaying_change(local_cms):
+    from accounts.models import MFADevice
+
+    actor, manager = account("account-control-step-up", *CODES)
+    member, user = target(actor)
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    role_admin.bootstrap_local(actor.email)
+    session = manager.session
+    session[mfa.MARKER] = {**session[mfa.MARKER], "at": int((timezone.now() - timedelta(hours=1)).timestamp())}
+    session.save()
+    destination = detail(member) + "#member-online-account"
+    challenge = reverse("accounts:mfa_challenge")
+    page = manager.get(detail(member))
+    assert (challenge + "?next=" + detail(member) + "%23member-online-account").encode() in page.content
+    denied = manager.post(path(member), payload(member, user, "unlock"))
+    assert denied.status_code == 403
+    assert denied.context["mfa_return_to"] == destination
+    assert manager.get(challenge, {"next": destination}).status_code == 200
+    codes = mfa.new_recovery_codes(MFADevice.objects.get(user=actor))
+    response = manager.post(challenge, {"code": codes[0]})
+    assert response.url == destination
+    user.refresh_from_db()
+    assert not user.is_active
+    assert not member.changes.exists()
+    assert b' data-action="unlock"' in manager.get(detail(member)).content

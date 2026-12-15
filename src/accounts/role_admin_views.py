@@ -144,13 +144,30 @@ class AuthorityForm(forms.Form):
         self.fields["codes"].choices = choices(authority)
 
 
+def step_up_return_to(request, kwargs):
+    """Return to a safe GET view; never replay a rejected mutation."""
+    if request.method in {"GET", "HEAD"}:
+        return request.get_full_path()
+    name = request.resolver_match.view_name if request.resolver_match else ""
+    if name in {"member_admin:account_access", "member_admin:rights"}:
+        anchor = "#member-online-account" if name.endswith("account_access") else "#member-rights"
+        return reverse("member_admin:detail", kwargs={"key": kwargs["key"]}) + anchor
+    if name == "accounts:role_account":
+        return reverse(name, kwargs={"user_id": kwargs["user_id"]})
+    if name in {"accounts:role_authority", "accounts:role_authority_revoke"}:
+        return reverse("accounts:role_authority")
+    return reverse("accounts:role_admin")
+
+
 def explain_denial(view):
     @wraps(view)
     def wrapped(request, *args, **kwargs):
         try:
             return view(request, *args, **kwargs)
         except role_admin.RecentMFARequired:
-            return render(request, "accounts/role_admin_denied.html", {"recent_required": True}, status=403)
+            return render(request, "accounts/role_admin_denied.html", {
+                "recent_required": True, "mfa_return_to": step_up_return_to(request, kwargs),
+            }, status=403)
         except role_admin.RoleChangeDenied as error:
             return render(request, "accounts/role_admin_denied.html", {"detail": str(error)}, status=403)
         except PermissionDenied:

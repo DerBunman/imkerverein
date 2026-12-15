@@ -170,3 +170,25 @@
 .portal-detail-grid dd:last-child { margin-bottom:0; }
 .portal-detail-grid dd .icon-label { max-width:100%; }
 @media print { .portal-detail-grid { display:block; } .portal-detail-grid > .card { margin-block:.75rem; } }
+
+/* Compact member editing areas; allow two columns when the content area fits them. */
+.portal-detail-grid--management {
+  grid-template-columns:repeat(auto-fill,minmax(min(100%,max(27rem,calc((100% - 1rem) / 2))),1fr));
+}
+.portal-detail-grid--management #member-rights .admin-columns { grid-template-columns:minmax(0,1fr); }
+.member-contact-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.65rem .85rem; }
+.member-contact-form > p { margin:0; min-width:0; }
+.member-contact-form > p:has(#id_street),.member-contact-form > p:has(#id_contact_email),.member-contact-form > .errorlist { grid-column:1/-1; }
+.member-contact-form > button { grid-column:1/-1; justify-self:start; }
+/* Account access actions retain native details/summary keyboard behavior. */
+.account-access-action { margin-block:.85rem; min-width:0; }
+.account-access-action > summary.account-access-button { list-style:none; gap:.45rem; }
+.account-access-action > summary::-webkit-details-marker { display:none; }
+.account-access-action .portal-chevron { margin-left:.25rem; transform:rotate(-90deg); }
+.account-access-action[open] .portal-chevron { transform:rotate(0); }
+.account-access-action[data-action="lock"] > summary { color:#9b2424; border-color:#9b2424; background:#fff0f0; }
+.account-access-action[data-action="lock"] .account-access-submit { color:#fff; background:#9b2424; border-color:#9b2424; }
+.account-access-action[data-action="unlock"] > summary { color:#176139; border-color:#176139; background:#e4f4e9; }
+.account-access-action[data-action="unlock"] .account-access-submit { color:#fff; background:#176139; border-color:#176139; }
+.account-access-action > summary:hover { filter:brightness(.96); }
+.account-access-action > form { border-top:1px solid var(--line); padding-top:.75rem; }
