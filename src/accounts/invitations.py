@@ -10,6 +10,7 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from . import role_admin
 from .models import Invitation, User
 
 PENDING = "club_invitation_digest"
@@ -36,13 +37,16 @@ def open_invitations():
 def issue(email, *, member_bound=False):
     """Trusted internal caller only; authorization belongs to the issuing service.
 
-    Currently the only caller is the guarded local demo command. Real issuance
-    requires approved identity/member binding, delegation and audit in #85/#39.
+    The local demo command uses standalone invitations. The guarded members
+    service issues bound invitations within the same transaction as the binding.
+    Production issuance remains disabled.
     """
     email = User.objects.normalize_email(email)
     validate_email(email)
     from members.models import Member
 
+    if member_bound and not role_admin.local_enabled():
+        raise InvitationUnavailable
     if not member_bound and Member.objects.filter(contact_email__iexact=email).exists():
         raise InvitationUnavailable
     # Lock prior open records before reissuing. The partial unique constraint
@@ -86,8 +90,6 @@ def accept(digest, password):
     """Create exactly one new unprivileged user; never change an existing user."""
     from members import member_invites
     from members.models import MemberInvitation
-
-    from . import role_admin
 
     # Acquire the same control lock as contact/import/lifecycle writers BEFORE
     # locking a member-bound invitation. Standalone #28 tests need no role control.

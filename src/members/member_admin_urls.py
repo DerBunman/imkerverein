@@ -5,6 +5,7 @@ from . import member_admin_views as views
 app_name = "member_admin"
 urlpatterns = [
     path("", views.index, name="index"),
+    path("einladungen/", views.invite_selected, name="invite_selected"),
     path("<uuid:key>/", views.detail, name="detail"),
     path("<uuid:key>/einladung/", views.invite, name="invite"),
 ]

@@ -30,7 +30,8 @@ def index(request):
         member.snapshot = membership_snapshot(member, timezone.localdate())
         member.account_state = member_invites.state(member)
         member.can_invite = member_admin.allowed(request, member, member_admin.MANAGE)
-    return render(request, "members/member_admin.html", {"page_obj": page, "query": query})
+    return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
+                  "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list)})
 
 
 @never_cache
@@ -94,9 +95,23 @@ def decide(request, key):
 @require_POST
 def invite(request, key):
     try:
-        member_invites.send(request, key)
+        member_invites.send(request, key, expected_action=request.POST.get("expected_action"))
     except ValidationError as error:
         messages.error(request, error.messages[0])
     else:
         messages.success(request, "Mailauftrag gespeichert. Versand erfolgt über die Warteschlange.")
     return redirect("member_admin:detail", key=key)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def invite_selected(request):
+    try:
+        count = member_invites.send_selected(request, request.POST.getlist("selected"),
+                                             confirmed=request.POST.get("confirm") == "on")
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, f"{count} persönliche Mailaufträge gespeichert.")
+    return redirect("member_admin:index")

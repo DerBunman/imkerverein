@@ -11,7 +11,7 @@
 {% if account_state.mail_state %}<dt>Mailversand</dt><dd>{{ account_state.mail_state }}</dd>{% endif %}
 <dt>Aktivierung</dt><dd>{{ account_state.activation|date:"d.m.Y H:i"|default:"Nicht erfasst" }}</dd>
 <dt>Letzte vollständig erfolgreiche Anmeldung</dt><dd>{{ member.user.completed_login_at|date:"d.m.Y H:i"|default:"Noch nicht erfasst" }}</dd></dl>
-{% if editable and account_state.action %}<form method="post" action="{% url 'member_admin:invite' key=member.pk %}">{% csrf_token %}<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} {{ account_state.button }}</button></form>
+{% if editable and account_state.action %}<form method="post" action="{% url 'member_admin:invite' key=member.pk %}">{% csrf_token %}<input type="hidden" name="expected_action" value="{{ account_state.action }}"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} {{ account_state.button }}</button></form>
 <p class="muted">{% if account_state.action == "invitation" %}Sieben Tage gültig. Erneuter Versand widerruft den vorherigen Link.{% else %}Anmeldehinweis ohne Aktivierungslink oder Passwortänderung.{% endif %}</p>
 {% elif editable and not member.user_id %}<p class="muted">Einladung nur bei aktiver Mitgliedschaft mit eindeutiger synthetischer E-Mail-Adresse (@example.invalid) und verfügbarem lokalem Mailtransport.</p>{% endif %}
 </section>

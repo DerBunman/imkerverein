@@ -66,6 +66,8 @@ def test_enrollment_secret_recovery_and_mfa_login(client, account):
 
     client.post(url("logout"))
     assert login(client).url == url("mfa_challenge")
+    account.refresh_from_db()
+    assert account.completed_login_at is None
     assert client.get(url("home")).url == url("mfa_challenge")
     # Enrollment consumed the current code. Use the actual accepted step,
     # not a wall-clock guess that could cross an interval during CI.
@@ -79,6 +81,8 @@ def test_enrollment_secret_recovery_and_mfa_login(client, account):
             url("mfa_challenge"), {"code": pyotp.TOTP(seed).generate_otp(next_step)}
         )
         assert response.url == url("home")
+        account.refresh_from_db()
+        assert account.completed_login_at == future
         assert client.get(url("home")).status_code == 200
 
 

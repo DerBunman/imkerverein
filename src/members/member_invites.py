@@ -1,5 +1,6 @@
 """Local member-bound account invitations and login reminders, no live mail."""
 from datetime import timedelta
+from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -36,7 +37,7 @@ def link_usable(invitation):
         # Legacy demo invitations cannot be redeemed against a member's email.
         return not Member.objects.filter(contact_email__iexact=invitation.email).exists()
     member = binding.member
-    return bool(role_admin.local_enabled() and mail.transport_ready()
+    return bool(role_admin.local_enabled()
                 and member.user_id is None and active(member) and unique_address(member)
                 and User.objects.normalize_email(member.contact_email) == invitation.email)
 
@@ -106,13 +107,15 @@ def state(member):
 
 @sensitive_variables()
 @transaction.atomic
-def send(request, key):
+def send(request, key, *, expected_action=None):
     role_admin.lock_control()
     actor = member_admin.actor_for(request, lock=True)
     member = Member.objects.select_for_update().filter(pk=key).first()
     if actor is None or member is None or not member_admin.allowed(request, member, member_admin.MANAGE):
         raise PermissionDenied
     action = action_for(member)
+    if expected_action and action != expected_action:
+        raise ValidationError("Kontostatus wurde geändert. Bitte Auswahl erneut prüfen.")
     if not action:
         raise ValidationError("Kein Versand möglich. Aktive Mitgliedschaft und eindeutige Testadresse erforderlich; bestehende Konten nicht überschreiben.")
     since = timezone.now() - timedelta(days=1)
@@ -149,5 +152,28 @@ def delivery_allowed(payload):
     path = payload["context"]["path"]
     token = path.rstrip("/").rsplit("/", 1)[-1]
     invite = invitations.usable(invitations.token_digest(token))
-    return bool(invite and invite.pk == payload["invitation_id"] and
-                MemberInvitation.objects.filter(member=member, invitation=invite).exists())
+    return bool(invite and invite.pk == payload["invitation_id"]
+                and MemberInvitation.objects.filter(member=member, invitation=invite).exists())
+
+
+@transaction.atomic
+def send_selected(request, selected, *, confirmed):
+    """Bounded atomic batch; all targets and expected actions are rechecked."""
+    if member_admin.actor_for(request) is None:
+        raise PermissionDenied
+    if not confirmed or not 1 <= len(selected) <= 25:
+        raise ValidationError("Bitte bis zu 25 Mitglieder auswählen und den Versand bestätigen.")
+    actions = {}
+    for value in selected:
+        try:
+            raw_id, action = value.split(":", 1)
+            key = UUID(raw_id)
+        except (ValueError, AttributeError) as error:
+            raise ValidationError("Ungültige Auswahl.") from error
+        if key in actions or action not in {"invitation", "reminder"}:
+            raise ValidationError("Ungültige Auswahl.")
+        actions[key] = action
+    role_admin.lock_control()
+    for key in sorted(actions):
+        send(request, key, expected_action=actions[key])
+    return len(actions)

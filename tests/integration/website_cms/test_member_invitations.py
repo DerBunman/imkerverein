@@ -18,8 +18,8 @@ pytestmark = pytest.mark.django_db
 PASSWORD = "Synthetic invitation test password 92!"
 
 
-def member(actor, email="member@example.invalid"):
-    obj = Member.objects.create(member_number="IV-invite", given_names="Demo", family_name="Biene",
+def member(actor, email="member@example.invalid", number="IV-invite"):
+    obj = Member.objects.create(member_number=number, given_names="Demo", family_name="Biene",
                                 contact_email=email)
     kind = MembershipType.objects.filter(is_active=True).first()
     Membership.objects.create(member=obj, membership_type=kind, valid_from=timezone.localdate(), recorded_by=actor)
@@ -91,4 +91,38 @@ def test_member_invite_denied_scope_address_and_status(local_cms):
     client.get(path)
     assert b"nicht verf" in accept(client).content
     assert not User.objects.filter(email=obj.contact_email).exists()
+    assert outbox.run_batch() == {"cancelled": 1}
+
+
+def test_confirmed_batch_is_atomic_and_scope_checked(local_cms):
+    actor, manager = account("batch-manager", PermissionCode.MEMBERS_MANAGE)
+    first = member(actor)
+    second = member(actor, "second@example.invalid", "IV-second")
+    url = reverse("member_admin:invite_selected")
+    values = [f"{first.pk}:invitation", f"{second.pk}:invitation"]
+    assert manager.post(url, {"selected": values}).status_code == 302
+    assert not Invitation.objects.exists()
+    _, scoped = account("batch-scoped", PermissionCode.MEMBERS_MANAGE, scope=("members", str(first.pk)))
+    assert scoped.post(url, {"selected": values, "confirm": "on"}).status_code == 403
+    assert not Invitation.objects.exists()
+    assert manager.post(url, {"selected": [values[0], f"{second.pk}:reminder"], "confirm": "on"}).status_code == 302
+    assert not Invitation.objects.exists()
+    assert manager.post(url, {"selected": values, "confirm": "on"}).status_code == 302
+    assert Invitation.objects.count() == OutboxMessage.objects.count() == 2
+
+
+def test_address_change_revokes_pending_link(local_cms):
+    from members import member_admin
+
+    actor, manager = account("address-manager", PermissionCode.MEMBERS_MANAGE)
+    obj = member(actor)
+    assert manager.post(send_url(obj)).status_code == 302
+    path = outbox.decode(OutboxMessage.objects.get())["context"]["path"]
+    detail = reverse("member_admin:detail", kwargs={"key": obj.pk})
+    assert manager.post(detail, {"expected": member_admin.revision(obj), "given_names": obj.given_names,
+                                  "family_name": obj.family_name, "contact_email": "new@example.invalid"}).status_code == 302
+    assert Invitation.objects.get().revoked_at is not None
+    client = Client()
+    client.get(path)
+    assert b"nicht verf" in accept(client).content
     assert outbox.run_batch() == {"cancelled": 1}
