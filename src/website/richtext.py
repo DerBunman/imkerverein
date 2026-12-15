@@ -13,6 +13,7 @@ MAX_TEXT = 20000
 MAX_NODES = 1200
 MAX_DEPTH = 10
 MAX_CLUB_LINKS = 32
+MAX_MARKS = 5
 PAGE_TARGETS = frozenset({"home", "about", "history", "goals", "board", "join", "contact", "downloads", "internal-downloads", "imprint", "privacy"})
 # Server-owned functional destinations: label, route, availability guard.
 # Register public functions here so editor and rendering share one allowlist.
@@ -87,69 +88,56 @@ class Validator:
         self.text_length = 0
         self.club_links = 0
 
-    def node(self, value, allowed, depth=0):
-        self.nodes += 1
-        if self.nodes > MAX_NODES or depth > MAX_DEPTH:
+    def _add_text(self, length):
+        self.text_length += length
+        if self.text_length > MAX_TEXT:
             invalid()
-        exact(value, {"type", "attrs", "content", "marks", "text"}, {"type"})
-        kind = value["type"]
-        if not isinstance(kind, str) or kind not in allowed:
+
+    def _text(self, value):
+        exact(value, {"type", "text", "marks"}, {"type", "text"})
+        text = checked_text(value["text"], MAX_TEXT)
+        if not text:
             invalid()
-        if kind == "text":
-            exact(value, {"type", "text", "marks"}, {"type", "text"})
-            text = checked_text(value["text"], MAX_TEXT)
-            if not text:
-                invalid()
-            self.text_length += len(text)
-            if self.text_length > MAX_TEXT:
-                invalid()
-            marks = value.get("marks", [])
-            if not isinstance(marks, list) or len(marks) > 5:
-                invalid()
-            marks = [validate_mark(mark) for mark in marks]
-            if len({mark["type"] for mark in marks}) != len(marks):
-                invalid()
-            return {"type": "text", "text": text, **({"marks": marks} if marks else {})}
-        exact(value, {"type", "attrs", "content", "marks"} if kind == "clubLink" else {"type", "attrs", "content"}, {"type"})
-        attrs = value.get("attrs", {})
-        if not isinstance(attrs, dict):
+        self._add_text(len(text))
+        marks = value.get("marks", [])
+        if not isinstance(marks, list) or len(marks) > MAX_MARKS:
             invalid()
-        result = {"type": kind}
-        if kind == "mediaImage":
-            exact(attrs, {"id", "alt", "caption"}, {"id", "alt", "caption"})
-            asset_id = media.valid_id(attrs["id"])
-            alt = checked_text(attrs["alt"], 240)
-            caption = checked_text(attrs["caption"], 240)
-            if value.get("content", []) != []:
-                invalid()
-            self.text_length += len(alt) + len(caption)
-            if self.text_length > MAX_TEXT:
-                invalid()
-            return {"type": kind, "attrs": {"id": asset_id, "alt": alt, "caption": caption}}
-        if kind == "clubLink":
-            self.club_links += 1
-            if self.enforce_link_limit and self.club_links > MAX_CLUB_LINKS:
-                invalid()
-            exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
-            target = attrs["target"]
-            if not valid_target(target) or type(attrs["button"]) is not bool:
-                invalid()
-            marks = value.get("marks", [])
-            if not isinstance(marks, list) or len(marks) > 5:
-                invalid()
-            for mark in marks:
-                validate_mark(mark)
-            label = checked_text(attrs["label"], 120, nonempty=True)
-            if value.get("content", []) != []:
-                invalid()
-            self.text_length += len(label)
-            if self.text_length > MAX_TEXT:
-                invalid()
-            return {"type": kind, "attrs": {"target": target, "label": label, "button": attrs["button"]}}
-        if kind in {"hardBreak", "horizontalRule"}:
-            if attrs or value.get("content", []) != []:
-                invalid()
-            return result
+        marks = [validate_mark(mark) for mark in marks]
+        if len({mark["type"] for mark in marks}) != len(marks):
+            invalid()
+        return {"type": "text", "text": text, **({"marks": marks} if marks else {})}
+
+    def _image(self, value, attrs):
+        exact(attrs, {"id", "alt", "caption"}, {"id", "alt", "caption"})
+        asset_id = media.valid_id(attrs["id"])
+        alt = checked_text(attrs["alt"], 240)
+        caption = checked_text(attrs["caption"], 240)
+        if value.get("content", []) != []:
+            invalid()
+        self._add_text(len(alt) + len(caption))
+        return {"type": "mediaImage", "attrs": {"id": asset_id, "alt": alt, "caption": caption}}
+
+    def _club_link(self, value, attrs):
+        self.club_links += 1
+        if self.enforce_link_limit and self.club_links > MAX_CLUB_LINKS:
+            invalid()
+        exact(attrs, {"target", "label", "button"}, {"target", "label", "button"})
+        target = attrs["target"]
+        if not valid_target(target) or type(attrs["button"]) is not bool:
+            invalid()
+        marks = value.get("marks", [])
+        if not isinstance(marks, list) or len(marks) > MAX_MARKS:
+            invalid()
+        for mark in marks:
+            validate_mark(mark)
+        label = checked_text(attrs["label"], 120, nonempty=True)
+        if value.get("content", []) != []:
+            invalid()
+        self._add_text(len(label))
+        return {"type": "clubLink", "attrs": {"target": target, "label": label, "button": attrs["button"]}}
+
+    @staticmethod
+    def _container_attrs(kind, attrs, result):
         if kind == "heading":
             exact(attrs, {"level"}, {"level"})
             if type(attrs["level"]) is not int or attrs["level"] not in (2, 3, 4):
@@ -169,9 +157,9 @@ class Validator:
                 invalid()
         elif attrs:
             invalid()
-        children = value.get("content", [])
-        if not isinstance(children, list):
-            invalid()
+
+    @staticmethod
+    def _child_types(kind, children):
         if kind in {"paragraph", "heading"}:
             types = INLINE
         elif kind in {"bulletList", "orderedList"}:
@@ -188,6 +176,15 @@ class Validator:
             types = {"paragraph", "bulletList", "orderedList"}
         else:
             types = BLOCKS
+        return types
+
+    def _container(self, value, kind, attrs, depth):
+        result = {"type": kind}
+        self._container_attrs(kind, attrs, result)
+        children = value.get("content", [])
+        if not isinstance(children, list):
+            invalid()
+        types = self._child_types(kind, children)
         if not children and kind not in {"paragraph", "heading", "doc"}:
             invalid()
         nodes = [self.node(child, types, depth + 1) for child in children]
@@ -198,6 +195,30 @@ class Validator:
         if nodes:
             result["content"] = nodes
         return result
+
+    def node(self, value, allowed, depth=0):
+        self.nodes += 1
+        if self.nodes > MAX_NODES or depth > MAX_DEPTH:
+            invalid()
+        exact(value, {"type", "attrs", "content", "marks", "text"}, {"type"})
+        kind = value["type"]
+        if not isinstance(kind, str) or kind not in allowed:
+            invalid()
+        if kind == "text":
+            return self._text(value)
+        exact(value, {"type", "attrs", "content", "marks"} if kind == "clubLink" else {"type", "attrs", "content"}, {"type"})
+        attrs = value.get("attrs", {})
+        if not isinstance(attrs, dict):
+            invalid()
+        if kind == "mediaImage":
+            return self._image(value, attrs)
+        if kind == "clubLink":
+            return self._club_link(value, attrs)
+        if kind in {"hardBreak", "horizontalRule"}:
+            if attrs or value.get("content", []) != []:
+                invalid()
+            return {"type": kind}
+        return self._container(value, kind, attrs, depth)
 
 
 def plain_text(node):
@@ -222,39 +243,38 @@ def validate_document(value, *, enforce_link_limit=True):
     return doc
 
 
-def target_url(target, *, request=None, source_audience="public"):
-    # Resolving a reference never grants access. Private targets are only
-    # resolved for a suitably protected source and an authorized reader.
-    if isinstance(target, str) and target in ACTION_TARGETS:
-        _, route, guard = ACTION_TARGETS[target]
-        if guard == "contact":
-            from . import contact
+def _action_url(target):
+    _, route, guard = ACTION_TARGETS[target]
+    if guard == "contact":
+        from . import contact
 
-            if not contact.available():
-                return None
-        elif guard == "application":
-            from members import applications
-
-            if not applications.available():
-                return None
-        elif guard != "always":
+        if not contact.available():
             return None
-        return reverse(route)
-    if not valid_target(target):
-        return None
-    from . import cms, news
+    elif guard == "application":
+        from members import applications
 
-    if target.startswith("news:"):
-        key = target.split(":", 1)[1]
-        if news.visible(None, key=key, limit=1, summary=True):
-            return reverse("website:news_detail", kwargs={"key": key})
-        if request is not None and source_audience in {"internal", "board"}:
-            entries = news.visible(request, internal=True, key=key, limit=1, summary=True)
-            if entries and (source_audience == "board" or entries[0]["page"]["audience"] == "internal"):
-                return reverse("website:news_internal_detail", kwargs={"key": key})
+        if not applications.available():
+            return None
+    elif guard != "always":
         return None
+    return reverse(route)
 
-    key = target.split(":", 1)[1]
+
+def _news_url(key, request, source_audience):
+    from . import news
+
+    if news.visible(None, key=key, limit=1, summary=True):
+        return reverse("website:news_detail", kwargs={"key": key})
+    if request is not None and source_audience in {"internal", "board"}:
+        entries = news.visible(request, internal=True, key=key, limit=1, summary=True)
+        if entries and (source_audience == "board" or entries[0]["page"]["audience"] == "internal"):
+            return reverse("website:news_internal_detail", kwargs={"key": key})
+    return None
+
+
+def _page_url(key, request, source_audience):
+    from . import cms
+
     if key == "home":
         return reverse("website:home")
     if key == cms.INTERNAL_DOWNLOADS:
@@ -264,6 +284,19 @@ def target_url(target, *, request=None, source_audience="public"):
     if cms.published_payload(key, request=request) is None:
         return None
     return reverse("website:page", kwargs={"key": key})
+
+
+def target_url(target, *, request=None, source_audience="public"):
+    # Resolving a reference never grants access. Private targets are only
+    # resolved for a suitably protected source and an authorized reader.
+    if isinstance(target, str) and target in ACTION_TARGETS:
+        return _action_url(target)
+    if not valid_target(target):
+        return None
+    key = target.split(":", 1)[1]
+    if target.startswith("news:"):
+        return _news_url(key, request, source_audience)
+    return _page_url(key, request, source_audience)
 
 
 def link_warnings(value, *, request=None, source_audience="public"):
@@ -307,40 +340,41 @@ def join(parts):
     return format_html_join("", "{}", ((part,) for part in parts))
 
 
-def render_node(node, *, key, preview_id=None, internal=False, resolve_target=target_url, images=None):
+def _render_text(node):
+    output = conditional_escape(node["text"])
+    for mark in node.get("marks", []):
+        if mark["type"] == "link":
+            output = format_html('<a href="{}" rel="noopener noreferrer">{}</a>', mark["attrs"]["href"], output)
+        else:
+            tag = MARKS[mark["type"]]
+            output = format_html("<{}>{}</{}>", tag, output, tag)
+    return output
+
+
+def _render_image(node, key, preview_id, internal, images):
+    if key is None:
+        return SafeString("")
+    attrs = node["attrs"]
+    src = media.url(key, attrs["id"], preview_id=preview_id, internal=internal)
+    caption = format_html("<figcaption>{}</figcaption>", attrs["caption"]) if attrs["caption"] else SafeString("")
+    image = (images or {}).get(attrs["id"])
+    dimensions = format_html(' width="{}" height="{}"', image["width"], image["height"]) if image else ""
+    responsive = (format_html(' srcset="{}" sizes="(max-width: 800px) 100vw, 800px"', image["srcset"])
+                  if image and image["srcset"] else "")
+    return format_html('<figure><img src="{}" alt="{}"{}{} loading="lazy" decoding="async">{}</figure>',
+                       src, attrs["alt"], dimensions, responsive, caption)
+
+
+def _render_club_link(node, resolve_target):
+    attrs = node["attrs"]
+    url = resolve_target(attrs["target"])
+    if url is None:
+        return format_html('<span class="muted">{}</span>', "Link nicht verfügbar")
+    return format_html('<a class="{}" href="{}">{}</a>', "button secondary" if attrs["button"] else "internal-link", url, attrs["label"])
+
+
+def _render_container(node, children):
     kind = node["type"]
-    if kind == "text":
-        output = conditional_escape(node["text"])
-        for mark in node.get("marks", []):
-            if mark["type"] == "link":
-                output = format_html('<a href="{}" rel="noopener noreferrer">{}</a>', mark["attrs"]["href"], output)
-            else:
-                tag = MARKS[mark["type"]]
-                output = format_html("<{}>{}</{}>", tag, output, tag)
-        return output
-    if kind == "mediaImage":
-        if key is None:
-            return SafeString("")
-        attrs = node["attrs"]
-        src = media.url(key, attrs["id"], preview_id=preview_id, internal=internal)
-        caption = format_html("<figcaption>{}</figcaption>", attrs["caption"]) if attrs["caption"] else SafeString("")
-        image = (images or {}).get(attrs["id"])
-        dimensions = format_html(' width="{}" height="{}"', image["width"], image["height"]) if image else ""
-        responsive = (format_html(' srcset="{}" sizes="(max-width: 800px) 100vw, 800px"', image["srcset"])
-                      if image and image["srcset"] else "")
-        return format_html('<figure><img src="{}" alt="{}"{}{} loading="lazy" decoding="async">{}</figure>',
-                           src, attrs["alt"], dimensions, responsive, caption)
-    if kind == "clubLink":
-        attrs = node["attrs"]
-        url = resolve_target(attrs["target"])
-        if url is None:
-            return format_html('<span class="muted">{}</span>', "Link nicht verfügbar")
-        return format_html('<a class="{}" href="{}">{}</a>', "button secondary" if attrs["button"] else "internal-link", url, attrs["label"])
-    if kind == "hardBreak":
-        return SafeString("<br>")
-    if kind == "horizontalRule":
-        return SafeString("<hr>")
-    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal, resolve_target=resolve_target, images=images) for child in node.get("content", []))
     if kind == "doc":
         return children
     if kind == "table":
@@ -352,6 +386,22 @@ def render_node(node, *, key, preview_id=None, internal=False, resolve_target=ta
             "tableRow": "tr", "tableCell": "td", "tableHeader": "th"}
     tag = tags[kind]
     return format_html("<{}>{}</{}>", tag, children, tag)
+
+
+def render_node(node, *, key, preview_id=None, internal=False, resolve_target=target_url, images=None):
+    kind = node["type"]
+    if kind == "text":
+        return _render_text(node)
+    if kind == "mediaImage":
+        return _render_image(node, key, preview_id, internal, images)
+    if kind == "clubLink":
+        return _render_club_link(node, resolve_target)
+    if kind == "hardBreak":
+        return SafeString("<br>")
+    if kind == "horizontalRule":
+        return SafeString("<hr>")
+    children = join(render_node(child, key=key, preview_id=preview_id, internal=internal, resolve_target=resolve_target, images=images) for child in node.get("content", []))
+    return _render_container(node, children)
 
 
 def render_document(value, *, key=None, preview_id=None, internal=False, request=None, source_audience="public"):
