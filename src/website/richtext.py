@@ -13,7 +13,7 @@ MAX_TEXT = 20000
 MAX_NODES = 1200
 MAX_DEPTH = 10
 MAX_CLUB_LINKS = 32
-PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "downloads", "imprint", "privacy"})
+PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "downloads", "internal-downloads", "imprint", "privacy"})
 TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
 NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
 BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
@@ -235,6 +235,10 @@ def target_url(target, *, request=None, source_audience="public"):
     key = target.split(":", 1)[1]
     if key == "home":
         return reverse("website:home")
+    if key == cms.INTERNAL_DOWNLOADS:
+        if request is not None and source_audience in {"internal", "board"} and cms.internal_downloads_payload(request) is not None:
+            return reverse("website:internal_downloads")
+        return None
     if cms.published_payload(key) is None:
         return None
     return reverse("website:page", kwargs={"key": key})

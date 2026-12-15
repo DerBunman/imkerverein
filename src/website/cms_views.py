@@ -53,13 +53,14 @@ def editor_form(key, *args, **kwargs):
 
 
 def list_editor_targets(request, current, search=""):
+    audience = current.get("audience", "public")
     targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
-               for target in sorted(richtext.TARGETS) if richtext.target_url(target)]
+               for target in sorted(richtext.TARGETS)
+               if richtext.target_url(target, request=request, source_audience=audience)]
     if search:
         targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
     entries = news.visible(None, limit=30, search=search, summary=True)
     targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries)
-    audience = current.get("audience", "public")
     if audience in cms.READ_CODES:
         entries = news.visible(request, internal=True, limit=30, search=search, summary=True)
         targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries
@@ -89,7 +90,9 @@ def editor_link_check(request, key):
     if key in {"theme", "news"}:
         raise PermissionDenied
     audience = request.POST.get("audience", "public")
-    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != "public"):
+    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != (
+        "internal" if key == cms.INTERNAL_DOWNLOADS else "public"
+    )):
         return JsonResponse({"error": "Ungültige Sichtbarkeit."}, status=400)
     cms.require_audience(request, key, audience, write=True)
     try:
@@ -350,6 +353,9 @@ def preview(request, key, revision_id, layout="public"):
             if image:
                 entry["image"] = {**image, "alt": candidate.get("alt", image["alt"])}
         context["entry"] = entry
+    if key == cms.INTERNAL_DOWNLOADS:
+        context["internal_content"] = True
+        return render(request, "website/internal_downloads.html", context)
     if key == "home":
         context["home_page"] = payload
         return render(request, "website/home.html", context)

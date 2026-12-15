@@ -169,6 +169,8 @@ def published(request, key, asset_id, internal=False):
     if cms.is_news(key):
         entries = news.visible(request, internal=internal, key=key, limit=1)
         payload = entries[0]["page"] if entries else None
+    elif key == cms.INTERNAL_DOWNLOADS:
+        payload = cms.internal_downloads_payload(request) if internal else None
     elif internal:
         raise Http404
     else:

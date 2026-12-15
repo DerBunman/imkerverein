@@ -19,7 +19,7 @@ export function installAttachments({ form, activity, editor, syncUploadButton })
     if (selected.size > 4 * 1024 * 1024) { status.textContent = 'Maximal 4 MiB je PDF.'; return; }
     const data = new FormData();
     data.append('csrfmiddlewaretoken', form.querySelector('[name=csrfmiddlewaretoken]').value);
-    data.append('audience', form.querySelector('select[name=audience]')?.value || 'public');
+    data.append('audience', form.querySelector('[name=audience]')?.value || 'public');
     data.append('label', label.value.trim() || selected.name.slice(0, 120));
     data.append('file', selected);
     activity.uploading = true;

@@ -16,10 +16,11 @@ from . import media, richtext
 from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
+INTERNAL_DOWNLOADS = "internal-downloads"
 PAGES = MappingProxyType({
     "home": "Startseite", "history": "Geschichte", "goals": "Ziele",
     "board": "Vorstand", "join": "Mitglied werden", "contact": "Kontakt",
-    "downloads": "Downloads", "imprint": "Impressum", "privacy": "Datenschutz",
+    "downloads": "Downloads", INTERNAL_DOWNLOADS: "Interne Downloads", "imprint": "Impressum", "privacy": "Datenschutz",
 })
 NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
 AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
@@ -58,6 +59,8 @@ def authorized(request, key, *, publish=False, write=False):
     if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
         return False
     if not has_permission(request, key, permission(key, publish=publish), write=write):
+        return False
+    if key == INTERNAL_DOWNLOADS and not can_read_downloads(request):
         return False
     if is_news(key):
         # The editor exposes all revisions and its media library. Require access
@@ -107,9 +110,9 @@ def editable_page_keys(request):
         ))
     edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
     publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
-    if edit is None or publish is None:
-        return tuple(PAGES)
-    return tuple(key for key in PAGES if key in edit or key in publish)
+    return tuple(key for key in PAGES
+                 if (edit is None or publish is None or key in edit or key in publish)
+                 and (key != INTERNAL_DOWNLOADS or can_read_downloads(request)))
 
 
 def scope_q(scopes):
@@ -149,6 +152,10 @@ def has_permission(request, key, code, *, write=False):
         object_id=key, object_allowed=True,
     )
     return allows_request(request, code, context=ctx)
+
+
+def can_read_downloads(request):
+    return has_permission(request, INTERNAL_DOWNLOADS, PermissionCode.CONTENT_READ_INTERNAL)
 
 
 def require_access(request, key, *, publish=False, write=False):
@@ -250,6 +257,10 @@ def validate(key, payload, *, enforce_link_limit=False):
     required = {"title", "body", "description"}
     if is_news(key):
         required.add("audience")
+    if key == INTERNAL_DOWNLOADS:
+        required.add("audience")
+        if payload.get("audience") != "internal":
+            raise ValidationError("Interne Downloads dürfen nicht öffentlich sein.")
     if not required <= set(payload) <= required | {"rich", "cover_image", "attachments"}:
         raise ValidationError("Ungültige Seitenfelder.")
     result = {
@@ -269,6 +280,8 @@ def validate(key, payload, *, enforce_link_limit=False):
         if not isinstance(payload["audience"], str) or payload["audience"] not in AUDIENCES:
             raise ValidationError("Ungültige Sichtbarkeit.")
         result["audience"] = payload["audience"]
+    elif key == INTERNAL_DOWNLOADS:
+        result["audience"] = "internal"
     return result
 
 
@@ -277,7 +290,8 @@ def default_payload(key):
         return {**DEFAULT_THEME, "overrides": {}}
     if is_news(key):
         return {"title": "", "body": "", "description": "", "audience": "internal"}
-    return {"title": PAGES[key], "body": "", "description": ""}
+    return {"title": PAGES[key], "body": "", "description": "",
+            **({"audience": "internal"} if key == INTERNAL_DOWNLOADS else {})}
 
 
 def checked_revision(document, revision):
@@ -289,6 +303,18 @@ def checked_revision(document, revision):
 
 
 def published_payload(key):
+    if key == INTERNAL_DOWNLOADS:
+        return None
+    return _published_payload(key)
+
+
+def internal_downloads_payload(request):
+    if not can_read_downloads(request):
+        return None
+    return _published_payload(INTERNAL_DOWNLOADS)
+
+
+def _published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
     if not role_admin.local_enabled() or key in RESTRICTED or key not in KEYS:
         return None
@@ -341,6 +367,8 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
                 # Restoring or editing design must not restore or edit the identity.
                 current = checked_revision(doc, doc.draft or doc.published)
                 payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
+            if key == INTERNAL_DOWNLOADS and restore_id is None:
+                payload = {**payload, "audience": "internal"}
             payload = validate(key, payload, enforce_link_limit=restore_id is None)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)

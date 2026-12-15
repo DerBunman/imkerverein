@@ -291,8 +291,8 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
         raise ValidationError("Ungültige Bildzuordnung oder fehlende Entwurfsversion.")
     if theme_slot is not None:
         cms.require_access(request, key, publish=True, write=True)
-    if not cms.is_news(key) and audience != "public":
-        raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
+    if not cms.is_news(key) and audience != ("internal" if key == cms.INTERNAL_DOWNLOADS else "public"):
+        raise ValidationError("Ungültige Mediensichtbarkeit für diese Seite.")
     if cms.is_news(key):
         cms.require_audience(request, key, audience, write=True)
     alt = cms.text(alt, 240)

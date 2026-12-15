@@ -197,6 +197,10 @@ register_navigation(NavigationAdapter(
     icon="news",
 ))
 register_navigation(NavigationAdapter(
+    "downloads", "member", "website:internal_downloads", "Downloads",
+    cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
+))
+register_navigation(NavigationAdapter(
     "pages", "website", "website:cms", "Seiteninhalte",
     can_manage_pages, lambda match: content_route(match, "pages"),
     icon="pages",

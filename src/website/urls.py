@@ -26,6 +26,7 @@ urlpatterns = [
     path("verwaltung/nachrichten/<str:key>/verwerfen/", cms_views.news_discard, name="news_discard"),
     path("nachrichten/", views.news_list, name="news_list"),
     path("nachrichten/<str:key>/", views.news_detail, name="news_detail"),
+    path("interne-downloads/", views.internal_downloads, name="internal_downloads"),
     path("interne-nachrichten/", views.news_list, {"internal": True}, name="news_internal"),
     path("interne-nachrichten/<str:key>/", views.news_detail, {"internal": True}, name="news_internal_detail"),
     path("verwaltung/webseite/vereinsidentitaet/", cms_views.identity, name="identity"),

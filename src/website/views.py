@@ -119,3 +119,17 @@ def news_detail(request, key, internal=False):
         "page": entries[0]["page"], "entry": entries[0], "published_at": entries[0]["published_at"],
         "show_internal_news": internal, "content_key": key, "internal_content": internal, "news_article": True,
     })
+
+
+@never_cache
+@require_safe
+def internal_downloads(request):
+    challenge = internal_mfa_redirect(request)
+    if challenge is not None:
+        return challenge
+    if not cms.can_read_downloads(request):
+        raise Http404
+    return render(request, "website/internal_downloads.html", {
+        "page": cms.internal_downloads_payload(request),
+        "content_key": cms.INTERNAL_DOWNLOADS, "internal_content": True,
+    })

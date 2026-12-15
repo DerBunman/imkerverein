@@ -237,3 +237,53 @@ def test_public_downloads_page_uses_cms_publication_and_attachment_permissions(l
         doc.refresh_from_db()
         assert publish(publisher, "downloads", doc.draft).status_code == 302
         assert visitor.get(url).status_code == 404
+
+
+def test_internal_downloads_are_never_public(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        key = "internal-downloads"
+        read = PermissionCode.CONTENT_READ_INTERNAL
+        _, editor = account("internal-download-editor", EDIT_CONTENT, PUBLISH_CONTENT, read)
+        _, reader = account("internal-download-reader", read, scope=("content", key))
+        _, unrelated = account("internal-download-unrelated", read, scope=("content", "history"))
+        _, public_editor = account("public-download-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+        _, unverified = account("internal-download-unverified", read, verified=False)
+        page = reverse("website:internal_downloads")
+        public_page = reverse("website:page", kwargs={"key": key})
+        assert Client().get(page).status_code == 404
+        assert unrelated.get(page).status_code == 404
+        assert unverified.get(page).status_code in (302, 404)
+        assert public_editor.get(path("edit", key)).status_code == 403
+        assert upload_pdf(public_editor, key, audience="internal").status_code == 403
+        assert upload_pdf(editor, key, audience="public").status_code == 400
+        assert upload_pdf(editor, key, audience="board").status_code == 400
+        asset = uploaded(editor, key, audience="internal", label="Internes Testprotokoll")
+        private = media_url("internal", key, asset)
+        public = media_url("public", key, asset)
+        assert reader.get(private).status_code == 404
+        form = page_data()
+        form.update(title="Interne Downloads", attachments_present="1", attachments=[str(asset.pk)])
+        assert editor.post(path("edit", key), form).status_code == 302
+        doc = Document.objects.get(pk=key)
+        draft = doc.draft
+        assert draft.payload["audience"] == "internal"
+        assert publish(editor, key, draft).status_code == 302
+        assert reader.get(page).status_code == 200
+        assert private.encode() in reader.get(page).content
+        assert page.encode() in reader.get(reverse("accounts:home")).content
+        assert page.encode() not in unrelated.get(reverse("accounts:home")).content
+        assert Client().get(page).status_code == 404
+        assert reader.get(public_page).status_code == 404
+        assert reader.get(public).status_code == 404
+        assert unrelated.get(private).status_code == 404
+        assert unverified.get(private).status_code == 404
+        assert Client().get(private).status_code == 404
+        response = reader.get(private)
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+        assert public_editor.get(media_url("editor", key, asset)).status_code == 404
+        form = page_data(draft.pk)
+        form["attachments_present"] = "1"
+        assert editor.post(path("edit", key), form).status_code == 302
+        doc.refresh_from_db()
+        assert publish(editor, key, doc.draft).status_code == 302
+        assert reader.get(private).status_code == 404

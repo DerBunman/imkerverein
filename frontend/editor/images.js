@@ -55,7 +55,7 @@ export function installImageTools({ root, editor, form, status, activity, sync }
     data.append('csrfmiddlewaretoken', form.querySelector('input[name=csrfmiddlewaretoken]').value);
     data.append('alt', alt);
     data.append('caption', caption);
-    data.append('audience', form.querySelector('select[name=audience]')?.value || 'public');
+    data.append('audience', form.querySelector('[name=audience]')?.value || 'public');
     activity.uploading = true;
     syncUploadButton();
     editor.setEditable(false);

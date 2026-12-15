@@ -48,7 +48,7 @@ export function installLinkCheck(root, editor, form) {
   const panel = root.querySelector('[data-link-warnings]');
   const list = root.querySelector('[data-link-warning-list]');
   const status = root.querySelector('[data-link-check-status]');
-  const audience = form.querySelector('select[name=audience]');
+  const audience = form.querySelector('[name=audience]');
   let version = 0;
   let checking = false;
   const invalidate = () => {
