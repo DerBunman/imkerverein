@@ -10,7 +10,7 @@
 {% for entry in entries %}<article class="card role-card"><h2>{{ entry.title }}</h2>
 <div class="cms-status-stack">
   {% if entry.document.archived_at %}
-    <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}{% if entry.archived_audience %}<small>Zuletzt:</small>{% include "website/components/cms_badge.html" with kind=entry.archived_audience only %}{% endif %}</div>
+    <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}{% if entry.document.draft %}<small>Gespeicherte Fassung:</small>{% include "website/components/cms_badge.html" with kind=entry.draft_audience only %}{% endif %}</div>
   {% endif %}
   {% if entry.effective %}
     <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="published" only %}{% include "website/components/cms_badge.html" with kind=entry.live_audience only %}</div>
@@ -18,9 +18,9 @@
   {% if entry.pending %}
     <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="scheduled" only %}{% include "website/components/cms_badge.html" with kind=entry.planned_audience only %}<small>{{ entry.document.scheduled_for|date:"d.m.Y H:i" }}</small></div>
   {% endif %}
-  {% if entry.has_new_draft or not entry.effective and not entry.pending and not entry.document.archived_at %}
+  {% if not entry.document.archived_at %}{% if entry.has_new_draft or not entry.effective and not entry.pending %}
     <div class="cms-status-line">{% if entry.effective or entry.pending or entry.document.archived_at %}{% include "website/components/cms_badge.html" with kind="changed" only %}{% else %}{% include "website/components/cms_badge.html" with kind="draft" only %}{% endif %}{% include "website/components/cms_badge.html" with kind=entry.draft_audience only %}</div>
-  {% endif %}
+  {% endif %}{% endif %}
 </div>
 <div class="role-actions"><a class="button secondary" href="{% url 'website:cms_edit' entry.document.pk %}">Öffnen</a></div></article>
 {% empty %}<p>Keine Nachrichten vorhanden.</p>{% endfor %}
