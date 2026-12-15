@@ -26,7 +26,8 @@ PAGES = MappingProxyType({
 NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
 AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
 NEWS_LIMIT = 500
-CUSTOM_PAGE_LIMIT = 50
+CUSTOM_PAGE_LIMIT = 250
+ARCHIVABLE_PAGES = frozenset({"about", "history", "goals", "join", "downloads"})
 CUSTOM_PAGE_KEY = re.compile(r"page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?")
 READ_CODES = MappingProxyType({
     "internal": PermissionCode.CONTENT_READ_INTERNAL,
@@ -52,6 +53,10 @@ def known_key(key):
 
 def is_page(key):
     return key in PAGES or is_custom_page(key)
+
+
+def can_archive_page(key):
+    return key in ARCHIVABLE_PAGES or is_custom_page(key)
 
 
 def heading(key):
@@ -361,7 +366,7 @@ def _published_payload(key):
     if key == "theme":
         docs = docs.select_related("published__identity_snapshot")
     doc = docs.first()
-    if doc is None or doc.published is None:
+    if doc is None or doc.published is None or doc.archived_at is not None:
         return None
     try:
         revision = checked_revision(doc, doc.published)
@@ -375,15 +380,15 @@ def public_custom_pages():
     if not role_admin.local_enabled():
         return []
     entries = []
-    docs = Document.objects.filter(key__startswith="page-", published__isnull=False).select_related("published").order_by("key")[:CUSTOM_PAGE_LIMIT]
-    for doc in docs:
+    docs = Document.objects.filter(key__startswith="page-", published__isnull=False, archived_at__isnull=True).select_related("published").order_by("key")[:CUSTOM_PAGE_LIMIT]
+    for doc in docs.iterator(chunk_size=10):
         if not is_custom_page(doc.pk):
             continue
         try:
             payload = validate(doc.pk, checked_revision(doc, doc.published).payload)
         except ValidationError:
             continue
-        entries.append((doc.pk, payload))
+        entries.append((doc.pk, {"title": payload["title"], "show_in_menu": payload["show_in_menu"]}))
     return entries
 
 
@@ -416,6 +421,8 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
     try:
         with transaction.atomic():
             doc, actor = locked_document(request, key)
+            if is_page(key) and doc.archived_at is not None:
+                raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
             check_expected(doc, expected)
             restored = None
             if restore_id is not None:
@@ -462,6 +469,8 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     check_publication_version(doc, publication_version)
     if key in RESTRICTED:
         raise ValidationError("Freigabe erst nach Amtsdaten-/Rechtstextprüfung (#39/#74).")
+    if is_page(key) and doc.archived_at is not None:
+        raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
@@ -523,7 +532,7 @@ def create_page(request, *, title, slug=""):
         raise ValidationError("Bitte eine gültige Kurzadresse aus Kleinbuchstaben, Zahlen und Bindestrichen angeben.")
     if Document.objects.filter(pk=key).exists():
         raise ValidationError("Diese Kurzadresse ist bereits vergeben.")
-    if Document.objects.filter(key__startswith="page-").count() >= CUSTOM_PAGE_LIMIT:
+    if Document.objects.filter(key__startswith="page-", archived_at__isnull=True).count() >= CUSTOM_PAGE_LIMIT:
         raise ValidationError("Maximalzahl eigener Seiten erreicht.")
     doc = Document.objects.create(key=key)
     revision = Revision.objects.create(document=doc, author=actor, payload={
@@ -544,10 +553,40 @@ def unpublish_page(request, key, expected, *, publication_version):
     if not doc.published_id:
         raise ValidationError("Die Seite ist nicht veröffentlicht.")
     revision = checked_revision(doc, doc.published)
-    Publication.objects.create(revision=revision, actor=actor, action="archive", effective_at=timezone.now())
+    Publication.objects.create(revision=revision, actor=actor, action="unpublish", effective_at=timezone.now())
     doc.published = None
     doc.publication_version += 1
     doc.save(update_fields=["published", "publication_version"])
+
+
+@transaction.atomic
+def set_page_archived(request, key, expected, *, publication_version, archived):
+    if not can_archive_page(key):
+        raise PermissionDenied
+    doc, actor = locked_document(request, key, publish=True)
+    check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
+    if doc.published_id or doc.scheduled_id:
+        raise ValidationError("Zuerst die Veröffentlichung zurücknehmen.")
+    if archived == (doc.archived_at is not None):
+        raise ValidationError("Der Archivstatus wurde bereits geändert.")
+    if not archived and is_custom_page(key) and Document.objects.filter(
+        key__startswith="page-", archived_at__isnull=True,
+    ).count() >= CUSTOM_PAGE_LIMIT:
+        raise ValidationError("Maximalzahl aktiver eigener Seiten erreicht.")
+    revision = checked_revision(doc, doc.draft)
+    if revision is None:
+        # Fixed optional pages may never have been edited. Preserve a safe
+        # default snapshot for the lifecycle audit without publishing it.
+        revision = Revision.objects.create(document=doc, author=actor,
+                                           payload=validate(key, default_payload(key)))
+        doc.draft = revision
+    now = timezone.now()
+    Publication.objects.create(revision=revision, actor=actor,
+                               action="archive" if archived else "restore_page", effective_at=now)
+    doc.archived_at = now if archived else None
+    doc.publication_version += 1
+    doc.save(update_fields=["draft", "archived_at", "publication_version"])
 
 
 @transaction.atomic

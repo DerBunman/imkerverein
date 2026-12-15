@@ -51,7 +51,10 @@
       <p class="muted">Version {{ planned_revision.pk }} · {{ document.scheduled_for|date:"d.m.Y H:i" }} Uhr</p>
     {% endif %}
     {% else %}
-      {% if effective_revision %}
+      {% if archived_page %}
+        <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="archived" only %}</div>
+        <p class="muted">Die Seite ist nicht veröffentlicht. Zur Bearbeitung oder Veröffentlichung zuerst wiederherstellen.</p>
+      {% elif effective_revision %}
         <div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="published" only %}</div>
         <p class="muted">Version {{ effective_revision.pk }}</p>
       {% else %}
@@ -60,10 +63,17 @@
       {% endif %}
     {% endif %}
     {% if can_publish and not restricted %}
-      {% if draft and pending_publication %}
+      {% if draft and pending_publication and not archived_page %}
         {% include "website/components/cms_publication.html" %}
       {% elif key == "theme" %}
         <div class="cms-publication-actions"><button type="button" disabled>Veröffentlichen</button></div>
+      {% endif %}
+      {% if can_archive_page or can_restore_page %}
+        <form class="cms-publication-actions" method="post" action="{% if can_restore_page %}{% url 'website:cms_page_reactivate' key %}{% else %}{% url 'website:cms_page_archive' key %}{% endif %}">{% csrf_token %}
+          <input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
+          <p><label><input type="checkbox" name="confirm" required> {% if can_restore_page %}Seite ausdrücklich wiederherstellen (ohne Veröffentlichung){% else %}Seite ausdrücklich archivieren{% endif %}</label></p>
+          <button class="button secondary" type="submit">{% if can_restore_page %}Wiederherstellen{% else %}Archivieren{% endif %}</button>
+        </form>
       {% endif %}
       {% if can_unpublish %}
         <form class="cms-publication-actions" method="post" action="{% url 'website:cms_page_unpublish' key %}">{% csrf_token %}

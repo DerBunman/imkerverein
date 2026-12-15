@@ -2,6 +2,7 @@ from pathlib import Path
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.db.models import F
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
@@ -111,6 +112,10 @@ def editor_context(request, key, *, form=None, message=None):
     doc = current_document(key)
     draft = cms.checked_revision(doc, doc.draft) if doc else None
     current = draft.payload if draft else cms.default_payload(key)
+    archived_page = bool(doc and cms.is_page(key) and doc.archived_at)
+    if archived_page:
+        edit = False
+        form = None
     expected = draft.pk if draft else 0
     history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
     publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
@@ -151,6 +156,10 @@ def editor_context(request, key, *, form=None, message=None):
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "can_unpublish": bool(publish and cms.is_page(key) and key not in cms.RESTRICTED and state.effective),
+        "archived_page": archived_page,
+        "can_archive_page": bool(publish and cms.can_archive_page(key) and not archived_page
+                                 and not (doc and (doc.published_id or doc.scheduled_id))),
+        "can_restore_page": bool(publish and archived_page and cms.can_archive_page(key)),
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
         "effective_revision": state.effective,
@@ -230,8 +239,14 @@ def overview(request):
         if can_news:
             return redirect("website:news_admin")
         raise PermissionDenied
-    docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in entries]).select_related("draft", "published")}
-    for entry in entries:
+    archived_keys = set(Document.objects.filter(
+        pk__in=[entry["key"] for entry in entries], archived_at__isnull=False,
+    ).values_list("pk", flat=True))
+    show_archive = request.GET.get("archived") == "1"
+    entries = [entry for entry in entries if (entry["key"] in archived_keys) == show_archive]
+    page = Paginator(entries, 25).get_page(request.GET.get("page"))
+    docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in page]).select_related("draft", "published")}
+    for entry in page:
         doc = docs.get(entry["key"])
         entry["document"] = doc
         if cms.is_custom_page(entry["key"]) and doc and doc.draft_id:
@@ -239,7 +254,10 @@ def overview(request):
                 entry["label"] = cms.validate(doc.pk, cms.checked_revision(doc, doc.draft).payload)["title"]
             except ValidationError:
                 pass
-    return render(request, "website/cms_overview.html", {"entries": entries, "can_create": cms.can_create_page(request)})
+    return render(request, "website/cms_overview.html", {
+        "entries": page.object_list, "paging": page, "show_archive": show_archive,
+        "archived_count": len(archived_keys), "can_create": cms.can_create_page(request),
+    })
 
 
 @never_cache
@@ -275,6 +293,26 @@ def page_unpublish(request, key):
             return redirect("website:cms_edit", key=key)
     else:
         message = "Bitte die Rücknahme ausdrücklich bestätigen."
+    return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def page_archive(request, key, archived=True):
+    cms.require_access(request, key, publish=True, write=True)
+    form = PublishForm(request.POST)
+    if form.is_valid() and form.cleaned_data["publish_at"] is None:
+        try:
+            cms.set_page_archived(request, key, form.cleaned_data["expected"],
+                                  publication_version=form.cleaned_data["publication_version"],
+                                  archived=archived)
+        except ValidationError as error:
+            message = " ".join(error.messages)
+        else:
+            return redirect(reverse("website:cms") + ("?archived=1" if archived else ""))
+    else:
+        message = "Bitte die Aktion ausdrücklich bestätigen."
     return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
 
 

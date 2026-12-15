@@ -322,6 +322,8 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
             if key in cms.KEYS:
                 Document.objects.get_or_create(key=key)
             doc = Document.objects.select_for_update().get(pk=key)
+            if cms.is_page(key) and doc.archived_at is not None:
+                raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
             if theme_slot is not None:
                 cms.require_access(request, key, publish=True, write=True)
                 cms.check_expected(doc, expected_revision)
