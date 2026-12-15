@@ -30,6 +30,7 @@ EXPECTED = {
     "members.read": ("members", True, True, False),
     "members.manage": ("members", True, True, False),
     "members.export": ("members", True, False, False),
+    "members.import": ("members", True, False, False),
     "membership_types.manage": ("membership_types", True, True, False),
     "membership_types.approve": ("membership_types", True, True, False),
     "roles.manage": ("roles", True, True, False),

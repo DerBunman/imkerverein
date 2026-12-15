@@ -181,3 +181,15 @@ class MembershipTypeAudit(models.Model):
     action = models.CharField(max_length=32)
     details = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MemberImportRun(models.Model):
+    """Minimal import audit; no raw CSV, names or contact values."""
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_count = models.PositiveIntegerField(default=0)
+    updated_count = models.PositiveIntegerField(default=0)
+    unchanged_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    changes = models.JSONField(default=list)

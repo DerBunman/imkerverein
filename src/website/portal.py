@@ -9,7 +9,7 @@ from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
 
 from accounts import role_admin
-from members import type_admin
+from members import import_service, type_admin
 
 from . import cms, news
 
@@ -210,6 +210,10 @@ register_navigation(NavigationAdapter(
     "news", "website", "website:news_admin", "Nachrichten verwalten",
     can_manage_news, lambda match: content_route(match, "news"),
     icon="news",
+))
+register_navigation(NavigationAdapter(
+    "member-import", "club", "member_import:index", "Mitglieder importieren",
+    import_service.can_import, route_matches("member_import", "index", "template"), icon="file",
 ))
 register_navigation(NavigationAdapter(
     "membership-types", "club", "members:types", "Mitgliedschaftstypen",
