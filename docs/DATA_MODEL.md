@@ -93,3 +93,5 @@ BUSINESS_RULES.md ist maßgeblich: natürliche und juristische Personen abbilden
 
 
 #39 members 0017: MemberLifecycleEvent.kind resign_correct mit verpflichtender Referenz auf den irrtümlichen resign-Vorgang (maximal eine Korrektur je Original); korrigierter künftiger Endstatus bleibt als superseded Nullintervall erhalten. processed_at des Originals bedeutet in diesem Fall durch verknüpfte Korrektur erledigt, nicht Zugriffsbereinigung. Keine Bestandsumschreibung.
+
+#39 Owner-Präzisierung: MemberChange.details erhält eine explizite Allowlist tatsächlich geänderter Stammdaten mit JSON-kompatiblen Vorher-/Nachher-Werten. Nur geschützte fachliche Historie (kein technisches Log); Anzeige historischer Werte ausschließlich mit members.manage am Ziel. Kein Kopieren personenbezogener Werte in MemberImportRun, keine Rohdateien oder Secrets. Bisherige Feldnamen-Audits bleiben unverändert und werden als unvollständig markiert. Neue Vorgänge transaktional, #71 produktive Aufbewahrungsmatrix und Datenschutzprüfung bleiben Freigabepunkte. Ausnahme: bestätigter Login-E-Mail-Wechsel behält die bestehende Regel ohne alte Adresswerte.

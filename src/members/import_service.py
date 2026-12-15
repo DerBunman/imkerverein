@@ -13,9 +13,10 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 
-from . import import_csv, type_admin
+from . import audit_history, import_csv, type_admin
 from .models import (
     Member,
+    MemberChange,
     MemberImportRun,
     Membership,
     MembershipStatusPeriod,
@@ -349,6 +350,10 @@ def apply_import(request, upload, delimiter, source, overrides, default_type, de
             if row.status:
                 MembershipStatusPeriod.objects.create(member=member, status=row.status,
                                                        valid_from=row.effective_from, recorded_by=actor)
+            MemberChange.objects.create(member=member, actor=actor, action="import_create", details={
+                "type": row.type_id, "type_name": row.type_label, "status": row.status,
+                "date": row.effective_from.isoformat(),
+            })
             counts["created"] += 1
             audit.append({"member": str(member.pk), "action": "create", "type": row.type_id,
                           "status": row.status, "effective_from": row.effective_from.isoformat()})
@@ -360,9 +365,13 @@ def apply_import(request, upload, delimiter, source, overrides, default_type, de
                 if member.user_id:
                     raise ValidationError("E-Mail eines gebundenen Kontos nur über den gesicherten Kontowechsel ändern.")
                 member_invites.revoke_pending(member)
+            changes = audit_history.field_changes(member, row.changes, row.changes)
             for key, value in row.changes.items():
                 setattr(member, key, value)
             member.save(update_fields=list(row.changes))
+            MemberChange.objects.create(member=member, actor=actor, action="import_update", details={
+                "fields": sorted(row.changes), "changes": changes,
+            })
             counts["updated"] += 1
             audit.append({"member": str(member.pk), "action": "update", "fields": sorted(row.changes)})
         elif row.state == "update":

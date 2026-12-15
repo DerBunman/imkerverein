@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 
-from . import applications, import_csv, import_service, type_admin
+from . import applications, audit_history, import_csv, import_service, type_admin
 from .models import (
     ApplicationDecision,
     Member,
@@ -116,12 +116,13 @@ def update_contact(request, key, data):
         raise ValidationError("Geburtsdatum ungültig.")
     changed = [key for key in fields if getattr(member, key) != data[key]]
     if changed:
+        changes = audit_history.field_changes(member, data, changed)
         for field in changed:
             setattr(member, field, data[field])
         member.full_clean()
         member.save(update_fields=changed)
         MemberChange.objects.create(member=member, actor=actor, action="contact",
-                                    details={"fields": sorted(changed)})
+                                    details={"fields": sorted(changed), "changes": changes})
     return member
 
 
@@ -181,7 +182,10 @@ def decide(request, key, data):
         Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
         MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
         MemberChange.objects.create(member=member, actor=actor, action="admission",
-                                    details={"type": kind.pk, "date": day.isoformat()})
+                                    details={"type": kind.pk, "type_name": kind.name, "date": day.isoformat(),
+                                             "status": "active", "decision_date": decision_date.isoformat(),
+                                             "resolution_reference": reference,
+                                             "representation_reference": representation})
     elif outcome != "rejected":
         raise ValidationError("Ungültige Entscheidung.")
     return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome,
@@ -247,7 +251,8 @@ def admit_manually(request, data):
     Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
     MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
     MemberChange.objects.create(member=member, actor=actor, action="manual_admission", details={
-        "type": kind.pk, "date": day.isoformat(), "decision_date": decision_day.isoformat(),
+        "type": kind.pk, "type_name": kind.name, "status": "active",
+        "date": day.isoformat(), "decision_date": decision_day.isoformat(),
         "resolution_reference": reference, "paper_reference": paper, "representation_reference": representation,
     })
     return member
@@ -294,7 +299,7 @@ def classify_person(request, key, data):
     member.full_clean()
     member.save(update_fields=["person_kind", "organization_name"])
     MemberChange.objects.create(member=member, actor=actor, action="person_classified", details={
-        "previous": "unknown", "kind": kind, "reference": reference,
+        "previous": "unknown", "kind": kind, "organization_name": organization, "reference": reference,
         "representation_reference": representation if kind in {"minor", "legal"} else "",
     })
     return member

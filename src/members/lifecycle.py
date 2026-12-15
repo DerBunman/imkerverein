@@ -75,14 +75,17 @@ def end_access(member, event):
             user.save(update_fields=["is_active"])
         # Business grants all require active membership; no implicit resurrection on rejoin.
         # Technical RoleAdministration is independent and is deliberately never changed here.
+        access_details.update(active=user.is_active, revoked_roles=0, revoked_permissions=0)
         for grant in role_admin.live_grants(RoleAssignment.objects.filter(user=user)):
             grant.revoked_at = now
             grant.save(update_fields=["revoked_at"])
+            access_details["revoked_roles"] += 1
             role_admin.audit(event.actor, "member.lifecycle.revoke_role", target=user, role=grant.role,
                              details={"grant_id": grant.pk, "event": event.pk})
         for grant in role_admin.live_grants(DirectPermissionGrant.objects.filter(user=user)):
             grant.revoked_at = now
             grant.save(update_fields=["revoked_at"])
+            access_details["revoked_permissions"] += 1
             role_admin.audit(event.actor, "member.lifecycle.revoke_direct", target=user,
                              details={"grant_id": grant.pk, "event": event.pk})
         mfa.advance_epoch(user)
@@ -197,6 +200,8 @@ def correct_death(request, member, actor, reference, data, control):
     return record(member, actor, "death_correct", day, reference, related=event, details={
         "corrected_event": event.pk, "restored_membership": previous_type.pk,
         "restored_status": previous_status.pk, "superseded_status": deceased.pk,
+        "old_status": "deceased", "new_status": previous_status.status,
+        "new_type_name": previous_type.membership_type.name,
         "account_reactivated": reactivated,
     })
 
@@ -243,6 +248,7 @@ def correct_resignation(member, actor, reference):
     return record(member, actor, "resign_correct", day, reference, related=event, details={
         "corrected_event": event.pk, "restored_membership": previous_type.pk,
         "restored_status": previous_status.pk, "superseded_status": ended.pk,
+        "new_type_name": previous_type.membership_type.name,
     })
 
 
@@ -310,7 +316,9 @@ def apply(request, key, data):
                                                valid_from=day, recorded_by=actor)
         event = record(member, actor, kind, day, reference, notice=notice if kind == "resign" else None,
                        processed=False, details={"closed_membership": membership.pk, "closed_status": status.pk,
-                                                 **prior_ends})
+                                                 "old_status": status.status, "new_status": END_STATES[kind],
+                                                  "old_type_name": membership.membership_type.name,
+                                                  "new_type_name": "Keine aktive Zuordnung", **prior_ends})
         if day <= today:
             end_access(member, event)
         return event
@@ -368,7 +376,8 @@ def apply(request, key, data):
             raise ValidationError("Datum überschneidet eine frühere Typzuordnung.")
         if statuses.filter(valid_from__gte=day).exclude(pk=status.pk).exists():
             raise ValidationError("Datum überschneidet eine vorhandene Statuszuordnung.")
-        details = {"closed_status": status.pk, "new_type_id": new_type.pk, "new_type_name": new_type.name}
+        details = {"closed_status": status.pk, "new_type_id": new_type.pk, "new_type_name": new_type.name,
+                   "old_status": status.status, "new_status": "active"}
         close_period(status, day)
         MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day,
                                                recorded_by=actor)

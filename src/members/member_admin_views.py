@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import lifecycle, member_accounts, member_admin, member_invites
+from . import audit_history, lifecycle, member_accounts, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import ContactForm, DecisionForm, ManualAdmissionForm, PersonClassificationForm
 from .models import MemberLifecycleEvent, MembershipApplication
@@ -84,10 +84,29 @@ def detail(request, key):
         else:
             messages.success(request, "Stammdaten gespeichert.")
             return redirect("member_admin:detail", key=key)
-    audit = member.changes.order_by("-created_at")
-    if not member_admin.allowed(request, member, member_admin.ACCOUNT_READ):
+    can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
+    audit = member.changes.select_related("actor").order_by("-created_at", "-pk")
+    if not can_read_account:
         audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation",
-                                          "account_locked", "account_unlocked", "email_changed"))
+                                          "account_locked", "account_unlocked", "email_changed", "lifecycle_access_revoked"))
+    audit_page = Paginator(audit, 20).get_page(request.GET.get("audit_page"))
+    lifecycle_events = list(member.lifecycle_events.select_related("actor").annotate(corrected=Exists(
+        MemberLifecycleEvent.objects.filter(kind__in=["death_correct", "resign_correct"], related_event_id=OuterRef("pk")),
+    )).order_by("-created_at", "-pk")[:20])
+    types = list(member.memberships.select_related("membership_type", "recorded_by").order_by("-valid_from", "-pk")[:50])
+    statuses = list(member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")[:50])
+    actors = {event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]}
+    actors.update({period.recorded_by_id: period.recorded_by for period in [*types, *statuses]})
+    labels = audit_history.actor_labels(request, actors, reveal_account=editable)
+    for event in lifecycle_events:
+        event.audit_actor = labels[event.actor_id]
+    for period in [*types, *statuses]:
+        period.audit_actor = labels[period.recorded_by_id]
+    lifecycle_ids = [event.details.get("event") for event in audit_page if event.action == "lifecycle"]
+    lifecycle_by_id = {event.pk: event for event in member.lifecycle_events.filter(pk__in=lifecycle_ids).annotate(
+        corrected=Exists(MemberLifecycleEvent.objects.filter(kind__in=["death_correct", "resign_correct"],
+                                                             related_event_id=OuterRef("pk"))),
+    )}
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
         "can_classify_person": member_admin.can_classify(request, member),
@@ -98,12 +117,10 @@ def detail(request, key):
         "account_state": (member_invites.state(member)
                           if member_admin.allowed(request, member, member_admin.ACCOUNT_READ) else None),
         "snapshot": membership_snapshot(member, timezone.localdate()),
-        "types": member.memberships.select_related("membership_type").order_by("-valid_from")[:50],
-        "statuses": member.status_periods.order_by("-valid_from")[:50],
-        "audit": audit[:20],
-        "lifecycle_events": member.lifecycle_events.annotate(corrected=Exists(
-            MemberLifecycleEvent.objects.filter(kind__in=["death_correct", "resign_correct"], related_event_id=OuterRef("pk")),
-        )).order_by("-created_at", "-pk")[:20],
+        "types": types, "statuses": statuses,
+        "audit": audit_history.member_entries(member, audit_page, labels, editable=editable,
+                                               account_read=can_read_account, lifecycle_by_id=lifecycle_by_id),
+        "audit_page": audit_page, "lifecycle_events": lifecycle_events,
         "can_manage_lifecycle": lifecycle.can_manage(request, member),
         "pending_resignation": lifecycle.correctable_resignation(member),
     }, status=400 if request.method == "POST" else 200)

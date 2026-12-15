@@ -53,3 +53,6 @@ During development with automerge disabled, the temporary exception in ADR-0007 
 
 ## Requirement consistency per work package
 Before implementation and acceptance, trace applicable statute clauses and owner decisions through BUSINESS_RULES, LASTENHEFT/PFLICHTENHEFT, DATA_MODEL, PERMISSION_MODEL, MODULE_CONTRACTS, issue, code and tests. Distinguish confirmed requirements, unresolved rules, synthetic-only implementations and actual acceptance evidence. Reconcile contradictions explicitly; never turn unknown into false or silently overwrite approved/admin-maintained settings. Record residual gaps in the issue and do not close a feature with unverified required acceptance criteria.
+
+## Fachliche Änderungsprotokolle (alle Module)
+Bei jeder neuen oder geänderten schreibenden Fachfunktion Audit als Abnahmekriterium prüfen: Wer hat wann bei wem/was genau welche tatsächlichen Änderungen vorgenommen? Verständliche deutsche Darstellung, stabile Identitäten, Vorher/Nachher bzw. Hinzufügen/Entziehen, Wirksamkeit und Nachweis wo erforderlich, Automatik eindeutig kennzeichnen. Atomar, bestehende Objekt- und Feldberechtigungen, keine Secrets oder Rohdaten in technischen Logs, keine erfundenen historischen Werte. Reuse shared audit presentation and add exact-delta and negative authorization tests. See docs/UI_GUIDELINES.md and docs/MODULE_CONTRACTS.md.

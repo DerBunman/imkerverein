@@ -28,7 +28,7 @@ def create_member(number, name):
 def test_member_scope_and_contact(local_cms):
     first = create_member("IV-1", "Erste")
     second = create_member("IV-2", "Zweite")
-    _, manager = account("member-scoped", PermissionCode.MEMBERS_MANAGE, scope=("members", str(first.pk)))
+    actor, manager = account("member-scoped", PermissionCode.MEMBERS_MANAGE, scope=("members", str(first.pk)))
     index = reverse("member_admin:index")
     detail = reverse("member_admin:detail", kwargs={"key": first.pk})
     assert b"Erste" in manager.get(index).content
@@ -42,7 +42,15 @@ def test_member_scope_and_contact(local_cms):
     assert manager.post(detail, data).status_code == 302
     first.refresh_from_db()
     assert first.given_names == "Neu"
-    assert MemberChange.objects.filter(member=first, action="contact").count() == 1
+    event = MemberChange.objects.get(member=first, action="contact")
+    assert event.actor_id == actor.pk
+    assert event.details["changes"]["given_names"] == {"before": "Erste", "after": "Neu"}
+    page = manager.get(detail)
+    assert page.context["audit"][0]["changes"][0]["before"] == "Erste"
+    assert actor.email.encode() in page.content
+    reader_page = reader.get(detail)
+    assert reader_page.context["audit"][0]["changes"] == []
+    assert b"Vorher:" not in reader_page.content
     assert manager.post(detail, data).status_code == 400
     assert MemberChange.objects.filter(member=first).count() == 1
 
@@ -340,3 +348,12 @@ def test_person_classification_representation_and_bound_account(local_cms):
     assert manager.post(other_url, {**bound, "person_kind": "adult"}).status_code == 302
     other.refresh_from_db()
     assert other.person_kind == "adult" and other.user_id == user.pk
+
+def test_legacy_audit_without_values_is_explicit(local_cms):
+    member = create_member("IV-audit-legacy", "Aktuell")
+    actor, manager = account("legacy-audit-manager", PermissionCode.MEMBERS_MANAGE)
+    MemberChange.objects.create(member=member, actor=actor, action="contact", details={"fields": ["locality"]})
+    page = manager.get(reverse("member_admin:detail", kwargs={"key": member.pk}))
+    assert page.status_code == 200
+    assert "Vorher-/Nachher-Werte wurden damals nicht gespeichert." in page.content.decode()
+    assert "Geändertes Feld" in page.content.decode()
