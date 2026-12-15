@@ -112,4 +112,4 @@
 {% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>{{ entry.get_action_display }} · Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}{% if entry.effective_at %} · Wirksam ab {{ entry.effective_at }}{% endif %}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
 </section>
 {% endblock %}
-{% block scripts %}{% if can_edit %}{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{% if can_edit %}<script src="{% static 'website/image-picker.js' %}" defer></script>{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}

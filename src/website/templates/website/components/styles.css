@@ -184,3 +184,5 @@ img,svg { max-width:100%; }
 .news-pagination .actions { justify-content:center; align-items:center; }
 
 {% include "website/components/editor_styles.css" %}
+
+{% include "website/components/image_picker_styles.css" %}

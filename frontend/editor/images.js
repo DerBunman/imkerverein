@@ -27,6 +27,20 @@ export function installImageTools({ root, editor, form, status, activity, sync }
   const uploadButton = root.querySelector('[data-command="upload"]');
   const coverToggle = root.querySelector('[data-upload-cover]');
   const coverSelect = form.querySelector('select[name="cover_image"]');
+  const updateAutoCover = () => {
+    const automatic = [...coverSelect.options].find(option => option.value === 'auto');
+    let first = null;
+    editor.state.doc.descendants(node => {
+      if (!first && node.type.name === 'mediaImage') first = node.attrs.id;
+    });
+    const url = first ? root.dataset.mediaTemplate.replace('00000000-0000-0000-0000-000000000000', first) : '';
+    if (automatic && (automatic.dataset.imageUrl || '') !== url) {
+      automatic.dataset.imageUrl = url;
+      coverSelect.dispatchEvent(new Event('image-picker-refresh'));
+    }
+  };
+  editor.on('update', updateAutoCover);
+  updateAutoCover();
   const syncUploadButton = () => {
     uploadButton.disabled = activity.uploading || activity.saving || !fileInput.files.length;
   };
@@ -58,12 +72,15 @@ export function installImageTools({ root, editor, form, status, activity, sync }
       const result = await response.json();
       if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(result.id)) throw new Error('Ungültige Bildreferenz.');
       editor.setEditable(true);
-      coverSelect.add(new Option(result.alt || result.caption || 'Bild ' + result.id.slice(0, 8), result.id));
+      const option = new Option(result.alt || result.caption || 'Bild ' + result.id.slice(0, 8), result.id);
+      option.dataset.imageUrl = root.dataset.mediaTemplate.replace('00000000-0000-0000-0000-000000000000', result.id);
+      coverSelect.add(option);
       if (asCover) {
         coverSelect.value = result.id;
       } else if (!editor.chain().focus().insertContentAt(Math.min(position, editor.state.doc.content.size), { type: 'mediaImage', attrs: result }).run()) {
         throw new Error('Bild gespeichert, konnte aber nicht eingefügt werden.');
       }
+      coverSelect.dispatchEvent(new Event('image-picker-refresh'));
       sync();
       fileInput.value = '';
       root.querySelector('#editor-image-alt').value = '';
