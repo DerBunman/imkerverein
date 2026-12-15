@@ -28,7 +28,7 @@ class DecisionForm(forms.Form):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["membership_type"].queryset = MembershipType.objects.filter(is_active=True).order_by("name")
+        self.fields["membership_type"].queryset = MembershipType.objects.filter(is_active=True, key__in=("ORDINARY", "PASSIVE")).order_by("name")
         self.fields["membership_type"].label_from_instance = lambda kind: kind.name
 
     def clean(self):

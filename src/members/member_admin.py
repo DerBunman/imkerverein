@@ -23,6 +23,8 @@ from .selectors import membership_snapshot
 
 READ = PermissionCode.MEMBERS_READ
 MANAGE = PermissionCode.MEMBERS_MANAGE
+ACCOUNT_READ = PermissionCode.MEMBER_ACCOUNTS_READ
+INVITE = PermissionCode.MEMBER_INVITATIONS_SEND
 
 
 def actor_for(request, *, lock=False):
@@ -33,8 +35,9 @@ def actor_for(request, *, lock=False):
     # Existing unbound synthetic administration accounts remain usable locally.
     # A linked account must have a real, currently active membership.
     if member is not None:
-        status = membership_snapshot(member, timezone.localdate())["status"]
-        if member.archived_at or status is None or status.status != "active":
+        snapshot = membership_snapshot(member, timezone.localdate())
+        status = snapshot["status"]
+        if member.archived_at or snapshot["membership"] is None or status is None or status.status != "active":
             return None
     return actor
 
@@ -72,6 +75,11 @@ def can_list(request):
 def allowed(request, member, code):
     actor = actor_for(request)
     return actor is not None and policy.allows_request(request, code, context=context(actor, member.pk))
+
+
+def can_invite(request, member):
+    return (allowed(request, member, ACCOUNT_READ) and allowed(request, member, INVITE)
+            and (allowed(request, member, READ) or allowed(request, member, MANAGE)))
 
 
 def can_decide(request):
@@ -131,7 +139,7 @@ def decide(request, key, data):
         raise ValidationError("Bitte die Vorstandsentscheidung bestätigen.")
     outcome = data["outcome"]
     if outcome == "approved":
-        kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True).first()
+        kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, key__in=("ORDINARY", "PASSIVE")).first()
         day = data["entry_date"]
         if kind is None or day is None or day > timezone.localdate():
             raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")

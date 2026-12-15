@@ -29,6 +29,8 @@ EXPECTED = {
     "profile.edit_own": ("profile", False, True, True),
     "members.read": ("members", True, True, False),
     "members.manage": ("members", True, True, False),
+    "members.accounts.read": ("members", True, True, False),
+    "members.invitations.send": ("members", True, True, False),
     "members.export": ("members", True, False, False),
     "members.applications": ("members", True, False, False),
     "members.import": ("members", True, False, False),

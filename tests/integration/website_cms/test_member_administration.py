@@ -60,7 +60,7 @@ def test_admission_once_and_rejection(local_cms):
     _, review = account("admission-review", PermissionCode.MEMBERS_APPLICATIONS)
     app = application("admit@example.invalid")
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
-    kind = MembershipType.objects.filter(is_active=True).first()
+    kind = MembershipType.objects.get(key="ORDINARY")
     data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
             "confirm": "on"}
     assert review.post(path, data).status_code == 403
@@ -86,7 +86,7 @@ def test_admission_duplicate_and_mfa(local_cms):
     Member.objects.filter(member_number="IV-existing").update(contact_email="existing@example.invalid")
     app = application("existing@example.invalid")
     url = reverse("member_application_admin:decide", kwargs={"key": app.pk})
-    kind = MembershipType.objects.filter(is_active=True).first()
+    kind = MembershipType.objects.get(key="ORDINARY")
     data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
             "confirm": "on"}
     _, no_mfa = account("admission-no-mfa", PermissionCode.MEMBERS_MANAGE,
@@ -96,3 +96,13 @@ def test_admission_duplicate_and_mfa(local_cms):
     assert board.post(url, data).status_code == 400
     assert Member.objects.count() == 1
     assert not ApplicationDecision.objects.exists()
+
+def test_honorary_admission_rejected(local_cms):
+    _, board = account("honorary-admission", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("honorary@example.invalid")
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    data = {"outcome": "approved", "membership_type": MembershipType.objects.get(key="HONORARY").pk,
+            "entry_date": timezone.localdate().isoformat(), "confirm": "on"}
+    assert board.post(path, data).status_code == 400
+    assert not ApplicationDecision.objects.exists()
+    assert not Member.objects.exists()

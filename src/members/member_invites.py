@@ -138,7 +138,7 @@ def send(request, key, *, expected_action=None):
     role_admin.lock_control()
     actor = member_admin.actor_for(request, lock=True)
     member = Member.objects.select_for_update().filter(pk=key).first()
-    if actor is None or member is None or not member_admin.allowed(request, member, member_admin.MANAGE):
+    if actor is None or member is None or not member_admin.can_invite(request, member):
         raise PermissionDenied
     action = action_for(member)
     if expected_action and action != expected_action:

@@ -50,3 +50,6 @@ Use quick application CI on PRs and merged main; documentation-only changes reta
 
 ## Temporary Renovate development cadence (#152)
 During development with automerge disabled, the temporary exception in ADR-0007 takes precedence over weekly routine update cadence: daily 00:00–04:00 Europe/Berlin, lock maintenance Monday in that window, no ordinary out-of-window updates, conflict-only automatic rebase, two concurrent routine PRs and one new routine PR per hour. Security alerts remain expedited where supported. Manually update stale candidates and require current-base CI before merging; reassess before automerge/G4 (#138/#141).
+
+## Requirement consistency per work package
+Before implementation and acceptance, trace applicable statute clauses and owner decisions through BUSINESS_RULES, LASTENHEFT/PFLICHTENHEFT, DATA_MODEL, PERMISSION_MODEL, MODULE_CONTRACTS, issue, code and tests. Distinguish confirmed requirements, unresolved rules, synthetic-only implementations and actual acceptance evidence. Reconcile contradictions explicitly; never turn unknown into false or silently overwrite approved/admin-maintained settings. Record residual gaps in the issue and do not close a feature with unverified required acceptance criteria.

@@ -38,7 +38,8 @@ def accept(client):
 
 
 def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
-    actor, manager = account("invite-manager", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("invite-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND)
     obj = member(actor)
     assert manager.post(send_url(obj)).status_code == 302
     first = Invitation.objects.get()
@@ -71,7 +72,8 @@ def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
 
 
 def test_member_invite_denied_scope_address_and_status(local_cms):
-    actor, manager = account("invite-manager-two", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("invite-manager-two", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND)
     obj = member(actor, "real@example.com")
     response = manager.post(send_url(obj), follow=True)
     assert response.status_code == 200
@@ -80,8 +82,10 @@ def test_member_invite_denied_scope_address_and_status(local_cms):
     assert not Invitation.objects.exists()
     obj.contact_email = "member@example.invalid"
     obj.save(update_fields=["contact_email"])
-    _, wrong = account("invite-wrong-scope", PermissionCode.MEMBERS_MANAGE, scope=("members", "other"))
-    _, no_mfa = account("invite-no-mfa", PermissionCode.MEMBERS_MANAGE, verified=False)
+    _, wrong = account("invite-wrong-scope", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND, scope=("members", "other"))
+    _, no_mfa = account("invite-no-mfa", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND, verified=False)
     assert wrong.post(send_url(obj)).status_code == 403
     assert no_mfa.post(send_url(obj)).status_code == 403
     assert Client().post(send_url(obj)).status_code == 403
@@ -98,14 +102,16 @@ def test_member_invite_denied_scope_address_and_status(local_cms):
 
 
 def test_confirmed_batch_is_atomic_and_scope_checked(local_cms):
-    actor, manager = account("batch-manager", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("batch-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND)
     first = member(actor)
     second = member(actor, "second@example.invalid", "IV-second")
     url = reverse("member_admin:invite_selected")
     values = [f"{first.pk}:invitation", f"{second.pk}:invitation"]
     assert manager.post(url, {"selected": values}).status_code == 302
     assert not Invitation.objects.exists()
-    _, scoped = account("batch-scoped", PermissionCode.MEMBERS_MANAGE, scope=("members", str(first.pk)))
+    _, scoped = account("batch-scoped", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND, scope=("members", str(first.pk)))
     assert scoped.post(url, {"selected": values, "confirm": "on"}).status_code == 403
     assert not Invitation.objects.exists()
     assert manager.post(url, {"selected": [values[0], f"{second.pk}:reminder"], "confirm": "on"}).status_code == 302
@@ -117,7 +123,8 @@ def test_confirmed_batch_is_atomic_and_scope_checked(local_cms):
 def test_address_change_revokes_pending_link(local_cms):
     from members import member_admin
 
-    actor, manager = account("address-manager", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("address-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND)
     obj = member(actor)
     assert manager.post(send_url(obj)).status_code == 302
     path = outbox.decode(OutboxMessage.objects.get())["context"]["path"]
@@ -132,7 +139,8 @@ def test_address_change_revokes_pending_link(local_cms):
 
 
 def test_table_invitation_action_and_reason(local_cms):
-    actor, manager = account("table-invite-manager", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("table-invite-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND)
     obj = member(actor)
     index = reverse("member_admin:index")
     page = manager.get(index)
@@ -153,7 +161,8 @@ def test_table_invitation_action_and_reason(local_cms):
 def test_activation_assigns_configured_safe_role(local_cms):
     from accounts import mfa
 
-    actor, manager = account("base-invite-manager", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("base-invite-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+                             PermissionCode.MEMBER_INVITATIONS_SEND)
     obj = member(actor)
     role = Role.objects.create(name="Test-Grundrolle")
     RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_READ_INTERNAL)
@@ -167,3 +176,14 @@ def test_activation_assigns_configured_safe_role(local_cms):
     grant = RoleAssignment.objects.get(user=obj.user, role=role)
     assert grant.automatic_member_role
     assert not mfa.requires_mfa(obj.user)
+
+def test_account_metadata_and_send_are_separate(local_cms):
+    actor, manager = account("manage-without-account", PermissionCode.MEMBERS_MANAGE)
+    obj = member(actor)
+    detail = reverse("member_admin:detail", kwargs={"key": obj.pk})
+    assert "Letzte vollständig erfolgreiche Anmeldung".encode() not in manager.get(detail).content
+    assert manager.post(send_url(obj)).status_code == 403
+    _, reader = account("status-only", PermissionCode.MEMBERS_READ, PermissionCode.MEMBER_ACCOUNTS_READ)
+    assert "Letzte vollständig erfolgreiche Anmeldung".encode() in reader.get(detail).content
+    assert reader.post(send_url(obj)).status_code == 403
+    assert not Invitation.objects.exists()

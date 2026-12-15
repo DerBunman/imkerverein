@@ -28,8 +28,9 @@ def index(request):
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
     for member in page.object_list:
         member.snapshot = membership_snapshot(member, timezone.localdate())
-        member.account_state = member_invites.state(member)
-        member.can_invite = member_admin.allowed(request, member, member_admin.MANAGE)
+        member.can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
+        member.account_state = member_invites.state(member) if member.can_read_account else None
+        member.can_invite = member_admin.can_invite(request, member)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list)})
 
@@ -55,13 +56,19 @@ def detail(request, key):
         else:
             messages.success(request, "Stammdaten gespeichert.")
             return redirect("member_admin:detail", key=key)
+    audit = member.changes.order_by("-created_at")
+    if not member_admin.allowed(request, member, member_admin.ACCOUNT_READ):
+        audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation"))
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
-        "account_state": member_invites.state(member),
+        "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
+        "can_invite": member_admin.can_invite(request, member),
+        "account_state": (member_invites.state(member)
+                          if member_admin.allowed(request, member, member_admin.ACCOUNT_READ) else None),
         "snapshot": membership_snapshot(member, timezone.localdate()),
         "types": member.memberships.select_related("membership_type").order_by("-valid_from")[:50],
         "statuses": member.status_periods.order_by("-valid_from")[:50],
-        "audit": member.changes.order_by("-created_at")[:20],
+        "audit": audit[:20],
     }, status=400 if request.method == "POST" else 200)
 
 
