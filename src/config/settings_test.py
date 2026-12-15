@@ -29,6 +29,11 @@ DATABASES = {
     }
 }
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+# Only this isolated settings profile may use the contact form in-memory.
+# Tests explicitly enable the form; ordinary test settings keep it disabled.
+CONTACT_FORM_TEST_MODE = True
+CONTACT_RECIPIENT = "kontakt@example.invalid"
+DEFAULT_FROM_EMAIL = "dev@example.invalid"
 
 AUTH_RESET_EMAIL_ENABLED = True
 AUTH_RESET_ORIGIN = "https://testserver"

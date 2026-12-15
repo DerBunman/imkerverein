@@ -136,4 +136,5 @@ PUBLIC_MEDIA_ROOT = Path(os.environ.get("PUBLIC_MEDIA_ROOT", BASE_DIR / "media" 
 
 # Contact delivery is local-only until the reviewed SMTP/outbox integration.
 CONTACT_FORM_ENABLED = False
+CONTACT_FORM_TEST_MODE = False
 CONTACT_RECIPIENT = ""

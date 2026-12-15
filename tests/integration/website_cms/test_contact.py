@@ -7,19 +7,25 @@ from django.urls import reverse
 
 from accounts.models import AuthRateBucket
 from accounts.rate_limits import LIMITS
+from website import contact
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
-def enabled():
-    with override_settings(
-        CONTACT_FORM_ENABLED=True,
-        CONTACT_RECIPIENT="kontakt@example.invalid",
-        DEFAULT_FROM_EMAIL="dev@example.invalid",
-        EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
-    ):
-        yield reverse("website:contact_form")
+def enabled(db, mailoutbox, settings):
+    # Initialize the database and mail fixtures first, then apply the settings
+    # for the entire test. Keep explicit diagnostics for each guard.
+    settings.CONTACT_FORM_ENABLED = True
+    settings.CONTACT_RECIPIENT = "kontakt@example.invalid"
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    settings.EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
+    assert settings.CONTACT_FORM_TEST_MODE is True
+    assert settings.DATABASES["default"]["NAME"] == settings.DATABASES["default"]["TEST"]["NAME"]
+    assert contact.synthetic_address(settings.CONTACT_RECIPIENT)
+    assert contact.synthetic_address(settings.DEFAULT_FROM_EMAIL)
+    assert contact.available(), "Isolated contact form test profile was not enabled"
+    return reverse("website:contact_form")
 
 
 def payload(**changes):
@@ -34,6 +40,12 @@ def test_disabled_and_unsafe_recipient(enabled, mailoutbox):
     with override_settings(CONTACT_RECIPIENT="real@example.com"):
         assert Client().get(enabled).status_code == 404
         assert Client().post(enabled, payload()).status_code == 404
+    with override_settings(DEFAULT_FROM_EMAIL="real@example.com"):
+        assert Client().get(enabled).status_code == 404
+    with override_settings(CONTACT_FORM_TEST_MODE=False):
+        assert Client().get(enabled).status_code == 404
+    with override_settings(EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend"):
+        assert Client().get(enabled).status_code == 404
     assert not mailoutbox
 
 

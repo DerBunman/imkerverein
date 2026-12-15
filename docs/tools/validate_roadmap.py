@@ -70,6 +70,12 @@ def validate(plan):
     for key, prereq in [("94", "61"), ("54", "61"), ("38", "47"), ("41", "166"), ("31", "166"), ("39", "34"), ("45", "34"), ("36", "18"), ("board-demo", "68"), ("board-integration", "board-demo"), ("76", "G5a"), ("77", "G5b"), ("G5b", "77-prep")]:
         if prereq not in ancestors(key):
             raise ValueError(f"Missing mandatory dependency: {key} -> {prereq}")
+    # These are explicit cross-module contracts, not only transitive ordering.
+    # #39 also reaches #34 through #38 -> #45; removing its direct edge
+    # must still be rejected to keep the documented dependency visible.
+    for key, prereq in (("39", "34"), ("45", "34")):
+        if prereq not in nodes[key]["depends"]:
+            raise ValueError(f"Missing explicit dependency: {key} -> {prereq}")
     decisions = {f"B{n:02}" for n in range(1, 10)}
     for key in decisions:
         if "board-demo" not in ancestors(key) or key not in ancestors("board-integration"):
@@ -123,7 +129,7 @@ def load(path):
 
 
 def self_test(plan):
-    for change in (
+    for index, change in enumerate((
         lambda p: p["tasks"].append(copy.deepcopy(p["tasks"][0])),
         lambda p: p["tasks"][0]["depends"].append("missing"),
         lambda p: p["tasks"][0]["depends"].append(p["tasks"][0]["id"]),
@@ -136,14 +142,14 @@ def self_test(plan):
         lambda p: next(t for t in p["tasks"] if t["id"] == "G5b")["depends"].remove("76"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "36")["depends"].append("B01"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "G1")["depends"].remove("board-integration"),
-    ):
+    ), start=1):
         candidate = copy.deepcopy(plan)
         change(candidate)
         try:
             validate(candidate)
         except ValueError:
             continue
-        raise AssertionError("Invalid fixture accepted")
+        raise AssertionError(f"Invalid roadmap fixture {index} accepted")
     tracked = {t["issue"] for t in plan["tasks"] if "issue" in t}
     fixture = [{"number": n, "title": "[TASK] fixture", "body": "- [ ] test"} for n in sorted(tracked | set(plan["historical_issue_ids"]))]
     validate_issues(plan, fixture)

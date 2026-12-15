@@ -32,8 +32,19 @@ def available():
         return False
     if not synthetic_address(settings.DEFAULT_FROM_EMAIL):
         return False
-    if settings.SETTINGS_MODULE == "config.settings_test":
-        return settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
+    if settings.CONTACT_FORM_TEST_MODE:
+        # Explicit test profile, never a production SMTP escape hatch. The
+        # runner must have switched to its isolated PostgreSQL test database.
+        db = settings.DATABASES["default"]
+        test_name = db.get("TEST", {}).get("NAME")
+        return (
+            not settings.DEBUG
+            and db["ENGINE"] == "django.db.backends.postgresql"
+            and isinstance(test_name, str)
+            and test_name.startswith("test_")
+            and db["NAME"] == test_name
+            and settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
+        )
     return (
         role_admin.local_enabled()
         and settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
