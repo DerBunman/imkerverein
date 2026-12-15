@@ -247,4 +247,8 @@ form .editor-surface p { display:block; }
 .editor-dropdown-panel .editor-dropdown-action { display:flex; width:100%; justify-content:flex-start; text-align:start; gap:.65rem; border:1px solid transparent; background:transparent; color:var(--ink); padding:.45rem .6rem; font-weight:500; }
 .editor-dropdown-panel .editor-dropdown-action:hover:not(:disabled) { background:var(--paper); border-color:var(--line); }
 .editor-dropdown-panel .editor-dropdown-action[data-command="deleteTable"] { color:#9b2424; border-top-color:var(--line); }
-@media(max-width:520px) { .editor-dropdown-panel { inset-inline-end:auto; inset-inline-start:0; } }
+@media(max-width:900px) {
+  .editor-toolbar-main { position:relative; }
+  .editor-dropdown { position:static; }
+  .editor-dropdown-panel { inset-inline:.4rem; width:auto; max-width:none; }
+}
