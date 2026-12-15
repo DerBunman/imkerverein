@@ -21,7 +21,7 @@ from .member_admin_forms import (
     PersonClassificationForm,
 )
 from .models import MemberLifecycleEvent, MembershipApplication
-from .selectors import membership_snapshot
+from .selectors import membership_snapshot, membership_snapshots
 
 
 @never_cache
@@ -36,11 +36,16 @@ def index(request):
                                  | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
                                  | Q(organization_name__icontains=query))
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
-    for member in page.object_list:
-        member.snapshot = membership_snapshot(member, timezone.localdate())
+    rows = list(page.object_list)
+    page.object_list = rows
+    snapshots = membership_snapshots(rows, timezone.localdate())
+    for member in rows:
+        member.snapshot = snapshots[member.pk]
         member.can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
-        member.account_state = member_invites.state(member) if member.can_read_account else None
-        member.can_invite = member_admin.can_invite(request, member)
+        member.can_invite = member.can_read_account and member_admin.can_invite(request, member)
+    states = member_invites.list_states([member for member in rows if member.can_read_account], snapshots)
+    for member in rows:
+        member.account_state = states.get(member.pk)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
                   "can_admit_manually": member_admin.can_decide(request),
@@ -116,11 +121,10 @@ def detail(request, key):
         "member": member, "form": form, "editable": editable,
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
-        "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
+        "can_read_account": can_read_account,
         "can_invite": member_admin.can_invite(request, member),
         "account_control": member_accounts.panel(request, member),
-        "account_state": (member_invites.state(member)
-                          if member_admin.allowed(request, member, member_admin.ACCOUNT_READ) else None),
+        "account_state": member_invites.state(member) if can_read_account else None,
         "snapshot": membership_snapshot(member, timezone.localdate()),
         "types": types, "statuses": statuses,
         "audit": audit_history.member_entries(member, audit_page, labels, editable=editable,

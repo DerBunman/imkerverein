@@ -104,7 +104,7 @@ def grant_scopes(request, user, permission, rule):
         scope = Q(scope_resource="", scope_id="")
         if rule.object_required:
             scope |= Q(scope_resource=rule.resource)
-        base = read_cached(request, ("automatic-role-scope", user.pk, permission),
+        base = read_cached(request, ("automatic-role-scope", user.pk, permission in member_base_role.SAFE_CODES),
                            lambda: member_base_role.grant_scope(user, permission))
         roles = RoleAssignment.objects.filter(
             active & scope & base, user_id=user.pk, role__is_active=True,

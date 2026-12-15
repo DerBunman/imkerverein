@@ -10,8 +10,8 @@ from django.urls import ResolverMatch, reverse
 from django.utils import timezone
 
 from accounts import role_admin
-from members import applications, import_service, member_admin, type_admin
 from accounts.policy import membership_allowed
+from members import applications, import_service, member_admin, type_admin
 from notifications import contact_settings
 
 from . import cms, news
