@@ -94,3 +94,12 @@
 .editor-target-filters .button[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
 .editor-target-filters .portal-icon { width:1.15rem; height:1.15rem; }
 [data-target-count] { color:var(--muted); }
+
+/* Link and image forms share the toolbar disclosures; anchor wide forms to the workspace. */
+.editor-toolbar-main { position:relative; }
+.editor-insert-dropdown { position:static; }
+.editor-insert-dropdown > .editor-insert-panel { inset-inline:.4rem auto; width:min(34rem, calc(100% - .8rem)); max-width:none; padding:.85rem; max-height:min(65vh, 30rem); overflow:auto; box-sizing:border-box; }
+.editor-insert-panel .cms-fields { grid-template-columns:minmax(0,1fr); }
+.editor-insert-panel .cms-field { min-width:0; }
+.editor-insert-panel input:not([type=checkbox]),.editor-insert-panel select { max-width:100%; min-width:0; }
+.editor-insert-panel .editor-image-options > summary { cursor:pointer; }

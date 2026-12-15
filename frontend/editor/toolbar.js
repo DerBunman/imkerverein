@@ -20,7 +20,7 @@ export const commands = {
 };
 
 export function syncFormattingControls(root, editor) {
-  for (const button of root.querySelectorAll('button[aria-pressed]')) {
+  for (const button of root.querySelectorAll('button[data-command][aria-pressed]')) {
     const command = button.dataset.command;
     const heading = /^h([23])$/.exec(command);
     const active = heading ? editor.isActive('heading', { level: Number(heading[1]) }) : editor.isActive(command);

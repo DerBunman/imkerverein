@@ -6,37 +6,6 @@
   {% include "website/components/link_warnings.html" %}
   <div data-editor-ui hidden>
     <div class="editor-link-check"><button type="button" class="button secondary" data-link-check>Interne Links prüfen</button><small data-link-check-status role="status" aria-live="polite"></small></div>
-    <details class="editor-tools editor-insert-panel"><summary>{% include "website/components/portal_icon.html" with icon="link" only %}<span>Links einfügen</span></summary>
-      <div class="cms-fields">
-        <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
-        <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label>
-          <div class="editor-target-filters" role="group" aria-label="Linkzieltyp filtern">
-            <button type="button" class="button secondary" data-target-filter="" aria-pressed="true">{% include "website/components/portal_icon.html" with icon="link" only %}Alle</button>
-            {% for group in editor_target_groups %}<button type="button" class="button secondary" data-target-filter="{{ group.kind }}" data-target-prefix="{{ group.prefix }}" data-target-group="{{ group.label }}" aria-pressed="false">{% include "website/components/portal_icon.html" with icon=group.icon only %}{{ group.label }}</button>{% endfor %}
-          </div>
-          <select id="editor-target">{% for group in editor_target_groups %}{% if group.targets %}<optgroup label="{{ group.label }}">{% for value, label in group.targets %}<option value="{{ value }}" data-target-label="{{ label }}">{{ group.prefix }}: {{ label }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select>
-          <small data-target-count role="status" aria-live="polite"></small><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
-      </div>
-
-    </details>
-    <details class="editor-tools" data-image-upload>
-      <summary>{% include "website/components/portal_icon.html" with icon="image" only %}<span>Bild einfügen</span></summary>
-      <p class="muted">JPEG/PNG auswählen oder direkt auf die Schreibfläche ziehen. Größere Fotos bis 20 MiB werden bei Bedarf im Browser verkleinert.</p>
-      <div class="cms-field">
-        <label for="editor-image">Bilddatei</label>
-        <input type="file" id="editor-image" accept="image/jpeg,image/png">
-      </div>
-      <details class="editor-image-options" data-upload-options>
-        <summary>Optionale Bildtexte</summary>
-        <div class="cms-fields">
-          <div class="cms-field"><label for="editor-image-alt">Alternativtext (optional)</label><input id="editor-image-alt" maxlength="240"><small>Für informative Bilder empfohlen, damit sie auch mit Screenreadern verständlich sind.</small></div>
-          <div class="cms-field"><label for="editor-image-caption">Bildunterschrift (optional)</label><input id="editor-image-caption" maxlength="240"></div>
-        </div>
-      </details>
-      <p><label><input type="checkbox" data-upload-cover> {% if is_news %}Als Bild im Nachrichtenkopf auswählen (nicht zusätzlich in den Text einfügen){% else %}Als Titelbild auswählen (nicht in den Text einfügen){% endif %}</label></p>
-      <button type="button" class="button" data-command="upload" disabled>Bild hochladen</button>
-    </details>
-    <p class="muted editor-image-hint">Vorhandene Bilder anklicken, um ihre Texte zu bearbeiten.</p>
     <section class="editor-tools editor-selected-image" data-selected-image hidden aria-labelledby="selected-image-heading">
       <h3 id="selected-image-heading">Ausgewähltes Bild bearbeiten</h3>
       <div class="cms-fields">
@@ -63,6 +32,42 @@
           {% include "website/components/editor_button.html" with command="orderedList" icon="list-ordered" label="Nummerierung" toggle=True only %}
           {% include "website/components/editor_button.html" with command="blockquote" icon="quote" label="Zitat" toggle=True only %}
         </div>
+        <div class="editor-button-group" role="group" aria-label="Einfügen">
+          <details class="editor-dropdown editor-insert-dropdown" data-link-menu>
+            <summary title="Links einfügen" aria-label="Links einfügen">{% include "website/components/portal_icon.html" with icon="link" only %}{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+            <div class="editor-dropdown-panel editor-insert-panel" role="group" aria-label="Linkwerkzeuge">
+              <div class="cms-fields">
+              <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
+              <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label>
+                <div class="editor-target-filters" role="group" aria-label="Linkzieltyp filtern">
+                  <button type="button" class="button secondary" data-target-filter="" aria-pressed="true">{% include "website/components/portal_icon.html" with icon="link" only %}Alle</button>
+                  {% for group in editor_target_groups %}<button type="button" class="button secondary" data-target-filter="{{ group.kind }}" data-target-prefix="{{ group.prefix }}" data-target-group="{{ group.label }}" aria-pressed="false">{% include "website/components/portal_icon.html" with icon=group.icon only %}{{ group.label }}</button>{% endfor %}
+                </div>
+                <select id="editor-target">{% for group in editor_target_groups %}{% if group.targets %}<optgroup label="{{ group.label }}">{% for value, label in group.targets %}<option value="{{ value }}" data-target-label="{{ label }}">{{ group.prefix }}: {{ label }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select>
+                <small data-target-count role="status" aria-live="polite"></small><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
+              </div>
+            </div>
+          </details>
+          <details class="editor-dropdown editor-insert-dropdown" data-image-upload>
+            <summary title="Bild einfügen" aria-label="Bild einfügen">{% include "website/components/portal_icon.html" with icon="image" only %}{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+            <div class="editor-dropdown-panel editor-insert-panel" role="group" aria-label="Bildwerkzeuge">
+            <p class="muted">JPEG/PNG auswählen oder direkt auf die Schreibfläche ziehen. Größere Fotos bis 20 MiB werden bei Bedarf im Browser verkleinert.</p>
+            <div class="cms-field">
+              <label for="editor-image">Bilddatei</label>
+              <input type="file" id="editor-image" accept="image/jpeg,image/png">
+            </div>
+            <details class="editor-image-options" data-upload-options>
+              <summary>Optionale Bildtexte</summary>
+              <div class="cms-fields">
+                <div class="cms-field"><label for="editor-image-alt">Alternativtext (optional)</label><input id="editor-image-alt" maxlength="240"><small>Für informative Bilder empfohlen, damit sie auch mit Screenreadern verständlich sind.</small></div>
+                <div class="cms-field"><label for="editor-image-caption">Bildunterschrift (optional)</label><input id="editor-image-caption" maxlength="240"></div>
+              </div>
+            </details>
+            <p><label><input type="checkbox" data-upload-cover> {% if is_news %}Als Bild im Nachrichtenkopf auswählen (nicht zusätzlich in den Text einfügen){% else %}Als Titelbild auswählen (nicht in den Text einfügen){% endif %}</label></p>
+            <button type="button" class="button" data-command="upload" disabled>Bild hochladen</button>
+            </div>
+          </details>
+        </div>
         <div class="editor-button-group" role="group" aria-label="Tabellenwerkzeuge">
           <details class="editor-dropdown" data-table-menu>
             <summary title="Tabellenwerkzeuge" aria-label="Tabellenwerkzeuge">{% include "website/components/portal_icon.html" with icon="table" only %}{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
@@ -83,6 +88,7 @@
       </div>
       <div class="editor-surface" data-editor-surface></div>
     </div>
+    <p class="muted editor-image-hint">Vorhandene Bilder anklicken, um ihre Texte zu bearbeiten.</p>
   </div>
   <p data-editor-status role="status" class="muted">Editor wird geladen. Einfacher Text bleibt als Rückfall verfügbar.</p>
   <p><a href="{% url 'website:editor_licenses' %}">Editor-Lizenzen</a></p>
