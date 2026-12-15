@@ -6,6 +6,7 @@
 <div class="portal" data-navigation="sidebar" data-account="{{ request.user.pk }}">
   <aside class="portal-nav dark">
     <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
+    {% include "website/components/account_identity.html" with account=request.user identity_label="Angemeldet als" only %}
     <details class="portal-menu" open>
       <summary>Menü</summary>
       <nav class="nav" aria-label="Kontonavigation">

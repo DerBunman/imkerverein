@@ -237,3 +237,38 @@ def test_initial_enrollment_preserves_safe_destination(client, account):
     assert len(response.context["codes"]) == 8
     assert response.context["continue_url"] == target
     assert client.get(target).status_code == 200
+
+
+def test_mfa_account_identity_and_separate_actions(client, account):
+    anonymous = client.get(url("login")).content.decode()
+    assert 'class="account-identity"' not in anonymous
+    account.first_name = "MFA"
+    account.last_name = "Testkonto"
+    account.save(update_fields=["first_name", "last_name"])
+    client.force_login(account)
+    setup = client.get(url("mfa_setup")).content.decode()
+    assert "Konto für diese Anmeldung" in setup
+    assert "MFA Testkonto" in setup
+    assert EMAIL in setup
+    assert 'class="account-actions"' in setup
+    assert 'form="mfa-factor-form"' in setup
+    assert f'action="{url("logout")}"' in setup
+    assert setup.count('name="csrfmiddlewaretoken"') == 2
+
+    enroll(client, account)
+    client.post(url("logout"))
+    assert login(client).url == url("mfa_challenge")
+    challenge = client.get(url("mfa_challenge"))
+    html = challenge.content.decode()
+    assert challenge.status_code == 200
+    assert "MFA Testkonto" in html
+    assert EMAIL in html
+    assert 'class="account-confirm"' in html
+    assert 'class="account-logout"' in html
+    assert 'data-portal-icon="check-circle"' in html
+    assert 'data-portal-icon="logout"' in html
+    assert 'aria-label="Kontonavigation"' not in html
+    assert html.count('name="csrfmiddlewaretoken"') == 2
+    assert client.get(url("home")).url == url("mfa_challenge")
+    client.post(url("logout"))
+    assert client.get(url("home")).url.startswith(url("login"))

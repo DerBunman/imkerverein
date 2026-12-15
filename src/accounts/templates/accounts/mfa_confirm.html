@@ -5,10 +5,10 @@
 <p>Scanne den QR-Code mit deiner Authenticator-App. Alternativ gib den Schlüssel manuell ein (zeitbasiert, sechs Stellen, 30 Sekunden).</p>
 <p><img src="data:image/svg+xml;base64,{{ qr_data }}" alt="QR-Code zur Einrichtung" width="220" height="220"></p>
 <p>Schlüssel: <code style="overflow-wrap:anywhere">{{ seed }}</code></p>
-<form method="post">
+<form method="post" id="mfa-factor-form">
   {% csrf_token %}
   {{ form.as_p }}
-  <button type="submit">Aktivieren</button>
 </form>
+{% include "accounts/mfa_actions.html" with confirm_label="Aktivieren" %}
 <p>Die Einrichtung läuft nach zehn Minuten ab.</p>
 {% endblock %}

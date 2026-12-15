@@ -1,0 +1,7 @@
+<div class="account-actions">
+  <button class="account-confirm" type="submit" form="mfa-factor-form">{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>{{ confirm_label }}</span></button>
+  <form method="post" action="{% url 'accounts:logout' %}">
+    {% csrf_token %}
+    <button class="account-logout" type="submit">{% include "website/components/portal_icon.html" with icon="logout" only %}<span>Abmelden</span></button>
+  </form>
+</div>

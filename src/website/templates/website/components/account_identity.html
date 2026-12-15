@@ -1,0 +1,12 @@
+{% if account.is_authenticated %}
+<div class="account-identity">
+  {% include "website/components/portal_icon.html" with icon="user" only %}
+  <div class="account-identity-text">
+    <span class="account-identity-label">{{ identity_label }}</span>
+    {% with full_name=account.get_full_name %}
+    {% if full_name %}<strong class="account-identity-name">{{ full_name }}</strong>{% endif %}
+    <span class="account-identity-email">{{ account.email }}</span>
+    {% endwith %}
+  </div>
+</div>
+{% endif %}
