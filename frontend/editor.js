@@ -62,8 +62,9 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     const images = installImageTools({ root, editor, form, status, activity, sync });
     installLinkSearch(root, status);
     installLinkCheck(root, editor, form);
-    installAttachments({ form, activity, editor, syncUploadButton: images.syncUploadButton });
-    installPersistence({ form, editor, status, activity, sync, syncToolbar, syncUploadButton: images.syncUploadButton });
+    const attachments = installAttachments({ form, activity, editor, syncUploadButton: images.syncUploadButton });
+    installPersistence({ form, editor, status, activity, sync, syncToolbar,
+      syncUploadButton: images.syncUploadButton, syncAttachmentButton: attachments?.sync });
     // Mouse toolbar actions should preserve the editor's text selection.
     root.querySelector('.editor-toolbar-main').addEventListener('mousedown', event => {
       if (event.target.closest('button')) event.preventDefault();

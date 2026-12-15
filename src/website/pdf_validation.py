@@ -17,6 +17,7 @@ FORBIDDEN_NAMES = frozenset({
     "/Launch", "/EmbeddedFiles", "/EmbeddedFile", "/Filespec", "/FileAttachment",
     "/RichMedia", "/RichMediaContent", "/3D", "/Movie", "/Sound", "/SubmitForm",
     "/ImportData", "/URI", "/GoToR", "/GoToE", "/Rendition", "/Encrypt", "/Annots",
+    "/EF", "/AF", "/FFilter", "/FDecodeParms", "/Collection", "/RichMediaSettings",
 })
 
 

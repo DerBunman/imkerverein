@@ -1,0 +1,165 @@
+import json
+from uuid import uuid4
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.test import Client, override_settings
+from django.urls import reverse
+
+from accounts.permissions import PermissionCode
+from website import media
+from website.models import Document, MediaAsset
+
+from .helpers import (
+    EDIT_CONTENT,
+    PUBLISH_CONTENT,
+    account,
+    create_news,
+    image_node,
+    media_url,
+    page_data,
+    path,
+    publish,
+    rich_document,
+    upload_image,
+)
+
+pytestmark = pytest.mark.django_db
+
+
+def pdf_bytes(*, catalog_extra=b"", page_extra=b""):
+    """Tiny synthetic PDF with a real xref table; no fixture or dependency."""
+    stream = b"q\nQ\n"
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R " + catalog_extra + b" >>",
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> "
+        b"/Contents 4 0 R " + page_extra + b" >>",
+        b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"endstream",
+    ]
+    content = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(content))
+        content.extend(f"{number} 0 obj\n".encode() + body + b"\nendobj\n")
+    xref = len(content)
+    content.extend(f"xref\n0 {len(objects) + 1}\n0000000000 65535 f \n".encode())
+    for offset in offsets:
+        content.extend(f"{offset:010d} 00000 n \n".encode())
+    content.extend(f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(content)
+
+
+def upload_pdf(client, key, *, audience="public", data=None, mime="application/pdf", label="Vereinsprotokoll"):
+    return client.post(reverse("website:attachment_upload", kwargs={"key": key}), {
+        "file": SimpleUploadedFile("test.pdf", pdf_bytes() if data is None else data, content_type=mime),
+        "audience": audience, "label": label,
+    }, HTTP_ACCEPT="application/json")
+
+
+def uploaded(client, key, **kwargs):
+    response = upload_pdf(client, key, **kwargs)
+    assert response.status_code == 201, response.content
+    return MediaAsset.objects.get(pk=response.json()["id"])
+
+
+def test_pdf_attachment_revision_access_and_audit(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("pdf-page", EDIT_CONTENT, PUBLISH_CONTENT)
+        asset = uploaded(editor, "history", label="Protokoll Sitzung")
+        public_url = media_url("public", "history", asset)
+        assert asset.suffix == "pdf" and asset.width == asset.height == 0
+        assert Client().get(public_url).status_code == 404
+        assert Client().get(media_url("editor", "history", asset)).status_code == 404
+        form = page_data()
+        form.update(attachments_present="1", attachments=[str(asset.pk)])
+        assert editor.post(path("edit", "history"), form).status_code == 302
+        doc = Document.objects.get(pk="history")
+        draft = doc.draft
+        assert draft.payload["attachments"] == [str(asset.pk)]
+        preview_url = media_url("preview", "history", asset, revision_id=draft.pk)
+        assert Client().get(preview_url).status_code == 404
+        preview_page = editor.get(path("preview", "history", revision_id=draft.pk, layout="public"))
+        assert preview_url.encode() in preview_page.content
+        response = editor.get(preview_url)
+        assert response.status_code == 200 and "no-store" in response["Cache-Control"]
+        assert response["Content-Disposition"] == 'attachment; filename="protokoll-sitzung.pdf"'
+        assert response["Content-Type"] == "application/pdf"
+        assert response["X-Content-Type-Options"] == "nosniff"
+        assert b"".join(response.streaming_content) == pdf_bytes()
+        assert publish(editor, "history", draft).status_code == 302
+        assert public_url.encode() in Client().get(reverse("website:page", kwargs={"key": "history"})).content
+        response = Client().get(public_url)
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+        form = page_data(draft.pk)
+        form["attachments_present"] = "1"
+        assert editor.post(path("edit", "history"), form).status_code == 302
+        doc.refresh_from_db()
+        assert not doc.draft.payload.get("attachments")
+        assert publish(editor, "history", doc.draft).status_code == 302
+        assert Client().get(public_url).status_code == 404
+        assert editor.post(path("restore", "history"), {"expected": doc.draft_id, "revision": draft.pk}).status_code == 302
+        doc.refresh_from_db()
+        assert doc.draft.payload["attachments"] == [str(asset.pk)]
+        call_command("audit_cms_media", check=True)
+        media.storage().delete(media.storage_name(asset))
+        with pytest.raises(CommandError):
+            call_command("audit_cms_media", check=True)
+        assert publish(editor, "history", doc.draft).status_code == 409
+
+
+def test_pdf_upload_rejects_forged_active_or_oversized_content(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("pdf-invalid", EDIT_CONTENT, PUBLISH_CONTENT)
+        assert upload_pdf(Client(), "history").status_code == 403
+        assert upload_pdf(editor, "history", mime="text/html").status_code == 400
+        assert upload_pdf(editor, "history", data=b"%PDF-1.4\n<html>fake</html>\n%%EOF").status_code == 400
+        active = pdf_bytes(catalog_extra=b"/OpenAction << /S /JavaScript /JS (app.alert) >>")
+        assert upload_pdf(editor, "history", data=active).status_code == 400
+        assert upload_pdf(editor, "history", data=b"x" * (4 * 1024 * 1024 + 65537)).status_code == 413
+        strict = Client(enforce_csrf_checks=True)
+        strict.cookies = editor.cookies
+        assert upload_pdf(strict, "history").status_code == 403
+        assert upload_pdf(editor, "history", audience="internal").status_code == 400
+        assert upload_pdf(editor, "theme").status_code == 403
+        assert not MediaAsset.objects.exists()
+
+
+def test_pdf_attachment_type_document_and_audience_boundaries(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("pdf-internal", EDIT_CONTENT, PUBLISH_CONTENT, PermissionCode.CONTENT_READ_INTERNAL)
+        key, original = create_news(editor, title="Internes PDF", audience="internal")
+        asset = uploaded(editor, key, audience="internal")
+        foreign = uploaded(editor, "history")
+        result = upload_image(editor, key, audience="internal")
+        assert result.status_code == 201
+        image = MediaAsset.objects.get(pk=result.json()["id"])
+        form = {"expected": original.pk, "title": "PDF", "body": "Text", "description": "",
+                "audience": "internal", "attachments": [str(asset.pk)], "attachments_present": "1"}
+        for ids in ([str(foreign.pk)], [str(image.pk)], [str(asset.pk)] * 2, [str(uuid4())]):
+            assert editor.post(path("edit", key), {**form, "attachments": ids}).context["form"].errors
+        assert editor.post(path("edit", key), {**form, "cover_image": str(asset.pk)}).context["form"].errors
+        assert editor.post(path("edit", key), {**form, "rich": json.dumps(rich_document(image_node(asset)))}).context["form"].errors
+        assert editor.post(path("edit", key), {**form, "audience": "public"}).context["form"].errors
+        assert editor.post(path("edit", key), form).status_code == 302
+        doc = Document.objects.get(pk=key)
+        assert publish(editor, key, doc.draft).status_code == 302
+        assert Client().get(media_url("public", key, asset)).status_code == 404
+        assert Client().get(media_url("internal", key, asset)).status_code == 404
+        _, reader = account("pdf-reader", PermissionCode.CONTENT_READ_INTERNAL)
+        assert reader.get(reverse("website:news_internal_detail", kwargs={"key": key})).status_code == 200
+        response = reader.get(media_url("internal", key, asset))
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+        form.update(expected=doc.draft_id, audience="public", rebind_media="on")
+        assert editor.post(path("edit", key), form).status_code == 302
+        doc.refresh_from_db()
+        copy = MediaAsset.objects.get(pk=doc.draft.payload["attachments"][0])
+        assert copy.pk != asset.pk and copy.audience == "public"
+        assert Client().get(media_url("public", key, copy)).status_code == 404
+        assert publish(editor, key, doc.draft).status_code == 302
+        assert Client().get(media_url("public", key, asset)).status_code == 404
+        assert reader.get(media_url("internal", key, asset)).status_code == 404
+        response = Client().get(media_url("public", key, copy))
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()

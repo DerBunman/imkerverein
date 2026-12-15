@@ -217,7 +217,7 @@ class PageForm(RevisionForm):
         assets = list(media.content_image_library(key))
         self.fields["cover_image"].widget = ImageSelect(images=assets)
         self.fields["cover_image"].choices = [
-            ("auto", "Automatisch (erstes Inhaltsbild als Vorschau)"),
+            ("auto", "Automatisch (erstes Inhaltsbild als Vorschau)" if key and cms.is_news(key) else "Kein eigenes Titelbild"),
             ("none", "Kein Titelbild / Vorschaubild"),
             *[(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}")
               for asset in assets],

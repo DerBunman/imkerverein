@@ -55,4 +55,5 @@ export function installAttachments({ form, activity, editor, syncUploadButton })
       editor.setEditable(true);
     }
   });
+  return { sync };
 }

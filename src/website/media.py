@@ -13,6 +13,7 @@ from django.db.models import Sum
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.text import slugify
 from PIL import Image, ImageOps, PngImagePlugin
 
 from accounts import mfa, role_admin
@@ -113,6 +114,7 @@ def image_reference_ids(payload):
     ids = set(payload.get("media", {}).values())
     if payload.get("cover_image"):
         ids.add(payload["cover_image"])
+
     def visit(node):
         if node["type"] == "mediaImage":
             ids.add(node["attrs"]["id"])
@@ -239,11 +241,12 @@ def copy_for_audience(request, document, actor, payload, created_files):
         cms.require_audience(request, document.pk, asset.audience, write=True)
         cms.require_audience(request, document.pk, audience, write=True)
         check_quota(document.pk, additional=asset.size)
-        if asset.size > MAX_OUTPUT:
-            raise ValidationError("Bilddatei zu groß.")
+        maximum = MAX_INPUT if asset.suffix == "pdf" else MAX_OUTPUT
+        if asset.size > maximum:
+            raise ValidationError("Mediendatei zu groß.")
         try:
             with backend.open(storage_name(asset), "rb") as stream:
-                data = stream.read(MAX_OUTPUT + 1)
+                data = stream.read(maximum + 1)
         except OSError as error:
             raise ValidationError("Bilddatei konnte nicht gelesen werden.") from error
         if len(data) != asset.size:
@@ -409,8 +412,10 @@ def file_response(asset):
     except FileNotFoundError as error:
         raise Http404 from error
     if asset.suffix == "pdf":
+        label = asset.alt.removesuffix(".pdf").removesuffix(".PDF")
+        filename = (slugify(label)[:100] or "dokument") + ".pdf"
         response = FileResponse(stream, content_type=FILE_MIMES[asset.suffix],
-                                as_attachment=True, filename="dokument.pdf")
+                                as_attachment=True, filename=filename)
         response["Content-Security-Policy"] = "sandbox; default-src 'none'"
     else:
         response = FileResponse(stream, content_type=MIMES[asset.suffix])
