@@ -4,8 +4,8 @@
 <header class="admin-heading">
   <div><p class="eyebrow muted">Administration</p><h1>Rollen und Berechtigungen</h1><p class="muted">Lokaler Testbetrieb · Keine produktive Rechtevergabe.</p></div>
   <div class="admin-actions">
-    {% if authority.recovery or authority.can_manage %}<a class="button secondary" href="{% url 'accounts:role_create' %}">+ Rolle anlegen</a>{% endif %}
-    {% if authority.recovery or authority.can_assign %}<a class="button" href="{% url 'accounts:role_grant' %}">+ Rechte zuweisen</a>{% endif %}
+    {% if authority.recovery or authority.can_manage %}<a class="button secondary icon-label" href="{% url 'accounts:role_create' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Rolle anlegen</a>{% endif %}
+    {% if authority.recovery or authority.can_assign %}<a class="button icon-label" href="{% url 'accounts:role_grant' %}">{% include "website/components/portal_icon.html" with icon="shield" only %} Rechte zuweisen</a>{% endif %}
   </div>
 </header>
 <p class="muted">Die MFA-bestätigte Anmeldung genügt für normale Rollenänderungen. {% if authority.recovery %}Als Recovery-Administrator kannst du auch deine eigenen fachlichen Rechte und die anderer Verwaltungskonten verwalten. Die Verwaltungsdelegation bleibt getrennt.{% else %}Eigene Rechte und Rollen von Verwaltungskonten sind vor Änderungen geschützt.{% endif %}</p>

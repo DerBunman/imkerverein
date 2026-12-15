@@ -16,7 +16,7 @@
   {% if rights.can_assign %}<form method="post" action="{{ rights.action }}" class="admin-form">
     {% csrf_token %}<input type="hidden" name="expected_user" value="{{ rights.user.pk }}"><input type="hidden" name="action" value="assign">
     <h3>Rollen hinzufügen</h3>
-    {% if rights.form.roles.field.choices %}{{ rights.form.roles }}{% else %}<p class="muted">Keine weiteren Rollen im eigenen Vergaberahmen.</p>{% endif %}
+    {% if rights.form.roles.field.choices %}<fieldset><legend class="muted">Eine oder mehrere Rollen auswählen</legend>{{ rights.form.roles }}</fieldset>{% else %}<p class="muted">Keine weiteren Rollen im eigenen Vergaberahmen.</p>{% endif %}
     <details class="permission-details"><summary>Einzelrechte hinzufügen (optional)</summary>{{ rights.form.permissions }}</details>
     <p>{{ rights.form.valid_until.label_tag }} {{ rights.form.valid_until }}</p>
     <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Zuordnungen speichern</button></div>

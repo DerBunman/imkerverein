@@ -500,3 +500,24 @@ def test_member_profile_role_assignment_and_grouped_people(root):
     plain = verified_client(target)
     assert plain.post(action, {"action": "assign", "expected_user": target.pk,
                                "roles": [roles[0].pk]}).status_code == 403
+
+
+def test_role_assignment_member_names_respect_scope(root):
+    from members.models import Member
+
+    actor, client = root
+    first = account("identity-visible")
+    second = account("identity-hidden")
+    visible = Member.objects.create(member_number="IV-visible", given_names="Sichtbare",
+                                    family_name="Biene", user=first, contact_email=first.email)
+    Member.objects.create(member_number="IV-hidden", given_names="Verborgene",
+                          family_name="Biene", user=second, contact_email=second.email)
+    DirectPermissionGrant.objects.create(user=actor, permission=READ, scope_resource="members",
+                                         scope_id=str(visible.pk))
+    response = client.get(url("role_admin"))
+    assert b"Sichtbare Biene" in response.content
+    assert b"Verborgene Biene" not in response.content
+    assert second.email.encode() in response.content
+    assert not client.get(url("role_admin"), {"q": "Verborgene"}).context["account_rows"]
+    form = client.get(url("role_grant")).content
+    assert b"Sichtbare Biene" in form and b"Verborgene Biene" not in form

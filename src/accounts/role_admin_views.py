@@ -9,9 +9,10 @@ from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
-from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
 
 from . import member_base_role, role_admin
@@ -132,7 +133,7 @@ class AuthorityForm(forms.Form):
         label="Ausdrücklich delegierbare Rechte", required=False, widget=forms.CheckboxSelectMultiple,
     )
 
-    def __init__(self, authority, *args, **kwargs):
+    def __init__(self, authority, *args, request=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["user"].queryset = accounts(authority, administrators=True).filter(
             mfa_device__isnull=False,
@@ -195,7 +196,6 @@ def overview(request):
         identity = account_identity(user, identities)
         member = identity["member"]
         identity.update({
-            "user": user,
             "roles": [grant for grant in role_grants if grant.user_id == user.pk],
             "permissions": [grant for grant in permission_grants if grant.user_id == user.pk],
             "url": (reverse("member_admin:detail", kwargs={"key": member.pk}) + "#member-rights"
