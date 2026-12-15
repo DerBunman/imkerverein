@@ -24,7 +24,7 @@ class DecisionForm(forms.Form):
                                              queryset=MembershipType.objects.none())
     entry_date = forms.DateField(label="Eintrittsdatum", required=False, initial=timezone.localdate,
                                  widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
-    decision_date = forms.DateField(label="Beschlussdatum", initial=timezone.localdate,
+    decision_date = forms.DateField(label="Beschlussdatum",
                                     widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     resolution_reference = forms.CharField(label="Beschlussnachweis (z. B. Protokollreferenz)", max_length=200)
     confirm = forms.BooleanField(label="Ich bestätige die Entscheidung des Vorstands.")

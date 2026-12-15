@@ -4,10 +4,11 @@ from dataclasses import dataclass, replace
 from django.db.models import Q
 from django.utils import timezone
 
+from members.selectors import bound_account_allows
+
 from . import member_base_role, mfa
 from .models import DirectPermissionGrant, RoleAssignment, User
 from .permissions import CATALOG
-from members.selectors import bound_account_allows
 
 
 @dataclass(frozen=True)
