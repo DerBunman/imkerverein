@@ -1385,3 +1385,26 @@ def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):
     assert 'data-command="row" disabled' in toolbar
     assert 'Links und Tabelle' not in html
     assert 'data-image-upload' not in toolbar
+
+
+def test_publication_action_is_above_page_and_news_editors(local_cms):
+    _, editor = account("content-publish-position", EDIT_CONTENT, PUBLISH_CONTENT)
+    _, edit_only = account("content-edit-position", EDIT_CONTENT)
+    _, publish_only = account("content-publish-only-position", PUBLISH_CONTENT)
+    assert editor.post(path("edit", "history"), page_data()).status_code == 302
+    news_key, news_draft = create_news(editor, title="Veröffentlichung oben", audience="public")
+    for key, draft in (("history", Document.objects.get(pk="history").draft), (news_key, news_draft)):
+        url = path("edit", key)
+        action = f'action="{path("publish", key)}"'
+        page = editor.get(url).content.decode()
+        assert page.count(action) == 1
+        assert page.index(action) < page.index('<form class="card cms-editor"')
+        assert page.index(action) < page.index("<h2>Versionshistorie</h2>")
+        assert 'name="confirm" required' in page
+        assert ('name="publish_at"' in page) == (key == news_key)
+        assert action not in edit_only.get(url).content.decode()
+        assert action in publish_only.get(url).content.decode()
+        assert publish(editor, key, draft).status_code == 302
+        assert action not in editor.get(url).content.decode()
+    for key in ("board", "imprint", "privacy"):
+        assert f'action="{path("publish", key)}"' not in editor.get(path("edit", key)).content.decode()

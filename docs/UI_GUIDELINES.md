@@ -13,3 +13,5 @@ CMS-Statusanzeigen verwenden gemeinsame farbliche Labels mit eindeutigem Text un
 Der gemeinsame Rich-Text-Editor verwendet gruppierte lokale SVG-Iconbuttons mit deutschen zugänglichen Namen und Tooltips, sichtbarem aktivem Format, Tastaturfokus und mindestens 44px großen Bedienflächen. Die Formatierungsleiste grenzt unmittelbar an die Schreibfläche. Bestehende Link-, Tabellen- und Medienwerkzeuge sowie das Inhalts- und Berechtigungsmodell bleiben erhalten.
 
 Tabellenwerkzeuge befinden sich in einem kompakten, tastaturbedienbaren Dropdown der Formatierungsleiste unmittelbar über der Schreibfläche. Tabellenaktionen sind nur im passenden Kontext verfügbar; Links und Bilder bleiben separate Werkzeuge.
+
+Veröffentlichungsaktionen stehen einheitlich bei Nachrichten, Seiteninhalten und Erscheinungsbild direkt unter dem Seitenkopf, oberhalb der Bearbeitungsformulare. Bei veröffentlichungsfähigem Entwurf und vorhandener Berechtigung erscheint genau ein Veröffentlichungsformular; Sperren, Bestätigung und geplante Veröffentlichung bleiben unverändert. Ohne ausstehenden Entwurf bleibt das Formular ausgeblendet (Erscheinungsbild behält die deaktivierte Statusanzeige).
