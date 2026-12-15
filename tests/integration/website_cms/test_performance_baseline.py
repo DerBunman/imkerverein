@@ -16,6 +16,7 @@ from django.utils import timezone
 
 from accounts.permissions import PermissionCode
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+from website import cms, news_projection
 from website.models import Document, Revision
 
 from .helpers import account
@@ -60,6 +61,9 @@ def seed_news(actor, count):
         doc.published = rev
         doc.draft = rev
     Document.objects.bulk_update(docs, ["published", "draft"])
+    for revision in revisions:
+        cms.validate(revision.document_id, revision.payload)
+        news_projection.stamp_validated(revision)
     return docs
 
 

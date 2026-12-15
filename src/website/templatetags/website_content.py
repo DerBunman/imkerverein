@@ -75,7 +75,7 @@ def content_edit_link(context, key, label="Bearbeiten"):
     if (request is None or not request.user.is_authenticated
             or context.get("draft_preview") or not isinstance(key, str)):
         return {}
-    if key != "identity" and not cms.known_key(key):
+    if key != "identity" and not cms.request_known_key(request, key):
         return {}
     cache = getattr(request, "_content_edit_links", None)
     if cache is None:
@@ -90,12 +90,13 @@ def content_edit_link(context, key, label="Bearbeiten"):
     return {"edit_url": cache[key], "edit_label": label}
 
 
-@register.simple_tag
-def public_downloads_available():
+@register.simple_tag(takes_context=True)
+def public_downloads_available(context):
     """Expose the navigation link only for an available published page."""
-    return cms.published_payload("downloads") is not None
+    return cms.published_payload("downloads", request=context.get("request")) is not None
 
 
-@register.simple_tag
-def public_custom_menu():
-    return [(key, payload["title"]) for key, payload in cms.public_custom_pages() if payload["show_in_menu"]]
+@register.simple_tag(takes_context=True)
+def public_custom_menu(context):
+    return [(key, payload["title"]) for key, payload in cms.public_custom_pages(context.get("request"))
+            if payload["show_in_menu"]]

@@ -10,7 +10,7 @@ from django.utils.text import Truncator
 from accounts import role_admin
 from accounts.permissions import PermissionCode
 
-from . import cms, media
+from . import cms, media, news_projection
 from .models import Document, MediaAsset, Publication
 
 
@@ -156,20 +156,55 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
     if search:
         docs = docs.filter((due & Q(scheduled__payload__title__icontains=search))
                            | (~due & Q(published__payload__title__icontains=search)))
+    # Exact SQL count/slice only when every matching effective revision has
+    # validation evidence for the current unchanged payload. Legacy/corrupt
+    # rows retain the exhaustive fail-closed read path, including exact totals.
+    if include_total and key is None:
+        checked = docs.annotate(news_verified=news_projection.verified_expression(due))
+        if not checked.filter(news_verified=False).exists():
+            verified = checked.filter(news_verified=True)
+            total = verified.count()
+            page, _, rejected = collect_entries(
+                verified[offset:offset + limit], request, scopes, now, internal=internal,
+                key=key, limit=limit, offset=0, summary=summary, teasers=teasers,
+                include_total=False, full_first=full_first,
+            )
+            if not rejected:
+                if teasers:
+                    add_teaser_images(page, internal=internal)
+                return page, total
+
+    results, total, _ = collect_entries(
+        docs, request, scopes, now, internal=internal, key=key, limit=limit, offset=offset,
+        summary=summary, teasers=teasers, include_total=include_total, full_first=full_first,
+    )
+    if teasers:
+        add_teaser_images(results, internal=internal)
+    return (results, total) if include_total else results
+
+
+def collect_entries(docs, request, scopes, now, *, internal, key, limit, offset, summary,
+                    teasers, include_total, full_first):
     results = []
     total = 0
+    rejected = False
     for doc in docs.iterator(chunk_size=10):
         try:
             revision = effective(doc, now)
             if revision is None:
+                rejected = True
                 continue
             audience = revision.payload.get("audience") if isinstance(revision.payload, dict) else None
-            if not isinstance(audience, str) or audience not in scopes or (scopes[audience] is not None and doc.pk not in scopes[audience]):
+            if (not isinstance(audience, str) or audience not in scopes
+                    or (scopes[audience] is not None and doc.pk not in scopes[audience])):
+                rejected = True
                 continue
             if key is not None and not allowed(request, doc.pk, audience, internal=internal):
+                rejected = True
                 continue
             payload = cms.validate(doc.pk, revision.payload)
         except ValidationError:
+            rejected = True
             continue
         total += 1
         if total <= offset or len(results) >= limit:
@@ -183,6 +218,4 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
         results.append(entry)
         if len(results) >= limit and not include_total:
             break
-    if teasers:
-        add_teaser_images(results, internal=internal)
-    return (results, total) if include_total else results
+    return results, total, rejected

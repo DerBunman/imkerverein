@@ -174,5 +174,5 @@ def published(request, key, asset_id, internal=False):
     elif internal:
         raise Http404
     else:
-        payload = cms.published_payload(key)
+        payload = cms.published_payload(key, request=request)
     return referenced_asset(key, asset_id, payload)

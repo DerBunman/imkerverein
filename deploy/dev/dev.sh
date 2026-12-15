@@ -126,7 +126,7 @@ verify_volumes
 case "$action" in
     init) dc build app db; dc stop worker app; migrate; seed ;;
     up) dc up -d --wait ;;
-    update) dc build --pull app db; dc stop worker app; migrate; seed; dc up -d --wait ;;
+    update) dc build --pull app db; dc stop worker app; migrate; seed; dc run --rm --no-deps -T app python src/manage.py backfill_news_validation; dc up -d --wait ;;;
     seed) dc up -d --wait db; seed ;;
     check|check-all)
         python3 docs/tools/validate_roadmap.py --self-test

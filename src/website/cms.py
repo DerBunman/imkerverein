@@ -14,7 +14,7 @@ from accounts.permissions import PermissionCode
 from accounts.policy import AccessContext, allows_request, object_scopes_request
 from accounts.request_cache import read_cached
 
-from . import media, richtext
+from . import media, news_projection, richtext
 from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
@@ -351,16 +351,17 @@ def checked_revision(document, revision):
     return revision
 
 
-def published_payload(key):
+def published_payload(key, *, request=None):
     if key == INTERNAL_DOWNLOADS:
         return None
-    return _published_payload(key)
+    return read_cached(request, ("published-payload", key), lambda: _published_payload(key))
 
 
 def internal_downloads_payload(request):
     if not can_read_downloads(request):
         return None
-    return _published_payload(INTERNAL_DOWNLOADS)
+    return read_cached(request, ("published-payload", INTERNAL_DOWNLOADS),
+                       lambda: _published_payload(INTERNAL_DOWNLOADS))
 
 
 def _published_payload(key):
@@ -381,7 +382,11 @@ def _published_payload(key):
         return None
 
 
-def public_custom_pages():
+def public_custom_pages(request=None):
+    return read_cached(request, ("public-custom-pages",), _public_custom_pages)
+
+
+def _public_custom_pages():
     if not role_admin.local_enabled():
         return []
     entries = []
@@ -397,9 +402,10 @@ def public_custom_pages():
     return entries
 
 
-def about_page_links():
-    links = [(key, payload["title"]) for key in ("history", "goals") if (payload := published_payload(key))]
-    return links + [(key, payload["title"]) for key, payload in public_custom_pages()]
+def about_page_links(request=None):
+    links = [(key, payload["title"]) for key in ("history", "goals")
+             if (payload := published_payload(key, request=request))]
+    return links + [(key, payload["title"]) for key, payload in public_custom_pages(request)]
 
 
 def locked_document(request, key, *, publish=False):
@@ -507,6 +513,9 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
             Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
                                        action="cancel_schedule", effective_at=now)
     publication = draft
+    if is_news(key):
+        if not news_projection.stamp_validated(draft):
+            raise ValidationError("Die Revision wurde inzwischen geändert.")
     if key == "theme" and identity_values(draft_theme) != identity_values(payload):
         publication = create_theme_revision(doc, actor, payload)
     Publication.objects.create(revision=publication, actor=actor, effective_at=publish_at or now)

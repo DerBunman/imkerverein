@@ -45,7 +45,7 @@ def theme_context(payload, preset_override=None, *, preview_id=None):
 
 def design(request):
     preview = local_preview_enabled()
-    payload = cms.published_payload("theme") or cms.DEFAULT_THEME
+    payload = cms.published_payload("theme", request=request) or cms.DEFAULT_THEME
     preset = request.session.get(PREVIEW_KEY) if preview else None
     if not isinstance(preset, str) or preset not in PRESETS:
         preset = None

@@ -433,11 +433,11 @@ def preview(request, key, revision_id, layout="public"):
         }
         if layout == "public":
             context.update({
-                "home_page": cms.published_payload("home"),
-                "about_page": cms.published_payload("about"),
-                "contact_page": cms.published_payload("contact"),
-                "join_page": cms.published_payload("join"),
-                "published_pages": cms.about_page_links(),
+                "home_page": cms.published_payload("home", request=request),
+                "about_page": cms.published_payload("about", request=request),
+                "contact_page": cms.published_payload("contact", request=request),
+                "join_page": cms.published_payload("join", request=request),
+                "published_pages": cms.about_page_links(request),
             })
         return render(
             request, "website/cms_portal_preview.html" if layout == "portal" else "website/home.html",
@@ -462,11 +462,11 @@ def preview(request, key, revision_id, layout="public"):
         return render(request, "website/internal_downloads.html", context)
     if key in {"home", "about"}:
         context.update({
-            "home_page": payload if key == "home" else cms.published_payload("home"),
-            "about_page": payload if key == "about" else cms.published_payload("about"),
-            "contact_page": cms.published_payload("contact"),
-            "join_page": cms.published_payload("join"),
-            "published_pages": cms.about_page_links(),
+            "home_page": payload if key == "home" else cms.published_payload("home", request=request),
+            "about_page": payload if key == "about" else cms.published_payload("about", request=request),
+            "contact_page": cms.published_payload("contact", request=request),
+            "join_page": cms.published_payload("join", request=request),
+            "published_pages": cms.about_page_links(request),
         })
         return render(request, "website/home.html", context)
     return render(request, "website/page.html", context)

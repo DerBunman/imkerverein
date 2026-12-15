@@ -31,6 +31,8 @@ class Document(models.Model):
 class Revision(models.Model):
     document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="revisions")
     payload = models.JSONField()
+    # Derived validation evidence, not business revision content.
+    news_validation = models.CharField(max_length=67, blank=True, default="", editable=False)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     restored_from = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT)

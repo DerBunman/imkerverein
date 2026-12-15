@@ -261,7 +261,7 @@ def target_url(target, *, request=None, source_audience="public"):
         if request is not None and source_audience in {"internal", "board"} and cms.internal_downloads_payload(request) is not None:
             return reverse("website:internal_downloads")
         return None
-    if cms.published_payload(key) is None:
+    if cms.published_payload(key, request=request) is None:
         return None
     return reverse("website:page", kwargs={"key": key})
 
