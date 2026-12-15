@@ -22,3 +22,14 @@ Diese Abnahme betrifft ausschließlich den vorhandenen Identity-/Access-Control-
 - EPIC-12/#77/G5a/G5b: dokumentierte produktive Initialisierung und Übergabe, SMTP/Outbox, Schlüsselverwahrung und Totalverlust-Recovery mit menschlicher Freigabe.
 
 Die lokalen synthetischen Testkonten und ihre Rechte sind keine echten Vereinsmitglieder. Für produktive HTTP-Geschäftsfunktionen ist `allows_request()` mit unabhängig serverseitig bestimmten Mitgliedschafts-/Objektfakten verpflichtend. Keine delegierte Selbstprivilegierung; explizite fachliche Selbstzuweisung durch Recovery gemäß PERMISSION_MODEL.md erlaubt, kein implizites Amtsrecht und kein Staff-/Superuser-Bypass. Negative Tests müssen gemeinsam mit neuen Endpunkten implementiert werden.
+
+## Erweiterung #34/#39 (15.12.2026)
+Historische 20-Rechte-Abnahme oben bleibt erhalten; aktueller Katalog enthält 25 Rechte. `downloads.read_internal` ist nicht privilegiert und muss in der unabhängigen Katalogmatrix enthalten sein. Passwort-only ohne Gerät mit explizitem Grant erlaubt nur allgemeine Downloads; anonym, falscher Scope, widerrufener Grant, inaktive Mitgliedschaft und öffentliche Medienroute verweigern. Bereits eingerichtete/sonstige verpflichtende MFA bleibt erforderlich. Upload, Bearbeitung und Veröffentlichung bleiben MFA-pflichtig. Standardrolle initial leer; #39 prüft reale Aufnahme/Wiederaufnahme, konfiguriertes Zuweisen, Widerruf, Offline-Mitglieder und unabhängige Grants. #44 prüft persönliche/vertrauliche Dokumente separat. Aktuelle Laufzeitabnahme ausstehend.
+
+#37: 26 Permission-Codes nach `members.import` (privilegiert, keine Objekt-Scopes). Unabhängige Matrix plus Endpunkttests für anonym, andere Rechte, scoped Grant, MFA, CSRF, Produktionsguard. Aktuelle Laufzeitausführung offen.
+
+#45: 27 Rechte nach `website.manage_contact` (privilegiert, global), unabhängige Matrix und negative Endpunkttests. Keine implizite Freigabe durch Content-Bearbeitungsrecht. Laufzeitabnahme offen.
+
+#39: Katalog 30 Rechte nach members.accounts.read / members.invitations.send, beide privilegiert/objektbezogen. Unabhängige Matrix erweitert; Negativtests für getrennte Kontometadaten/Versand, kein Grant aus members.manage. Laufzeitausführung und vollständiger Lifecycle-Review offen.
+
+#39: Katalog 31 Rechte nach members.lifecycle.manage. Mitgliederstammdatenrecht allein erlaubt keinen Lebenszyklus; separate negative Tests einschließlich administrativer Zielkonten, Tod und Kontodeaktivierung ergänzt. Laufzeitausführung offen.

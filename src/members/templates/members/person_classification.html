@@ -1,0 +1,14 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Personenart zuordnen – {{ member.display_name }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'member_admin:detail' key=member.pk %}">← Mitgliedsdetail</a></p>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Personenart zuordnen</h1><p>{{ member.display_name }} · {{ member.member_number }}</p></div></header>
+<section class="card">
+  <p>Nur eine bislang ungeklärte Personenart kann hier zugeordnet werden. Mitgliedschaft, Eintritt und bestehende Kontorechte werden nicht geändert. Bei Minderjährigen und juristischen Personen sind Vertretungsnachweise erforderlich; ein bereits gebundenes Konto muss gesondert geklärt werden.</p>
+  <form method="post" class="admin-form">
+    {% csrf_token %}
+    {{ form.as_p }}
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Zuordnung speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div>
+  </form>
+</section>
+{% endblock %}

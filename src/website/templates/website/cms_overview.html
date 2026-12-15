@@ -1,7 +1,8 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Seiteninhalte{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div></header>
+<header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche und interne Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div>{% if can_create %}<a class="button" href="{% url 'website:cms_page_create' %}">+ Seite anlegen</a>{% endif %}</header>
+<div class="admin-actions">{% if show_archive %}<a class="button secondary" href="{% url 'website:cms' %}">Alle Seiten anzeigen</a>{% else %}<a class="button secondary" href="{% url 'website:cms' %}?archived=1">Nur archivierte Seiten ({{ archived_count }})</a>{% endif %}</div>
 <section class="card portal-table-wrap" aria-label="Bearbeitbare Seiten" tabindex="0">
   <table class="portal-table" aria-label="Bearbeitbare Seiten">
     <thead><tr><th scope="col">Seite</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
@@ -11,14 +12,16 @@
         <th scope="row">{{ entry.label }}</th>
         <td>
           <div class="cms-status-stack">
-            <div class="cms-status-line">{% if entry.document.published_id %}{% include "website/components/cms_badge.html" with kind="published" only %}{% else %}{% include "website/components/cms_badge.html" with kind="unpublished" only %}{% endif %}</div>
-            {% if entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="changed" only %}</div>{% endif %}
+            <div class="cms-status-line">{% if entry.document.archived_at %}{% include "website/components/cms_badge.html" with kind="archived" only %}{% elif entry.document.published_id %}{% include "website/components/cms_badge.html" with kind="published" only %}{% else %}{% include "website/components/cms_badge.html" with kind="unpublished" only %}{% endif %}</div>
+            {% if not entry.document.archived_at and entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="changed" only %}</div>{% endif %}
           </div>
         </td>
-        <td class="table-action"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}" aria-label="{{ entry.label }} bearbeiten">Bearbeiten</a></td>
+        <td class="table-action"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}" aria-label="{{ entry.label }} {% if entry.document.archived_at %}ansehen{% else %}bearbeiten{% endif %}">{% if entry.document.archived_at %}Ansehen{% else %}Bearbeiten{% endif %}</a></td>
       </tr>
+      {% empty %}<tr><td colspan="3">Keine Seiten in dieser Ansicht.</td></tr>
       {% endfor %}
     </tbody>
   </table>
 </section>
+{% if paging.has_other_pages %}<nav class="admin-actions" aria-label="Seitennavigation">{% if paging.has_previous %}<a class="button secondary" href="?{% if show_archive %}archived=1&amp;{% endif %}page={{ paging.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ paging.number }} von {{ paging.paginator.num_pages }}</span>{% if paging.has_next %}<a class="button secondary" href="?{% if show_archive %}archived=1&amp;{% endif %}page={{ paging.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}
 {% endblock %}

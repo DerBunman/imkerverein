@@ -21,6 +21,8 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "accounts",
     "website",
+    "members",
+    "notifications",
 ]
 
 MIDDLEWARE = [
@@ -132,3 +134,12 @@ if os.environ.get("DJANGO_TRUST_PROXY") == "1":
 
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", BASE_DIR / "media" / "private"))
 PUBLIC_MEDIA_ROOT = Path(os.environ.get("PUBLIC_MEDIA_ROOT", BASE_DIR / "media" / "public"))
+
+# Contact delivery is local-only until the reviewed SMTP/outbox integration.
+CONTACT_FORM_ENABLED = False
+CONTACT_FORM_TEST_MODE = False
+CONTACT_RECIPIENT = ""
+
+NOTIFICATION_ORIGIN = os.environ.get("DJANGO_NOTIFICATION_ORIGIN", "")
+
+MEMBER_APPLICATIONS_ENABLED = False

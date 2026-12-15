@@ -86,8 +86,11 @@ def lock_control():
 
 
 def audit(actor, action, *, target=None, role=None, details=None):
+    details = dict(details or {})
+    if role is not None:
+        details.setdefault("role_name", role.name)
     RoleAuditEvent.objects.create(
-        actor=actor, action=action, target_user=target, role=role, details=details or {},
+        actor=actor, action=action, target_user=target, role=role, details=details,
     )
 
 
@@ -142,6 +145,23 @@ def target_account(authority, user_id, *, administrator=False):
     return target
 
 
+def can_manage_member_target(request, user):
+    """Member-bound business grants require object-specific member administration."""
+    from members import member_admin
+    from members.models import Member
+
+    member = Member.objects.filter(user_id=user.pk).first()
+    if member is None:
+        # Unbound local technical accounts retain the explicit role delegation guard.
+        return True
+    return member_admin.allowed(request, member, member_admin.MANAGE)
+
+
+def require_member_target(request, user):
+    if not can_manage_member_target(request, user):
+        raise RoleChangeDenied("Für dieses Mitglied fehlt die Berechtigung Mitglieder verwalten.")
+
+
 def check_role_edit(authority, role):
     previous = set(role.permissions.values_list("permission", flat=True))
     check_codes(authority, previous)
@@ -182,7 +202,7 @@ def bootstrap_local(email):
 
 @transaction.atomic
 def save_role(request, *, role_id=None, name, description, office_hint, active, codes):
-    lock_control()
+    control = lock_control()
     authority = current_authority(request, write=True, capability="can_manage")
     selected = check_codes(authority, codes)
     name = name.strip()
@@ -194,12 +214,28 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
     before = {}
     if role is not None:
         previous = check_role_edit(authority, role)
+        if control.member_base_role_id == role.pk:
+            from .member_base_role import SAFE_CODES
+
+            if not active or not selected or not selected <= SAFE_CODES:
+                raise ValidationError("Die automatische Grundrolle muss aktiv bleiben und darf nur normale Mitgliedsrechte enthalten. Zuerst die automatische Zuordnung ändern.")
+            if selected != previous and not authority.recovery:
+                raise PermissionDenied
         if (
             not (authority.recovery or authority.can_assign)
             and (selected != previous or active != role.is_active)
             and live_grants(role.assignments.all()).exists()
         ):
             raise PermissionDenied
+        if selected != previous or active != role.is_active:
+            # Editing a live role can change effective rights just like assigning it.
+            from members.models import Member
+
+            affected = Member.objects.filter(
+                user_id__in=live_grants(role.assignments.all()).values("user_id"),
+            ).select_related("user")
+            for member in affected:
+                require_member_target(request, member.user)
         before = {
             "name": role.name, "description": role.description, "office_hint": role.office_hint,
             "active": role.is_active, "codes": sorted(previous),
@@ -232,6 +268,11 @@ def assign(request, *, user_id, role_id=None, permission=None, permissions=None,
     lock_control()
     authority = current_authority(request, write=True, capability="can_assign")
     target = target_account(authority, user_id)
+    require_member_target(request, target)
+    from members.selectors import bound_account_allows
+
+    if not bound_account_allows(target, timezone.localdate()):
+        raise RoleChangeDenied("Für die Rechtevergabe ist eine aktive Mitgliedschaft erforderlich.")
     now = timezone.now()
     if valid_until is not None and (timezone.is_naive(valid_until) or valid_until <= now):
         raise ValidationError("Das Ablaufdatum muss in der Zukunft liegen.")
@@ -247,7 +288,7 @@ def assign(request, *, user_id, role_id=None, permission=None, permissions=None,
         selected = check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
         if not selected:
             raise ValidationError("Die Rolle enthält keine Berechtigungen.")
-        query = RoleAssignment.objects.filter(user=target, role=role, scope_resource="", scope_id="")
+        query = RoleAssignment.objects.filter(user=target, role=role, scope_resource="", scope_id="", automatic_member_role=False)
         if live_grants(query).exists():
             raise ValidationError("Die Rolle ist bereits zugeordnet.")
         grant = RoleAssignment.objects.create(
@@ -288,6 +329,7 @@ def revoke(request, *, kind, grant_id):
     if grant is None or grant.scope_resource or grant.scope_id:
         raise PermissionDenied
     target = target_account(authority, grant.user_id)
+    require_member_target(request, target)
     role = grant.role if kind == "role" else None
     codes = list(role.permissions.values_list("permission", flat=True)) if role else [grant.permission]
     check_codes(authority, codes)
@@ -362,12 +404,14 @@ def revoke_authority(request, *, user_id):
 @transaction.atomic
 def archive_role(request, *, role_id):
     """Remove an unused role from normal administration, retaining its history."""
-    lock_control()
+    control = lock_control()
     authority = current_authority(request, write=True, capability="can_manage")
     role = Role.objects.select_for_update().filter(pk=role_id, archived_at__isnull=True).first()
     if role is None:
         raise PermissionDenied
     check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
+    if control.member_base_role_id == role.pk:
+        raise ValidationError("Zuerst die automatische Grundrollenzuordnung deaktivieren.")
     if live_grants(role.assignments.all()).exists():
         raise ValidationError("Die Rolle ist noch zugeordnet. Entziehe zuerst alle aktuellen und zukünftigen Zuordnungen.")
     role.archived_at = timezone.now()

@@ -1,6 +1,24 @@
 // Store navigation preferences locally; authorization is always server-side.
 const portal = document.querySelector(".portal[data-account]");
 if (portal) {
+  const menu = portal.querySelector("details.portal-menu");
+  if (menu) {
+    const mobile = window.matchMedia("(max-width: 850px)");
+    const syncMenu = () => { menu.open = !mobile.matches; };
+    syncMenu();
+    mobile.addEventListener("change", syncMenu);
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && mobile.matches) menu.open = false;
+    });
+    const sidebar = menu.closest(".portal-nav");
+    sidebar.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && mobile.matches && menu.open) {
+        event.preventDefault();
+        menu.open = false;
+        menu.querySelector("summary").focus();
+      }
+    });
+  }
   for (const group of portal.querySelectorAll("details[data-group]")) {
     const key = "iv-portal:" + portal.dataset.account + ":" + group.dataset.group;
     try {
@@ -18,5 +36,37 @@ if (portal) {
     } catch {
       // Native disclosure still works without browser storage.
     }
+  }
+}
+
+// Copy only values already rendered by the authorized server response.
+if (portal) {
+  const feedback = portal.querySelector("[data-copy-feedback]");
+  for (const button of portal.querySelectorAll("[data-copy-text]")) {
+    button.hidden = false;
+    const label = button.getAttribute("aria-label");
+    let resetTimer;
+    button.addEventListener("click", async () => {
+      const value = button.dataset.copyText;
+      if (!value) return;
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch {
+        // Clipboard API can be unavailable on local HTTP or denied by the browser.
+        window.prompt("Zum Kopieren markieren:", value);
+        return;
+      }
+      button.classList.add("is-copied");
+      button.title = "Kopiert";
+      button.setAttribute("aria-label", "Kopiert");
+      if (feedback) feedback.textContent = "In die Zwischenablage kopiert.";
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        button.classList.remove("is-copied");
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        if (feedback) feedback.textContent = "";
+      }, 1800);
+    });
   }
 }

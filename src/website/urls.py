@@ -1,10 +1,13 @@
 from django.urls import path
 
-from . import cms_views, media_views, views
+from notifications import contact_settings
+
+from . import cms_views, contact, media_views, views
 
 app_name = "website"
 urlpatterns = [
     path("", views.home, name="home"),
+    path("kontakt/", contact.contact_form, name="contact_form"),
     path("design/vorschau/", views.preview, name="preview"),
     path("favicon.svg", views.favicon, name="favicon"),
     path("verein/<str:key>/", views.page, name="page"),
@@ -26,10 +29,16 @@ urlpatterns = [
     path("verwaltung/nachrichten/<str:key>/verwerfen/", cms_views.news_discard, name="news_discard"),
     path("nachrichten/", views.news_list, name="news_list"),
     path("nachrichten/<str:key>/", views.news_detail, name="news_detail"),
+    path("interne-downloads/", views.internal_downloads, name="internal_downloads"),
     path("interne-nachrichten/", views.news_list, {"internal": True}, name="news_internal"),
     path("interne-nachrichten/<str:key>/", views.news_detail, {"internal": True}, name="news_internal_detail"),
+    path("verwaltung/webseite/kontakteinstellungen/", contact_settings.edit, name="contact_settings"),
     path("verwaltung/webseite/vereinsidentitaet/", cms_views.identity, name="identity"),
+    path("verwaltung/webseite/anlegen/", cms_views.page_create, name="cms_page_create"),
     path("verwaltung/webseite/<str:key>/", cms_views.edit, name="cms_edit"),
+    path("verwaltung/webseite/<str:key>/zuruecknehmen/", cms_views.page_unpublish, name="cms_page_unpublish"),
+    path("verwaltung/webseite/<str:key>/archivieren/", cms_views.page_archive, name="cms_page_archive"),
+    path("verwaltung/webseite/<str:key>/reaktivieren/", cms_views.page_archive, {"archived": False}, name="cms_page_reactivate"),
     path("verwaltung/webseite/<str:key>/veroeffentlichen/", cms_views.publish, name="cms_publish"),
     path("verwaltung/webseite/<str:key>/wiederherstellen/", cms_views.restore, name="cms_restore"),
     path("verwaltung/webseite/<str:key>/vorschau/<int:revision_id>/<str:layout>/", cms_views.preview, name="cms_preview"),

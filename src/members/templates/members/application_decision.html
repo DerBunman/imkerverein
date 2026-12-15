@@ -1,0 +1,32 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Mitgliedsantrag entscheiden{% endblock %}
+{% block content %}
+<p><a href="{% url 'member_application_admin:index' %}">← Mitgliedsanträge</a></p>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Mitgliedsantrag entscheiden</h1><p>{{ application.given_names }} {{ application.family_name }} · {{ application.email }}</p></div></header>
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Angaben des Antragstellers</h2>{% include "members/application_summary.html" with item=application only %}{% if application.beekeeping %}<p class="muted">Naheliegender Typ nach Angaben zur Imkerei: {% if application.beekeeping == "supporting" %}fördernd{% else %}ordentlich{% endif %}. Die Entscheidung bleibt beim Vorstand.</p>{% endif %}</section>
+<section class="card">
+<h2>Vorstandsentscheidung</h2>
+<p>Eine Aufnahme legt einen Mitgliedsdatensatz ohne Onlinekonto an. Bei einer Ablehnung wird kein Mitglied angelegt.</p>
+<form method="post" class="admin-form" data-membership-fields>{% csrf_token %}{{ form.non_field_errors }}
+<fieldset><legend>{{ form.outcome.label }}</legend>{{ form.outcome }}{{ form.outcome.errors }}</fieldset>
+<div class="cms-fields">
+<div class="cms-field">{{ form.decision_date.label_tag }}{{ form.decision_date }}{{ form.decision_date.errors }}</div>
+<div class="cms-field">{{ form.resolution_reference.label_tag }}{{ form.resolution_reference }}{{ form.resolution_reference.errors }}</div>
+</div>
+<fieldset data-admission-fields><legend>Angaben zur Aufnahme</legend>
+<noscript><p class="muted">Nur bei Aufnahme ausfüllen. Den Organisationsnamen nur bei juristischen Personen, den Zustimmungs- bzw. Vertretungsnachweis nur bei Minderjährigen oder juristischen Personen angeben.</p></noscript>
+<div class="cms-field">{{ form.person_kind.label_tag }}{{ form.person_kind }}{{ form.person_kind.errors }}{% if form.person_kind.field.disabled %}<small class="muted">Aus dem Antrag übernommen. Abweichungen separat mit Nachweis klären.</small>{% endif %}</div>
+<div class="cms-field" data-person-kinds="legal">{{ form.organization_name.label_tag }}{{ form.organization_name }}{{ form.organization_name.errors }}</div>
+<div class="cms-field" data-person-kinds="minor legal">{{ form.representation_reference.label_tag }}{{ form.representation_reference }}{{ form.representation_reference.errors }}<small class="muted" data-representation-help>Bei Minderjährigen: Zustimmung der gesetzlichen Vertreter. Bei juristischen Personen: Vertretungsnachweis.</small></div>
+<div class="cms-fields">
+<div class="cms-field">{{ form.membership_type.label_tag }}{{ form.membership_type }}{{ form.membership_type.errors }}</div>
+<div class="cms-field">{{ form.entry_date.label_tag }}{{ form.entry_date }}{{ form.entry_date.errors }}</div>
+</div>
+</fieldset>
+<label class="form-choice" for="{{ form.confirm.id_for_label }}">{{ form.confirm }}<span>{{ form.confirm.label }}</span></label>{{ form.confirm.errors }}
+<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Entscheidung speichern</button><a class="button secondary" href="{% url 'member_application_admin:index' %}">Abbrechen</a></div>
+</form>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'website/membership-fields.js' %}" defer></script>{% endblock %}

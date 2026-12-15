@@ -104,7 +104,43 @@ def test_seed_templates_do_not_overwrite():
     seeded.refresh_from_db()
     assert seeded.name == "Eigener Vorsitz"
     assert seeded.description == "Nicht überschreiben"
-    assert Role.objects.filter(template_key__isnull=False).count() == 5
+    assert Role.objects.filter(template_key__in={
+        "CHAIR", "DEPUTY_CHAIR", "SECRETARY", "TREASURER", "EQUIPMENT_STEWARD",
+    }).count() == 5
+
+
+def test_member_role_template_preserves_configuration_and_has_no_implicit_rights():
+    migration = import_module("accounts.migrations.0011_member_role_template")
+    editor = SimpleNamespace(connection=connection)
+    migration.seed_member_template(apps, editor)
+    member = Role.objects.get(template_key="MEMBER")
+    assert member.name == "Mitglied"
+    assert member.is_active and not member.office_hint
+    assert not member.permissions.exists()
+    assert not member.assignments.exists()
+    member.name = "Eigene Mitgliederrolle"
+    member.description = "Nicht überschreiben"
+    member.save()
+    RolePermission.objects.create(role=member, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    user = account("ordinary-member")
+    RoleAssignment.objects.create(role=member, user=user)
+    migration.seed_member_template(apps, editor)
+    member.refresh_from_db()
+    assert member.name == "Eigene Mitgliederrolle"
+    assert member.description == "Nicht überschreiben"
+    assert member.permissions.get().permission == PermissionCode.DOWNLOADS_READ_INTERNAL
+    assert member.assignments.get().user == user
+    assert not mfa.requires_mfa(user)
+
+
+def test_member_template_does_not_replace_existing_case_insensitive_name():
+    migration = import_module("accounts.migrations.0011_member_role_template")
+    # Isolated test data only: simulate an installation with a custom role.
+    Role.objects.filter(template_key="MEMBER").update(template_key=None, name="MITGLIED")
+    custom, _ = Role.objects.get_or_create(name="MITGLIED", defaults={"description": "Eigene Rolle"})
+    migration.seed_member_template(apps, SimpleNamespace(connection=connection))
+    assert not Role.objects.filter(template_key="MEMBER").exists()
+    assert Role.objects.get(name__iexact="Mitglied").pk == custom.pk
 
 
 def test_local_bootstrap_and_no_implicit_authority(local):
@@ -350,6 +386,7 @@ def test_responsive_management_sections_keep_authorized_post_actions(root):
         assert marker in html
     assert 'class="role-grid"' in html
     assert "Berechtigungen anzeigen" in html
+    assert '<details class="card audit-card" open>' in html
     assert "Protokoll anzeigen" in html
     assert f'action="{url("role_archive", role_id=role.pk)}"' in html
     assert "Archivieren bestätigen" in html
@@ -357,7 +394,12 @@ def test_responsive_management_sections_keep_authorized_post_actions(root):
     assert client.get(url("role_archive", role_id=role.pk)).status_code == 405
     assert client.get(url("role_edit", role_id=role.pk)).status_code == 200
     assert client.post(url("role_archive", role_id=role.pk)).status_code == 302
-    assert "Layout role" not in [item.name for item in client.get(url("role_admin")).context["roles"]]
+    after = client.get(url("role_admin"))
+    assert "Layout role" not in [item.name for item in after.context["roles"]]
+    audit_html = after.content.decode().split('id="audit"', 1)[1]
+    assert "Rolle archiviert" in audit_html
+    assert "Layout role" in audit_html
+    assert "recovery@example.invalid" in audit_html
 
 
 def test_self_assigned_role_explains_denial(root):
@@ -425,3 +467,106 @@ def test_recovery_can_manage_explicit_business_rights_of_admin_accounts(root):
     plain = Client()
     plain.force_login(actor)
     assert plain.post(url("role_grant"), {"user": actor.pk, "permissions": [READ]}).status_code == 403
+
+
+def test_member_profile_role_assignment_and_grouped_people(root):
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    actor, client = root
+    DirectPermissionGrant.objects.create(user=actor, permission=READ)
+    target = account("named-role-target")
+    member = Member.objects.create(member_number="IV-role-test", given_names="Erika",
+                                   family_name="Testbiene", user=target, contact_email=target.email)
+    kind = MembershipType.objects.filter(is_active=True).first()
+    Membership.objects.create(member=member, membership_type=kind, valid_from=timezone.localdate(), recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=timezone.localdate(), recorded_by=actor)
+    roles = [Role.objects.create(name=name) for name in ("Test Kasse", "Test Geräte")]
+    for role in roles:
+        RolePermission.objects.create(role=role, permission=READ)
+    detail = reverse("member_admin:detail", kwargs={"key": member.pk})
+    action = reverse("member_admin:rights", kwargs={"key": member.pk})
+    assert b"Rollen und Rechte" in client.get(detail).content
+    assert b"Zuordnungen speichern" not in client.get(detail).content
+    assert client.post(action, {"action": "assign", "expected_user": target.pk,
+                                "roles": [roles[0].pk]}).status_code == 403
+    assert client.post(url("role_grant"), {"user": target.pk, "role": roles[0].pk}).status_code == 403
+    account_url = url("role_account", user_id=target.pk)
+    assert client.post(account_url, {"action": "assign", "expected_user": target.pk,
+                                     "roles": [roles[0].pk]}).status_code == 403
+    DirectPermissionGrant.objects.create(user=actor, permission=MANAGE, scope_resource="members", scope_id=str(member.pk))
+    assert b"Zuordnungen speichern" in client.get(detail).content
+    assert client.post(action, {"action": "assign", "expected_user": target.pk,
+                                "roles": [role.pk for role in roles]}).url == detail + "#member-rights"
+    assert RoleAssignment.objects.filter(user=target).count() == 2
+    response = client.get(url("role_admin"), {"q": "Testbiene"})
+    assert len(response.context["account_rows"]) == 1
+    assert b"Erika Testbiene" in response.content
+    assert b"Test Kasse" in response.content
+    grant = RoleAssignment.objects.filter(user=target).first()
+    other = RoleAssignment.objects.create(user=actor, role=roles[0])
+    manage = DirectPermissionGrant.objects.get(user=actor, permission=MANAGE)
+    manage.revoked_at = timezone.now()
+    manage.save(update_fields=["revoked_at"])
+    assert client.post(url("role_revoke", kind="role", grant_id=grant.pk)).status_code == 403
+    assert client.post(action, {"action": "revoke", "expected_user": target.pk,
+                                "kind": "role", "grant": grant.pk}).status_code == 403
+    assert client.post(url("role_edit", role_id=roles[0].pk), {
+        "name": roles[0].name, "active": "on", "codes": [READ, MANAGE],
+    }).status_code == 403
+    manage.revoked_at = None
+    manage.save(update_fields=["revoked_at"])
+    assert client.post(action, {"action": "revoke", "expected_user": target.pk,
+                                "kind": "role", "grant": other.pk}).status_code == 403
+    assert client.post(action, {"action": "revoke", "expected_user": target.pk,
+                                "kind": "role", "grant": grant.pk}).status_code == 302
+    grant.refresh_from_db()
+    assert grant.revoked_at is not None
+    assert Client().post(action, {"action": "assign", "expected_user": target.pk,
+                                  "roles": [roles[0].pk]}).status_code == 403
+    plain = verified_client(target)
+    assert plain.post(action, {"action": "assign", "expected_user": target.pk,
+                               "roles": [roles[0].pk]}).status_code == 403
+
+
+def test_role_assignment_member_names_respect_scope(root):
+    from members.models import Member
+
+    actor, client = root
+    first = account("identity-visible")
+    second = account("identity-hidden")
+    visible = Member.objects.create(member_number="IV-visible", given_names="Sichtbare",
+                                    family_name="Biene", user=first, contact_email=first.email)
+    Member.objects.create(member_number="IV-hidden", given_names="Verborgene",
+                          family_name="Biene", user=second, contact_email=second.email)
+    DirectPermissionGrant.objects.create(user=actor, permission=READ, scope_resource="members",
+                                         scope_id=str(visible.pk))
+    response = client.get(url("role_admin"))
+    assert b"Sichtbare Biene" in response.content
+    assert b"Verborgene Biene" not in response.content
+    assert second.email.encode() in response.content
+    assert not client.get(url("role_admin"), {"q": "Verborgene"}).context["account_rows"]
+    form = client.get(url("role_grant")).content
+    assert b"Sichtbare Biene" in form and b"Verborgene Biene" not in form
+
+
+def test_central_grant_denies_inactive_member_even_with_management_scope(root):
+    from datetime import timedelta
+
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    actor, client = root
+    target = account("inactive-grant-target")
+    member = Member.objects.create(member_number="IV-inactive-grant", given_names="Demo",
+                                   family_name="Biene", user=target, contact_email=target.email)
+    today = timezone.localdate()
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=today - timedelta(days=10), valid_until=today, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="ended", valid_from=today, recorded_by=actor)
+    DirectPermissionGrant.objects.create(user=actor, permission=MANAGE, scope_resource="members",
+                                         scope_id=str(member.pk))
+    role = Role.objects.create(name="Inaktives Mitglied Testrolle")
+    RolePermission.objects.create(role=role, permission=READ)
+    assert client.post(url("role_grant"), {"user": target.pk, "role": role.pk}).status_code == 403
+    assert client.post(url("role_grant"), {"user": target.pk, "permissions": [READ]}).status_code == 403
+    assert not RoleAssignment.objects.filter(user=target).exists()
+    assert not DirectPermissionGrant.objects.filter(user=target).exists()

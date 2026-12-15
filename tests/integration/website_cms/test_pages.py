@@ -158,7 +158,24 @@ def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):
         assert len(re.findall(button, toolbar)) == 1
     assert 'data-command="row" disabled' in toolbar
     assert 'Links und Tabelle' not in html
-    assert 'data-image-upload' not in toolbar
+    # Link and image tools now live in separate native dropdowns in the toolbar.
+    for marker, label, icon in (
+        ("data-link-menu", "Links einfügen", "link"),
+        ("data-image-upload", "Bild einfügen", "image"),
+    ):
+        pattern = rf"<details\b[^>]*\b{marker}(?=[\s>])[^>]*>\s*<summary[^>]*>"
+        matches = re.findall(pattern, toolbar)
+        assert len(matches) == len(re.findall(pattern, html)) == 1
+        assert f'aria-label="{label}"' in matches[0]
+        assert f'data-portal-icon="{icon}"' in toolbar
+    for command in ("link", "unlink", "internal", "upload"):
+        button = rf'<button\b[^>]*\bdata-command="{command}"[^>]*>'
+        assert len(re.findall(button, html)) == len(re.findall(button, toolbar)) == 1
+    assert 'data-command="upload" disabled' in toolbar
+    assert 'data-target-filter="news"' in toolbar
+    assert 'id="editor-image"' in toolbar
+    assert 'data-upload-cover' in toolbar
+    assert re.search(r'</div>\s*</div>\s*<div class="editor-surface"\s*\Z', toolbar)
 
 
 def test_publication_action_is_above_page_and_news_editors(local_cms):
@@ -184,3 +201,163 @@ def test_publication_action_is_above_page_and_news_editors(local_cms):
         assert action not in editor.get(url).content.decode()
     for key in ("board", "imprint", "privacy"):
         assert f'action="{path("publish", key)}"' not in editor.get(path("edit", key)).content.decode()
+
+
+def test_about_and_page_withdrawal(local_cms):
+    _, editor = account("about-editor", EDIT_CONTENT)
+    _, publisher = account("about-publisher", PUBLISH_CONTENT)
+    home = reverse("website:home")
+    assert path("edit", "about").encode() in editor.get(home).content
+    data = page_data(body="Vereinsgeschichte Test")
+    data["title"] = "Unser Testverein"
+    assert editor.post(path("edit", "about"), data).status_code == 302
+    doc = Document.objects.get(pk="about")
+    draft = doc.draft
+    assert b"Vereinsgeschichte Test" not in Client().get(home).content
+    assert publish(publisher, "about", draft).status_code == 302
+    assert b"Vereinsgeschichte Test" in Client().get(home).content
+    doc.refresh_from_db()
+    withdraw = reverse("website:cms_page_unpublish", kwargs={"key": "about"})
+    data = {"expected": draft.pk, "publication_version": doc.publication_version, "confirm": "on"}
+    assert editor.post(withdraw, data).status_code == 403
+    assert publisher.post(withdraw, {**data, "publication_version": 0}).status_code == 409
+    assert publisher.post(withdraw, data).status_code == 302
+    assert b"Vereinsgeschichte Test" not in Client().get(home).content
+    doc.refresh_from_db()
+    assert doc.published_id is None and doc.draft_id == draft.pk
+    assert publish(publisher, "about", draft).status_code == 302
+    assert b"Vereinsgeschichte Test" in Client().get(home).content
+
+
+def test_custom_page_creation_publication_and_withdrawal(local_cms):
+    _, editor = account("custom-editor", EDIT_CONTENT)
+    _, publisher = account("custom-publisher", PUBLISH_CONTENT)
+    _, scoped = account("custom-scoped", EDIT_CONTENT, scope=("content", "history"))
+    create = reverse("website:cms_page_create")
+    data = {"title": "Bienenkunde", "slug": "bienenkunde"}
+    assert Client().post(create, data).status_code == 403
+    assert scoped.post(create, data).status_code == 403
+    assert publisher.post(create, data).status_code == 403
+    assert editor.post(create, data).status_code == 302
+    key = "page-bienenkunde"
+    doc = Document.objects.get(pk=key)
+    assert editor.post(create, data).context["form"].errors
+    url = reverse("website:page", kwargs={"key": key})
+    home = reverse("website:home")
+    assert Client().get(url).status_code == 404
+    assert url.encode() not in Client().get(home).content
+    data = page_data(doc.draft_id, body="Inhalt der eigenen Seite")
+    data.update(title="Bienenkunde", show_in_menu="on")
+    assert editor.post(path("edit", key), data).status_code == 302
+    doc.refresh_from_db()
+    draft = doc.draft
+    assert publish(editor, key, draft).status_code == 403
+    assert publish(publisher, key, draft).status_code == 302
+    assert Client().get(url).status_code == 200
+    assert url.encode() in Client().get(home).content
+    assert path("edit", key).encode() in editor.get(url).content
+    assert ["page:" + key, "Bienenkunde"] in editor.get(reverse("website:editor_targets", kwargs={"key": key})).json()["targets"]
+    doc.refresh_from_db()
+    withdraw = reverse("website:cms_page_unpublish", kwargs={"key": key})
+    data = {"expected": draft.pk, "publication_version": doc.publication_version, "confirm": "on"}
+    assert editor.post(withdraw, data).status_code == 403
+    assert publisher.post(withdraw, {**data, "publication_version": 0}).status_code == 409
+    assert publisher.post(withdraw, data).status_code == 302
+    assert Client().get(url).status_code == 404
+    assert url.encode() not in Client().get(home).content
+    assert doc.revisions.filter(pk=draft.pk).exists()
+    assert publish(publisher, key, draft).status_code == 302
+    assert Client().get(url).status_code == 200
+
+
+def test_page_archive_restore_and_active_first_order(local_cms):
+    from unittest.mock import patch
+
+    from website import cms
+
+    _, editor = account("page-archive-editor", EDIT_CONTENT)
+    _, publisher = account("page-archive-publisher", PUBLISH_CONTENT)
+    create = reverse("website:cms_page_create")
+    overview = reverse("website:cms")
+    assert cms.CUSTOM_PAGE_LIMIT > 50
+    assert editor.post(create, {"title": "Archiv Test", "slug": "aaa"}).status_code == 302
+    key = "page-aaa"
+    doc = Document.objects.get(pk=key)
+    draft = doc.draft
+    archive = reverse("website:cms_page_archive", kwargs={"key": key})
+    restore = reverse("website:cms_page_reactivate", kwargs={"key": key})
+    public = reverse("website:page", kwargs={"key": key})
+    data = {"expected": draft.pk, "publication_version": doc.publication_version, "confirm": "on"}
+    assert editor.post(archive, data).status_code == 403
+    assert publisher.post(reverse("website:cms_page_archive", kwargs={"key": "home"}), data).status_code == 403
+    assert publisher.post(reverse("website:cms_page_archive", kwargs={"key": "privacy"}), data).status_code == 403
+    assert publish(publisher, key, draft).status_code == 302
+    doc.refresh_from_db()
+    data["publication_version"] = doc.publication_version
+    assert publisher.post(archive, data).status_code == 409
+    withdraw = reverse("website:cms_page_unpublish", kwargs={"key": key})
+    assert publisher.post(withdraw, data).status_code == 302
+    doc.refresh_from_db()
+    data["publication_version"] = doc.publication_version
+    assert publisher.post(archive, data).status_code == 302
+    doc.refresh_from_db()
+    assert doc.archived_at is not None and doc.published_id is None and doc.draft_id == draft.pk
+    assert Client().get(public).status_code == 404
+    assert publish(publisher, key, draft).status_code == 409
+    assert doc.revisions.count() == 1
+    data["publication_version"] = doc.publication_version
+    with patch.object(cms, "CUSTOM_PAGE_LIMIT", 1):
+        assert editor.post(create, {"title": "Aktiv Test", "slug": "zzz"}).status_code == 302
+        assert publisher.post(restore, data).status_code == 409
+    entries = publisher.get(overview).context["entries"]
+    keys = [entry["key"] for entry in entries]
+    assert keys[-1] == key
+    assert keys.index("page-zzz") < keys.index(key)
+    assert [entry["key"] for entry in publisher.get(overview + "?archived=1").context["entries"]] == [key]
+    assert publisher.post(restore, data).status_code == 302
+    doc.refresh_from_db()
+    assert doc.archived_at is None and doc.published_id is None and doc.draft_id == draft.pk
+    assert publish(publisher, key, draft).status_code == 302
+    assert Client().get(public).status_code == 200
+
+
+def test_archived_pages_sort_after_active_across_pagination(local_cms):
+    _, publisher = account("archive-list-publisher", PUBLISH_CONTENT)
+    for i in range(30):
+        Document.objects.create(key=f"page-aaa-{i:02}", archived_at=timezone.now())
+        Document.objects.create(key=f"page-zzz-{i:02}")
+    overview = reverse("website:cms")
+    first = publisher.get(overview).context
+    assert len(first["entries"]) == 25
+    assert all(not entry["document"] or not entry["document"].archived_at for entry in first["entries"])
+    all_entries = []
+    for n in range(1, first["paging"].paginator.num_pages + 1):
+        all_entries.extend(publisher.get(overview + f"?page={n}").context["entries"])
+    archived = [bool(entry["document"] and entry["document"].archived_at) for entry in all_entries]
+    assert archived == sorted(archived)
+    assert sum(archived) == 30
+
+
+def test_editor_link_targets_grouped_and_prefixed(local_cms):
+    _, editor = account("typed-link-picker", EDIT_CONTENT, PUBLISH_CONTENT)
+    assert editor.post(path("edit", "history"), page_data()).status_code == 302
+    draft = Document.objects.get(pk="history").draft
+    assert publish(editor, "history", draft).status_code == 302
+    key, draft = create_news(editor, title="Bienenkunde News", audience="public")
+    assert publish(editor, key, draft).status_code == 302
+    response = editor.get(path("edit", "goals"))
+    groups = response.context["editor_target_groups"]
+    assert [group["kind"] for group in groups] == ["page", "news", "action"]
+    assert ("page:history", "Geschichte") in groups[0]["targets"]
+    assert ("news:" + key, "Bienenkunde News") in groups[1]["targets"]
+    assert ("action:account", "Mitgliederbereich") in groups[2]["targets"]
+    html = response.content.decode()
+    assert "Seite: Geschichte" in html
+    assert "News: Bienenkunde News" in html
+    assert "Funktion: Mitgliederbereich" in html
+    assert 'data-target-filter="news"' in html
+    assert 'data-portal-icon="news"' in html
+    assert '<optgroup label="Seiten">' in html
+    search = reverse("website:editor_targets", kwargs={"key": "goals"})
+    assert ["news:" + key, "Bienenkunde News"] in editor.get(search, {"q": "Bienenkunde"}).json()["targets"]
+    assert Client().get(search).status_code == 403

@@ -1,0 +1,21 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliederimport – Vorschau{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Schritt 2 von 2</p><h1>Import prüfen und bestätigen</h1><p class="muted">Prüfe die Zuordnungen und bestätige anschließend den Import. Die Datei muss nicht erneut ausgewählt werden.</p></div><a class="button secondary" href="{% url 'member_import:index' %}">Zurück zur Dateiauswahl</a></header>
+<form method="post" enctype="multipart/form-data" class="admin-form" autocomplete="off">
+{% csrf_token %}
+{% if not preview.blocked %}{% for field in form %}{% if field.name != "csv_file" %}{{ field.as_hidden }}{% endif %}{% endfor %}{% endif %}
+<section class="card"><h2>Ergebnis der Vorschau</h2><p>{{ preview.counts.new|default:0 }} neu · {{ preview.counts.update|default:0 }} Änderungen · {{ preview.counts.unchanged|default:0 }} unverändert · {{ preview.counts.conflict|default:0 }} Konflikte · {{ preview.counts.error|default:0 }} Fehler</p>
+<details><summary>Erkannte Spaltenzuordnung</summary><dl>{% for field, column in preview.mapping %}<dt>{{ field }}</dt><dd>{{ column }}</dd>{% endfor %}</dl>{% if preview.ignored_headers %}<p>Übersprungene Spalten: {{ preview.ignored_headers|join:", " }}</p>{% endif %}</details>
+{% if preview.blocked %}<p role="alert">Bitte Konflikte und Fehler korrigieren und eine neue Vorschau erstellen. Es wurden noch keine Daten übernommen.</p>{% else %}<p class="muted">Die Vorschau ist 15 Minuten gültig. <a href="#import-confirmation">Zur Importbestätigung</a></p>{% endif %}
+</section>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Importvorschau"><table class="portal-table"><thead><tr><th scope="col">Zeile</th><th scope="col">Mitglied</th><th scope="col">Ergebnis</th><th scope="col">Details</th><th scope="col">Übernehmen</th></tr></thead><tbody>
+{% for row in preview.rows %}<tr><th scope="row">{{ row.number }}</th><td>{{ row.values.given_names }} {{ row.values.family_name }}{% if row.member_number %}<small>{{ row.member_number }}</small>{% endif %}</td><td>{% if row.state == "new" %}Neu{% elif row.state == "update" %}Änderung{% elif row.state == "unchanged" %}Unverändert{% elif row.state == "conflict" %}{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label="Konflikt" only %}{% else %}{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label="Fehler" only %}{% endif %}</td><td>
+{% if row.state == "new" %}<p><strong>{{ row.type_label }}</strong> · {{ row.status_label }}<br>Gültig ab {{ row.effective_from|date:"d.m.Y" }}</p>{% endif %}
+{% for message in row.messages %}<p{% if row.state == "error" or row.state == "conflict" %} class="form-error"{% endif %}>{{ message }}</p>{% endfor %}
+{% if row.display_changes %}<details open><summary>Abweichungen</summary><dl>{% for label, old, new in row.display_changes %}<dt>{{ label }}</dt><dd>{{ old|default_if_none:"—" }} → {{ new|default_if_none:"—" }}</dd>{% endfor %}</dl></details>{% endif %}
+{% if row.display_fields %}<details><summary>CSV-Daten</summary><dl>{% for label, value in row.display_fields %}<dt>{{ label }}</dt><dd>{{ value }}</dd>{% endfor %}</dl></details>{% endif %}</td><td>{% if row.state == "update" and not preview.blocked %}<label><input type="checkbox" name="update_rows" value="{{ row.number }}"> Änderung übernehmen</label>{% elif row.state == "new" and not preview.blocked %}Wird angelegt{% else %}—{% endif %}</td></tr>{% endfor %}
+</tbody></table></section>
+{% if not preview.blocked %}<section class="card" id="import-confirmation"><h2>Übernahme bestätigen</h2><p>Mit einem Klick auf „Mitglieder importieren“ werden alle neuen Datensätze und die einzeln ausgewählten Änderungen übernommen. Es werden keine Benutzerkonten angelegt und keine Einladungen verschickt.</p><div class="admin-actions"><button type="submit" name="action" value="apply">{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>Mitglieder importieren</span></button><a class="button secondary" href="{% url 'member_import:index' %}">Zurück / abbrechen</a></div></section>{% endif %}
+</form>
+{% endblock %}

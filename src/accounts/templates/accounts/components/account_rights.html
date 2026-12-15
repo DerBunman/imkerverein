@@ -1,0 +1,28 @@
+<section class="card" id="member-rights" aria-labelledby="member-rights-heading">
+  <h2 id="member-rights-heading" class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Rollen und Rechte</h2>
+  {% if rights.offline %}<p class="muted">Dieses Mitglied hat noch kein Onlinekonto. Rollen können nach der Kontoaktivierung zugewiesen werden.</p>{% else %}
+  <div class="admin-columns">
+    <div><h3>Zugewiesene Rollen</h3>
+      {% for grant in rights.roles %}<div class="admin-row"><div class="row-copy"><strong><span class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %}<span>{{ grant.role.name }}</span></span></strong><p class="muted">{% if grant.automatic_member_role %}Automatische Grundrolle · {% endif %}{% if grant.valid_from > rights.now %}Ab {{ grant.valid_from|date:"d.m.Y H:i" }} · {% endif %}{% if grant.valid_until %}Bis {{ grant.valid_until|date:"d.m.Y H:i" }}{% else %}Unbefristet{% endif %}</p></div>
+      {% if rights.can_assign %}<form method="post" action="{{ rights.action }}">{% csrf_token %}<input type="hidden" name="expected_user" value="{{ rights.user.pk }}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="kind" value="role"><input type="hidden" name="grant" value="{{ grant.pk }}"><button type="submit" class="button secondary icon-label" aria-label="{{ grant.role.name }} entziehen">{% include "website/components/portal_icon.html" with icon="ban" only %} Entziehen</button></form>{% endif %}</div>
+      {% empty %}<p class="muted">Keine Rollen zugeordnet.</p>{% endfor %}
+    </div>
+    <div><h3>Zusätzliche Einzelrechte</h3>
+      {% for grant in rights.permissions %}<div class="admin-row"><div class="row-copy"><strong><span class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %}<span>{{ grant.get_permission_display }}</span></span></strong><p class="muted">{% if grant.valid_from > rights.now %}Ab {{ grant.valid_from|date:"d.m.Y H:i" }} · {% endif %}{% if grant.valid_until %}Bis {{ grant.valid_until|date:"d.m.Y H:i" }}{% else %}Unbefristet{% endif %}</p></div>
+      {% if rights.can_assign %}<form method="post" action="{{ rights.action }}">{% csrf_token %}<input type="hidden" name="expected_user" value="{{ rights.user.pk }}"><input type="hidden" name="action" value="revoke"><input type="hidden" name="kind" value="permission"><input type="hidden" name="grant" value="{{ grant.pk }}"><button type="submit" class="button secondary" aria-label="{{ grant.get_permission_display }} entziehen">{% include "website/components/portal_icon.html" with icon="ban" only %} Entziehen</button></form>{% endif %}</div>
+      {% empty %}<p class="muted">Keine zusätzlichen Einzelrechte.</p>{% endfor %}
+    </div>
+  </div>
+  {% if rights.missing_member_manage %}<p class="muted">Nur Leseansicht: Für Änderungen benötigst du zusätzlich „Mitglieder verwalten“ für dieses Mitglied.</p>{% endif %}
+  {% if rights.can_assign %}<form method="post" action="{{ rights.action }}" class="admin-form">
+    {% csrf_token %}<input type="hidden" name="expected_user" value="{{ rights.user.pk }}"><input type="hidden" name="action" value="assign">
+    <h3>Rollen hinzufügen</h3>
+    {% if rights.form.roles.field.choices %}<fieldset><legend class="muted">Eine oder mehrere Rollen auswählen</legend>{{ rights.form.roles }}</fieldset>{% else %}<p class="muted">Keine weiteren Rollen im eigenen Vergaberahmen.</p>{% endif %}
+    <details class="permission-details"><summary>Einzelrechte hinzufügen (optional)</summary>{{ rights.form.permissions }}</details>
+    <p>{{ rights.form.valid_until.label_tag }} {{ rights.form.valid_until }}</p>
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Zuordnungen speichern</button></div>
+  </form>{% endif %}
+  {% if rights.can_view_audit %}<details><summary>Letzte 20 Rechteänderungen</summary>{% include "website/components/audit_entries.html" with entries=rights.audit_entries only %}</details>{% endif %}
+  <p class="muted">Angezeigt werden globale Zuordnungen im eigenen Vergaberahmen. Verwaltungsdelegation und objektbezogene Rechte bleiben getrennt.</p>
+  {% endif %}
+</section>

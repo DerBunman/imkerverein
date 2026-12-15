@@ -3,8 +3,8 @@
 {% block content %}
 <h1>Änderung nicht durchgeführt</h1>
 {% if recent_required %}
-<p>Für Änderungen der Verwaltungsdelegation ist eine MFA-Bestätigung innerhalb der letzten 30 Minuten erforderlich. Bitte bestätige sie erneut und wiederhole die Änderung.</p>
-<p><a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a></p>
+<p>Für diese Änderung ist eine MFA-Bestätigung innerhalb der letzten 30 Minuten erforderlich. Bitte bestätige sie erneut und wiederhole die Änderung.</p>
+<p><a href="{% url 'accounts:mfa_challenge' %}?next={{ mfa_return_to|urlencode }}">MFA erneut bestätigen</a></p>
 {% elif detail %}
 <p>{{ detail }}</p>
 {% else %}

@@ -1,0 +1,13 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mein Konto{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Mein Konto</h1><p class="muted">Dein Benutzerkonto bleibt unabhängig von der Vereinsmitgliedschaft bestehen.</p></div></header>
+<section class="card" aria-labelledby="membership-heading">
+  <h2 id="membership-heading">Mitgliedschaft</h2>
+  {% if membership_status.status == "ended" %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Mitgliedschaft beendet" only %}</p><p>Deine Mitgliedschaft ist seit dem {{ membership_status.valid_from|date:"d.m.Y" }} beendet.</p>
+  {% elif membership_status.status == "excluded" %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Mitgliedschaft beendet – Ausschluss" only %}</p><p>Deine Mitgliedschaft ist seit dem {{ membership_status.valid_from|date:"d.m.Y" }} beendet.</p>
+  {% else %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Keine aktive Mitgliedschaft" only %}</p>{% endif %}
+  <p>Du kannst dich weiterhin anmelden und dein Benutzerkonto absichern. Interne Vereinsfunktionen stehen ohne aktive Mitgliedschaft nicht zur Verfügung.</p>
+  <div class="admin-actions"><a class="button icon-label" href="{% url 'accounts:security' %}">{% include "website/components/portal_icon.html" with icon="lock" only %} Passwort und Sicherheit</a><a class="button secondary icon-label" href="{% url 'accounts:profile' %}">{% include "website/components/portal_icon.html" with icon="user" only %} Persönliche Daten</a></div>
+</section>
+{% endblock %}

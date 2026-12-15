@@ -1,0 +1,10 @@
+{% if page.has_other_pages %}
+<footer class="portal-pagination">
+  <p class="portal-pagination-range muted">{{ page.start_index }}–{{ page.end_index }} von {{ page.paginator.count }} Einträgen</p>
+  <nav class="portal-pagination-nav" aria-label="{{ label }} – Seitennavigation">
+    {% if page.has_previous %}<a class="button secondary icon-label" rel="prev" href="?{% if query %}q={{ query|urlencode }}&amp;{% endif %}{{ page_param }}={{ page.previous_page_number }}{{ fragment|default:'' }}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück</a>{% else %}<span class="button secondary pagination-disabled" aria-disabled="true">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück</span>{% endif %}
+    <span class="portal-pagination-current" aria-current="page">Seite {{ page.number }} von {{ page.paginator.num_pages }}</span>
+    {% if page.has_next %}<a class="button secondary icon-label" rel="next" href="?{% if query %}q={{ query|urlencode }}&amp;{% endif %}{{ page_param }}={{ page.next_page_number }}{{ fragment|default:'' }}">Weiter {% include "website/components/portal_icon.html" with icon="arrow-right" only %}</a>{% else %}<span class="button secondary pagination-disabled" aria-disabled="true">Weiter {% include "website/components/portal_icon.html" with icon="arrow-right" only %}</span>{% endif %}
+  </nav>
+</footer>
+{% endif %}

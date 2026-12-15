@@ -1,4 +1,6 @@
 /* Shared rich content rendering and editor UI. */
+.rich-content { width:100%; min-width:0; overflow-wrap:anywhere; }
+.rich-content > * { min-width:0; max-width:100%; }
 .editor-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; margin-block:.6rem; }
 .editor-toolbar button { font-size:.88rem; padding:.45rem .7rem; }
 .editor-toolbar button[aria-pressed=true] { background:var(--primary); color:var(--on-primary); }
@@ -17,7 +19,12 @@
 [data-editor-ui][hidden], [data-editor-fallback][hidden] { display:none; }
 
 .rich-content figure,.editor-surface figure { margin:1rem 0; }
-.rich-content figure img,.editor-surface figure img { display:block; max-width:100%; max-height:36rem; height:auto; border-radius:var(--radius); }
+.rich-content figure img,.editor-surface figure img { display:block; max-width:100%; max-height:36rem; width:auto; height:auto; border-radius:var(--radius); }
+/* Balance standalone media in wide articles without stretching small images
+   or changing the compact image in the news header. */
+@media(min-width:851px) {
+  .content-detail .rich-content figure,.news-body figure { display:grid; justify-items:center; }
+}
 .rich-content figcaption,.editor-surface figcaption { color:var(--muted); font-size:.9rem; margin-top:.4rem; }
 
 /* Keep adding images and editing selected images visually distinct. */
@@ -80,3 +87,19 @@
 .attachment-editor [data-attachment-upload] { margin-block:.65rem; }
 .content-attachments { border-top:1px solid var(--line); margin-top:1.2rem; padding-top:.7rem; }
 .content-attachments li { overflow-wrap:anywhere; }
+
+/* Native, keyboard-accessible target picker; icons are local portal SVGs. */
+.editor-target-filters { display:flex; flex-wrap:wrap; gap:.4rem; }
+.editor-target-filters .button { display:inline-flex; align-items:center; gap:.35rem; min-height:44px; padding:.4rem .65rem; }
+.editor-target-filters .button[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+.editor-target-filters .portal-icon { width:1.15rem; height:1.15rem; }
+[data-target-count] { color:var(--muted); }
+
+/* Link and image forms share the toolbar disclosures; anchor wide forms to the workspace. */
+.editor-toolbar-main { position:relative; }
+.editor-insert-dropdown { position:static; }
+.editor-insert-dropdown > .editor-insert-panel { inset-inline:.4rem auto; width:min(34rem, calc(100% - .8rem)); max-width:none; padding:.85rem; max-height:min(65vh, 30rem); overflow:auto; box-sizing:border-box; }
+.editor-insert-panel .cms-fields { grid-template-columns:minmax(0,1fr); }
+.editor-insert-panel .cms-field { min-width:0; }
+.editor-insert-panel input:not([type=checkbox]),.editor-insert-panel select { max-width:100%; min-width:0; }
+.editor-insert-panel .editor-image-options > summary { cursor:pointer; }

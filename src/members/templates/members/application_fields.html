@@ -1,0 +1,8 @@
+<h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Persönliche Daten</h2>
+<div class="cms-fields">{% for field in form %}{% if field.name == "person_kind" or field.name == "organization_name" or field.name == "salutation" or field.name == "given_names" or field.name == "family_name" or field.name == "birth_date" %}<div class="cms-field"{% if field.name == "organization_name" %} data-person-kinds="legal"{% elif field.name == "birth_date" %} data-person-kinds="adult minor"{% endif %}>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+<h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Anschrift und Kontakt</h2>
+<div class="cms-fields">{% for field in form %}{% if field.name == "street" or field.name == "postal_code" or field.name == "locality" or field.name == "email" or field.name == "phone" or field.name == "mobile" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+<h2>Imkerei</h2>
+<p class="muted">Diese Angaben unterstützen die Entscheidung des Vorstands und sind keine verbindliche Völkermeldung.</p>
+<div class="cms-fields"><div class="cms-field">{{ form.beekeeping.label_tag }}{{ form.beekeeping }}{{ form.beekeeping.errors }}</div><div class="cms-field" data-beekeeping-kinds="keeping">{{ form.colony_count.label_tag }}{{ form.colony_count }}{{ form.colony_count.errors }}</div></div>
+{% if form.applicant_message %}<div class="cms-field">{{ form.applicant_message.label_tag }}{{ form.applicant_message }}{{ form.applicant_message.errors }}</div>{% endif %}

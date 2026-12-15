@@ -8,6 +8,8 @@ from django.core.management.base import CommandError
 from django.test import Client, override_settings
 from django.urls import reverse
 
+from accounts import mfa
+from accounts.models import DirectPermissionGrant, MFADevice, User
 from accounts.permissions import PermissionCode
 from website import media
 from website.models import Document, MediaAsset
@@ -188,3 +190,192 @@ def test_pdf_upload_accepts_tagged_layout_and_content_credentials(local_cms, tmp
             ),
         )
         assert upload_pdf(editor, "history", data=credentials).status_code == 201
+
+
+
+def test_public_downloads_page_uses_cms_publication_and_attachment_permissions(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("downloads-editor", EDIT_CONTENT)
+        _, publisher = account("downloads-publisher", PUBLISH_CONTENT)
+        visitor = Client()
+        downloads_url = reverse("website:page", kwargs={"key": "downloads"})
+        home_url = reverse("website:home")
+        assert visitor.get(downloads_url).status_code == 404
+        assert downloads_url.encode() not in visitor.get(home_url).content
+        assert editor.get(path("edit", "downloads")).status_code == 200
+        assert visitor.get(path("edit", "downloads")).status_code == 403
+        assert upload_pdf(publisher, "downloads").status_code == 403
+        assert upload_pdf(editor, "downloads", audience="internal").status_code == 400
+        asset = uploaded(editor, "downloads", label="Synthetischer Mitgliedsantrag")
+        url = media_url("public", "downloads", asset)
+        form = page_data()
+        form.update(title="Downloads", attachments_present="1", attachments=[str(asset.pk)])
+        assert editor.post(path("edit", "downloads"), form).status_code == 302
+        doc = Document.objects.get(pk="downloads")
+        draft = doc.draft
+        assert visitor.get(url).status_code == 404
+        assert visitor.get(downloads_url).status_code == 404
+        assert downloads_url.encode() not in visitor.get(home_url).content
+        assert publish(editor, "downloads", draft).status_code == 403
+        assert publish(publisher, "downloads", draft).status_code == 302
+        response = visitor.get(downloads_url)
+        assert response.status_code == 200 and url.encode() in response.content
+        assert b"Synthetischer Mitgliedsantrag" in response.content
+        home_html = visitor.get(home_url).content
+        navigation = home_html.split(b'<nav class="nav" aria-label="')[1].split(b"</nav>")[0]
+        assert downloads_url.encode() in navigation
+        assert downloads_url.encode() not in home_html.split(b'<footer class="footer">')[1]
+        assert b'aria-current="page">Downloads</a>' in response.content
+        assert path("edit", "downloads").encode() not in response.content
+        assert path("edit", "downloads").encode() in editor.get(downloads_url).content
+        target_url = reverse("website:editor_targets", kwargs={"key": "history"})
+        assert ["page:downloads", "Downloads"] in editor.get(target_url).json()["targets"]
+        response = visitor.get(url)
+        assert response.status_code == 200
+        assert b"".join(response.streaming_content) == pdf_bytes()
+        doc.refresh_from_db()
+        withdraw = reverse("website:cms_page_unpublish", kwargs={"key": "downloads"})
+        assert publisher.post(withdraw, {"expected": draft.pk, "publication_version": doc.publication_version,
+                                         "confirm": "on"}).status_code == 302
+        assert visitor.get(downloads_url).status_code == 404
+        assert visitor.get(url).status_code == 404
+        assert downloads_url.encode() not in visitor.get(home_url).content
+        assert publish(publisher, "downloads", draft).status_code == 302
+        assert visitor.get(url).status_code == 200
+        form = page_data(draft.pk)
+        form.update(title="Downloads", attachments_present="1")
+        assert editor.post(path("edit", "downloads"), form).status_code == 302
+        doc.refresh_from_db()
+        assert publish(publisher, "downloads", doc.draft).status_code == 302
+        assert visitor.get(url).status_code == 404
+
+
+def test_internal_downloads_are_never_public(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        key = "internal-downloads"
+        read = PermissionCode.DOWNLOADS_READ_INTERNAL
+        _, editor = account("internal-download-editor", EDIT_CONTENT, PUBLISH_CONTENT, read)
+        _, reader = account("internal-download-reader", read, scope=("content", key))
+        _, unrelated = account("internal-download-unrelated", read, scope=("content", "history"))
+        _, public_editor = account("public-download-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+        _, unverified = account("internal-download-unverified", read, verified=False)
+        ordinary = User.objects.create_user("ordinary-download@example.invalid", password="Synthetic download test only 123!")
+        grant = DirectPermissionGrant.objects.create(user=ordinary, permission=read)
+        password_only = Client()
+        password_only.force_login(ordinary)
+        assert not MFADevice.objects.filter(user=ordinary).exists()
+        assert not mfa.requires_mfa(ordinary)
+        page = reverse("website:internal_downloads")
+        public_page = reverse("website:page", kwargs={"key": key})
+        assert Client().get(page).status_code == 404
+        assert unrelated.get(page).status_code == 404
+        assert unverified.get(page).status_code in (302, 404)
+        assert public_editor.get(path("edit", key)).status_code == 403
+        assert upload_pdf(public_editor, key, audience="internal").status_code == 403
+        assert upload_pdf(editor, key, audience="public").status_code == 400
+        assert upload_pdf(editor, key, audience="board").status_code == 400
+        asset = uploaded(editor, key, audience="internal", label="Internes Testprotokoll")
+        private = media_url("internal", key, asset)
+        public = media_url("public", key, asset)
+        assert reader.get(private).status_code == 404
+        form = page_data()
+        form.update(title="Interne Downloads", attachments_present="1", attachments=[str(asset.pk)])
+        assert editor.post(path("edit", key), form).status_code == 302
+        doc = Document.objects.get(pk=key)
+        draft = doc.draft
+        assert draft.payload["audience"] == "internal"
+        assert publish(editor, key, draft).status_code == 302
+        assert reader.get(page).status_code == 200
+        assert private.encode() in reader.get(page).content
+        assert password_only.get(reverse("accounts:home")).status_code == 200
+        assert page.encode() in password_only.get(reverse("accounts:home")).content
+        assert private.encode() in password_only.get(page).content
+        result = password_only.get(private)
+        assert result.status_code == 200 and b"".join(result.streaming_content) == pdf_bytes()
+        assert password_only.get(path("edit", key)).status_code == 403
+        assert upload_pdf(password_only, key, audience="internal").status_code == 403
+        assert publish(password_only, key, draft).status_code == 403
+        grant.delete()
+        assert password_only.get(page).status_code == 404
+        assert password_only.get(private).status_code == 404
+        assert page.encode() in reader.get(reverse("accounts:home")).content
+        assert page.encode() not in unrelated.get(reverse("accounts:home")).content
+        assert Client().get(page).status_code == 404
+        assert reader.get(public_page).status_code == 404
+        assert reader.get(public).status_code == 404
+        assert unrelated.get(private).status_code == 404
+        assert unverified.get(private).status_code == 404
+        assert Client().get(private).status_code == 404
+        response = reader.get(private)
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+        assert public_editor.get(media_url("editor", key, asset)).status_code == 404
+        targets = reverse("website:editor_targets", kwargs={"key": key})
+        assert ["page:internal-downloads", "Interne Downloads"] in editor.get(targets).json()["targets"]
+        targets = reverse("website:editor_targets", kwargs={"key": "history"})
+        assert ["page:internal-downloads", "Interne Downloads"] not in editor.get(targets).json()["targets"]
+        form = page_data(draft.pk)
+        form["attachments_present"] = "1"
+        assert editor.post(path("edit", key), form).status_code == 302
+        doc.refresh_from_db()
+        assert publish(editor, key, doc.draft).status_code == 302
+        assert reader.get(private).status_code == 404
+
+
+def test_member_resignation_denies_direct_download_before_cleanup(local_cms, tmp_path):
+    from datetime import date, timedelta
+    from unittest.mock import patch
+
+    from django.utils import timezone
+
+    from members import lifecycle
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    with override_settings(MEDIA_ROOT=tmp_path):
+        key = "internal-downloads"
+        read = PermissionCode.DOWNLOADS_READ_INTERNAL
+        actor, manager = account("exit-download-manager", EDIT_CONTENT, PUBLISH_CONTENT, read,
+                                 PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+        asset = uploaded(manager, key, audience="internal", label="Internes Testprotokoll")
+        form = page_data()
+        form.update(title="Interne Downloads", attachments_present="1", attachments=[str(asset.pk)])
+        assert manager.post(path("edit", key), form).status_code == 302
+        assert publish(manager, key, Document.objects.get(pk=key).draft).status_code == 302
+        private = media_url("internal", key, asset)
+        page = reverse("website:internal_downloads")
+        user = User.objects.create_user("exit-download-reader@example.invalid",
+                                        password="Synthetic lifecycle download test 42!")
+        member = Member.objects.create(member_number="IV-exit-download", given_names="Demo",
+                                       family_name="Biene", user=user, contact_email=user.email)
+        today = timezone.localdate()
+        start = today - timedelta(days=30)
+        Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                                  valid_from=start, recorded_by=actor)
+        MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=start, recorded_by=actor)
+        grant = DirectPermissionGrant.objects.create(user=user, permission=read)
+        reader = Client()
+        reader.force_login(user)
+        assert not mfa.requires_mfa(user)
+        response = reader.get(private)
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+        notice = date(today.year, 9, 30) if today.month >= 10 else today
+        boundary = lifecycle.resignation_boundary(notice)
+        change = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+        assert manager.post(change, {"kind": "resign", "notice_date": notice.isoformat(),
+                                     "expected": lifecycle.revision(member), "reference": "Synthetische Kündigung",
+                                     "confirm": "on"}).status_code == 302
+        assert reader.get(page).status_code == 200
+        assert member.lifecycle_events.get(kind="resign").processed_at is None
+        with patch("django.utils.timezone.localdate", return_value=boundary):
+            # Effective-date denial must not depend on the periodic worker.
+            grant.refresh_from_db()
+            assert grant.revoked_at is None
+            assert reader.get(page).status_code == 404
+            assert reader.get(private).status_code == 404
+            assert lifecycle.process_due() == 1
+            grant.refresh_from_db()
+            user.refresh_from_db()
+            assert grant.revoked_at is not None and user.mfa_epoch == 1
+            assert reader.get(reverse("accounts:home")).status_code == 302
+            assert lifecycle.process_due() == 0
+            reader.force_login(user)
+            assert reader.get(private).status_code == 404

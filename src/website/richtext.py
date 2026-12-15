@@ -13,9 +13,17 @@ MAX_TEXT = 20000
 MAX_NODES = 1200
 MAX_DEPTH = 10
 MAX_CLUB_LINKS = 32
-PAGE_TARGETS = frozenset({"home", "history", "goals", "board", "join", "contact", "imprint", "privacy"})
-TARGETS = frozenset({"action:account", *(f"page:{key}" for key in PAGE_TARGETS)})
+PAGE_TARGETS = frozenset({"home", "about", "history", "goals", "board", "join", "contact", "downloads", "internal-downloads", "imprint", "privacy"})
+# Server-owned functional destinations: label, route, availability guard.
+# Register public functions here so editor and rendering share one allowlist.
+ACTION_TARGETS = {
+    "action:account": ("Mitgliederbereich", "accounts:home", "always"),
+    "action:contact": ("Kontaktformular", "website:contact_form", "contact"),
+    "action:membership-application": ("Mitgliedsantrag stellen", "member_applications:apply", "application"),
+}
+TARGETS = frozenset({*ACTION_TARGETS, *(f"page:{key}" for key in PAGE_TARGETS)})
 NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
+CUSTOM_PAGE_TARGET = re.compile(r"page:page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?")
 BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
 INLINE = frozenset({"text", "hardBreak", "clubLink"})
 MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
@@ -39,7 +47,8 @@ def checked_text(value, maximum, *, nonempty=False):
 
 
 def valid_target(value):
-    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None)
+    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None
+                                       or CUSTOM_PAGE_TARGET.fullmatch(value) is not None)
 
 
 def external_url(value):
@@ -216,8 +225,21 @@ def validate_document(value, *, enforce_link_limit=True):
 def target_url(target, *, request=None, source_audience="public"):
     # Resolving a reference never grants access. Private targets are only
     # resolved for a suitably protected source and an authorized reader.
-    if target == "action:account":
-        return reverse("accounts:home")
+    if isinstance(target, str) and target in ACTION_TARGETS:
+        _, route, guard = ACTION_TARGETS[target]
+        if guard == "contact":
+            from . import contact
+
+            if not contact.available():
+                return None
+        elif guard == "application":
+            from members import applications
+
+            if not applications.available():
+                return None
+        elif guard != "always":
+            return None
+        return reverse(route)
     if not valid_target(target):
         return None
     from . import cms, news
@@ -235,6 +257,10 @@ def target_url(target, *, request=None, source_audience="public"):
     key = target.split(":", 1)[1]
     if key == "home":
         return reverse("website:home")
+    if key == cms.INTERNAL_DOWNLOADS:
+        if request is not None and source_audience in {"internal", "board"} and cms.internal_downloads_payload(request) is not None:
+            return reverse("website:internal_downloads")
+        return None
     if cms.published_payload(key) is None:
         return None
     return reverse("website:page", kwargs={"key": key})

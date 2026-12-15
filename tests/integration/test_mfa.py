@@ -66,6 +66,8 @@ def test_enrollment_secret_recovery_and_mfa_login(client, account):
 
     client.post(url("logout"))
     assert login(client).url == url("mfa_challenge")
+    account.refresh_from_db()
+    assert account.completed_login_at is None
     assert client.get(url("home")).url == url("mfa_challenge")
     # Enrollment consumed the current code. Use the actual accepted step,
     # not a wall-clock guess that could cross an interval during CI.
@@ -79,6 +81,8 @@ def test_enrollment_secret_recovery_and_mfa_login(client, account):
             url("mfa_challenge"), {"code": pyotp.TOTP(seed).generate_otp(next_step)}
         )
         assert response.url == url("home")
+        account.refresh_from_db()
+        assert account.completed_login_at == future
         assert client.get(url("home")).status_code == 200
 
 
@@ -237,3 +241,50 @@ def test_initial_enrollment_preserves_safe_destination(client, account):
     assert len(response.context["codes"]) == 8
     assert response.context["continue_url"] == target
     assert client.get(target).status_code == 200
+
+
+def test_mfa_account_identity_and_separate_actions(client, account):
+    anonymous = client.get(url("login")).content.decode()
+    assert 'class="account-identity"' not in anonymous
+    account.first_name = "MFA"
+    account.last_name = "Testkonto"
+    account.save(update_fields=["first_name", "last_name"])
+    client.force_login(account)
+    setup = client.get(url("mfa_setup")).content.decode()
+    assert "Konto für diese Anmeldung" in setup
+    assert "MFA Testkonto" in setup
+    assert EMAIL in setup
+    assert 'class="account-actions"' in setup
+    assert 'form="mfa-factor-form"' in setup
+    assert f'action="{url("logout")}"' in setup
+    assert setup.count('name="csrfmiddlewaretoken"') == 2
+
+    enroll(client, account)
+    client.post(url("logout"))
+    assert login(client).url == url("mfa_challenge")
+    challenge = client.get(url("mfa_challenge"))
+    html = challenge.content.decode()
+    assert challenge.status_code == 200
+    assert "MFA Testkonto" in html
+    assert EMAIL in html
+    assert 'class="account-confirm"' in html
+    assert 'class="account-logout"' in html
+    assert 'data-portal-icon="check-circle"' in html
+    assert 'data-portal-icon="logout"' in html
+    assert 'aria-label="Kontonavigation"' not in html
+    assert html.count('name="csrfmiddlewaretoken"') == 2
+    assert client.get(url("home")).url == url("mfa_challenge")
+    client.post(url("logout"))
+    assert client.get(url("home")).url.startswith(url("login"))
+
+
+def test_explicit_step_up_destination_is_local_and_survives_invalid_code(client, account):
+    _, codes = enroll(client, account)
+    target = url("security") + "?source=step-up#factor"
+    assert client.get(url("mfa_challenge"), {"next": target}).status_code == 200
+    assert client.post(url("mfa_challenge"), {"code": "invalid"}).status_code == 200
+    response = client.post(url("mfa_challenge"), {"code": codes[0], "next": "//attacker.invalid/"})
+    assert response.url == target
+    assert "club_mfa_return_to" not in client.session
+    assert client.get(url("mfa_challenge"), {"next": "//attacker.invalid/redirect"}).status_code == 200
+    assert client.post(url("mfa_challenge"), {"code": codes[1]}).url == url("home")

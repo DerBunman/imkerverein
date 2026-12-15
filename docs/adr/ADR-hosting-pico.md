@@ -15,3 +15,5 @@ GitHub Pages cannot host dynamic Django. Free hosting may have persistence/resou
 
 ## Consequences and validation
 Start with one Gunicorn worker; tune PostgreSQL, bound jobs/logs/uploads, add 1–2 GiB emergency swap. Test whole stack against 1 vCPU/1 GiB; target normal total RAM <= 750 MiB, existing 100-member/20-session latency criterion, no OOM or sustained swapping. If target fails, optimize and retest, or obtain approval for a larger VPS; no security compromises. External encrypted backup destination and restore test are mandatory. No server ordered or implementation completed by this ADR.
+
+Owner-Präzisierung 15.12.2026 (#47): separater Compose-Worker mit demselben App-Image, automatisch gestartet, kein systemd/Cron auf dem Host oder im Container. Initiales Produktionslimit 128 MiB; gesamter Ressourcen-/Laufzeittest vor Freigabe. Worker vor Backup/Migration/Restore stoppen; lokale Restore-Quarantäne, produktive Reconciliation separat.

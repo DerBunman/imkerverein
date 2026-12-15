@@ -1,0 +1,9 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Kontakteinstellungen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Webseitenverwaltung</p><h1>Kontakteinstellungen</h1><p class="muted">Empfänger und Bestätigungstext des öffentlichen Kontaktformulars festlegen.</p></div></header>
+<section class="card"><h2>Kontaktformular</h2><p>{% if available %}Aktiv{% else %}Nicht verfügbar{% endif %}</p>
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<button type="submit">{% include "website/components/portal_icon.html" with icon="save" only %}<span>Einstellungen speichern</span></button></form>
+<p class="muted">SMTP-Zugangsdaten werden außerhalb der Webseite verwaltet. Die Empfängeradressen werden nicht öffentlich angezeigt.</p></section>
+<section class="card"><h2>Letzte Änderungen</h2>{% for event in history %}<p>{{ event.created_at|date:"d.m.Y H:i" }} · Konto #{{ event.actor_id }} · {{ event.recipient_count }} Empfänger · {% if event.enabled %}Aktiv{% else %}Inaktiv{% endif %}</p>{% empty %}<p>Noch keine Änderungen.</p>{% endfor %}</section>
+{% endblock %}

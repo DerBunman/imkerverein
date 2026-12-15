@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. B01–B09 follow synthetic board-demo; board-integration before G1–G4. No gate approval inferred.",
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred.",
   "tasks": [
     {
       "id": "16",
@@ -249,7 +249,8 @@
       "release": "v0.3.0",
       "scope": "core",
       "depends": [
-        "29"
+        "29",
+        "34"
       ],
       "issue": 45
     },
@@ -281,7 +282,8 @@
         "37",
         "38",
         "89",
-        "85"
+        "85",
+        "34"
       ],
       "issue": 39
     },
@@ -1313,6 +1315,7 @@
       "47"
     ],
     "L-04": [
+      "34",
       "41",
       "42",
       "44",
@@ -1355,6 +1358,7 @@
       "27",
       "85",
       "29",
+      "34",
       "39"
     ],
     "L-11": [

@@ -18,6 +18,7 @@ from .permissions import CATALOG
 
 MARKER = "club_mfa_verified"
 PENDING = "club_mfa_pending"
+LOGIN_PENDING = "club_login_pending"
 ENROLLMENT_SECONDS = 600
 RECENT_SECONDS = 1800
 PRIVILEGED = tuple(code for code, rule in CATALOG.items() if rule.privileged)
@@ -54,7 +55,9 @@ def current_account(request, *, lock=False):
         request.session.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash()
     ):
         return None
-    return user
+    from members.selectors import account_login_allowed
+
+    return user if account_login_allowed(user) else None
 
 
 def has_device(user):
@@ -111,6 +114,20 @@ def mark_verified(request, user, *, rotate_auth=False):
         "epoch": user.mfa_epoch,
         "at": int(timezone.now().timestamp()),
     }
+
+
+def complete_login(request):
+    """Only a password login followed by any required MFA counts as a login."""
+    user = current_account(request)
+    if user is None or request.session.get(LOGIN_PENDING) != user.pk:
+        return
+    if requires_mfa(user) and not verified_for(request, user):
+        return
+    now = timezone.now()
+    User.objects.filter(pk=user.pk, is_active=True).filter(
+        Q(completed_login_at__isnull=True) | Q(completed_login_at__lt=now),
+    ).update(completed_login_at=now)
+    request.session.pop(LOGIN_PENDING, None)
 
 
 def advance_epoch(user):

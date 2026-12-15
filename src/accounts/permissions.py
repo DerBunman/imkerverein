@@ -10,14 +10,22 @@ class PermissionCode(models.TextChoices):
     PROFILE_EDIT_OWN = "profile.edit_own", "Eigenes Profil bearbeiten"
     MEMBERS_READ = "members.read", "Mitglieder lesen"
     MEMBERS_MANAGE = "members.manage", "Mitglieder verwalten"
+    MEMBER_ACCOUNTS_READ = "members.accounts.read", "Mitgliederkontostatus lesen"
+    MEMBER_ACCOUNTS_MANAGE = "members.accounts.manage", "Mitgliederkonten sperren und entsperren"
+    MEMBER_INVITATIONS_SEND = "members.invitations.send", "Mitglieder einladen und erinnern"
+    MEMBER_LIFECYCLE_MANAGE = "members.lifecycle.manage", "Mitgliedschaftslebenszyklus verwalten"
     MEMBERS_EXPORT = "members.export", "Mitglieder exportieren"
+    MEMBERS_APPLICATIONS = "members.applications", "Mitgliedsanträge einsehen"
+    MEMBERS_IMPORT = "members.import", "Mitglieder importieren"
     MEMBERSHIP_TYPES_MANAGE = "membership_types.manage", "Mitgliedschaftstypen pflegen"
     MEMBERSHIP_TYPES_APPROVE = "membership_types.approve", "Mitgliedschaftstypen freigeben"
     ROLES_MANAGE = "roles.manage", "Rollen pflegen"
     ROLES_ASSIGN = "roles.assign", "Rollen und Einzelrechte zuweisen"
+    WEBSITE_MANAGE_CONTACT = "website.manage_contact", "Kontakteinstellungen verwalten"
     WEBSITE_MANAGE_THEME = "website.manage_theme", "Design bearbeiten"
     WEBSITE_PUBLISH_THEME = "website.publish_theme", "Design veröffentlichen"
     CONTENT_READ_INTERNAL = "content.read_internal", "Interne Nachrichten lesen"
+    DOWNLOADS_READ_INTERNAL = "downloads.read_internal", "Interne Downloads lesen"
     CONTENT_READ_BOARD = "content.read_board", "Vorstandsnachrichten lesen"
     CONTENT_EDIT = "content.edit", "Inhalte bearbeiten"
     CONTENT_PUBLISH = "content.publish", "Inhalte veröffentlichen"
@@ -45,14 +53,22 @@ CATALOG = MappingProxyType({
     PermissionCode.PROFILE_EDIT_OWN: PermissionRule("profile", False, True, True),
     PermissionCode.MEMBERS_READ: PermissionRule("members", True, True),
     PermissionCode.MEMBERS_MANAGE: PermissionRule("members", True, True),
+    PermissionCode.MEMBER_ACCOUNTS_READ: PermissionRule("members", True, True),
+    PermissionCode.MEMBER_ACCOUNTS_MANAGE: PermissionRule("members", True, True),
+    PermissionCode.MEMBER_INVITATIONS_SEND: PermissionRule("members", True, True),
+    PermissionCode.MEMBER_LIFECYCLE_MANAGE: PermissionRule("members", True, True),
     PermissionCode.MEMBERS_EXPORT: PermissionRule("members", True, False),
+    PermissionCode.MEMBERS_APPLICATIONS: PermissionRule("members", True, False),
+    PermissionCode.MEMBERS_IMPORT: PermissionRule("members", True, False),
     PermissionCode.MEMBERSHIP_TYPES_MANAGE: PermissionRule("membership_types", True, True),
     PermissionCode.MEMBERSHIP_TYPES_APPROVE: PermissionRule("membership_types", True, True),
     PermissionCode.ROLES_MANAGE: PermissionRule("roles", True, True),
     PermissionCode.ROLES_ASSIGN: PermissionRule("roles", True, True),
+    PermissionCode.WEBSITE_MANAGE_CONTACT: PermissionRule("website", True, False),
     PermissionCode.WEBSITE_MANAGE_THEME: PermissionRule("website", True, True),
     PermissionCode.WEBSITE_PUBLISH_THEME: PermissionRule("website", True, True),
-    PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", True, True),
+    PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", False, True),
+    PermissionCode.DOWNLOADS_READ_INTERNAL: PermissionRule("content", False, True),
     PermissionCode.CONTENT_READ_BOARD: PermissionRule("content", True, True),
     PermissionCode.CONTENT_EDIT: PermissionRule("content", True, True),
     PermissionCode.CONTENT_PUBLISH: PermissionRule("content", True, True),

@@ -1,0 +1,27 @@
+{% extends "website/public_base.html" %}
+{% load website_content %}
+{% block title %}Kontakt – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap">
+  <article class="card content-detail">
+    <div class="content-edit-heading"><h1>{% if page %}{{ page.title }}{% else %}Kontakt{% endif %}</h1>{% content_edit_link "contact" "Kontakt bearbeiten" %}</div>
+    {% if page %}{% render_cover page %}<div class="rich-content">{% render_content page %}</div>{% endif %}
+    <h2>Nachricht schreiben</h2>
+    <p class="notice">Lokales Testformular. Nachrichten werden ausschließlich an den Test-Mailserver übertragen. Bitte keine echten personenbezogenen oder vertraulichen Daten eingeben.</p>
+    {% if sent %}<p role="status" class="notice icon-label feedback" data-feedback="success">{% include "website/components/portal_icon.html" with icon="check-circle" only %}<span>{{ confirmation }}</span></p>{% endif %}
+    {% if limited %}<p role="alert" class="notice">Zu viele Anfragen. Bitte versuche es in einigen Minuten erneut.</p>{% endif %}
+    <form method="post" class="admin-form" action="{% url 'website:contact_form' %}">
+      {% csrf_token %}
+      {{ form.submission_id }}{{ form.submission_id.errors }}
+      {{ form.non_field_errors }}
+      <p>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</p>
+      <p>{{ form.email.label_tag }}{{ form.email }}{{ form.email.errors }}</p>
+      <p>{{ form.subject.label_tag }}{{ form.subject }}{{ form.subject.errors }}</p>
+      <p>{{ form.message.label_tag }}{{ form.message }}{{ form.message.errors }}</p>
+      <div hidden aria-hidden="true">{{ form.website.label_tag }}{{ form.website }}</div>
+      <p>Wir verwenden die angegebenen Daten ausschließlich zur Bearbeitung der Nachricht. Für eine Antwort benötigen wir deine E-Mail-Adresse. Eine produktive Datenschutzerklärung steht noch aus.</p>
+      <button type="submit">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Nachricht senden</span></button>
+    </form>
+  </article>
+</div></section>
+{% endblock %}

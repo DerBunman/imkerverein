@@ -1,0 +1,14 @@
+{% extends "accounts/base.html" %}
+{% block title %}Einladung – Konto wechseln{% endblock %}
+{% block content %}
+<h1>Einladung annehmen</h1>
+<p>Du bist bereits als <strong>{{ request.user.email }}</strong> angemeldet.</p>
+<p>Diese Einladung dient der Einrichtung eines anderen Kontos. Melde dich vom aktuellen Konto ab, um mit der Aktivierung fortzufahren. Dein bestehendes Konto bleibt unverändert.</p>
+<form method="post" action="{% url 'accounts:invitation_switch' %}">
+  {% csrf_token %}
+  <div class="admin-actions">
+    <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="logout" only %} Abmelden und Einladung annehmen</button>
+    <a class="button secondary" href="{% url 'accounts:home' %}">Beim aktuellen Konto bleiben</a>
+  </div>
+</form>
+{% endblock %}

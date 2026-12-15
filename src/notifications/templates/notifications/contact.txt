@@ -1,0 +1,6 @@
+{% autoescape off %}Name: {{ name|default:"Nicht angegeben" }}
+E-Mail: {{ email }}
+Betreff: {{ subject|default:"Nicht angegeben" }}
+
+{{ message }}
+{% endautoescape %}

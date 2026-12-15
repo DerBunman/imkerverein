@@ -29,14 +29,22 @@ EXPECTED = {
     "profile.edit_own": ("profile", False, True, True),
     "members.read": ("members", True, True, False),
     "members.manage": ("members", True, True, False),
+    "members.accounts.read": ("members", True, True, False),
+    "members.accounts.manage": ("members", True, True, False),
+    "members.invitations.send": ("members", True, True, False),
+    "members.lifecycle.manage": ("members", True, True, False),
     "members.export": ("members", True, False, False),
+    "members.applications": ("members", True, False, False),
+    "members.import": ("members", True, False, False),
     "membership_types.manage": ("membership_types", True, True, False),
     "membership_types.approve": ("membership_types", True, True, False),
     "roles.manage": ("roles", True, True, False),
     "roles.assign": ("roles", True, True, False),
+    "website.manage_contact": ("website", True, False, False),
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
-    "content.read_internal": ("content", True, True, False),
+    "content.read_internal": ("content", False, True, False),
+    "downloads.read_internal": ("content", False, True, False),
     "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),
     "content.publish": ("content", True, True, False),
@@ -156,7 +164,7 @@ def test_scoped_grants_never_expand_to_other_objects_or_exports(code):
 def test_office_names_and_framework_admin_do_not_grant_business_permissions():
     ordinary = User.objects.create_user("office-matrix@example.invalid")
     admin = User.objects.create_superuser("framework-admin@example.invalid")
-    for title in ("Vorsitzender", "2. Vorsitzender", "Schriftführer", "Kassenwart", "Gerätewart"):
+    for title in ("Mitglied", "Vorsitzender", "2. Vorsitzender", "Schriftführer", "Kassenwart", "Gerätewart"):
         role, _ = Role.objects.get_or_create(name=title)
         assert not role.permissions.exists()
         RoleAssignment.objects.create(user=ordinary, role=role)
@@ -194,4 +202,28 @@ def test_http_policy_derives_mfa_and_rechecks_revoked_grants_and_session():
     assert allows_request(request, code, context=ctx)
     # Even a previously resolved request cannot reuse a stale password-bound session.
     User.objects.filter(pk=user.pk).update(mfa_epoch=user.mfa_epoch + 1)
+    assert not allows_request(request, code, context=ctx)
+
+def test_bound_member_requires_both_current_intervals_for_http_policy():
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    user = User.objects.create_user("bound-matrix@example.invalid")
+    code = PermissionCode.DOWNLOADS_READ_INTERNAL
+    DirectPermissionGrant.objects.create(user=user, permission=code)
+    member = Member.objects.create(member_number="BOUND-MATRIX", given_names="Demo",
+                                   family_name="Matrix", user=user)
+    client = Client()
+    client.force_login(user)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    ctx = context_for(user, code)
+    assert not allows_request(request, code, context=ctx)
+    today = timezone.localdate()
+    status = MembershipStatusPeriod.objects.create(member=member, status="active",
+                                                    valid_from=today, recorded_by=user)
+    assert not allows_request(request, code, context=ctx)
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=today, recorded_by=user)
+    assert allows_request(request, code, context=ctx)
+    status.status = "ended"
+    status.save(update_fields=["status"])
     assert not allows_request(request, code, context=ctx)

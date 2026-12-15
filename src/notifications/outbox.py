@@ -1,0 +1,414 @@
+"""Durable, bounded local mail queue with conservative SMTP retry semantics."""
+import base64
+import json
+from datetime import timedelta
+from smtplib import SMTPException
+from time import monotonic
+from uuid import uuid4
+
+from cryptography.fernet import Fernet, InvalidToken, MultiFernet
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.mail import get_connection
+from django.db import connection, transaction
+from django.db.models import Count, Q
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare, salted_hmac
+from django.views.decorators.debug import sensitive_variables
+
+from accounts import role_admin
+
+from . import contact_settings, mail
+from .models import OutboxMessage
+
+MAX_ATTEMPTS = 4
+MAX_BATCH = 5
+MAX_SECONDS = 20
+MAX_QUEUE = 500
+MAX_PAYLOAD = 32768
+LEASE = timedelta(minutes=2)
+LIFETIME = timedelta(hours=24)
+RETENTION = timedelta(days=30)
+BACKOFF = (60, 300, 1800)
+ENQUEUE_LOCK = 18470001
+TERMINAL = ("sent", "dead", "uncertain", "cancelled", "expired")
+
+
+def cipher():
+    return MultiFernet([
+        Fernet(base64.urlsafe_b64encode(
+            salted_hmac("imkerverein.outbox.fernet.v1", "mail", secret=key, algorithm="sha256").digest()
+        ))
+        for key in [settings.SECRET_KEY, *settings.SECRET_KEY_FALLBACKS]
+    ])
+
+
+def digest(value, domain):
+    return salted_hmac("imkerverein.outbox." + domain, value, algorithm="sha256").hexdigest()
+
+
+@sensitive_variables()
+def encode(payload):
+    raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
+    if len(raw) > MAX_PAYLOAD:
+        raise ValidationError("Nachricht zu groß.")
+    return cipher().encrypt(raw).decode("ascii")
+
+
+@sensitive_variables()
+def decode(job):
+    if len(job.encrypted_payload) > 2 * MAX_PAYLOAD:
+        raise ValidationError("Ungültiger Mailauftrag.")
+    payload = json.loads(cipher().decrypt(job.encrypted_payload.encode("ascii")))
+    if not isinstance(payload, dict) or payload["event"] != str(job.pk) or payload["kind"] != job.kind:
+        raise ValidationError("Ungültiger Mailauftrag.")
+    return payload
+
+
+@transaction.atomic
+def enqueue_contact(data):
+    """Deduplicate one explicit form submission; never send inside this transaction."""
+    if not contact_settings.available():
+        raise ValidationError("Kontaktformular nicht verfügbar.")
+    config = contact_settings.current()
+    if not config.enabled or not contact_settings.valid(config):
+        raise ValidationError("Kontaktformular nicht verfügbar.")
+    context = {key: data[key] for key in ("name", "email", "subject", "message")}
+    mail.message_for("contact", config.recipients, context, reply_to=[context["email"]])
+    key = digest(str(data["submission_id"]), "contact.event")
+    contents = digest(json.dumps(context, ensure_ascii=False, sort_keys=True), "contact.contents")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    previous = OutboxMessage.objects.filter(dedup_key=key).first()
+    if previous:
+        if not constant_time_compare(previous.payload_digest, contents):
+            raise ValidationError("Anfrage wurde bereits verwendet. Bitte Formular neu laden.")
+        return previous
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    event = uuid4()
+    payload = {
+        "event": str(event), "kind": "contact", "recipients": config.recipients,
+        "context": context, "reply_to": [context["email"]], "revision": config.revision,
+    }
+    now = timezone.now()
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=key, payload_digest=contents, kind="contact",
+        encrypted_payload=encode(payload), available_at=now, expires_at=now + LIFETIME,
+    )
+
+
+@sensitive_variables()
+@transaction.atomic
+def enqueue_application(application, token, *, replace_previous=False):
+    """Persist only the current application verification, not an account invitation."""
+    from members import applications
+
+    path = reverse("member_applications:link", kwargs={"token": token})
+    context = {"path": path}
+    recipients = [application.email]
+    now = timezone.now()
+    event = uuid4()
+    payload = {
+        "event": str(event), "kind": "application", "application_id": str(application.pk),
+        "recipients": recipients, "context": context, "reply_to": [],
+    }
+    if not applications.delivery_allowed(payload):
+        raise ValidationError("Antragsbestätigung nicht mehr verfügbar.")
+    mail.message_for("application", recipients, context)
+    key = digest(str(application.pk), "application.event")
+    contents = digest(str(application.token_digest), "application.contents")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    previous = OutboxMessage.objects.select_for_update().filter(dedup_key=key).first()
+    if previous:
+        if not replace_previous:
+            if not constant_time_compare(previous.payload_digest, contents):
+                raise ValidationError("Antragsereignis bereits vergeben.")
+            return previous
+        if previous.state == "sending" or (previous.state == "pending" and previous.expires_at > now):
+            raise ValidationError("Ein Versandauftrag läuft bereits.")
+        # Keep terminal metadata, never replay a previous token or ambiguous SMTP attempt.
+        previous.dedup_key = digest(str(previous.pk), "application.history")
+        previous.encrypted_payload = ""
+        if previous.state == "pending":
+            previous.state = "expired"
+            previous.error_code = "expired"
+        previous.save(update_fields=["dedup_key", "encrypted_payload", "state", "error_code", "updated_at"])
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=key, payload_digest=contents, kind="application",
+        encrypted_payload=encode(payload), available_at=now, expires_at=application.expires_at,
+    )
+
+
+@sensitive_variables()
+@transaction.atomic
+def enqueue_member_mail(member, *, kind, invitation=None, token=None):
+    from members import member_invites
+
+    if kind not in {"invitation", "reminder"} or (kind == "invitation" and invitation is None):
+        raise ValidationError("Ungültiger Mailauftrag.")
+    event = uuid4()
+    path = reverse("accounts:invitation_link", kwargs={"token": token}) if invitation else reverse("accounts:login")
+    context = {"path": path}
+    payload = {
+        "event": str(event), "kind": kind, "member_id": str(member.pk),
+        "recipients": [member.contact_email.strip().lower()], "context": context, "reply_to": [],
+    }
+    if invitation:
+        payload["invitation_id"] = invitation.pk
+    if not member_invites.delivery_allowed(payload):
+        raise ValidationError("Mitgliedereinladung nicht mehr verfügbar.")
+    mail.message_for(kind, payload["recipients"], context)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    key = digest(str(invitation.pk if invitation else event), kind + ".event")
+    contents = digest(str(invitation.token_digest if invitation else member.pk), kind + ".contents")
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=key, payload_digest=contents, kind=kind,
+        encrypted_payload=encode(payload), available_at=now,
+        expires_at=invitation.expires_at if invitation else now + LIFETIME,
+    )
+
+
+@sensitive_variables()
+@transaction.atomic
+def enqueue_email_change(change, *, token=None, old_email=None):
+    """One verification or old-address notice, atomically with the domain change."""
+    from members import email_changes
+
+    kind = "email_change_notice" if old_email is not None else "email_change"
+    path = reverse("accounts:login") if old_email is not None else reverse(
+        "accounts:email_change_link", kwargs={"token": token},
+    )
+    event = uuid4()
+    payload = {
+        "event": str(event), "kind": kind, "change_id": change.pk,
+        "recipients": [old_email if old_email is not None else change.new_email],
+        "context": {"path": path}, "reply_to": [],
+    }
+    if not email_changes.delivery_allowed(payload):
+        raise ValidationError("E-Mail-Änderung nicht mehr verfügbar.")
+    mail.message_for(kind, payload["recipients"], payload["context"])
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=digest(str(change.pk), kind + ".event"),
+        payload_digest=digest(str(change.pk), kind + ".contents"), kind=kind,
+        encrypted_payload=encode(payload), available_at=now,
+        expires_at=now + LIFETIME if old_email is not None else change.expires_at,
+    )
+
+
+@sensitive_variables()
+def delivery_allowed(job, payload):
+    if job.kind == "contact":
+        config = contact_settings.current()
+        return (
+            contact_settings.available() and config.revision == payload["revision"]
+            and config.recipients == payload["recipients"]
+        )
+    if job.kind == "application":
+        from members import applications
+
+        return applications.delivery_allowed(payload)
+    if job.kind in {"email_change", "email_change_notice"}:
+        from members import email_changes
+
+        return email_changes.delivery_allowed(payload)
+    if job.kind in {"invitation", "reminder"}:
+        from members import member_invites
+
+        return member_invites.delivery_allowed(payload)
+    return False
+
+
+@transaction.atomic
+def maintain():
+    """Recover abandoned leases without resending and expire bounded old payloads."""
+    now = timezone.now()
+    abandoned = list(OutboxMessage.objects.select_for_update(skip_locked=True).filter(
+        state="sending", lease_until__lte=now,
+    ).order_by("lease_until", "pk").values_list("pk", flat=True)[:50])
+    OutboxMessage.objects.filter(pk__in=abandoned).update(
+        state="uncertain", lease_until=None, lease_token=None, encrypted_payload="",
+        error_code="lease_expired", updated_at=now,
+    )
+    expired = list(OutboxMessage.objects.select_for_update(skip_locked=True).filter(
+        Q(state="pending") | Q(state="dead", error_code="connect"),
+        expires_at__lte=now,
+    ).order_by("expires_at", "pk").values_list("pk", flat=True)[:50])
+    OutboxMessage.objects.filter(pk__in=expired).update(
+        state="expired", encrypted_payload="", error_code="expired", updated_at=now,
+    )
+    old = list(OutboxMessage.objects.select_for_update(skip_locked=True).filter(
+        state__in=TERMINAL, encrypted_payload="", updated_at__lt=now - RETENTION,
+    ).order_by("updated_at", "pk").values_list("pk", flat=True)[:50])
+    OutboxMessage.objects.filter(pk__in=old).delete()
+
+
+@transaction.atomic
+def claim():
+    now = timezone.now()
+    job = OutboxMessage.objects.select_for_update(skip_locked=True).filter(
+        state="pending", available_at__lte=now, expires_at__gt=now, attempts__lt=MAX_ATTEMPTS,
+    ).order_by("available_at", "pk").first()
+    if job is None:
+        return None
+    job.state = "sending"
+    job.attempts += 1
+    job.lease_until = now + LEASE
+    job.lease_token = uuid4()
+    job.save(update_fields=["state", "attempts", "lease_until", "lease_token", "updated_at"])
+    return job
+
+
+def finish(job, state, code="", *, keep_payload=False, available_at=None):
+    """Fence stale workers: an expired or replaced lease cannot overwrite another result."""
+    changes = {
+        "state": state, "error_code": code,
+        "updated_at": timezone.now(),
+    }
+    if not keep_payload:
+        changes["encrypted_payload"] = ""
+    if available_at is not None:
+        changes["available_at"] = available_at
+    changed = OutboxMessage.objects.filter(
+        pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
+    ).update(lease_until=None, lease_token=None, **changes)
+    return state if changed else "uncertain"
+
+
+def connection_failure(job):
+    if job.attempts >= MAX_ATTEMPTS:
+        return finish(job, "dead", "connect", keep_payload=True)
+    return finish(job, "pending", "connect", keep_payload=True,
+                  available_at=timezone.now() + timedelta(seconds=BACKOFF[job.attempts - 1]))
+
+
+def lease_valid(job):
+    return OutboxMessage.objects.filter(
+        pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
+    ).exists()
+
+
+@sensitive_variables()
+def process(job):
+    if not mail.transport_ready():
+        # No SMTP attempt; make the claim eligible again without spending a retry.
+        OutboxMessage.objects.filter(
+            pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
+        ).update(state="pending", attempts=job.attempts - 1, lease_until=None, lease_token=None,
+                 error_code="transport_disabled", available_at=timezone.now() + timedelta(minutes=5),
+                 updated_at=timezone.now())
+        return "pending"
+    try:
+        payload = decode(job)
+        if not delivery_allowed(job, payload):
+            code = "configuration_changed" if job.kind == "contact" else (
+                "application_unavailable" if job.kind == "application" else
+                ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
+            )
+            return finish(job, "cancelled", code)
+        message = mail.message_for(
+            job.kind, payload["recipients"], payload["context"], reply_to=payload["reply_to"],
+        )
+    except (InvalidToken, ValueError, TypeError, KeyError, ValidationError):
+        return finish(job, "dead", "invalid_payload")
+    if job.expires_at <= timezone.now():
+        return finish(job, "expired", "expired")
+    if not lease_valid(job):
+        return "uncertain"
+    # Opening the transport cannot submit a message. Only these failures can
+    # safely be retried automatically. Any failure after entering send_messages
+    # is ambiguous, including a disconnect after SMTP DATA.
+    backend = get_connection(fail_silently=False)
+    try:
+        try:
+            backend.open()
+        except (OSError, SMTPException):
+            return connection_failure(job)
+        if job.expires_at <= timezone.now():
+            return finish(job, "expired", "expired")
+        if not lease_valid(job):
+            return "uncertain"
+        if not delivery_allowed(job, payload):
+            code = "configuration_changed" if job.kind == "contact" else (
+                "application_unavailable" if job.kind == "application" else
+                ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
+            )
+            return finish(job, "cancelled", code)
+        try:
+            accepted = backend.send_messages([message])
+        except (OSError, SMTPException, ValueError):
+            return finish(job, "uncertain", "send_unknown")
+        return finish(job, "sent") if accepted == 1 else finish(job, "uncertain", "send_unknown")
+    finally:
+        try:
+            backend.close()
+        except (OSError, SMTPException):
+            # A failure on QUIT must not trigger resending an accepted message.
+            pass
+
+
+def run_batch():
+    if not mail.transport_ready():
+        raise ValidationError("Mailtransport nicht freigegeben.")
+    maintain()
+    from members import applications
+
+    applications.purge_unverified()
+    counts = {}
+    deadline = monotonic() + MAX_SECONDS
+    for _ in range(MAX_BATCH):
+        if monotonic() >= deadline:
+            break
+        job = claim()
+        if job is None:
+            break
+        result = process(job)
+        counts[result] = counts.get(result, 0) + 1
+    return counts
+
+
+@transaction.atomic
+def retry_dead(event):
+    """One explicit retry of known pre-send failures; never retry uncertain delivery."""
+    if not mail.transport_ready():
+        raise ValidationError("Mailtransport nicht freigegeben.")
+    job = OutboxMessage.objects.select_for_update().filter(
+        pk=event, state="dead", error_code="connect", manual_retries=0,
+        expires_at__gt=timezone.now(),
+    ).exclude(encrypted_payload="").first()
+    if job is None:
+        raise ValidationError("Auftrag nicht sicher wiederholbar.")
+    job.state = "pending"
+    job.attempts = 0
+    job.manual_retries = 1
+    job.error_code = ""
+    job.available_at = timezone.now()
+    job.save(update_fields=["state", "attempts", "manual_retries", "error_code", "available_at", "updated_at"])
+
+
+@transaction.atomic
+def quarantine_restored():
+    """Local restore only: no old pending or retryable mail may replay blindly."""
+    if not role_admin.local_enabled():
+        raise ValidationError("Nur im isolierten lokalen Restore zulässig.")
+    return OutboxMessage.objects.filter(
+        Q(state__in=["pending", "sending"]) | Q(state="dead", error_code="connect"),
+    ).update(state="uncertain", error_code="restore_review", encrypted_payload="",
+             lease_until=None, lease_token=None, updated_at=timezone.now())
+
+
+def status():
+    return {row["state"]: row["count"] for row in OutboxMessage.objects.values("state").annotate(count=Count("pk"))}

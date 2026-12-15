@@ -1,0 +1,24 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ kind.name }} – Mitgliedschaftstyp{% endblock %}
+{% block content %}
+<p><a href="{% url 'members:types' %}">← Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">Stabile Kennung: {{ kind.key }} · {% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}</p></div></header>
+<section class="card"><h2>Aktueller Regelstand</h2>{% if current %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p>Gültig ab {{ current.valid_from|date:"d.m.Y" }}</p>{% include "members/flags.html" with rows=current_flags only %}{% else %}<p>Noch keine freigegebene Regelversion.</p>{% endif %}
+{% if latest and not latest.approved_at %}<h3>Letzter gespeicherter Entwurf #{{ latest.pk }}</h3>{% include "website/components/cms_badge.html" with kind="draft" only %}{% include "members/flags.html" with rows=latest_flags only %}
+<p>Gültig ab {{ latest.valid_from|date:"d.m.Y"|default:"Offen" }} · bis {{ latest.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>
+{% if not latest_complete %}<p class="muted">Bitte zuerst die Ja/Nein-Einstellungen unten speichern.</p>{% elif can_approve and kind.is_active %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="approve">{{ approval.as_p }}<button type="submit">Regelversion freigeben</button></form>{% endif %}{% endif %}</section>
+{% if can_manage %}
+<section class="card"><h2>Bezeichnung und Status</h2><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="metadata">{{ metadata.as_p }}<p class="muted">Deaktivierte Typen stehen für neue Zuordnungen nicht zur Verfügung. Historische Zuordnungen bleiben erhalten.</p><button type="submit">Stammdaten speichern</button></form></section>
+{% if kind.is_active %}<section class="card"><h2>Neue Regelversion</h2><p class="muted">Speichert einen neuen Entwurf. Bestehende Versionen und ihre Werte bleiben erhalten.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="draft">{{ draft.as_p }}<button type="submit">Regelentwurf speichern</button></form></section>{% endif %}
+{% endif %}
+<section class="card"><h2>Regelversionen</h2>{% for version in history %}<details><summary>Version #{{ version.pk }} · {% if version.approved_at %}Freigegeben{% else %}Entwurf{% endif %} · {{ version.created_at|date:"d.m.Y H:i" }}</summary><p>Gültig ab {{ version.valid_from|date:"d.m.Y"|default:"Offen" }} bis {{ version.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p><dl>
+<dt>Ortsvereinsbeitragsbefreiung</dt><dd>{{ version.local_fee_exempt|yesno:"Ja,Nein,—" }}</dd>
+<dt>Völkermeldung</dt><dd>{{ version.colony_reporting_required|yesno:"Ja,Nein,—" }}</dd>
+<dt>Stimmrecht</dt><dd>{{ version.voting_eligible|yesno:"Ja,Nein,—" }}</dd>
+<dt>Sammelbestellungen</dt><dd>{{ version.collective_orders_eligible|yesno:"Ja,Nein,—" }}</dd>
+<dt>Geräteausleihe</dt><dd>{{ version.equipment_loans_eligible|yesno:"Ja,Nein,—" }}</dd>
+<dt>Verbandsgruppe (Vorschlag)</dt><dd>{{ version.default_association_fee_group|default:"Offen" }}</dd></dl></details>{% empty %}<p>Keine Regelversionen vorhanden.</p>{% endfor %}
+{% if history.has_other_pages %}<nav class="admin-actions" aria-label="Versionsnavigation">{% if history.has_previous %}<a class="button secondary" href="?page={{ history.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ history.number }} von {{ history.paginator.num_pages }}</span>{% if history.has_next %}<a class="button secondary" href="?page={{ history.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}</section>
+<section class="card" id="audit"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}
+{% if audit_page.has_other_pages %}<nav class="admin-actions" aria-label="Protokollnavigation">{% if audit_page.has_previous %}<a class="button secondary" href="?page={{ history.number }}&amp;audit_page={{ audit_page.previous_page_number }}#audit">Zurück</a>{% endif %}<span>Seite {{ audit_page.number }} von {{ audit_page.paginator.num_pages }}</span>{% if audit_page.has_next %}<a class="button secondary" href="?page={{ history.number }}&amp;audit_page={{ audit_page.next_page_number }}#audit">Weiter</a>{% endif %}</nav>{% endif %}</section>
+{% endblock %}

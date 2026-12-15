@@ -1,0 +1,295 @@
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.db.models import Exists, OuterRef, Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from accounts import role_admin_views
+
+from . import audit_history, lifecycle, member_accounts, member_admin, member_invites
+from .lifecycle_forms import ACTIONS, LifecycleForm
+from .member_admin_forms import (
+    ContactForm,
+    DecisionForm,
+    ManualAdmissionForm,
+    PersonClassificationForm,
+)
+from .models import MemberLifecycleEvent, MembershipApplication
+from .selectors import membership_snapshot
+
+
+@never_cache
+@require_safe
+def index(request):
+    if not member_admin.can_list(request):
+        raise PermissionDenied
+    query = request.GET.get("q", "").strip()[:150]
+    members = member_admin.visible(request).select_related("user")
+    if query:
+        members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
+                                 | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
+                                 | Q(organization_name__icontains=query))
+    page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
+    for member in page.object_list:
+        member.snapshot = membership_snapshot(member, timezone.localdate())
+        member.can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
+        member.account_state = member_invites.state(member) if member.can_read_account else None
+        member.can_invite = member_admin.can_invite(request, member)
+    return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
+                  "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
+                  "can_admit_manually": member_admin.can_decide(request),
+                  "missing_account_read": any(not row.can_read_account for row in page.object_list),
+                  "missing_invite": any(not row.can_invite for row in page.object_list)})
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def manual_admission(request):
+    if not member_admin.can_decide(request):
+        raise PermissionDenied
+    form = ManualAdmissionForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            member = member_admin.admit_manually(request, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Mitglied aufgenommen. Es wurde kein Onlinekonto angelegt.")
+            return redirect("member_admin:detail", key=member.pk)
+    return render(request, "members/manual_admission.html", {"form": form},
+                  status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def detail(request, key):
+    member = get_object_or_404(member_admin.visible(request).select_related("user"), pk=key)
+    editable = member_admin.allowed(request, member, member_admin.MANAGE)
+    if not editable and not member_admin.allowed(request, member, member_admin.READ):
+        raise PermissionDenied
+    if request.method == "POST" and not editable:
+        raise PermissionDenied
+    form = ContactForm(request.POST if request.method == "POST" else None, instance=member,
+                       initial={"expected": member_admin.revision(member)})
+    if request.method == "POST" and form.is_valid():
+        try:
+            member_admin.update_contact(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Stammdaten gespeichert.")
+            return redirect("member_admin:detail", key=key)
+    can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
+    audit = member.changes.select_related("actor").order_by("-created_at", "-pk")
+    if not can_read_account:
+        audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation",
+                                          "account_locked", "account_unlocked", "email_changed", "lifecycle_access_revoked"))
+    audit_page = Paginator(audit, 20).get_page(request.GET.get("audit_page"))
+    lifecycle_events = list(member.lifecycle_events.select_related("actor").annotate(corrected=Exists(
+        MemberLifecycleEvent.objects.filter(kind__in=lifecycle.CORRECTION_KINDS, related_event_id=OuterRef("pk")),
+    )).order_by("-created_at", "-pk")[:20])
+    types = list(member.memberships.select_related("membership_type", "recorded_by").order_by("-valid_from", "-pk")[:50])
+    statuses = list(member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")[:50])
+    actors = {event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]}
+    actors.update({period.recorded_by_id: period.recorded_by for period in [*types, *statuses]})
+    labels = audit_history.actor_labels(request, actors, reveal_account=editable)
+    for event in lifecycle_events:
+        event.audit_actor = labels[event.actor_id]
+    for period in [*types, *statuses]:
+        period.audit_actor = labels[period.recorded_by_id]
+    lifecycle_ids = [event.details.get("event") for event in audit_page if event.action == "lifecycle"]
+    lifecycle_by_id = {event.pk: event for event in member.lifecycle_events.filter(pk__in=lifecycle_ids).annotate(
+        corrected=Exists(MemberLifecycleEvent.objects.filter(kind__in=lifecycle.CORRECTION_KINDS,
+                                                             related_event_id=OuterRef("pk"))),
+    )}
+    return render(request, "members/member_detail.html", {
+        "member": member, "form": form, "editable": editable,
+        "can_classify_person": member_admin.can_classify(request, member),
+        "rights": role_admin_views.rights_panel(request, member.user, member=member),
+        "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
+        "can_invite": member_admin.can_invite(request, member),
+        "account_control": member_accounts.panel(request, member),
+        "account_state": (member_invites.state(member)
+                          if member_admin.allowed(request, member, member_admin.ACCOUNT_READ) else None),
+        "snapshot": membership_snapshot(member, timezone.localdate()),
+        "types": types, "statuses": statuses,
+        "audit": audit_history.member_entries(member, audit_page, labels, editable=editable,
+                                               account_read=can_read_account, lifecycle_by_id=lifecycle_by_id),
+        "audit_page": audit_page, "lifecycle_events": lifecycle_events,
+        "can_manage_lifecycle": lifecycle.can_manage(request, member),
+        "pending_resignation": lifecycle.correctable_resignation(member),
+        "correctable_event": lifecycle.correctable_event(member),
+    }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def decide(request, key):
+    if not member_admin.can_decide(request):
+        raise PermissionDenied
+    application = get_object_or_404(MembershipApplication, pk=key, verified_at__isnull=False)
+    if hasattr(application, "decision"):
+        return redirect("member_application_admin:index")
+    form = DecisionForm(request.POST if request.method == "POST" else None, application=application)
+    if request.method == "POST" and form.is_valid():
+        try:
+            decision = member_admin.decide(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, decision.get_outcome_display())
+            if decision.member_id:
+                return redirect("member_admin:detail", key=decision.member_id)
+            return redirect("member_application_admin:index")
+    return render(request, "members/application_decision.html", {"application": application, "form": form},
+                  status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def invite(request, key):
+    try:
+        member_invites.send(request, key, expected_action=request.POST.get("expected_action"))
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, "Mailauftrag gespeichert. Versand erfolgt über die Warteschlange.")
+    if request.POST.get("return_to") == "list":
+        return redirect("member_admin:index")
+    return redirect("member_admin:detail", key=key)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def invite_selected(request):
+    try:
+        count = member_invites.send_selected(request, request.POST.getlist("selected"),
+                                             confirmed=request.POST.get("confirm") == "on")
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, f"{count} persönliche Mailaufträge gespeichert.")
+    return redirect("member_admin:index")
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def lifecycle_change(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if not lifecycle.can_manage(request, member):
+        raise PermissionDenied
+    selected = request.POST.get("kind") if request.method == "POST" else request.GET.get("vorgang", "type_change")
+    today = timezone.localdate()
+    snapshot = membership_snapshot(member, today)
+    deceased = bool(snapshot["status"] and snapshot["status"].status == "deceased")
+    if selected == "death_correct" or (request.method != "POST" and selected == "death" and deceased):
+        selected = "death"
+    death_correction = selected == "death" and deceased
+    death_event = lifecycle.correctable_death(member) if death_correction else None
+    actions = [{"key": code, "label": "Todesfall korrigieren" if code == "death" and deceased else label,
+                "description": description} for code, label, description in ACTIONS]
+    resignation = lifecycle.correctable_resignation(member)
+    if resignation or selected == "resign_correct":
+        actions.append({"key": "resign_correct", "label": "Kündigungseintrag korrigieren",
+                        "description": "Nur irrtümlich erfasste, noch nicht wirksame Kündigung korrigieren."})
+    correction_event = lifecycle.correctable_event(member)
+    if correction_event or selected == "event_correct":
+        actions.append({"key": "event_correct", "label": "Letzten Vorgang korrigieren",
+                        "description": "Fehlerhaften Eintrag mit Nachweis korrigieren."})
+    current = next((action for action in actions if action["key"] == selected), None)
+    honorary = request.method != "POST" and selected == "honorary"
+    reactivation_event = death_event if death_correction else (
+        correction_event if selected == "event_correct" and correction_event
+        and correction_event.kind in {"resign", "exclude", "dissolve"} else None
+    )
+    can_reactivate = bool(reactivation_event and lifecycle.correction_account_allowed(request, member))
+    form = None if honorary or (request.method != "POST" and (
+        (death_correction and not death_event) or (selected == "resign_correct" and not resignation)
+        or (selected == "event_correct" and not correction_event)
+    )) else LifecycleForm(
+        request.POST if request.method == "POST" else None, can_reactivate=can_reactivate,
+        initial={"expected": lifecycle.revision(member), "kind": "death_correct" if death_correction else selected,
+                 "effective_date": today, "notice_date": today},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            if request.POST.get("reactivate_account") and not can_reactivate:
+                raise PermissionDenied
+            event = lifecycle.apply(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, f"{event.get_kind_display()} dokumentiert.")
+            return redirect("member_admin:detail", key=key)
+    return render(request, "members/lifecycle.html", {
+        "member": member, "form": form, "actions": actions, "selected": selected,
+        "current": current, "honorary": honorary, "snapshot": snapshot, "today": today,
+        "death_correction": death_correction, "death_event": death_event,
+        "resignation": resignation, "correction_event": correction_event,
+    }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+@role_admin_views.explain_denial
+def rights(request, key):
+    role_admin_views.save_account_rights(request, member_key=key)
+    return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-rights")
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_POST
+@role_admin_views.explain_denial
+def account_access(request, key):
+    try:
+        active = member_accounts.change(
+            request, key, action=request.POST.get("action"), expected=request.POST.get("expected"),
+            reason=request.POST.get("reason"), confirmed=request.POST.get("confirm") == "on",
+        )
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, "Konto entsperrt." if active else "Konto gesperrt. Bestehende Sitzungen sind ungültig.")
+    return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-online-account")
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def person_classification(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if not member_admin.allowed(request, member, member_admin.MANAGE):
+        raise PermissionDenied
+    if request.method != "POST" and not member_admin.can_classify(request, member):
+        return redirect("member_admin:detail", key=key)
+    form = PersonClassificationForm(request.POST if request.method == "POST" else None,
+                                    initial={"expected": member_admin.revision(member)})
+    if request.method == "POST" and form.is_valid():
+        try:
+            member_admin.classify_person(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Personenart zugeordnet.")
+            return redirect("member_admin:detail", key=key)
+    return render(request, "members/person_classification.html", {"member": member, "form": form},
+                  status=400 if request.method == "POST" else 200)

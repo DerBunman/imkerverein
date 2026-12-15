@@ -59,7 +59,7 @@ migrate() { dc up -d --wait db; dc run --rm --no-deps -T app python src/manage.p
 backup() {
     verify_volumes
     dc up -d --wait db
-    dc stop app
+    dc stop worker app
     if [ "${1:-}" = recovery ]; then
         # Preserve even an inconsistent current state before an explicit restore.
         dc run --rm --no-deps -T app python src/manage.py audit_cms_media
@@ -75,13 +75,16 @@ backup() {
     dc run --rm --no-deps -T app python devtools/media_archive.py validate < "$target/media.tar"
     (cd "$target"; sha256sum database.dump media.tar > SHA256SUMS)
     printf 'Local backup: %s\n' "$target"
-    dc up -d --wait app
+    # Recovery backup must not restart any writer before the restore.
+    if [ "${1:-}" != recovery ]; then
+        dc up -d --wait app worker
+    fi
 }
 verify_volumes
 case "$action" in
-    init) dc build app db; migrate; seed ;;
+    init) dc build app db; dc stop worker app; migrate; seed ;;
     up) dc up -d --wait ;;
-    update) dc build --pull app db; dc stop app; migrate; seed; dc up -d --wait ;;
+    update) dc build --pull app db; dc stop worker app; migrate; seed; dc up -d --wait ;;
     seed) dc up -d --wait db; seed ;;
     test)
         dc build app db
@@ -106,12 +109,14 @@ case "$action" in
         dc exec -T db pg_restore --list < "$source/database.dump" >/dev/null
         dc run --rm --no-deps -T app python devtools/media_archive.py validate < "$source/media.tar"
         backup recovery
-        dc stop app
+        dc stop worker app
         # Replace objects from the dump, transactionally. Local-only; schema must match.
         dc exec -T db pg_restore -U imkerverein_dev -d imkerverein_dev --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges < "$source/database.dump"
         dc run --rm --no-deps -T app python devtools/media_archive.py restore < "$source/media.tar"
         dc run --rm --no-deps -T app python src/manage.py audit_cms_media --check
-        dc up -d --wait app
+        # A restored job may already have reached SMTP after the backup.
+        dc run --rm --no-deps -T app python src/manage.py mail_outbox --quarantine-restored
+        dc up -d --wait app worker
         ;;
     reset)
         confirm
@@ -123,6 +128,8 @@ case "$action" in
             fi
         done
         ;;
+    mail-run) dc exec -T app python src/manage.py mail_outbox ;;
+    mail-status) dc exec -T app python src/manage.py mail_outbox --status ;;
     payment-mock) dc run --rm --no-deps -T app python devtools/payment_mock.py --reference demo-order --amount-cents 1200 ;;
     *) die "Unknown local command." ;;
 esac

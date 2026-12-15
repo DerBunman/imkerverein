@@ -1,0 +1,56 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliedschaft ändern{% endblock %}
+{% block content %}
+<p><a href="{% url 'member_admin:detail' key=member.pk %}">← Mitglied</a></p>
+<header class="admin-heading"><div><h1>Mitgliedschaft ändern</h1><p>{{ member.display_name }} · {{ member.member_number }}</p></div></header>
+<section class="card"><h2>Aktuelle Mitgliedschaft</h2><p><strong>{{ snapshot.membership.membership_type.name|default:"Keine aktuelle Typzuordnung" }}</strong> · {% include "members/membership_status.html" with period=snapshot.status archived=member.archived_at only %}{% if snapshot.membership %} · seit {{ snapshot.membership.valid_from|date:"d.m.Y" }}{% endif %}</p>
+<p class="muted">Mitgliedschaft, Benutzerkonto und Rollen werden getrennt verwaltet.</p></section>
+<section class="card"><h2>1. Was möchtest du tun?</h2>
+<nav class="admin-actions" aria-label="Mitgliedschaftsvorgang">
+{% for action in actions %}<a class="button icon-label{% if action.key != selected %} secondary{% endif %}" href="?vorgang={{ action.key }}"{% if action.key == selected %} aria-current="page"{% endif %}>{% if action.key == "type_change" %}{% include "website/components/portal_icon.html" with icon="refresh" only %}{% elif action.key == "resign" %}{% include "website/components/portal_icon.html" with icon="logout" only %}{% elif action.key == "rejoin" %}{% include "website/components/portal_icon.html" with icon="user-check" only %}{% elif action.key == "honorary" %}{% include "website/components/portal_icon.html" with icon="award" only %}{% elif action.key == "exclude" %}{% include "website/components/portal_icon.html" with icon="ban" only %}{% elif action.key == "appeal" %}{% include "website/components/portal_icon.html" with icon="file" only %}{% elif action.key == "death" %}{% include "website/components/portal_icon.html" with icon="skull" only %}{% elif action.key == "dissolve" %}{% include "website/components/portal_icon.html" with icon="building-off" only %}{% elif action.key == "archive" %}{% include "website/components/portal_icon.html" with icon="archive" only %}{% else %}{% include "website/components/portal_icon.html" with icon="edit" only %}{% endif %} {{ action.label }}</a>{% endfor %}
+</nav></section>
+<section class="card"><h2>2. {{ current.label|default:"Vorgang auswählen" }}</h2>
+{% if honorary %}
+<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Noch nicht freigegeben" only %}</p>
+<p>Eine Ehrenmitgliedschaft wird auf Vorschlag des Vorstands durch die Hauptversammlung verliehen. Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit.</p>
+<p>Der Verein muss noch festlegen, ob die Ehrenmitgliedschaft den bisherigen Mitgliedschaftstyp ersetzt oder zusätzlich als Auszeichnung geführt wird. Bis zur Klärung dieser Regel (B01) ist die Verleihung hier gesperrt. Es werden keine Mitgliedsdaten oder Beitragsregeln geändert.</p>
+{% elif selected == "event_correct" %}
+{% if correction_event %}
+<p>{% include "website/components/status_inline.html" with tone="warning" icon="undo" label="Letzter nicht korrigierter Vorgang" only %}</p>
+<p><strong>{{ correction_event.get_kind_display }}</strong> · wirksam {{ correction_event.effective_date|date:"d.m.Y" }} · erfasst {{ correction_event.created_at|date:"d.m.Y H:i" }}.</p>
+<p>Nur einen dokumentierten Fehleintrag korrigieren. Die frühere Zuordnung wird, soweit eindeutig nachweisbar, wiederhergestellt. Der ursprüngliche Vorgang bleibt in der Historie. Widerrufene Rechte, Sitzungen und Einladungen werden nicht reaktiviert. Bei einer korrigierten Beendigung kann das vorher aktive Konto nach gesonderter Recovery-Prüfung entsperrt werden.</p>
+{% if correction_event.kind == "rejoin" %}<p class="notice">Bei Korrektur der Wiederaufnahme wird das Onlinekonto deaktiviert; mitgliedschaftsgebundene Zugriffe, Einladungen und Sitzungen werden entzogen. Technische Verwaltungsautorität muss zuvor separat geklärt sein.</p>{% endif %}
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="undo" only %} Vorgang korrigieren</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% else %}<p class="notice">Kein eindeutig korrigierbarer letzter Vorgang vorhanden.</p>{% if form.errors %}{{ form.errors }}{% endif %}{% endif %}
+{% elif selected == "resign_correct" %}
+{% if resignation %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Kündigung vorgemerkt" only %}</p>
+<p>Eingang: <strong>{{ resignation.notice_date|date:"d.m.Y" }}</strong> · Ende wirksam ab {{ resignation.effective_date|date:"d.m.Y" }}.</p>
+<p>Nur einen Fehleintrag korrigieren, nicht die rechtliche Rücknahme einer tatsächlich erklärten Kündigung. Die vorherige Zuordnung bleibt ohne Unterbrechung gültig; der Fehleintrag bleibt historisch dokumentiert. Konten, Sitzungen und Rechte werden nicht geändert.</p>
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Kündigungseintrag korrigieren</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% else %}<p class="notice">Keine eindeutig korrigierbare, noch nicht wirksame Kündigung vorhanden.</p>{% if form.errors %}{{ form.errors }}{% endif %}{% endif %}
+{% elif death_correction %}
+{% if death_event %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Todesfall bereits erfasst" only %}</p>
+<p>Erfasstes Todesdatum: <strong>{{ death_event.effective_date|date:"d.m.Y" }}</strong> · Eingetragen am {{ death_event.created_at|date:"d.m.Y H:i" }}.</p>
+<p>Die Korrektur stellt die ursprüngliche Mitgliedschaft und ihren Status ohne Unterbrechung wieder her. Der fehlerhafte Eintrag bleibt im Protokoll. Alte Rollen, Einladungslinks und Sitzungen bleiben widerrufen. Eine Kontoentsperrung ist nur nach gesonderter Prüfung möglich.</p>
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Todesfall korrigieren</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% else %}<p class="notice">Der Todesfall kann nicht eindeutig korrigiert werden. Spätere Vorgänge oder eine Archivierung müssen zuerst geklärt werden.</p>{% if form.errors %}{{ form.errors }}{% endif %}{% endif %}
+{% else %}
+<p>{{ current.description }}</p>
+{% if selected == "type_change" and snapshot.membership %}
+{% if snapshot.membership.membership_type.statutory_class == "unclassified" %}<p class="notice">Der bisherige Typ „{{ snapshot.membership.membership_type.name }}“ hat noch keine Satzungszuordnung. Du kannst diesem Mitglied ausdrücklich einen ordentlichen oder fördernden Typ zuordnen. Der alte Typ, andere Mitglieder und bestehende Ehrenauszeichnungen bleiben unverändert.</p>{% elif snapshot.membership.membership_type.statutory_class == "honorary" %}<p class="notice">Die bestehende Ehrenmitgliedschaft ist bis zur Entscheidung über B01 vor einem regulären Typwechsel geschützt.</p>{% endif %}
+<p class="muted">Der neue Typ kann ab Beginn der aktuellen Typzuordnung ({{ snapshot.membership.valid_from|date:"d.m.Y" }}) bis einschließlich heute wirksam werden. Auch am selben Tag ist ein Wechsel möglich; frühere Zuordnungen bleiben im Verlauf erhalten.</p>
+{% elif selected == "resign" %}
+<p class="muted">Kündigungen bis einschließlich 30. September wirken zum Jahresende; spätere Kündigungen zum Ende des nächsten Jahres. Der Zugang bleibt bis zum Wirksamkeitsdatum bestehen. Danach wird das Onlinekonto deaktiviert.</p>
+{% elif selected == "appeal" %}
+<p class="muted">Die Berufung wird nur dokumentiert und ändert den Status nicht automatisch.</p>
+{% elif selected == "archive" %}
+<p class="muted">Das Onlinekonto bleibt oder wird gesperrt. Die Mitgliedsdaten und ihre Historie bleiben erhalten.</p>
+{% elif selected == "death" or selected == "dissolve" or selected == "exclude" %}
+<p class="notice">Das Onlinekonto wird deaktiviert. Bestehende technische Verwaltungsautorität muss zuvor separat geklärt sein.</p>
+{% endif %}
+{% if selected != "archive" %}<p class="muted">Auch rückwirkende Angaben sind möglich. Bereits erfasste spätere, widersprechende Vorgänge müssen zuerst geklärt werden.</p>{% endif %}
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}
+<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Änderung speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% endif %}
+</section>
+{% endblock %}

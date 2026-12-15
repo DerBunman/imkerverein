@@ -7,5 +7,7 @@
   {% if news_article %}{% include "website/components/news_header.html" with show_image=True detail=True %}
   {% else %}<div class="content-edit-heading"><h1>{{ page.title }}</h1>{% content_edit_link content_key "Seite bearbeiten" %}</div>{% render_cover page %}{% endif %}
   <div class="rich-content{% if news_article %} news-body{% endif %}">{% render_content page %}</div>
+  {% if content_key == 'join' and member_application_available and not draft_preview %}<div class="actions"><a class="button" href="{% url 'member_applications:apply' %}">{% include "website/components/portal_icon.html" with icon="file" only %}<span>Mitgliedsantrag stellen</span></a></div>{% endif %}
+  {% if content_key == 'contact' and contact_form_available and not draft_preview %}<div class="actions"><a class="button" href="{% url 'website:contact_form' %}">{% include "website/components/portal_icon.html" with icon="mail" only %}<span>Nachricht schreiben</span></a></div>{% endif %}
 </article></div></section>
 {% endblock %}

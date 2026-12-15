@@ -1,0 +1,408 @@
+from typing import ClassVar
+from uuid import uuid4
+
+from django.conf import settings
+from django.contrib.postgres.constraints import ExclusionConstraint
+from django.contrib.postgres.fields import DateRangeField, RangeOperators
+from django.db import models
+from django.db.models.functions import ExtractYear, Lower
+from django.utils import timezone
+
+PERSON_KINDS = (
+    ("unknown", "Ungeklärt"),
+    ("adult", "Natürliche Person, volljährig"),
+    ("minor", "Natürliche Person, minderjährig bei Aufnahme"),
+    ("legal", "Juristische Person"),
+)
+
+
+BEEKEEPING_KINDS = (
+    ("keeping", "Hält bereits Bienenvölker"),
+    ("planning", "Möchte mit der Imkerei beginnen"),
+    ("supporting", "Unterstützt den Verein ohne eigene Bienenhaltung"),
+)
+
+
+class Member(models.Model):
+    """Stable club identity; optional account binding is owned by #39."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False, serialize=False)
+    member_number = models.CharField(max_length=40, unique=True, editable=False)
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True, related_name="club_member")
+    salutation = models.CharField(max_length=80, blank=True)
+    birth_date = models.DateField(null=True, blank=True)
+    given_names = models.CharField(max_length=150)
+    family_name = models.CharField(max_length=150)
+    person_kind = models.CharField(max_length=12, choices=PERSON_KINDS, default="unknown")
+    organization_name = models.CharField(max_length=200, blank=True, default="")
+    street = models.CharField(max_length=200, blank=True)
+    postal_code = models.CharField(max_length=20, blank=True)
+    locality = models.CharField(max_length=160, blank=True)
+    phone = models.CharField(max_length=80, blank=True)
+    mobile = models.CharField(max_length=80, blank=True)
+    contact_email = models.EmailField(blank=True)
+    initial_beekeeping = models.CharField(max_length=12, choices=BEEKEEPING_KINDS, blank=True, default="")
+    initial_colony_count = models.PositiveIntegerField(null=True, blank=True)
+    initial_reported_on = models.DateField(null=True, blank=True)
+    legacy_source = models.CharField(max_length=100, blank=True)
+    legacy_reference = models.CharField(max_length=100, blank=True)
+    first_entry_year = models.PositiveSmallIntegerField(null=True, blank=True)
+    first_entry_date = models.DateField(null=True, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def display_name(self):
+        return self.organization_name if self.person_kind == "legal" else f"{self.given_names} {self.family_name}"
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_person_kind_valid",
+                                   condition=models.Q(person_kind__in=["unknown", "adult", "minor", "legal"])),
+            models.CheckConstraint(name="members_organization_pair", condition=(
+                (models.Q(person_kind="legal") & ~models.Q(organization_name=""))
+                | (~models.Q(person_kind="legal") & models.Q(organization_name=""))
+            )),
+            models.CheckConstraint(name="members_number_not_blank", condition=~models.Q(member_number="")),
+            models.CheckConstraint(name="members_names_not_blank", condition=~models.Q(given_names="") & ~models.Q(family_name="")),
+            models.CheckConstraint(name="members_entry_year_range", condition=(models.Q(first_entry_year__isnull=True) | models.Q(first_entry_year__gte=1, first_entry_year__lte=9999))),
+            models.CheckConstraint(name="members_entry_date_precision", condition=(models.Q(first_entry_date__isnull=True) | (models.Q(first_entry_year__isnull=False) & models.Q(first_entry_year=ExtractYear("first_entry_date"))))),
+        ]
+
+
+class MembershipType(models.Model):
+    """Configurable label and statutory category; no implicit technical permissions."""
+
+    class StatutoryClass(models.TextChoices):
+        UNCLASSIFIED = "unclassified", "Nicht zugeordnet"
+        ORDINARY = "ordinary", "Ordentliche Mitgliedschaft"
+        PASSIVE = "passive", "Fördernde Mitgliedschaft"
+        HONORARY = "honorary", "Ehrenmitgliedschaft"
+
+    statutory_class = models.CharField(max_length=16, choices=StatutoryClass.choices, default="unclassified")
+    key = models.CharField(max_length=40, unique=True, editable=False)
+    name = models.CharField(max_length=120, unique=True)
+    description = models.TextField(blank=True)
+    is_active = models.BooleanField(default=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(Lower("name"), name="members_type_name_ci_unique"),
+            models.CheckConstraint(name="members_type_statutory_class", condition=models.Q(
+                statutory_class__in=["unclassified", "ordinary", "passive", "honorary"])),
+            models.CheckConstraint(name="members_type_nonempty", condition=~models.Q(key="") & ~models.Q(name="")),
+        ]
+
+
+class MembershipTypeVersion(models.Model):
+    """Unapproved policy drafts are not effective, even when flags are populated."""
+
+    membership_type = models.ForeignKey("MembershipType", on_delete=models.PROTECT, related_name="versions")
+    valid_from = models.DateField(null=True, blank=True)
+    valid_until = models.DateField(null=True, blank=True)
+    local_fee_exempt = models.BooleanField(null=True, blank=True)
+    colony_reporting_required = models.BooleanField(null=True, blank=True)
+    voting_eligible = models.BooleanField(null=True, blank=True)
+    collective_orders_eligible = models.BooleanField(null=True, blank=True)
+    equipment_loans_eligible = models.BooleanField(null=True, blank=True)
+    default_association_fee_group = models.CharField(max_length=80, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_type_version_interval", condition=(models.Q(valid_from__isnull=True, valid_until__isnull=True) | (models.Q(valid_from__isnull=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))))),
+            models.CheckConstraint(name="members_type_approval_pair", condition=(models.Q(approved_at__isnull=True, approved_by__isnull=True) | models.Q(approved_at__isnull=False, approved_by__isnull=False, valid_from__isnull=False))),
+            ExclusionConstraint(name="members_type_approved_no_overlap", expressions=[
+                ("membership_type", RangeOperators.EQUAL),
+                (models.Func("valid_from", "valid_until", models.Value("[)"),
+                             function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
+            ], condition=models.Q(approved_at__isnull=False)),
+        ]
+
+
+class Membership(models.Model):
+    """Exact, half-open type intervals. No record means unresolved type, not a default."""
+
+    member = models.ForeignKey("Member", on_delete=models.PROTECT, related_name="memberships")
+    membership_type = models.ForeignKey("MembershipType", on_delete=models.PROTECT, related_name="memberships")
+    valid_from = models.DateField()
+    valid_until = models.DateField(null=True, blank=True)
+    superseded = models.BooleanField(default=False, editable=False)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_membership_interval", condition=(
+                models.Q(superseded=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))
+                | models.Q(superseded=True, valid_until__isnull=False, valid_until=models.F("valid_from"))
+            )),
+            ExclusionConstraint(name="members_membership_no_overlap", expressions=[
+                ("member", RangeOperators.EQUAL),
+                (models.Func("valid_from", "valid_until", models.Value("[)"),
+                             function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
+            ]),
+        ]
+
+
+class MembershipStatusPeriod(models.Model):
+    """Status history independent of the membership type and authentication account."""
+
+    member = models.ForeignKey("Member", on_delete=models.PROTECT, related_name="status_periods")
+    status = models.CharField(max_length=16, choices=[("pending", "Offen"), ("active", "Aktiv"), ("suspended", "Gesperrt"), ("ended", "Ausgetreten"), ("deceased", "Verstorben"), ("excluded", "Ausgeschlossen"), ("dissolved", "Aufgelöst")])
+    valid_from = models.DateField()
+    valid_until = models.DateField(null=True, blank=True)
+    superseded = models.BooleanField(default=False, editable=False)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_status_interval", condition=(
+                models.Q(superseded=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))
+                | models.Q(superseded=True, valid_until__isnull=False, valid_until=models.F("valid_from"))
+            )),
+            models.CheckConstraint(name="members_status_valid", condition=models.Q(status__in=["pending", "active", "suspended", "ended", "deceased", "excluded", "dissolved"])),
+            ExclusionConstraint(name="members_status_no_overlap", expressions=[
+                ("member", RangeOperators.EQUAL),
+                (models.Func("valid_from", "valid_until", models.Value("[)"),
+                             function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
+            ]),
+        ]
+
+
+class HonoraryAward(models.Model):
+    """Separate honorary distinction, without deciding whether it has additive policy effect."""
+
+    member = models.ForeignKey("Member", on_delete=models.PROTECT, related_name="honorary_awards")
+    valid_from = models.DateField()
+    valid_until = models.DateField(null=True, blank=True)
+    resolution_reference = models.CharField(max_length=160, blank=True)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_honorary_interval", condition=(models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))),
+            ExclusionConstraint(name="members_honorary_no_overlap", expressions=[
+                ("member", RangeOperators.EQUAL),
+                (models.Func("valid_from", "valid_until", models.Value("[)"),
+                             function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
+            ]),
+        ]
+
+
+class MembershipPolicyVersion(models.Model):
+    """Explicit B01 policy mode; unconfirmed and draft modes confer no rights or fee rules."""
+
+    mode = models.CharField(max_length=16, default="unconfirmed", choices=[("unconfirmed", "Ungeklärt"), ("exclusive", "Eigenständiger Typ"), ("additive", "Zusätzliche Auszeichnung")])
+    valid_from = models.DateField(null=True, blank=True)
+    valid_until = models.DateField(null=True, blank=True)
+    resolution_reference = models.CharField(max_length=160, blank=True)
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_policy_interval", condition=(models.Q(valid_from__isnull=True, valid_until__isnull=True) | (models.Q(valid_from__isnull=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))))),
+            models.CheckConstraint(name="members_policy_mode_valid", condition=models.Q(mode__in=["unconfirmed", "exclusive", "additive"])),
+            models.CheckConstraint(name="members_policy_approval_pair", condition=(models.Q(approved_at__isnull=True, approved_by__isnull=True) | (models.Q(approved_at__isnull=False, approved_by__isnull=False, valid_from__isnull=False, mode__in=["exclusive", "additive"]) & ~models.Q(resolution_reference="")))),
+            ExclusionConstraint(name="members_policy_no_overlap", expressions=[
+                (models.Func("valid_from", "valid_until", models.Value("[)"),
+                             function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
+            ], condition=models.Q(approved_at__isnull=False)),
+        ]
+
+
+class MembershipTypeAudit(models.Model):
+    """Append-only domain audit written in the same transaction as the change."""
+
+    membership_type = models.ForeignKey(
+        MembershipType, on_delete=models.PROTECT, related_name="audit_events",
+    )
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=32)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class MemberImportRun(models.Model):
+    """Minimal import audit; no raw CSV, names or contact values."""
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    created_count = models.PositiveIntegerField(default=0)
+    updated_count = models.PositiveIntegerField(default=0)
+    unchanged_count = models.PositiveIntegerField(default=0)
+    skipped_count = models.PositiveIntegerField(default=0)
+    changes = models.JSONField(default=list)
+
+
+class MembershipApplication(models.Model):
+    """An email-verified request, not a member, account or approved type assignment."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False, serialize=False)
+    salutation = models.CharField(max_length=80, blank=True, default="")
+    birth_date = models.DateField(null=True, blank=True)
+    mobile = models.CharField(max_length=80, blank=True, default="")
+    beekeeping = models.CharField(max_length=12, choices=BEEKEEPING_KINDS, blank=True, default="")
+    colony_count = models.PositiveIntegerField(null=True, blank=True)
+    applicant_message = models.TextField(max_length=2000, blank=True, default="")
+    statute_acknowledged = models.BooleanField(null=True, blank=True)
+    given_names = models.CharField(max_length=150)
+    family_name = models.CharField(max_length=150)
+    person_kind = models.CharField(max_length=12, choices=PERSON_KINDS, default="unknown")
+    organization_name = models.CharField(max_length=200, blank=True, default="")
+    email = models.EmailField()
+    street = models.CharField(max_length=200, blank=True)
+    postal_code = models.CharField(max_length=20, blank=True)
+    locality = models.CharField(max_length=160, blank=True)
+    phone = models.CharField(max_length=80, blank=True)
+    # Historical prototype input, never used for admission.
+    requested_type = models.ForeignKey("MembershipType", on_delete=models.PROTECT, related_name="applications",
+                                       null=True, blank=True, editable=False)
+    token_digest = models.CharField(max_length=64, unique=True, null=True, blank=True, editable=False)
+    notice_version = models.CharField(max_length=24)
+    created_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    verified_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_app_person_kind_valid",
+                                   condition=models.Q(person_kind__in=["unknown", "adult", "minor", "legal"])),
+            models.CheckConstraint(name="members_app_organization_pair", condition=(
+                (models.Q(person_kind="legal") & ~models.Q(organization_name=""))
+                | (~models.Q(person_kind="legal") & models.Q(organization_name=""))
+            )),
+            models.CheckConstraint(condition=~models.Q(given_names="") & ~models.Q(family_name=""), name="members_application_names"),
+            models.CheckConstraint(condition=models.Q(email=Lower("email")) & ~models.Q(email=""), name="members_application_email"),
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="members_application_expiry"),
+            models.CheckConstraint(condition=(models.Q(verified_at__isnull=True, token_digest__isnull=False) | models.Q(verified_at__isnull=False, token_digest__isnull=True, verified_at__gte=models.F("created_at"), verified_at__lt=models.F("expires_at"))), name="members_application_verification"),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["email", "expires_at"], name="members_app_email_expiry"),
+            models.Index(fields=["verified_at", "created_at"], name="members_app_verified_created"),
+        ]
+
+
+class MemberChange(models.Model):
+    """Protected domain audit; only changed, explicitly allowed values, never secrets."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="changes")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=32)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ApplicationDecision(models.Model):
+    """One immutable decision per verified application; admission is atomic."""
+
+    application = models.OneToOneField(MembershipApplication, on_delete=models.PROTECT, related_name="decision")
+    member = models.OneToOneField(Member, on_delete=models.PROTECT, null=True, blank=True,
+                                  related_name="admission_decision")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=12, choices=[("approved", "Aufgenommen"), ("rejected", "Abgelehnt")])
+    decision_date = models.DateField(null=True, blank=True)
+    resolution_reference = models.CharField(max_length=200, blank=True, default="")
+    representation_reference = models.CharField(max_length=200, blank=True, default="")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_application_decision_pair", condition=(
+                models.Q(outcome="approved", member__isnull=False)
+                | models.Q(outcome="rejected", member__isnull=True)
+            )),
+        ]
+
+
+class MemberInvitation(models.Model):
+    """Stable member identity bound to a single existing invitation."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="account_invitations")
+    invitation = models.OneToOneField("accounts.Invitation", on_delete=models.PROTECT, related_name="member_binding")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+class MemberLifecycleEvent(models.Model):
+    """Effective-dated, explicitly recorded domain events; never delete history."""
+
+    class Kind(models.TextChoices):
+        RESIGN = "resign", "Austritt"
+        EXCLUDE = "exclude", "Ausschluss"
+        DEATH = "death", "Tod"
+        DISSOLVE = "dissolve", "Auflösung juristischer Person"
+        TYPE_CHANGE = "type_change", "Typwechsel"
+        REJOIN = "rejoin", "Wiederaufnahme"
+        ARCHIVE = "archive", "Archivierung"
+        APPEAL = "appeal", "Berufung"
+        DEATH_CORRECT = "death_correct", "Todesfall korrigiert"
+        RESIGN_CORRECT = "resign_correct", "Kündigungseintrag korrigiert"
+        EVENT_CORRECT = "event_correct", "Mitgliedschaftsvorgang korrigiert"
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="lifecycle_events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    effective_date = models.DateField()
+    notice_date = models.DateField(null=True, blank=True)
+    reference = models.CharField(max_length=200)
+    related_event = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True,
+                                      related_name="related_events")
+    created_at = models.DateTimeField(auto_now_add=True)
+    processed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_lifecycle_kind_valid",
+                                   condition=models.Q(kind__in=["resign", "exclude", "death", "dissolve",
+                                                               "type_change", "rejoin", "archive", "appeal", "death_correct", "resign_correct", "event_correct"])),
+            models.CheckConstraint(name="members_lifecycle_reference_required",
+                                   condition=~models.Q(reference="")),
+            models.CheckConstraint(name="members_lifecycle_notice_pair", condition=(
+                models.Q(kind="resign", notice_date__isnull=False)
+                | (~models.Q(kind="resign") & models.Q(notice_date__isnull=True))
+            )),
+            models.CheckConstraint(name="members_lifecycle_appeal_pair", condition=(
+                models.Q(kind__in=["appeal", "death_correct", "resign_correct", "event_correct"], related_event__isnull=False)
+                | (~models.Q(kind__in=["appeal", "death_correct", "resign_correct", "event_correct"]) & models.Q(related_event__isnull=True))
+            )),
+            models.UniqueConstraint(fields=["related_event"],
+                                    condition=models.Q(kind__in=["death_correct", "resign_correct", "event_correct"]),
+                                    name="members_event_correction_once"),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["processed_at", "effective_date"], name="members_lifecycle_due"),
+        ]
+
+
+class MemberEmailChange(models.Model):
+    """Single-use verification of a new login address for an existing account."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="email_changes")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    new_email = models.EmailField()
+    old_email_digest = models.CharField(max_length=64)
+    credential_digest = models.CharField(max_length=64)
+    token_digest = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    completed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["user"], condition=models.Q(completed_at__isnull=True, revoked_at__isnull=True),
+                                    name="members_email_one_pending"),
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")),
+                                   name="members_email_interval"),
+            models.CheckConstraint(condition=models.Q(completed_at__isnull=True) | models.Q(
+                revoked_at__isnull=True, completed_at__gte=models.F("created_at"), completed_at__lt=models.F("expires_at")),
+                name="members_email_completed_valid"),
+        ]

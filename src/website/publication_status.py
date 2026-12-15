@@ -23,7 +23,7 @@ def publication_state(key, document, now):
         return PublicationState()
     draft = cms.checked_revision(document, document.draft)
     effective = (news.effective(document, now) if cms.is_news(key)
-                 else cms.checked_revision(document, document.published))
+                 else None if document.archived_at else cms.checked_revision(document, document.published))
     planned = (cms.checked_revision(document, document.scheduled)
                if document.scheduled_for and document.scheduled_for > now else None)
     if draft and effective and draft.pk == effective.pk:

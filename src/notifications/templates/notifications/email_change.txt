@@ -1,0 +1,5 @@
+{% autoescape off %}Bestätige die neue E-Mail-Adresse für dein bestehendes Vereinskonto:
+{{ url }}
+
+Der Link ist 24 Stunden gültig. Du musst dich mit dem bisherigen Konto anmelden und die Änderung bestätigen. Falls du die Änderung nicht angefordert hast, ignoriere die Nachricht.
+{% endautoescape %}

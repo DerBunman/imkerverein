@@ -1,7 +1,7 @@
 from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDoneView
 from django.urls import path
 
-from . import invitation_views, mfa_views, role_admin_views
+from . import email_change_views, invitation_views, mfa_views, role_admin_views
 from .views import (
     ClubLoginView,
     ClubLogoutView,
@@ -18,7 +18,9 @@ urlpatterns = [
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
     path("rollen/", role_admin_views.overview, name="role_admin"),
+    path("rollen/konto/<int:user_id>/", role_admin_views.account_rights, name="role_account"),
     path("rollen/neu/", role_admin_views.role_edit, name="role_create"),
+    path("rollen/grundrolle/", role_admin_views.base_role_edit, name="role_base"),
     path("rollen/<int:role_id>/bearbeiten/", role_admin_views.role_edit, name="role_edit"),
     path("rollen/<int:role_id>/archivieren/", role_admin_views.role_archive, name="role_archive"),
     path("rollen/zuweisen/", role_admin_views.grant_create, name="role_grant"),
@@ -27,7 +29,12 @@ urlpatterns = [
     path("rollen/delegation-entziehen/<int:user_id>/", role_admin_views.authority_revoke, name="role_authority_revoke"),
     path("einladung/link/<str:token>/", invitation_views.open_link, name="invitation_link"),
     path("einladung/annehmen/", invitation_views.accept, name="invitation_accept"),
+    path("einladung/konto-wechseln/", invitation_views.switch_account, name="invitation_switch"),
     path("einladung/abgeschlossen/", invitation_views.complete, name="invitation_complete"),
+    path("email-aendern/", email_change_views.start, name="email_change"),
+    path("email-aendern/link/<str:token>/", email_change_views.open_link, name="email_change_link"),
+    path("email-aendern/bestaetigen/", email_change_views.confirm, name="email_change_confirm"),
+    path("email-aendern/fertig/", email_change_views.complete, name="email_change_complete"),
     path("mfa/pruefen/", mfa_views.challenge, name="mfa_challenge"),
     path("mfa/einrichten/", mfa_views.setup, name="mfa_setup"),
     path("mfa/bestaetigen/", mfa_views.confirm, name="mfa_confirm"),

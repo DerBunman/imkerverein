@@ -6,7 +6,7 @@ from django.db import models
 
 
 class Document(models.Model):
-    """Fixed server-owned document key, with independent draft/publication pointers."""
+    """Stable CMS document key, with independent draft/publication pointers."""
 
     key = models.CharField(max_length=32, primary_key=True)
     draft = models.ForeignKey(
@@ -37,7 +37,7 @@ class Revision(models.Model):
 
 
 class Publication(models.Model):
-    action = models.CharField(max_length=16, default="publish", choices=[("publish", "Veröffentlichung"), ("archive", "Archivierung"), ("cancel_schedule", "Termin aufgehoben")])
+    action = models.CharField(max_length=16, default="publish", choices=[("publish", "Veröffentlichung"), ("archive", "Archivierung"), ("cancel_schedule", "Termin aufgehoben"), ("unpublish", "Veröffentlichung zurückgenommen"), ("restore_page", "Seite wiederhergestellt")])
     effective_at = models.DateTimeField(null=True, blank=True)
     revision = models.ForeignKey(Revision, on_delete=models.PROTECT)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")

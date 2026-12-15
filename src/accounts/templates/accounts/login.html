@@ -7,7 +7,7 @@
   {% csrf_token %}
   {{ form.as_p }}
   <input type="hidden" name="next" value="{{ next }}">
-  <button type="submit">Anmelden</button>
+  <button type="submit">{% include "website/components/portal_icon.html" with icon="login" only %}<span>Anmelden</span></button>
 </form>
 <p><a href="{% url 'accounts:password_reset' %}">Passwort vergessen?</a></p>
 {% endblock %}

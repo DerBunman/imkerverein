@@ -7,8 +7,12 @@ from datetime import date
 from django.core.exceptions import PermissionDenied
 from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
+from django.utils import timezone
 
 from accounts import role_admin
+from members import applications, import_service, member_admin, type_admin
+from members.selectors import bound_account_allows
+from notifications import contact_settings
 
 from . import cms, news
 
@@ -83,7 +87,7 @@ def content_route(match, kind):
     if match.namespace != "website":
         return False
     name, key = match.url_name or "", match.kwargs.get("key")
-    if kind == "pages" and name == "cms":
+    if kind == "pages" and name in {"cms", "cms_page_create"}:
         return True
     if kind == "news" and name in {"news_admin", "news_create", "news_archive", "news_discard"}:
         return True
@@ -93,7 +97,7 @@ def content_route(match, kind):
         return key == "theme"
     if kind == "news":
         return cms.is_news(key)
-    return key in cms.PAGES
+    return cms.is_page(key)
 
 
 def can_manage_roles(request):
@@ -131,7 +135,12 @@ def navigation_context(request):
     visible = {}
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
+    restricted = not bound_account_allows(request.user, timezone.localdate())
     for adapter in NAVIGATION.values():
+        # Technical role administration is independent of membership, and still
+        # requires its own existing explicit authority and MFA checks.
+        if restricted and adapter.key not in {"profile", "security", "roles"}:
+            continue
         if not adapter.allowed(request):
             continue
         visible[adapter.key] = True
@@ -158,7 +167,7 @@ def navigation_context(request):
 
 
 def dashboard_sections(request):
-    if not request.user.is_authenticated:
+    if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
         return []
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
@@ -197,6 +206,10 @@ register_navigation(NavigationAdapter(
     icon="news",
 ))
 register_navigation(NavigationAdapter(
+    "downloads", "member", "website:internal_downloads", "Downloads",
+    cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
+))
+register_navigation(NavigationAdapter(
     "pages", "website", "website:cms", "Seiteninhalte",
     can_manage_pages, lambda match: content_route(match, "pages"),
     icon="pages",
@@ -205,6 +218,26 @@ register_navigation(NavigationAdapter(
     "news", "website", "website:news_admin", "Nachrichten verwalten",
     can_manage_news, lambda match: content_route(match, "news"),
     icon="news",
+))
+register_navigation(NavigationAdapter(
+    "contact-settings", "website", "website:contact_settings", "Kontakteinstellungen",
+    contact_settings.can_manage, route_matches("website", "contact_settings"), icon="website",
+))
+register_navigation(NavigationAdapter(
+    "member-admin", "club", "member_admin:index", "Mitglieder",
+    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access"), icon="member",
+))
+register_navigation(NavigationAdapter(
+    "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",
+    applications.can_review, route_matches("member_application_admin", "index", "decide"), icon="member",
+))
+register_navigation(NavigationAdapter(
+    "member-import", "club", "member_import:index", "Mitglieder importieren",
+    import_service.can_import, route_matches("member_import", "index", "template"), icon="file",
+))
+register_navigation(NavigationAdapter(
+    "membership-types", "club", "members:types", "Mitgliedschaftstypen",
+    type_admin.can_list, route_matches("members", prefix="type"), icon="member",
 ))
 register_navigation(NavigationAdapter(
     "identity", "administration", "website:identity", "Vereinsidentität",

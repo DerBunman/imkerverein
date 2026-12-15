@@ -10,10 +10,12 @@ from django.db import IntegrityError, transaction
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
+from . import role_admin
 from .models import Invitation, User
 
 PENDING = "club_invitation_digest"
-LIFETIME = timedelta(days=2)
+LIFETIME = timedelta(days=2)  # Legacy standalone demo only.
+MEMBER_LIFETIME = timedelta(days=7)
 
 
 class InvitationUnavailable(Exception):
@@ -32,14 +34,21 @@ def open_invitations():
 
 @sensitive_variables("token")
 @transaction.atomic
-def issue(email):
+def issue(email, *, member_bound=False):
     """Trusted internal caller only; authorization belongs to the issuing service.
 
-    Currently the only caller is the guarded local demo command. Real issuance
-    requires approved identity/member binding, delegation and audit in #85/#39.
+    The local demo command uses standalone invitations. The guarded members
+    service issues bound invitations within the same transaction as the binding.
+    Production issuance remains disabled.
     """
     email = User.objects.normalize_email(email)
     validate_email(email)
+    from members.models import Member
+
+    if member_bound and not role_admin.local_enabled():
+        raise InvitationUnavailable
+    if not member_bound and Member.objects.filter(contact_email__iexact=email).exists():
+        raise InvitationUnavailable
     # Lock prior open records before reissuing. The partial unique constraint
     # also rejects concurrent first issuance; caller must retry deliberately.
     previous = list(open_invitations().select_for_update().filter(email=email))
@@ -49,7 +58,7 @@ def issue(email):
     Invitation.objects.filter(pk__in=[item.pk for item in previous]).update(revoked_at=now)
     token = secrets.token_urlsafe(32)
     invitation = Invitation.objects.create(
-        email=email, token_digest=token_digest(token), created_at=now, expires_at=now + LIFETIME,
+        email=email, token_digest=token_digest(token), created_at=now, expires_at=now + (MEMBER_LIFETIME if member_bound else LIFETIME),
     )
     return invitation, token
 
@@ -68,6 +77,10 @@ def usable(digest, *, lock=False):
     invitation = query.filter(token_digest=digest, expires_at__gt=timezone.now()).first()
     if invitation is None or User.objects.filter(email__iexact=invitation.email).exists():
         return None
+    from members import member_invites
+
+    if not member_invites.link_usable(invitation):
+        return None
     return invitation
 
 
@@ -75,6 +88,15 @@ def usable(digest, *, lock=False):
 @transaction.atomic
 def accept(digest, password):
     """Create exactly one new unprivileged user; never change an existing user."""
+    from members import member_invites
+    from members.models import MemberInvitation
+
+    # Acquire the same control lock as contact/import/lifecycle writers BEFORE
+    # locking a member-bound invitation. Standalone #28 tests need no role control.
+    if MemberInvitation.objects.filter(invitation__token_digest=digest).exists():
+        if not role_admin.local_enabled():
+            raise InvitationUnavailable
+        role_admin.lock_control()
     invitation = usable(digest, lock=True)
     if invitation is None:
         raise InvitationUnavailable
@@ -91,6 +113,7 @@ def accept(digest, password):
             invitation.accepted_user = user
             invitation.accepted_at = now
             invitation.save(update_fields=["accepted_user", "accepted_at"])
+            member_invites.bind_accepted(invitation, user)
     except IntegrityError:
         raise InvitationUnavailable from None
     return user
@@ -98,6 +121,14 @@ def accept(digest, password):
 
 def has_verified_email(user):
     """Evidence is tied to the exact email to which the accepted link was sent."""
-    return bool(user.pk and Invitation.objects.filter(
+    if not user.pk:
+        return False
+    from members.models import MemberEmailChange
+
+    latest = MemberEmailChange.objects.filter(user_id=user.pk, completed_at__isnull=False,
+                                              member__user_id=user.pk).order_by("-completed_at", "-pk").first()
+    if latest is not None:
+        return latest.new_email == user.email
+    return Invitation.objects.filter(
         accepted_user_id=user.pk, email=user.email, accepted_at__isnull=False,
-    ).exists())
+    ).exists()

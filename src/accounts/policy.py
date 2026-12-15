@@ -4,7 +4,9 @@ from dataclasses import dataclass, replace
 from django.db.models import Q
 from django.utils import timezone
 
-from . import mfa
+from members.selectors import bound_account_allows
+
+from . import member_base_role, mfa
 from .models import DirectPermissionGrant, RoleAssignment, User
 from .permissions import CATALOG
 
@@ -71,7 +73,7 @@ def allows(user, permission: str, *, context: AccessContext | None = None) -> bo
 
     return (
         RoleAssignment.objects.filter(
-            active & scope,
+            active & scope & member_base_role.grant_scope(user, permission),
             user_id=user.pk,
             role__is_active=True,
             role__permissions__permission=permission,
@@ -92,7 +94,7 @@ def allows_request(request, permission: str, *, context: AccessContext | None = 
     if not isinstance(context, AccessContext):
         return False
     user = mfa.current_account(request)
-    if user is None:
+    if user is None or not bound_account_allows(user, timezone.localdate()):
         return False
     verified = mfa.verified_for(request, user)
     if mfa.requires_mfa(user) and not verified:
@@ -115,6 +117,8 @@ def object_scopes_request(request, permission, *, context):
         or context.object_allowed is not True or context.resource != rule.resource
     ):
         return frozenset()
+    if not bound_account_allows(user, timezone.localdate()):
+        return frozenset()
     verified = mfa.verified_for(request, user)
     if (rule.privileged or mfa.requires_mfa(user)) and not verified:
         return frozenset()
@@ -124,7 +128,7 @@ def object_scopes_request(request, permission, *, context):
     )
     scope = Q(scope_resource="", scope_id="") | Q(scope_resource=rule.resource)
     roles = RoleAssignment.objects.filter(
-        active & scope, user_id=user.pk, role__is_active=True,
+        active & scope & member_base_role.grant_scope(user, permission), user_id=user.pk, role__is_active=True,
         role__permissions__permission=permission,
     ).values_list("scope_resource", "scope_id")
     direct = DirectPermissionGrant.objects.filter(

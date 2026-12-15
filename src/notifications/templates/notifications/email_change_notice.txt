@@ -1,0 +1,3 @@
+{% autoescape off %}Die Login-Adresse deines Vereinskontos wurde geändert. Wenn du das nicht veranlasst hast, wende dich umgehend an die Vereinsverwaltung. Es wurden alle bisherigen Sitzungen ungültig.
+{{ url }}
+{% endautoescape %}

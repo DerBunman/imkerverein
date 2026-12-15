@@ -12,12 +12,14 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from . import mfa, portal_redirect
 from .forms import ClubPasswordResetForm, EmailLoginForm
 from .rate_limits import retry_after
+from .reset_tokens import token_generator
 
 
 class LimitedPostMixin:
@@ -46,9 +48,11 @@ class ClubLoginView(LimitedPostMixin, LoginView):
         self.request.session.pop(mfa.MARKER, None)
         self.request.session.pop(mfa.PENDING, None)
         self.request.session.pop(portal_redirect.RETURN_TO, None)
+        self.request.session[mfa.LOGIN_PENDING] = self.request.user.pk
         if mfa.requires_mfa(self.request.user):
             portal_redirect.remember_destination(self.request, self.get_redirect_url())
             return redirect("accounts:mfa_challenge" if mfa.has_device(self.request.user) else "accounts:mfa_setup")
+        mfa.complete_login(self.request)
         return response
 
 
@@ -80,6 +84,7 @@ def reset_origin(request):
 
 
 class ClubPasswordResetView(LimitedPostMixin, PasswordResetView):
+    token_generator = token_generator
     form_class = ClubPasswordResetForm
     template_name = "accounts/password_reset.html"
     email_template_name = "accounts/password_reset_email.txt"
@@ -98,6 +103,7 @@ class ClubPasswordResetView(LimitedPostMixin, PasswordResetView):
                 email_template_name=self.email_template_name,
                 from_email=self.from_email,
                 request=self.request,
+                token_generator=self.token_generator,
             )
         # Identical response for absent, inactive and unusable-password accounts.
         # SMTP timing remains a residual enumeration risk until the outbox (#06).
@@ -105,6 +111,7 @@ class ClubPasswordResetView(LimitedPostMixin, PasswordResetView):
 
 
 class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
+    token_generator = token_generator
     template_name = "accounts/password_reset_confirm.html"
     success_url = reverse_lazy("accounts:password_reset_complete")
     post_reset_login = False
@@ -112,7 +119,9 @@ class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
 
     def get_user(self, uidb64):
         user = super().get_user(uidb64)
-        if user is not None and user.is_active and user.has_usable_password():
+        from members.selectors import account_login_allowed
+
+        if user is not None and user.is_active and user.has_usable_password() and account_login_allowed(user):
             return user
         return None
 
@@ -130,9 +139,21 @@ def home(request, section="dashboard"):
         portal_redirect.remember_destination(request, request.get_full_path())
         return redirect("accounts:mfa_challenge" if enabled else "accounts:mfa_setup")
     if section == "security":
-        return render(request, "accounts/security.html", {"mfa_enabled": enabled})
+        from members import email_changes
+
+        return render(request, "accounts/security.html", {"mfa_enabled": enabled,
+                      "can_change_email": email_changes.eligible_member(user) is not None})
     if section == "profile":
         return render(request, "accounts/profile.html", {"account": user})
+
+    from members.models import Member
+    from members.selectors import active_member, membership_snapshot
+
+    member = Member.objects.filter(user_id=user.pk).first()
+    today = timezone.localdate()
+    if member is not None and not active_member(member, today):
+        status = membership_snapshot(member, today)["status"]
+        return render(request, "accounts/restricted_home.html", {"membership_status": status})
 
     from website.portal import dashboard_sections
 

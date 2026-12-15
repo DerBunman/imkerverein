@@ -49,6 +49,10 @@ def throttled(request):
 @login_required(login_url="accounts:login")
 @require_http_methods(["GET", "POST"])
 def challenge(request):
+    if request.method == "GET":
+        portal_redirect.remember_destination(
+            request, request.GET.get("next"), replace=mfa.is_verified(request),
+        )
     if not mfa.has_device(request.user):
         return redirect("accounts:mfa_setup")
     form = FactorForm(request.POST if request.method == "POST" else None)
@@ -57,6 +61,7 @@ def challenge(request):
         if response is not None:
             return response
         if form.is_valid() and mfa.verify_factor(request, form.cleaned_data["code"]):
+            mfa.complete_login(request)
             return redirect(portal_redirect.consume_destination(request))
         form.add_error(None, "Der Code ist ungültig, abgelaufen oder bereits verwendet.")
     return render(request, "accounts/mfa_challenge.html", {"form": form})
@@ -67,6 +72,10 @@ def challenge(request):
 @login_required(login_url="accounts:login")
 @require_http_methods(["GET", "POST"])
 def setup(request):
+    if request.method == "GET":
+        portal_redirect.remember_destination(
+            request, request.GET.get("next"), replace=mfa.is_verified(request),
+        )
     user = mfa.current_account(request)
     if user is None:
         return redirect("accounts:login")
@@ -100,6 +109,7 @@ def confirm(request):
         if form.is_valid():
             codes = mfa.finish_enrollment(request, form.cleaned_data["code"])
             if codes is not None:
+                mfa.complete_login(request)
                 return render(request, "accounts/mfa_recovery.html", {
                     "codes": codes, "continue_url": portal_redirect.consume_destination(request),
                 })

@@ -17,8 +17,8 @@ def safe_destination(request, target):
     )
 
 
-def remember_destination(request, target):
-    if RETURN_TO not in request.session and safe_destination(request, target):
+def remember_destination(request, target, *, replace=False):
+    if (replace or RETURN_TO not in request.session) and safe_destination(request, target):
         request.session[RETURN_TO] = target
 
 

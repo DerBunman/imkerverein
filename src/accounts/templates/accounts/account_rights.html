@@ -1,0 +1,7 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Rollen und Rechte – {{ identity.name }}{% endblock %}
+{% block content %}
+<p><a href="{% url 'accounts:role_admin' %}#assignments">← Personen und ihre Rechte</a></p>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} {{ identity.name }}</h1>{% if identity.member %}<p class="muted">{% include "website/components/email_inline.html" with email=identity.email only %}</p><a href="{% url 'member_admin:detail' key=identity.member.pk %}">Mitgliedsprofil öffnen</a>{% endif %}</div></header>
+{% include "accounts/components/account_rights.html" %}
+{% endblock %}

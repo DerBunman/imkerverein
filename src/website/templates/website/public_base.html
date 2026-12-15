@@ -5,7 +5,11 @@
   <div class="wrap header-inner">
     <div class="content-link-group">{% include "website/components/brand.html" %}{% content_edit_link "identity" "Vereinsidentität bearbeiten" %}</div>
     <nav class="nav" aria-label="Öffentliche Navigation">
-      {% for key, label in site_menu %}<a href="{% url 'website:home' %}#{{ key }}">{{ label }}</a>{% endfor %}
+      {% for key, label in site_menu %}{% if key == 'contact' and contact_form_available %}<a href="{% url 'website:contact_form' %}"{% if request.resolver_match.url_name == 'contact_form' %} aria-current="page"{% endif %}>{{ label }}</a>{% else %}<a href="{% url 'website:home' %}#{{ key }}">{{ label }}</a>{% endif %}{% endfor %}
+      {% public_downloads_available as downloads_available %}
+      {% if downloads_available %}<a href="{% url 'website:page' 'downloads' %}"{% if content_key == 'downloads' %} aria-current="page"{% endif %}>Downloads</a>{% endif %}
+      {% public_custom_menu as custom_menu %}
+      {% for key, title in custom_menu %}<a href="{% url 'website:page' key %}"{% if content_key == key %} aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
       <a class="button" href="{% url 'accounts:home' %}">Mitgliederbereich</a>
     </nav>
   </div>

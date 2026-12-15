@@ -66,20 +66,32 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     installPersistence({ form, editor, status, activity, sync, syncToolbar,
       syncUploadButton: images.syncUploadButton, syncAttachmentButton: attachments?.sync });
     // Mouse toolbar actions should preserve the editor's text selection.
-    root.querySelector('.editor-toolbar-main').addEventListener('mousedown', event => {
-      if (event.target.closest('button')) event.preventDefault();
-    });
-    const tableMenu = root.querySelector('[data-table-menu]');
-    document.addEventListener('click', event => {
-      if (!tableMenu.contains(event.target)) tableMenu.open = false;
-    });
-    tableMenu.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && tableMenu.open) {
+    const toolbar = root.querySelector('.editor-toolbar-main');
+    toolbar.addEventListener('mousedown', event => {
+      if (event.target.closest('.editor-button-group > button, [data-table-menu] button')) {
         event.preventDefault();
-        tableMenu.open = false;
-        tableMenu.querySelector('summary').focus();
       }
     });
+    const menus = [...toolbar.querySelectorAll('.editor-dropdown')];
+    document.addEventListener('click', event => {
+      for (const menu of menus) {
+        if (!menu.contains(event.target)) menu.open = false;
+      }
+    });
+    for (const menu of menus) {
+      menu.addEventListener('toggle', () => {
+        if (menu.open) {
+          for (const other of menus) if (other !== menu) other.open = false;
+        }
+      });
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && menu.open) {
+          event.preventDefault();
+          menu.open = false;
+          menu.querySelector('summary').focus();
+        }
+      });
+    }
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
       if (!button || activity.uploading || activity.saving) return;
@@ -97,8 +109,11 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         if (!applyLink(command, root, editor, chain, status)) return;
       } else if (commands[command]) {
         commands[command](chain).run();
-        if (tableMenu.contains(button)) tableMenu.open = false;
+      } else {
+        return;
       }
+      const menu = button.closest('.editor-dropdown');
+      if (menu) menu.open = false;
       sync();
       status.textContent = 'Änderungen werden mit „Entwurf speichern“ gesichert.';
     });

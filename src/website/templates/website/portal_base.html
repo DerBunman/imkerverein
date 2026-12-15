@@ -6,8 +6,9 @@
 <div class="portal" data-navigation="sidebar" data-account="{{ request.user.pk }}">
   <aside class="portal-nav dark">
     <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
-    <details class="portal-menu" open>
-      <summary>Menü</summary>
+    {% include "website/components/account_identity.html" with account=request.user identity_label="Angemeldet als" only %}
+    <details class="portal-menu">
+      <summary>{% include "website/components/portal_icon.html" with icon="menu" only %}<span>Menü</span></summary>
       <nav class="nav" aria-label="Kontonavigation">
         <a href="{% url 'website:home' %}">{% include "website/components/portal_icon.html" with icon="external" only %}<span>Öffentliche Webseite</span></a>
         <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon="dashboard" only %}<span>Dashboard</span></a>
@@ -27,6 +28,19 @@
     </form>
   </aside>
   <main class="portal-main" id="main-content" tabindex="-1">
+    {% if messages %}<section class="card" aria-label="Rückmeldungen">
+      {% for message in messages %}
+        {% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}
+          <p role="alert">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=message only %}</p>
+        {% elif message.level == DEFAULT_MESSAGE_LEVELS.SUCCESS %}
+          <p role="status">{% include "website/components/status_inline.html" with tone="success" icon="check-circle" label=message only %}</p>
+        {% elif message.level == DEFAULT_MESSAGE_LEVELS.WARNING %}
+          <p role="alert">{% include "website/components/status_inline.html" with tone="warning" icon="alert-circle" label=message only %}</p>
+        {% else %}
+          <p role="status">{{ message }}</p>
+        {% endif %}
+      {% endfor %}
+    </section>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>

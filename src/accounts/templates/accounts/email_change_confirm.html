@@ -1,0 +1,3 @@
+{% extends "accounts/base.html" %}
+{% block title %}Neue E-Mail bestätigen{% endblock %}
+{% block content %}<h1>Neue E-Mail bestätigen</h1><p>Neue Login- und Kontakt-Adresse: <strong>{{ new_email }}</strong></p><p>Nach der Änderung werden alle bisherigen Sitzungen und Reset-Links ungültig. Melde dich anschließend mit der neuen Adresse an.</p><form method="post">{% csrf_token %}{{ form.as_p }}<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} E-Mail verbindlich ändern</button></form><p><a href="{% url 'accounts:security' %}">Abbrechen</a></p>{% endblock %}

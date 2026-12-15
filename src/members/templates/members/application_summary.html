@@ -1,0 +1,17 @@
+<dl>
+<dt>Personenart</dt><dd>{{ item.get_person_kind_display }}</dd>
+{% if item.organization_name %}<dt>Organisation</dt><dd>{{ item.organization_name }}</dd>{% endif %}
+<dt>Anrede und Name{% if item.person_kind == "legal" %} (Vertretung){% endif %}</dt><dd>{{ item.salutation }} {{ item.given_names }} {{ item.family_name }}</dd>
+{% if item.person_kind != "legal" %}<dt>Geburtsdatum</dt><dd>{{ item.birth_date|date:"d.m.Y"|default:"Nicht angegeben" }}</dd>{% endif %}
+<dt>Anschrift</dt><dd>{{ item.street|default:"Nicht angegeben" }}<br>{{ item.postal_code }} {{ item.locality }}</dd>
+<dt>E-Mail</dt><dd>{% include "website/components/email_inline.html" with email=item.email only %}</dd>
+<dt>Telefon</dt><dd>{{ item.phone|default:"Nicht angegeben" }}</dd>
+<dt>Mobiltelefon</dt><dd>{{ item.mobile|default:"Nicht angegeben" }}</dd>
+<dt>Eingang</dt><dd>{{ item.created_at|date:"d.m.Y H:i" }}</dd>
+<dt>E-Mail bestätigt</dt><dd>{{ item.verified_at|date:"d.m.Y H:i" }}</dd>
+<dt>Imkerei</dt><dd>{{ item.get_beekeeping_display|default:"Nicht angegeben" }}</dd>
+<dt>Aktuelle Völkerzahl (Antragsangabe)</dt><dd>{{ item.colony_count|default_if_none:"Nicht angegeben" }}</dd>
+<dt>Satzung anerkannt</dt><dd>{% if item.statute_acknowledged == True %}Ja{% elif item.statute_acknowledged == False %}Nein{% else %}Nicht erfasst (Altantrag){% endif %}</dd>
+<dt>Datenschutzhinweis</dt><dd>Zur Kenntnis genommen bei Antragstellung ({{ item.notice_version }})</dd>
+</dl>
+{% if item.applicant_message %}<h3>Mitteilung an den Vorstand</h3><p>{{ item.applicant_message|linebreaksbr }}</p>{% endif %}

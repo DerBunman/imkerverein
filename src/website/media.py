@@ -53,7 +53,12 @@ class UploadLimitMiddleware:
             if raw:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
-                if int(raw) > (MAX_INPUT + 65536 if upload else 2560 * 1024):
+                if request.path_info == "/verwaltung/mitglieder/import/":
+                    # Confirmation transports the 256 KiB CSV as bounded base64.
+                    limit = 448 * 1024
+                else:
+                    limit = 32 * 1024 if request.path_info in {"/kontakt/", "/mitglied-werden/", "/mitglied-werden/bestaetigen/"} else (MAX_INPUT + 65536 if upload else 2560 * 1024)
+                if int(raw) > limit:
                     if upload:
                         message = ("Die PDF-Datei überschreitet die Upload-Grenze von 4 MiB."
                                    if request.path_info.endswith("/anhaenge/hochladen/") else
@@ -66,7 +71,7 @@ class UploadLimitMiddleware:
                                 "message": message,
                             }), status=413)
                     return HttpResponse("Anfrage zu groß.", status=413)
-            elif upload or request.META.get("HTTP_TRANSFER_ENCODING"):
+            elif upload or request.path_info == "/verwaltung/mitglieder/import/" or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
         return self.get_response(request)
 
@@ -291,8 +296,8 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
         raise ValidationError("Ungültige Bildzuordnung oder fehlende Entwurfsversion.")
     if theme_slot is not None:
         cms.require_access(request, key, publish=True, write=True)
-    if not cms.is_news(key) and audience != "public":
-        raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
+    if not cms.is_news(key) and audience != ("internal" if key == cms.INTERNAL_DOWNLOADS else "public"):
+        raise ValidationError("Ungültige Mediensichtbarkeit für diese Seite.")
     if cms.is_news(key):
         cms.require_audience(request, key, audience, write=True)
     alt = cms.text(alt, 240)
@@ -321,6 +326,8 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
             if key in cms.KEYS:
                 Document.objects.get_or_create(key=key)
             doc = Document.objects.select_for_update().get(pk=key)
+            if cms.is_page(key) and doc.archived_at is not None:
+                raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
             if theme_slot is not None:
                 cms.require_access(request, key, publish=True, write=True)
                 cms.check_expected(doc, expected_revision)
