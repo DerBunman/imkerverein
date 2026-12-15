@@ -15,6 +15,7 @@ from django.utils.crypto import constant_time_compare, salted_hmac
 
 from .models import DirectPermissionGrant, MFADevice, MFARecoveryCode, RoleAssignment, User
 from .permissions import CATALOG
+from .request_cache import read_cached
 
 MARKER = "club_mfa_verified"
 PENDING = "club_mfa_pending"
@@ -49,15 +50,21 @@ def decrypt_seed(user, token, *, ttl=None):
 def current_account(request, *, lock=False):
     if not request.user.is_authenticated:
         return None
-    qs = User.objects.select_for_update() if lock else User.objects
-    user = qs.filter(pk=request.user.pk, is_active=True).first()
-    if user is None or not constant_time_compare(
-        request.session.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash()
-    ):
-        return None
-    from members.selectors import account_login_allowed
+    user_id = request.user.pk
+    session_hash = request.session.get(HASH_SESSION_KEY, "")
 
-    return user if account_login_allowed(user) else None
+    def load():
+        qs = User.objects.select_for_update() if lock else User.objects
+        user = qs.filter(pk=user_id, is_active=True).first()
+        if user is None or not constant_time_compare(session_hash, user.get_session_auth_hash()):
+            return None
+        from members.selectors import account_login_allowed
+
+        return user if account_login_allowed(user) else None
+
+    if lock:
+        return load()
+    return read_cached(request, ("account", user_id, session_hash), load)
 
 
 def has_device(user):
@@ -92,7 +99,9 @@ def verified_for(request, user, *, recent=False):
         or marker.get("user") != user.pk
         or marker.get("epoch") != user.mfa_epoch
         or type(marker.get("at")) is not int
-        or not has_device(user)
+        or not (has_device(user) if recent else read_cached(
+            request, ("mfa-device", user.pk, user.mfa_epoch), lambda: has_device(user)
+        ))
     ):
         return False
     age = int(timezone.now().timestamp()) - marker["at"]

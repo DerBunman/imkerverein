@@ -19,7 +19,6 @@ from .models import (
     MembershipStatusPeriod,
     MembershipType,
 )
-from .selectors import bound_account_allows
 
 READ = PermissionCode.MEMBERS_READ
 MANAGE = PermissionCode.MEMBERS_MANAGE
@@ -32,7 +31,8 @@ def actor_for(request, *, lock=False):
     if actor is None:
         return None
     # Existing unbound synthetic administration accounts remain usable locally.
-    if not bound_account_allows(actor, timezone.localdate()):
+    if not (policy.bound_account_allows(actor, timezone.localdate()) if lock else
+            policy.membership_allowed(request, actor, timezone.localdate())):
         return None
     return actor
 

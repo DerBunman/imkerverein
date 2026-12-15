@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from accounts import role_admin
 from members import applications, import_service, member_admin, type_admin
-from members.selectors import bound_account_allows
+from accounts.policy import membership_allowed
 from notifications import contact_settings
 
 from . import cms, news
@@ -135,7 +135,7 @@ def navigation_context(request):
     visible = {}
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
-    restricted = not bound_account_allows(request.user, timezone.localdate())
+    restricted = not membership_allowed(request, request.user, timezone.localdate())
     for adapter in NAVIGATION.values():
         # Technical role administration is independent of membership, and still
         # requires its own existing explicit authority and MFA checks.
@@ -167,7 +167,7 @@ def navigation_context(request):
 
 
 def dashboard_sections(request):
-    if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
+    if not request.user.is_authenticated or not membership_allowed(request, request.user, timezone.localdate()):
         return []
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).

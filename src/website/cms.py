@@ -12,6 +12,7 @@ from django.utils.text import slugify
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
 from accounts.policy import AccessContext, allows_request, object_scopes_request
+from accounts.request_cache import read_cached
 
 from . import media, richtext
 from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
@@ -51,6 +52,10 @@ def known_key(key):
     return key in KEYS or ((is_news(key) or is_custom_page(key)) and Document.objects.filter(pk=key).exists())
 
 
+def request_known_key(request, key):
+    return read_cached(request, ("cms-known-key", key), lambda: known_key(key))
+
+
 def is_page(key):
     return key in PAGES or is_custom_page(key)
 
@@ -74,7 +79,7 @@ def permission(key, *, publish=False):
 
 
 def authorized(request, key, *, publish=False, write=False):
-    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
+    if not role_admin.local_enabled() or not (key == "news" or request_known_key(request, key)):
         return False
     if not has_permission(request, key, permission(key, publish=publish), write=write):
         return False
@@ -171,7 +176,7 @@ def editor_documents(request):
 
 
 def has_permission(request, key, code, *, write=False):
-    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
+    if not role_admin.local_enabled() or not (key == "news" or request_known_key(request, key)):
         return False
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor):
