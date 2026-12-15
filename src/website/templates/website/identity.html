@@ -34,7 +34,7 @@
     </div>
     {% endfor %}
   </div>
-  <div class="admin-actions"><button type="submit">Speichern und direkt übernehmen</button></div>
+  <div class="admin-actions"><button type="submit">Speichern und direkt übernehmen</button><a class="button secondary" href="{% url 'website:home' %}">Öffentliche Webseite ansehen</a></div>
 </form>
 {% for item in theme_image_fields %}
 <form id="upload-{{ item.slot }}" class="theme-slot-form" method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' 'theme' %}">

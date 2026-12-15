@@ -9,7 +9,7 @@
 {% if message %}<p role="alert" class="notice">{{ message }}</p>{% endif %}
 {% if restricted %}<p class="notice">Die Veröffentlichung ist bis zur Amtsdaten- bzw. Rechtstextfreigabe gesperrt.</p>{% endif %}
 <div class="admin-columns">
-  <section class="card"><h2>Entwurf</h2>{% if draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
+  <section class="card"><h2>Entwurf</h2>{% if key == "theme" and not theme_pending %}<p>Keine ausstehenden Designänderungen.</p>{% elif draft %}<p>Version {{ draft.pk }} · {{ draft.created_at }}</p>{% else %}<p>Kein Entwurf gespeichert.</p>{% endif %}</section>
   <section class="card"><h2>Veröffentlicht</h2>{% if document.archived_at %}<p>Archiviert.</p>{% elif effective_revision %}<p>Version {{ effective_revision.pk }}</p>{% else %}<p>Standarddarstellung / keine veröffentlichte Seite.</p>{% endif %}{% if pending_schedule %}<p>Geplant: Version {{ document.scheduled_id }} · {{ document.scheduled_for }}</p>{% endif %}</section>
 </div>
 {% if can_edit %}
@@ -41,7 +41,7 @@
 </form>
 {% endif %}
 {% if can_publish and draft and not restricted %}
-{% if theme_pending or key != "theme" and document.archived_at or key != "theme" and document.published_id != draft.pk and document.scheduled_id != draft.pk %}
+{% if pending_publication %}
 <section class="card"><h2>Veröffentlichung</h2>
 <form method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
 {% if is_news %}<p><label for="publish-at">Geplante Veröffentlichung (optional, Ortszeit)</label><input id="publish-at" type="datetime-local" name="publish_at"></p>{% endif %}

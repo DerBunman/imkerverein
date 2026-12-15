@@ -1,7 +1,6 @@
 from pathlib import Path
 
 from django.contrib import messages
-
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F
 from django.http import FileResponse, Http404, JsonResponse
@@ -112,6 +111,9 @@ def editor_context(request, key, *, form=None, message=None):
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
         "theme_pending": cms.theme_draft_pending(doc) if key == "theme" else False,
+        "pending_publication": (cms.theme_draft_pending(doc) if key == "theme" else bool(
+            doc and draft and (doc.archived_at or draft.pk not in (doc.published_id, doc.scheduled_id))
+        )),
         "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
     }
 

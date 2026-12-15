@@ -81,7 +81,7 @@ def identity_data(**changes):
     revision = (doc.draft or doc.published) if doc else None
     payload = revision.payload if revision else cms.DEFAULT_THEME
     return {
-        "expected": doc.draft_id or 0 if doc else 0,
+        "expected": (doc.draft_id or 0) if doc else 0,
         "publication_version": doc.publication_version if doc else 0,
         "name": payload["name"], "tagline": payload["tagline"],
         **{f"media_{slot}": payload.get("media", {}).get(slot, "") for slot in ("logo", "favicon", "hero")},
@@ -530,7 +530,9 @@ def test_theme_image_selection_applies_directly_and_reset_preserves_identity(loc
         assert b"".join(response.streaming_content).startswith(b"\\x89PNG\\r\\n\\x1a\\n")
         reset = draft_theme(client, "b", expected=Document.objects.get(pk="theme").draft_id, reset="on")
         assert publish(client, "theme", reset).status_code == 302
-        assert Client().get(url).status_code == 200
+        preserved = Client().get(url)
+        assert preserved.status_code == 200
+        assert b"".join(preserved.streaming_content)
         assert client.post(reverse("website:identity"), identity_data(
             media_logo="", media_favicon="", media_hero="",
         )).status_code == 302
@@ -985,7 +987,9 @@ def test_theme_upload_before_first_draft_and_visible_library(local_cms, tmp_path
         page = editor.get(reverse("website:identity")).content.decode()
         assert "Veröffentlicht: Logo" in page
         assert f'class="theme-selected-image" src="{private_url}"' in page
-        assert Client().get(media_url("public", "theme", asset)).status_code == 200
+        live = Client().get(media_url("public", "theme", asset))
+        assert live.status_code == 200
+        assert b"".join(live.streaming_content)
 
 
 def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
@@ -1013,9 +1017,11 @@ def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
             assert doc.draft.payload["preset"] == "b"
             assert doc.draft.payload["overrides"] == pending.payload["overrides"]
             assert doc.published.payload["preset"] == "a"
-            assert Client().get(reverse("website:media_public", kwargs={
+            live = Client().get(reverse("website:media_public", kwargs={
                 "key": "theme", "asset_id": assigned[slot],
-            })).status_code == 200
+            }))
+            assert live.status_code == 200
+            assert b"".join(live.streaming_content)
 
         before = set(tmp_path.rglob("*.png"))
         doc = Document.objects.get(pk="theme")
@@ -1105,7 +1111,7 @@ def test_identity_direct_save_preserves_pending_design_and_legacy_draft(local_cm
     assert Document.objects.get(pk="theme").draft_id == legacy.pk
 
     doc = Document.objects.get(pk="theme")
-    pending = draft_theme(editor, "b", doc.draft_id)
+    draft_theme(editor, "b", doc.draft_id)
     stale = identity_data(name="Veraltet")
     assert editor.post(url, identity_data(name="Aktueller Verein", tagline="Aktuell")).status_code == 302
     doc.refresh_from_db()
@@ -1131,3 +1137,7 @@ def test_identity_direct_save_preserves_pending_design_and_legacy_draft(local_cm
     assert 'name="name"' not in theme_html
     assert 'name="preset"' in theme_html
     assert 'href="' + url + '"' in theme_html
+    assert 'aria-current="page"' in identity_html
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = editor.cookies
+    assert strict.post(url, identity_data()).status_code == 403

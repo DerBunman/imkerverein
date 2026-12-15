@@ -33,7 +33,7 @@ class ThemeForm(RevisionForm):
     reset = forms.BooleanField(
         label="Individuelle öffentliche Designwerte auf die ausgewählte Vorlage zurücksetzen",
         required=False,
-        help_text="Vereinsname, Untertitel und Seiteninhalte bleiben erhalten.",
+        help_text="Vereinsname, Untertitel, eigene Bilder und Seiteninhalte bleiben erhalten.",
     )
 
     def __init__(self, *args, payload, expected, **kwargs):
