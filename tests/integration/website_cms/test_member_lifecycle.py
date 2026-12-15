@@ -331,3 +331,56 @@ def test_archived_death_cannot_be_silently_corrected(local_cms):
     assert manager.post(path, payload(member, kind="archive")).status_code == 302
     assert manager.post(path, payload(member, kind="death_correct")).status_code == 400
     assert member.lifecycle_events.count() == 2
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_death_correction_explicit_recovery_unlock(local_cms, legacy):
+    from accounts import invitations, role_admin
+    from accounts.models import Role, RoleAssignment, RoleControl, RolePermission
+
+    actor, manager = account("death-unlock-root", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ)
+    role_admin.bootstrap_local(actor.email)
+    _, token = invitations.issue("death-unlock-target@example.invalid")
+    password = "Synthetic death correction password 92!"
+    user = invitations.accept(invitations.token_digest(token), password)
+    member = create_member(actor, user=user)
+    member.contact_email = user.email
+    member.save(update_fields=["contact_email"])
+    role = Role.objects.create(name="Sichere Test-Grundrolle")
+    RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_READ_INTERNAL)
+    RoleControl.objects.filter(pk=1).update(member_base_role=role)
+    old_grant = RoleAssignment.objects.create(user=user, role=role)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death", effective_date=timezone.localdate().isoformat())).status_code == 302
+    death = member.lifecycle_events.get(kind="death")
+    if legacy:
+        member.changes.filter(action="lifecycle_access_revoked").update(details={"event": death.pk})
+    assert b'name="reactivate_account"' in manager.get(path, {"vorgang": "death"}).content
+    assert manager.post(path, payload(member, kind="death_correct", reactivate_account="on")).status_code == 302
+    user.refresh_from_db()
+    old_grant.refresh_from_db()
+    assert user.is_active and user.mfa_epoch == 2
+    assert old_grant.revoked_at is not None
+    assert RoleAssignment.objects.filter(user=user, automatic_member_role=True, revoked_at__isnull=True).count() == 1
+    assert member.changes.get(action="lifecycle", details__kind="death_correct").details["account_reactivated"]
+    assert Client().post(reverse("accounts:login"), {"username": user.email, "password": password}).status_code == 302
+
+
+def test_death_correction_refuses_unlock_of_previously_disabled_account(local_cms):
+    from accounts import role_admin
+
+    actor, manager = account("death-disabled-root", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ)
+    role_admin.bootstrap_local(actor.email)
+    user = User.objects.create_user("death-disabled-target@example.invalid", password="Synthetic correction 93!",
+                                   is_active=False)
+    member = create_member(actor, user=user)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death", effective_date=timezone.localdate().isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="death_correct", reactivate_account="on")).status_code == 400
+    assert member.status_periods.get(status="deceased").superseded is False
+    assert member.lifecycle_events.count() == 1
+    assert manager.post(path, payload(member, kind="death_correct")).status_code == 302
+    user.refresh_from_db()
+    assert not user.is_active

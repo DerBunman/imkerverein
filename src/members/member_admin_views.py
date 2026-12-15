@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -15,7 +15,7 @@ from accounts import role_admin_views
 from . import lifecycle, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import ContactForm, DecisionForm
-from .models import MembershipApplication
+from .models import MemberLifecycleEvent, MembershipApplication
 from .selectors import membership_snapshot
 
 
@@ -77,7 +77,9 @@ def detail(request, key):
         "types": member.memberships.select_related("membership_type").order_by("-valid_from")[:50],
         "statuses": member.status_periods.order_by("-valid_from")[:50],
         "audit": audit[:20],
-        "lifecycle_events": member.lifecycle_events.order_by("-created_at")[:20],
+        "lifecycle_events": member.lifecycle_events.annotate(corrected=Exists(
+            MemberLifecycleEvent.objects.filter(kind="death_correct", related_event_id=OuterRef("pk")),
+        )).order_by("-created_at", "-pk")[:20],
         "can_manage_lifecycle": lifecycle.can_manage(request, member),
     }, status=400 if request.method == "POST" else 200)
 

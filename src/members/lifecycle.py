@@ -140,7 +140,7 @@ def correction_predecessor(query, event, details, key):
     if details.get(key):
         candidates = candidates.filter(pk=details[key])
     rows = list(candidates[:2])
-    if len(rows) != 1:
+    if len(rows) != 1 or rows[0].valid_from > event.effective_date:
         raise ValidationError("Die ursprüngliche Zuordnung ist nicht eindeutig. Historie zuerst klären.")
     return rows[0]
 
