@@ -55,6 +55,8 @@ class MediaAsset(models.Model):
     alt = models.CharField(max_length=240, blank=True)
     caption = models.CharField(max_length=240, blank=True)
     size = models.PositiveIntegerField()
+    variants = models.JSONField(default=dict, blank=True, editable=False)
+    variant_size = models.PositiveIntegerField(default=0, editable=False)
     width = models.PositiveIntegerField()
     height = models.PositiveIntegerField()
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")

@@ -62,6 +62,9 @@ def test_media_private_until_revision_published_and_metadata_removed(local_cms, 
         assert b"".join(preview.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
         assert publish(client, "history", draft).status_code == 302
         response = Client().get(public_url)
+        assert "no-cache" in response["Cache-Control"]
+        etag = response["ETag"]
+        assert Client().get(public_url, HTTP_IF_NONE_MATCH=etag).status_code == 304
         assert response.status_code == 200 and response["Content-Type"] == "image/png"
         assert response["X-Content-Type-Options"] == "nosniff"
         assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
@@ -71,7 +74,7 @@ def test_media_private_until_revision_published_and_metadata_removed(local_cms, 
         replacement["rich"] = json.dumps(rich_document(paragraph("Ohne Bild")))
         assert client.post(path("edit", "history"), replacement).status_code == 302
         assert publish(client, "history", Document.objects.get(pk="history").draft).status_code == 302
-        assert Client().get(public_url).status_code == 404
+        assert Client().get(public_url, HTTP_IF_NONE_MATCH=etag).status_code == 404
 
 
 def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):

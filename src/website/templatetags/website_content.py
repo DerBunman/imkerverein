@@ -60,8 +60,9 @@ def render_cover(context, payload, key=None):
     if image is None:
         return ""
     caption = format_html("<figcaption>{}</figcaption>", image["caption"]) if image["caption"] else ""
-    return format_html('<figure class="content-cover"><img src="{}" alt="{}">{}</figure>',
-                       image["url"], image["alt"], caption)
+    responsive = format_html(' srcset="{}" sizes="(max-width: 800px) 100vw, 800px"', image["srcset"]) if image["srcset"] else ""
+    return format_html('<figure class="content-cover"><img src="{}" alt="{}" width="{}" height="{}"{}>{}</figure>',
+                       image["url"], image["alt"], image["width"], image["height"], responsive, caption)
 
 
 @register.inclusion_tag("website/components/content_edit_link.html", takes_context=True)

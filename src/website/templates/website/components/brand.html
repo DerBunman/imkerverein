@@ -1,4 +1,4 @@
 <a class="brand" href="{% url 'website:home' %}">
-  {% if theme_media.logo %}<img class="brand-logo" src="{{ theme_media.logo.url }}" alt="">{% elif site_theme.logo == "monogram" %}<span class="mark" aria-hidden="true">IV</span>{% endif %}
+  {% if theme_media.logo %}<img class="brand-logo" src="{{ theme_media.logo.url }}" alt="" width="{{ theme_media.logo.width }}" height="{{ theme_media.logo.height }}"{% if theme_media.logo.srcset %} srcset="{{ theme_media.logo.srcset }}" sizes="160px"{% endif %}>{% elif site_theme.logo == "monogram" %}<span class="mark" aria-hidden="true">IV</span>{% endif %}
   <span>{{ site_name }}{% if site_tagline %}<small>{{ site_tagline }}</small>{% endif %}</span>
 </a>

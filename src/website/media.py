@@ -13,6 +13,8 @@ from django.db.models import Sum
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.cache import add_never_cache_headers, get_conditional_response
+from django.utils.http import quote_etag
 from django.utils.text import slugify
 from PIL import Image, ImageOps, PngImagePlugin
 
@@ -212,8 +214,50 @@ def storage_name(asset):
     return f"cms/{asset.pk.hex}.{asset.suffix}"
 
 
+VARIANT_WIDTHS = (320, 800)
+
+
+def variant_name(asset, width):
+    if asset.suffix not in MIMES or width not in VARIANT_WIDTHS:
+        raise Http404
+    return f"cms/{asset.pk.hex}-{width}.{asset.suffix}"
+
+
+def variant_payloads(data, suffix, width):
+    """Derive bounded thumbnails once, never during a read request."""
+    if suffix not in MIMES or width <= min(VARIANT_WIDTHS):
+        return {}
+    result = {}
+    with Image.open(BytesIO(data)) as original:
+        for target in VARIANT_WIDTHS:
+            if target >= width:
+                continue
+            image = original.copy()
+            image.thumbnail((target, original.height), Image.Resampling.LANCZOS)
+            output = BytesIO()
+            image.save(output, format="JPEG" if suffix == "jpg" else "PNG",
+                       **({"quality": 82, "optimize": True} if suffix == "jpg" else {}))
+            encoded = output.getvalue()
+            if len(encoded) < len(data):
+                result[str(target)] = (encoded, image.width, image.height)
+    return result
+
+
+def store_variants(asset, variants, backend, created_files):
+    asset.variants = {}
+    for key, (data, width, height) in variants.items():
+        expected = variant_name(asset, int(key))
+        actual = backend.save(expected, ContentFile(data))
+        created_files.append(actual)
+        if actual != expected:
+            raise ValidationError("Bildvariante konnte nicht eindeutig gespeichert werden.")
+        asset.variants[key] = {"size": len(data), "width": width, "height": height}
+    asset.variant_size = sum(item["size"] for item in asset.variants.values())
+
+
 def check_quota(key, *, additional=0):
-    total = MediaAsset.objects.aggregate(total=Sum("size"))["total"] or 0
+    totals = MediaAsset.objects.aggregate(original=Sum("size"), variants=Sum("variant_size"))
+    total = (totals["original"] or 0) + (totals["variants"] or 0)
     if (total + additional > MAX_STORAGE or total >= MAX_STORAGE
             or MediaAsset.objects.count() >= MAX_ASSETS
             or MediaAsset.objects.filter(document_id=key).count() >= MAX_DOCUMENT_ASSETS):
@@ -245,7 +289,6 @@ def copy_for_audience(request, document, actor, payload, created_files):
             raise ValidationError("Ungültige Mediensichtbarkeit.")
         cms.require_audience(request, document.pk, asset.audience, write=True)
         cms.require_audience(request, document.pk, audience, write=True)
-        check_quota(document.pk, additional=asset.size)
         maximum = MAX_INPUT if asset.suffix == "pdf" else MAX_OUTPUT
         if asset.size > maximum:
             raise ValidationError("Mediendatei zu groß.")
@@ -256,6 +299,8 @@ def copy_for_audience(request, document, actor, payload, created_files):
             raise ValidationError("Mediendatei konnte nicht gelesen werden.") from error
         if len(data) != asset.size:
             raise ValidationError("Mediendatei fehlt oder ist beschädigt.")
+        variants = variant_payloads(data, asset.suffix, asset.width)
+        check_quota(document.pk, additional=asset.size + sum(len(item[0]) for item in variants.values()))
         clone = MediaAsset(document=document, author=actor, audience=audience,
                            suffix=asset.suffix, size=asset.size, width=asset.width, height=asset.height,
                            alt=asset.alt, caption=asset.caption)
@@ -264,6 +309,7 @@ def copy_for_audience(request, document, actor, payload, created_files):
         created_files.append(name)
         if name != expected:
             raise ValidationError("Medium konnte nicht eindeutig gespeichert werden.")
+        store_variants(clone, variants, backend, created_files)
         clone.save(force_insert=True)
         mapping[str(asset.pk)] = str(clone.pk)
 
@@ -310,8 +356,9 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
         suffix, width, height = "pdf", 0, 0
     else:
         suffix, width, height, data = encode_image(upload)
+    variants = variant_payloads(data, suffix, width)
     backend = storage()
-    name = None
+    created_files = []
     try:
         with transaction.atomic():
             role_admin.lock_control()
@@ -332,22 +379,24 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
                 cms.require_access(request, key, publish=True, write=True)
                 cms.check_expected(doc, expected_revision)
                 cms.check_publication_version(doc, publication_version)
-            check_quota(key, additional=len(data))
+            check_quota(key, additional=len(data) + sum(len(item[0]) for item in variants.values()))
             asset = MediaAsset(
                 document=doc, author=actor, audience=audience, suffix=suffix,
                 width=width, height=height, size=len(data), alt=alt, caption=caption,
             )
             expected = storage_name(asset)
             name = backend.save(expected, ContentFile(data))
+            created_files.append(name)
             if name != expected:
                 raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
+            store_variants(asset, variants, backend, created_files)
             asset.save(force_insert=True)
             if theme_slot is not None:
                 club_identity.save(request, expected=expected_revision, publication_version=publication_version,
                                   slot=theme_slot, asset_id=str(asset.pk))
             return asset
     except Exception:
-        if name is not None:
+        for name in created_files:
             backend.delete(name)
         raise
 
@@ -366,7 +415,7 @@ def delete_unused_theme_asset(request, asset_id):
         raise Http404
     club_identity.prepare_image_removal(doc, actor, str(asset.pk))
 
-    name = storage_name(asset)
+    names = [storage_name(asset), *(variant_name(asset, int(key)) for key in asset.variants)]
     backend = storage()
     actor_id = actor.pk
     asset.delete()
@@ -376,7 +425,8 @@ def delete_unused_theme_asset(request, asset_id):
         # An I/O error leaves an orphan, not a broken revision.
         logger.info("Inactive theme asset deleted: asset=%s actor=%s", asset_id, actor_id)
         try:
-            backend.delete(name)
+            for name in names:
+                backend.delete(name)
         except OSError:
             logger.exception("Could not remove unused theme asset file: asset=%s", asset_id)
 
@@ -389,6 +439,16 @@ def url(key, asset_id, *, preview_id=None, internal=False):
     return reverse("website:media_internal" if internal else "website:media_public", kwargs={"key": key, "asset_id": asset_id})
 
 
+def image_info(asset, *, preview_id=None, internal=False):
+    base = url(asset.document_id, asset.pk, preview_id=preview_id, internal=internal)
+    sources = [f"{base}?w={key} {item['width']}w" for key, item in asset.variants.items()]
+    if sources:
+        sources.append(f"{base} {asset.width}w")
+    return {"url": base, "srcset": ", ".join(sources), "width": asset.width,
+            "height": asset.height, "alt": asset.alt, "caption": asset.caption,
+            "mime": MIMES[asset.suffix]}
+
+
 def theme_assets(payload, preview_id=None):
     if not role_admin.local_enabled() or not payload.get("media"):
         return {}
@@ -396,7 +456,7 @@ def theme_assets(payload, preview_id=None):
         pk__in=payload["media"].values(), document_id="theme", audience="public", suffix__in=MIMES,
     )}
     return {
-        name: {"url": url("theme", asset_id, preview_id=preview_id), "alt": assets[asset_id].alt, "mime": MIMES[assets[asset_id].suffix]}
+        name: image_info(assets[asset_id], preview_id=preview_id)
         for name, asset_id in payload["media"].items() if asset_id in assets
     }
 
@@ -409,13 +469,33 @@ def cover_asset(key, payload, *, preview_id=None, internal=False):
         audience=payload.get("audience", "public"), suffix__in=MIMES).first()
     if asset is None:
         return None
-    return {"url": url(key, asset.pk, preview_id=preview_id, internal=internal),
-            "alt": asset.alt, "caption": asset.caption}
+    return image_info(asset, preview_id=preview_id, internal=internal)
 
 
-def file_response(asset):
+def file_response(asset, request=None, *, public=False):
+    backend = storage()
+    name = storage_name(asset)
+    expected_size = asset.size
+    width = request.GET.get("w") if request is not None else None
+    if width is not None:
+        if width not in {"320", "800"} or width not in asset.variants:
+            raise Http404
+        name = variant_name(asset, int(width))
+        expected_size = asset.variants[width]["size"]
     try:
-        stream = storage().open(storage_name(asset), "rb")
+        if backend.size(name) != expected_size:
+            raise Http404
+        if public and asset.suffix in MIMES:
+            # Authorization/publication checks have already succeeded.
+            etag = quote_etag(f"{asset.pk.hex}-{width or 'original'}-{expected_size}-{backend.get_modified_time(name).timestamp()}")
+            response = get_conditional_response(request, etag=etag)
+            if response is not None:
+                response["ETag"] = etag
+                response["Cache-Control"] = "private, no-cache, max-age=0, must-revalidate"
+                return response
+        else:
+            etag = None
+        stream = backend.open(name, "rb")
     except FileNotFoundError as error:
         raise Http404 from error
     if asset.suffix == "pdf":
@@ -428,4 +508,9 @@ def file_response(asset):
         response = FileResponse(stream, content_type=MIMES[asset.suffix])
         response["Content-Disposition"] = f'inline; filename="bild.{asset.suffix}"'
     response["X-Content-Type-Options"] = "nosniff"
+    if etag:
+        response["ETag"] = etag
+        response["Cache-Control"] = "private, no-cache, max-age=0, must-revalidate"
+    else:
+        add_never_cache_headers(response)
     return response

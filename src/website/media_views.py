@@ -127,7 +127,7 @@ def delete_theme_asset(request, asset_id):
 def editor(request, key, asset_id):
     if not cms.known_key(key) or not (cms.authorized(request, key) or cms.authorized(request, key, publish=True)):
         raise Http404
-    return media.file_response(asset_for(key, asset_id))
+    return media.file_response(asset_for(key, asset_id), request)
 
 
 @never_cache
@@ -144,10 +144,10 @@ def preview(request, key, revision_id, asset_id):
             payload = club_identity.with_current_identity(payload)
     except ValidationError as error:
         raise Http404 from error
-    return referenced_asset(key, asset_id, payload)
+    return referenced_asset(key, asset_id, payload, request)
 
 
-def referenced_asset(key, asset_id, payload):
+def referenced_asset(key, asset_id, payload, request=None, *, public=False):
     if not payload or str(asset_id) not in media.reference_ids(payload):
         raise Http404
     asset = asset_for(key, asset_id)
@@ -158,10 +158,9 @@ def referenced_asset(key, asset_id, payload):
     expected = attachments if asset.suffix == "pdf" else images
     if asset.audience != payload.get("audience", "public") or str(asset_id) not in expected:
         raise Http404
-    return media.file_response(asset)
+    return media.file_response(asset, request, public=public)
 
 
-@never_cache
 @require_safe
 def published(request, key, asset_id, internal=False):
     if not role_admin.local_enabled():
@@ -175,4 +174,4 @@ def published(request, key, asset_id, internal=False):
         raise Http404
     else:
         payload = cms.published_payload(key, request=request)
-    return referenced_asset(key, asset_id, payload)
+    return referenced_asset(key, asset_id, payload, request, public=not internal)

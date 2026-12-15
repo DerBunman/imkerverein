@@ -10,7 +10,7 @@ from website.models import Document, Publication
 
 OLD = ("website", "0006_publication_cancel_action")
 NEW = ("website", "0007_club_identity_snapshot")
-LATEST = ("website", "0009_news_validation")
+LATEST = ("website", "0010_media_variants")
 
 
 def migrate(target):

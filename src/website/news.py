@@ -110,14 +110,14 @@ def add_teaser_images(results, *, internal):
         return
     assets = {str(asset.pk): asset for asset in MediaAsset.objects.filter(
         pk__in=ids, suffix__in=media.MIMES,
-    ).only("pk", "document_id", "audience", "suffix", "alt")}
+    ).only("pk", "document_id", "audience", "suffix", "alt", "caption", "width", "height", "variants")}
     for entry, candidate in zip(results, candidates, strict=True):
         if not candidate:
             continue
         asset = assets.get(candidate["id"])
         if asset and asset.document_id == entry["key"] and asset.audience == entry["page"]["audience"]:
             entry["image"] = {
-                "url": media.url(entry["key"], asset.pk, internal=internal),
+                **media.image_info(asset, internal=internal),
                 "alt": candidate.get("alt", asset.alt),
             }
 
