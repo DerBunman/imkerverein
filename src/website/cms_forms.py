@@ -1,8 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
 
-from . import cms, richtext
-from .models import MediaAsset
+from . import cms, media, richtext
 from .theme import (
     ASSETS,
     COLOR_FIELDS,
@@ -142,13 +141,13 @@ class IdentityForm(RevisionForm):
             "expected": expected, "publication_version": publication_version,
             "name": payload["name"], "tagline": payload["tagline"],
         })
-        assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
+        self.assets = list(media.theme_library())
         choices = [("", "Standard / kein eigenes Bild")] + [
             (str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}")
-            for asset in assets
+            for asset in self.assets
         ]
-        for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
-            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
+        for name, label in media.THEME_SLOTS:
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=f"Eigenes {label}" if name != "hero" else "Eigenes Titelbild", choices=choices, required=False)
             self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):
@@ -156,7 +155,7 @@ class IdentityForm(RevisionForm):
         if not self.errors:
             data["identity"] = {
                 "name": data["name"], "tagline": data["tagline"],
-                "media": {name: data[f"media_{name}"] for name in ("logo", "favicon", "hero") if data[f"media_{name}"]},
+                "media": {name: data[f"media_{name}"] for name, _ in media.THEME_SLOTS if data[f"media_{name}"]},
             }
         return data
 

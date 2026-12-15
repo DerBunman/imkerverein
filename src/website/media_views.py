@@ -14,7 +14,7 @@ from . import cms, media, news
 from .models import MediaAsset, Revision
 
 
-THEME_SLOT_LABELS = {"logo": "Logo", "favicon": "Favicon", "hero": "Titelbild"}
+THEME_SLOT_LABELS = dict(media.THEME_SLOTS)
 
 
 class UploadForm(forms.Form):

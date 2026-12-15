@@ -1245,7 +1245,8 @@ def test_delete_inactive_theme_images_preserves_design_history(local_cms, tmp_pa
         assert editor.post(path("restore"), {"expected": draft_id, "revision": revision.pk}).status_code == 302
         restored = Document.objects.get(pk="theme").draft
         assert restored.payload["media"]["logo"] == str(active.pk)
-        assert publish(editor, "theme", restored).status_code == 302
+        # Only the historical identity differed; there is no design change to publish.
+        assert publish(editor, "theme", restored).status_code == 409
 
 
 def test_delete_legacy_pending_identity_image_preserves_other_draft_values(local_cms, tmp_path, django_capture_on_commit_callbacks):

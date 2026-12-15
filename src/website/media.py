@@ -28,7 +28,8 @@ MAX_ASSETS = 1000
 MAX_DOCUMENT_ASSETS = 40
 MAX_STORAGE = 512 * 1024 * 1024
 ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
-THEME_FIELDS = frozenset({"logo", "favicon", "hero"})
+THEME_SLOTS = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
+THEME_FIELDS = frozenset(slot for slot, _ in THEME_SLOTS)
 MIMES = {"jpg": "image/jpeg", "png": "image/png"}
 
 # Bounds apply before PNG text chunks or pixel buffers can be expanded.
@@ -63,6 +64,12 @@ class UploadLimitMiddleware:
             elif upload or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
         return self.get_response(request)
+
+
+def theme_library():
+    return MediaAsset.objects.filter(
+        document_id="theme", audience="public", suffix__in=MIMES,
+    ).order_by("-created_at", "-pk")
 
 
 def valid_id(value):

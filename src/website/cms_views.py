@@ -13,11 +13,11 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import mfa, role_admin
 
-from . import cms, news, richtext
-from .publication_status import publication_state
+from . import cms, media, news, richtext
 from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
-from .models import Document, MediaAsset, Publication, Revision
+from .models import Document, Publication, Revision
+from .publication_status import publication_state
 
 
 def rights(request, key):
@@ -123,11 +123,9 @@ def editor_context(request, key, *, form=None, message=None):
 def identity_images(form, current):
     theme_images = []
     theme_image_fields = []
-    assets = list(MediaAsset.objects.filter(
-        document_id="theme", audience="public", suffix__in=("jpg", "png"),
-    ).order_by("-created_at", "-pk")[:40])
+    assets = form.assets
     images_by_id = {str(asset.pk): asset for asset in assets}
-    for name, label in (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild")):
+    for name, label in media.THEME_SLOTS:
         field = form[f"media_{name}"]
         theme_image_fields.append({
             "field": field, "selected": images_by_id.get(field.value()),
@@ -137,12 +135,11 @@ def identity_images(form, current):
     active_ids = set(published.get("media", {}).values())
     for asset in assets:
         asset_id = str(asset.pk)
-        roles = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
         theme_images.append({
             "asset": asset,
             "can_delete": asset_id not in active_ids,
-            "draft_roles": [label for name, label in roles if current.get("media", {}).get(name) == asset_id],
-            "published_roles": [label for name, label in roles if published.get("media", {}).get(name) == asset_id],
+            "draft_roles": [label for name, label in media.THEME_SLOTS if current.get("media", {}).get(name) == asset_id],
+            "published_roles": [label for name, label in media.THEME_SLOTS if published.get("media", {}).get(name) == asset_id],
         })
     return {"theme_images": theme_images, "theme_image_fields": theme_image_fields}
 
