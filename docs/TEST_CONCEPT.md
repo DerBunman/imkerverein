@@ -116,3 +116,5 @@ Korrektur des Test-Commits e5cc19a: String-Ersetzung hatte die Regex-Zeile abges
 #47: Kontakt-Integrationstests prüfen persistente Annahme ohne synchronen SMTP-Aufruf, expliziten Worker, Fehler bei Queue-Annahme, Rate-Limits, mehrere Empfänger, doppelte Formularereignisse. `test_mail_outbox.py` prüft atomaren Rollback, HMAC-Dedup, Verschlüsselung/Löschung, Backoff/Dead-letter/manuellen Retry, unklaren SMTP-Abbruch, abgelaufene Lease, stale Finish, Ablauf, Konfigurationswechsel, Kapazitäts-/Batchgrenze und geschützten Status. PostgreSQL-Laufzeit-/Parallelitätstest und Mailpit-Abnahme offen; keine tatsächliche Zustellgarantie.
 
 #47 Compose-Worker: Tests für scheduled-Modus (idle/gesperrt/aktiv) und lokale Restore-Quarantäne ergänzt. Separat Docker Compose config, automatischen Mailpit-Versand, SIGTERM/Restart, Backup/Restore und Gesamtressourcen prüfen; keine Laufzeitabnahme behauptet.
+
+Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess geprüft: `sh -n` und SIGTERM während laufendem Batch sowie während Wartepause erfolgreich; laufender Batch beendet, kein weiterer gestartet. Kein Docker-/Django-Laufzeittest.

@@ -1,11 +1,10 @@
-"""One bounded execution; suitable for an external lightweight timer."""
+"""Bounded mail execution for the Compose worker and local operator."""
 from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 
 from accounts import role_admin
-
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
 

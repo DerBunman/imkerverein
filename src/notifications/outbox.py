@@ -15,6 +15,8 @@ from django.db.models import Count, Q
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
+from accounts import role_admin
+
 from . import contact_settings, mail
 from .models import OutboxMessage
 
@@ -255,8 +257,6 @@ def retry_dead(event):
 @transaction.atomic
 def quarantine_restored():
     """Local restore only: no old pending or retryable mail may replay blindly."""
-    from accounts import role_admin
-
     if not role_admin.local_enabled():
         raise ValidationError("Nur im isolierten lokalen Restore zulässig.")
     return OutboxMessage.objects.filter(
