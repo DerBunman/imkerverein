@@ -65,3 +65,15 @@ def local_member_control():
         session[mfa.MARKER] = {"user": user.pk, "epoch": user.mfa_epoch, "at": int(timezone.now().timestamp())}
         session.save()
         yield user, client
+
+
+def test_base_role_exclusion_is_explained(local_member_control):
+    _, client = local_member_control
+    role = Role.objects.create(name="Gemischte Testrolle")
+    RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_READ_INTERNAL)
+    RolePermission.objects.create(role=role, permission=PermissionCode.MEMBERS_MANAGE)
+    response = client.get(reverse("accounts:role_base"))
+    assert response.status_code == 200
+    assert b"Gemischte Testrolle" in response.content
+    assert b"Privilegierte Rechte: Mitglieder verwalten" in response.content
+    assert str(role.pk) not in dict(response.context["form"].fields["role"].choices)

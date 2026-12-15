@@ -50,3 +50,5 @@ Verbindlicher gemeinsamer UI-Standard (Owner 15.12.2026): Checkbox/Radio links, 
 
 ## Personenbezogene Rollenverwaltung (#39)
 Rollen und Rechte: Vorlagen und Grundrollenkonfiguration zentral, Zuordnungen pro Konto gruppiert und nach Name/E-Mail suchbar. Name und Link auf den Mitgliedsdatensatz nur bei vorhandener Mitglieds-Leseberechtigung. Im Mitgliedsprofil Rollen und zusätzliche Einzelrechte in einer gemeinsamen Karte direkt hinzufügen/entziehen (mehrere Rollen in einer Transaktion); identische Ziel-/Scope-/Delegations-/MFA- und Audit-Prüfungen wie zentrale Rechteverwaltung. Konten ohne sichtbares Mitgliedsprofil behalten einen eigenen konto-bezogenen Verwaltungszugang. Verwaltungsdelegation getrennt, keine neuen Berechtigungen oder produktiven Freigaben.
+
+#39: Fehlende Kontostatus-/Versandrechte in der Mitgliederliste und im Detail ausdrücklich erklären statt leerer Spalten. Grundrollenauswahl erklärt ausgeschlossene Rollen einschließlich privilegierter Rechte und bietet direkte Bearbeitungslinks. Rechtekarte ohne members.manage nur lesbar.

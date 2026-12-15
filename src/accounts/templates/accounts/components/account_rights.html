@@ -13,6 +13,7 @@
       {% empty %}<p class="muted">Keine zusätzlichen Einzelrechte.</p>{% endfor %}
     </div>
   </div>
+  {% if rights.missing_member_manage %}<p class="muted">Nur Leseansicht: Für Änderungen benötigst du zusätzlich „Mitglieder verwalten“ für dieses Mitglied.</p>{% endif %}
   {% if rights.can_assign %}<form method="post" action="{{ rights.action }}" class="admin-form">
     {% csrf_token %}<input type="hidden" name="expected_user" value="{{ rights.user.pk }}"><input type="hidden" name="action" value="assign">
     <h3>Rollen hinzufügen</h3>

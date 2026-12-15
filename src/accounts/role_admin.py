@@ -142,6 +142,23 @@ def target_account(authority, user_id, *, administrator=False):
     return target
 
 
+def can_manage_member_target(request, user):
+    """Member-bound business grants require object-specific member administration."""
+    from members import member_admin
+    from members.models import Member
+
+    member = Member.objects.filter(user_id=user.pk).first()
+    if member is None:
+        # Unbound local technical accounts retain the explicit role delegation guard.
+        return True
+    return member_admin.allowed(request, member, member_admin.MANAGE)
+
+
+def require_member_target(request, user):
+    if not can_manage_member_target(request, user):
+        raise RoleChangeDenied("Für dieses Mitglied fehlt die Berechtigung Mitglieder verwalten.")
+
+
 def check_role_edit(authority, role):
     previous = set(role.permissions.values_list("permission", flat=True))
     check_codes(authority, previous)
@@ -207,6 +224,15 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
             and live_grants(role.assignments.all()).exists()
         ):
             raise PermissionDenied
+        if selected != previous or active != role.is_active:
+            # Editing a live role can change effective rights just like assigning it.
+            from members.models import Member
+
+            affected = Member.objects.filter(
+                user_id__in=live_grants(role.assignments.all()).values("user_id"),
+            ).select_related("user")
+            for member in affected:
+                require_member_target(request, member.user)
         before = {
             "name": role.name, "description": role.description, "office_hint": role.office_hint,
             "active": role.is_active, "codes": sorted(previous),
@@ -239,6 +265,7 @@ def assign(request, *, user_id, role_id=None, permission=None, permissions=None,
     lock_control()
     authority = current_authority(request, write=True, capability="can_assign")
     target = target_account(authority, user_id)
+    require_member_target(request, target)
     now = timezone.now()
     if valid_until is not None and (timezone.is_naive(valid_until) or valid_until <= now):
         raise ValidationError("Das Ablaufdatum muss in der Zukunft liegen.")
@@ -295,6 +322,7 @@ def revoke(request, *, kind, grant_id):
     if grant is None or grant.scope_resource or grant.scope_id:
         raise PermissionDenied
     target = target_account(authority, grant.user_id)
+    require_member_target(request, target)
     role = grant.role if kind == "role" else None
     codes = list(role.permissions.values_list("permission", flat=True)) if role else [grant.permission]
     check_codes(authority, codes)

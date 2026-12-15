@@ -44,3 +44,5 @@ Satzungszuordnung (members 0012): Typen bleiben frei konfigurierbar; reguläre A
 
 ### Aktueller Stand Satzungs-/Driftabgleich (#39)
 Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälligen Rechte-/Token-/Sitzungswiderruf, Recovery-Schutz, Personenart und erforderliche Vertretungsnachweise. Reguläre Aufnahme und Typwechsel verwenden die explizite stabile Satzungszuordnung eines konfigurierbaren Typs (ordentlich/fördernd), nicht dessen Namen oder Seed-Key. Ehrenverleihung, Berufungsrechtswirkung, Rechte-Ruhen bei Beitragsrückstand, Vertretungswechsel, vollständige produktive IAM-/Profil-/Amtsadapter und die Laufzeitabnahme bleiben offen. Frühere Statusabschnitte dokumentieren Zwischenstände; die neuen Migrationen und Regressionstests sind noch nicht ausgeführt. Keine Produktivfreigabe.
+
+#39 UI-/IAM-Nacharbeit: getrennte Kontorechte sichtbar erläutert; keine stille Rechteerweiterung. Manuelle Rollen-/Einzelrechtsänderungen an Mitgliedskonten zusätzlich mit members.manage am Zielobjekt abgesichert. Grundrollendialog zeigt konkrete Ausschlussgründe.

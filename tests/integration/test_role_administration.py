@@ -480,6 +480,15 @@ def test_member_profile_role_assignment_and_grouped_people(root):
     detail = reverse("member_admin:detail", kwargs={"key": member.pk})
     action = reverse("member_admin:rights", kwargs={"key": member.pk})
     assert b"Rollen und Rechte" in client.get(detail).content
+    assert b"Zuordnungen speichern" not in client.get(detail).content
+    assert client.post(action, {"action": "assign", "expected_user": target.pk,
+                                "roles": [roles[0].pk]}).status_code == 403
+    assert client.post(url("role_grant"), {"user": target.pk, "role": roles[0].pk}).status_code == 403
+    account_url = url("role_account", user_id=target.pk)
+    assert client.post(account_url, {"action": "assign", "expected_user": target.pk,
+                                     "roles": [roles[0].pk]}).status_code == 403
+    DirectPermissionGrant.objects.create(user=actor, permission=MANAGE, scope_resource="members", scope_id=str(member.pk))
+    assert b"Zuordnungen speichern" in client.get(detail).content
     assert client.post(action, {"action": "assign", "expected_user": target.pk,
                                 "roles": [role.pk for role in roles]}).url == detail + "#member-rights"
     assert RoleAssignment.objects.filter(user=target).count() == 2
@@ -489,6 +498,17 @@ def test_member_profile_role_assignment_and_grouped_people(root):
     assert b"Test Kasse" in response.content
     grant = RoleAssignment.objects.filter(user=target).first()
     other = RoleAssignment.objects.create(user=actor, role=roles[0])
+    manage = DirectPermissionGrant.objects.get(user=actor, permission=MANAGE)
+    manage.revoked_at = timezone.now()
+    manage.save(update_fields=["revoked_at"])
+    assert client.post(url("role_revoke", kind="role", grant_id=grant.pk)).status_code == 403
+    assert client.post(action, {"action": "revoke", "expected_user": target.pk,
+                                "kind": "role", "grant": grant.pk}).status_code == 403
+    assert client.post(url("role_edit", role_id=roles[0].pk), {
+        "name": roles[0].name, "active": "on", "codes": [READ, MANAGE],
+    }).status_code == 403
+    manage.revoked_at = None
+    manage.save(update_fields=["revoked_at"])
     assert client.post(action, {"action": "revoke", "expected_user": target.pk,
                                 "kind": "role", "grant": other.pk}).status_code == 403
     assert client.post(action, {"action": "revoke", "expected_user": target.pk,

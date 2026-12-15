@@ -37,7 +37,9 @@ def index(request):
         member.account_state = member_invites.state(member) if member.can_read_account else None
         member.can_invite = member_admin.can_invite(request, member)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
-                  "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list)})
+                  "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
+                  "missing_account_read": any(not row.can_read_account for row in page.object_list),
+                  "missing_invite": any(not row.can_invite for row in page.object_list)})
 
 
 @never_cache

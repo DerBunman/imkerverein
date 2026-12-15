@@ -377,6 +377,7 @@ def base_role_edit(request):
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
         "form": form, "heading": "Automatische Grundrolle festlegen", "recovery_business_grants": True,
+        "base_role_options": member_base_role.role_options(), "show_base_role_options": True,
     })
 
 
@@ -426,9 +427,12 @@ def rights_panel(request, user, *, member=None):
     )).order_by("permission", "pk")
     from members.selectors import bound_account_allows
 
-    can_assign = (authority.recovery or authority.can_assign) and bound_account_allows(user, timezone.localdate())
+    can_manage_member = role_admin.can_manage_member_target(request, user)
+    can_assign = ((authority.recovery or authority.can_assign) and can_manage_member
+                  and bound_account_allows(user, timezone.localdate()))
     return {
         "user": user, "roles": grants, "permissions": direct, "can_assign": can_assign,
+        "missing_member_manage": not can_manage_member,
         "form": AccountGrantForm(authority, user) if can_assign else None,
         "now": timezone.now(),
         "action": (reverse("member_admin:rights", kwargs={"key": member.pk}) if member
@@ -446,11 +450,11 @@ def change_account_rights(request, *, user_id=None, member_key=None):
         from members.models import Member
 
         member = get_object_or_404(Member.objects.select_for_update(), pk=member_key)
-        if not (member_admin.allowed(request, member, member_admin.READ)
-                or member_admin.allowed(request, member, member_admin.MANAGE)):
-            raise PermissionDenied
+        if not member_admin.allowed(request, member, member_admin.MANAGE):
+            raise role_admin.RoleChangeDenied("Für dieses Mitglied fehlt die Berechtigung Mitglieder verwalten.")
         user_id = member.user_id
     target = role_admin.target_account(authority, user_id)
+    role_admin.require_member_target(request, target)
     from members.selectors import bound_account_allows
 
     if not bound_account_allows(target, timezone.localdate()):

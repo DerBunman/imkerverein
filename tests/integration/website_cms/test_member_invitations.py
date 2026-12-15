@@ -182,8 +182,14 @@ def test_account_metadata_and_send_are_separate(local_cms):
     obj = member(actor)
     detail = reverse("member_admin:detail", kwargs={"key": obj.pk})
     assert "Letzte vollständig erfolgreiche Anmeldung".encode() not in manager.get(detail).content
+    assert "Mitgliederkontostatus lesen".encode() in manager.get(detail).content
+    index = reverse("member_admin:index")
+    assert b"Keine Leseberechtigung" in manager.get(index).content
+    assert b"Keine Versandberechtigung" in manager.get(index).content
+    assert send_url(obj).encode() not in manager.get(index).content
     assert manager.post(send_url(obj)).status_code == 403
     _, reader = account("status-only", PermissionCode.MEMBERS_READ, PermissionCode.MEMBER_ACCOUNTS_READ)
     assert "Letzte vollständig erfolgreiche Anmeldung".encode() in reader.get(detail).content
     assert reader.post(send_url(obj)).status_code == 403
+    assert b"Keine Versandberechtigung" in reader.get(index).content
     assert not Invitation.objects.exists()

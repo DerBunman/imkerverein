@@ -12,6 +12,23 @@ MAX_SYNC = 10000
 SAFE_CODES = frozenset(code for code, rule in CATALOG.items() if not rule.privileged)
 
 
+def role_options():
+    """Explain exclusions without weakening the automatic grant policy."""
+    options = []
+    for role in Role.objects.filter(archived_at__isnull=True).prefetch_related("permissions").order_by("name"):
+        permissions = list(role.permissions.all())
+        reasons = []
+        if not role.is_active:
+            reasons.append("Rolle ist inaktiv")
+        if not permissions:
+            reasons.append("Keine Berechtigungen konfiguriert")
+        blocked = [item.get_permission_display() for item in permissions if item.permission not in SAFE_CODES]
+        if blocked:
+            reasons.append("Privilegierte Rechte: " + ", ".join(blocked))
+        options.append({"role": role, "eligible": not reasons, "reason": "; ".join(reasons)})
+    return options
+
+
 def eligible_roles():
     return [role for role in Role.objects.filter(is_active=True, archived_at__isnull=True)
             .prefetch_related("permissions").order_by("name")
