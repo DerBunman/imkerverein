@@ -196,7 +196,11 @@ def lifecycle_change(request, key):
                         "description": "Fehlerhaften Eintrag mit Nachweis korrigieren."})
     current = next((action for action in actions if action["key"] == selected), None)
     honorary = request.method != "POST" and selected == "honorary"
-    can_reactivate = bool(death_event and lifecycle.correction_account_allowed(request, member))
+    reactivation_event = death_event if death_correction else (
+        correction_event if selected == "event_correct" and correction_event
+        and correction_event.kind in {"resign", "exclude", "dissolve"} else None
+    )
+    can_reactivate = bool(reactivation_event and lifecycle.correction_account_allowed(request, member))
     form = None if honorary or (request.method != "POST" and (
         (death_correction and not death_event) or (selected == "resign_correct" and not resignation)
         or (selected == "event_correct" and not correction_event)

@@ -37,7 +37,7 @@ class LifecycleForm(forms.Form):
         super().__init__(*args, **kwargs)
         kind = self.data.get("kind") if self.is_bound else self.initial.get("kind")
         today = timezone.localdate()
-        if kind != "death_correct" or not can_reactivate:
+        if kind not in {"death_correct", "event_correct"} or not can_reactivate:
             del self.fields["reactivate_account"]
         if kind == "event_correct":
             self.fields["reference"].label = "Grund / Nachweis der Korrektur"

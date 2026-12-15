@@ -119,7 +119,9 @@ class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
 
     def get_user(self, uidb64):
         user = super().get_user(uidb64)
-        if user is not None and user.is_active and user.has_usable_password():
+        from members.selectors import account_login_allowed
+
+        if user is not None and user.is_active and user.has_usable_password() and account_login_allowed(user):
             return user
         return None
 

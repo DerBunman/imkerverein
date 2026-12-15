@@ -124,17 +124,16 @@ def test_legacy_lock_requires_recovery_and_terminal_status_blocks_unlock(local_c
     session = manager.session
     session[mfa.MARKER] = {**session[mfa.MARKER], "at": int(timezone.now().timestamp())}
     session.save()
-    for state in ("deceased", "dissolved"):
+    for state in ("deceased", "dissolved", "ended", "excluded"):
         member.status_periods.update(status=state)
         assert manager.post(path(member), data).status_code == 302
         user.refresh_from_db()
         assert not user.is_active and not member.changes.exists()
-    member.status_periods.update(status="ended")
-    member.memberships.update(valid_until=timezone.localdate() + timedelta(days=1))
+    member.status_periods.update(status="active")
     assert manager.post(path(member), data).status_code == 302
     user.refresh_from_db()
     assert user.is_active
-    assert member.status_periods.get().status == "ended"
+    assert member.status_periods.get().status == "active"
 
 
 def test_privileged_and_technical_targets_protected(local_cms):

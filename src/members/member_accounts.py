@@ -69,8 +69,8 @@ def check_target(request, member, user):
         raise ValidationError("Im lokalen Testbetrieb sind nur synthetische Konten zulässig.")
     if not user.is_active:
         status = membership_snapshot(member, timezone.localdate())["status"]
-        if member.archived_at or status is None or status.status in {"deceased", "dissolved"}:
-            raise ValidationError("Entsperrung nicht möglich: Todesfall, Auflösung, Archivierung oder ungeklärten Status zuerst klären.")
+        if member.archived_at or status is None or status.status in {"ended", "excluded", "deceased", "dissolved"}:
+            raise ValidationError("Entsperrung nicht möglich: beendete Mitgliedschaft, Archivierung oder ungeklärten Status zuerst klären.")
         if (not user.has_usable_password() or not member_invites.unique_address(member)
                 or User.objects.normalize_email(member.contact_email) != user.email
                 or not invitations.has_verified_email(user)):

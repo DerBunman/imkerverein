@@ -52,25 +52,22 @@ def test_lifecycle_end_and_rejoin(local_cms):
     grant.refresh_from_db()
     user.refresh_from_db()
     assert grant.revoked_at is not None
-    assert user.mfa_epoch == 1 and user.is_active
+    assert user.mfa_epoch == 1 and not user.is_active
     assert member.lifecycle_events.get(kind="exclude").processed_at is not None
     former = Client()
     assert former.post(reverse("accounts:login"), {"username": user.email,
-                      "password": "Synthetic life test 42!"}).url == reverse("accounts:home")
-    response = former.get(reverse("accounts:home"))
-    assert response.status_code == 200
-    assert "Mitgliedschaft beendet".encode() in response.content
-    assert b"Interne Nachrichten" not in response.content
-    assert b"data-group=\"member\"" not in response.content
-    assert former.get(reverse("accounts:security")).status_code == 200
-    assert former.get(reverse("accounts:profile")).status_code == 200
-    assert former.get(reverse("website:internal_downloads")).status_code == 404
+                      "password": "Synthetic life test 42!"}).status_code == 200
+    assert former.get(reverse("accounts:home")).status_code == 302
+    assert former.get(reverse("accounts:security")).status_code == 302
+    assert former.get(reverse("accounts:profile")).status_code == 302
     assert manager.post(path, values).status_code == 400
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
                                       membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
     assert member.status_periods.order_by("-valid_from").first().status == "active"
     assert member.memberships.order_by("-valid_from").first().membership_type.key == "PASSIVE"
-    assert b"Mitgliedschaft beendet" not in former.get(reverse("accounts:home")).content
+    user.refresh_from_db()
+    assert not user.is_active  # real readmission requires explicit verified unlock
+    assert former.get(reverse("accounts:home")).status_code == 302
     grant.refresh_from_db()
     assert grant.revoked_at is not None
 
@@ -179,7 +176,7 @@ def test_lifecycle_same_effective_day_preserves_history(local_cms, kind, days_ag
         assert snapshot["membership"] is None
         assert snapshot["status"].status == lifecycle.END_STATES[kind]
         assert member.status_periods.get(superseded=True).valid_until == day
-        assert user.is_active == (kind == "exclude")
+        assert not user.is_active
         if kind == "exclude":
             assert manager.post(path, payload(member, kind="appeal", effective_date=day.isoformat())).status_code == 302
             assert manager.post(path, payload(member, kind="rejoin", effective_date=day.isoformat(),
@@ -225,7 +222,7 @@ def test_backdated_resignation_uses_original_notice_date(local_cms):
     assert membership_snapshot(member, boundary)["status"].status == "ended"
     grant.refresh_from_db()
     user.refresh_from_db()
-    assert grant.revoked_at is not None and user.is_active
+    assert grant.revoked_at is not None and not user.is_active
 
 
 @pytest.mark.parametrize("days_ago", [0, 10])
@@ -476,7 +473,7 @@ def test_correct_effective_event_preserves_history_and_no_grant_resurrection(loc
     grant.refresh_from_db()
     user.refresh_from_db()
     assert (grant.revoked_at is None) == (kind == "type_change")
-    assert user.is_active == (kind != "dissolve")
+    assert user.is_active == (kind == "type_change")
     assert user.mfa_epoch == (0 if kind == "type_change" else 1)
     assert lifecycle.latest_uncorrected(member) is None
 

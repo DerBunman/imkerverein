@@ -55,7 +55,9 @@ def current_account(request, *, lock=False):
         request.session.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash()
     ):
         return None
-    return user
+    from members.selectors import account_login_allowed
+
+    return user if account_login_allowed(user) else None
 
 
 def has_device(user):

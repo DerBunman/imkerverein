@@ -47,3 +47,23 @@ def bound_account_allows(user, day):
 
     member = Member.objects.filter(user_id=user.pk).first()
     return member is None or active_member(member, day)
+
+
+def account_login_allowed(user):
+    """Deny ended member logins even before scheduled cleanup or on legacy rows.
+
+    Technical administration is independently protected; a pre-existing
+    authority conflict requires explicit transfer, never an implicit lock.
+    """
+    from accounts.models import RoleAdministration
+
+    from .models import Member
+
+    member = Member.objects.filter(user_id=user.pk).first()
+    if member is None:
+        return True
+    status = effective_period(member.status_periods.all(), timezone.localdate())
+    if not member.archived_at and (status is None or status.status not in {"ended", "excluded", "deceased", "dissolved"}):
+        return True
+    return (user.is_staff or user.is_superuser
+            or RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists())

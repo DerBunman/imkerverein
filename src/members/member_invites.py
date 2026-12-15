@@ -111,10 +111,13 @@ def state(member):
     if invite:
         job = OutboxMessage.objects.filter(dedup_key=outbox.digest(str(invite.pk), "invitation.event")).first()
     if member.user_id:
-        label = "Konto aktiviert" if member.user.is_active else "Konto gesperrt"
-        tone = "success" if member.user.is_active else "error"
-        icon = "user-check" if member.user.is_active else "lock"
-        if member.user.is_active and member.user.completed_login_at is None:
+        from .selectors import account_login_allowed
+
+        enabled = member.user.is_active and account_login_allowed(member.user)
+        label = "Konto aktiviert" if enabled else "Konto gesperrt"
+        tone = "success" if enabled else "error"
+        icon = "user-check" if enabled else "lock"
+        if enabled and member.user.completed_login_at is None:
             label = "Aktiviert – noch kein bestätigter Login"
     elif not member.contact_email:
         label, tone, icon = "Keine E-Mail hinterlegt", "warning", "mail-off"

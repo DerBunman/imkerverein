@@ -62,7 +62,13 @@ def protect_administrative_target(request, member, *, disabling=False):
         raise ValidationError("Verwaltungsautorität zuerst separat und mit Recovery-Schutz übertragen oder widerrufen.")
 
 
-def end_access(member, event):
+def protected_account(user):
+    return user.is_staff or user.is_superuser or RoleAdministration.objects.filter(
+        user=user, revoked_at__isnull=True,
+    ).exists()
+
+
+def end_access(member, event, *, scheduled=False):
     """Under RoleControl lock. Keep account identity, independent recovery authority and history."""
     member_invites.revoke_pending(member)
     access_details = {"event": event.pk}
@@ -70,11 +76,17 @@ def end_access(member, event):
         user = User.objects.select_for_update().get(pk=member.user_id)
         now = timezone.now()
         access_details.update(user=user.pk, was_active=user.is_active, prior_epoch=user.mfa_epoch)
-        if event.kind in {"death", "dissolve"}:
-            if RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists():
+        if protected_account(user):
+            if not scheduled:
                 raise ValidationError("Technische Verwaltungsautorität muss separat geschützt und übertragen werden.")
+            # A technical authority may have been assigned after a future
+            # resignation was recorded. Preserve that authority, revoke club
+            # access and audit the conflict instead of breaking Recovery.
+            access_details["account_deactivation_blocked"] = True
+        else:
             user.is_active = False
             user.save(update_fields=["is_active"])
+            access_details["account_deactivated"] = True
         # Business grants all require active membership; no implicit resurrection on rejoin.
         # Technical RoleAdministration is independent and is deliberately never changed here.
         for grant in role_admin.live_grants(RoleAssignment.objects.filter(user=user)):
@@ -163,6 +175,37 @@ def restore_period(period, prior_end):
     period.save(update_fields=["valid_until", "superseded"])
 
 
+def reactivate_corrected_account(request, member, actor, event, control, *, legacy_death=False):
+    """Only restore the account disabled by this specific event, never a separate lock."""
+    if not correction_account_allowed(request, member):
+        raise PermissionDenied
+    user = User.objects.select_for_update().get(pk=member.user_id)
+    access = member.changes.filter(action="lifecycle_access_revoked", details__event=event.pk).first()
+    facts = access.details if access else {}
+    latest = member.changes.filter(action__in=("account_locked", "account_unlocked", "lifecycle_access_revoked")
+                                   ).order_by("-pk").first()
+    recorded = (facts.get("was_active") is True and facts.get("user") == user.pk
+                and facts.get("revoked_epoch") == user.mfa_epoch)
+    # Preserve the existing explicitly reviewed legacy death path, but never
+    # infer that a legacy exclusion or a manual lock was caused by termination.
+    legacy = legacy_death and not any(key in facts for key in ("was_active", "user", "revoked_epoch"))
+    if (user.is_active or user.pk == request.user.pk or protected_account(user)
+            or not (recorded or legacy) or (latest is not None and latest != access)
+            or facts.get("account_deactivation_blocked")
+            or role_admin.live_grants(RoleAssignment.objects.filter(user=user)).exists()
+            or role_admin.live_grants(DirectPermissionGrant.objects.filter(user=user)).exists()
+            or not user.has_usable_password() or not member_invites.unique_address(member)
+            or user.email != member.contact_email.strip().lower()
+            or not invitations.has_verified_email(user)):
+        raise ValidationError("Das Konto kann nicht sicher entsperrt werden. Korrektur ohne Kontoentsperrung möglich.")
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    mfa.advance_epoch(user)
+    member.user = user
+    member_base_role.assign_member(member, actor, control=control)
+    return True
+
+
 def correct_death(request, member, actor, reference, data, control):
     event = correctable_death(member)
     if event is None:
@@ -184,28 +227,7 @@ def correct_death(request, member, actor, reference, data, control):
     restore_period(previous_status, details.get("prior_status_end"))
     reactivated = False
     if data.get("reactivate_account"):
-        if not correction_account_allowed(request, member):
-            raise PermissionDenied
-        user = User.objects.select_for_update().get(pk=member.user_id)
-        access = member.changes.filter(action="lifecycle_access_revoked", details__event=event.pk).first()
-        facts = access.details if access else {}
-        if (user.is_active or user.is_staff or user.is_superuser
-                or facts.get("was_active") is False
-                or (facts.get("user") is not None and facts["user"] != user.pk)
-                or (facts.get("revoked_epoch") is not None and facts["revoked_epoch"] != user.mfa_epoch)
-                or RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists()
-                or role_admin.live_grants(RoleAssignment.objects.filter(user=user)).exists()
-                or role_admin.live_grants(DirectPermissionGrant.objects.filter(user=user)).exists()
-                or not user.has_usable_password() or not member_invites.unique_address(member)
-                or user.email != member.contact_email.strip().lower()
-                or not invitations.has_verified_email(user)):
-            raise ValidationError("Das Konto kann nicht sicher entsperrt werden. Korrektur ohne Kontoentsperrung möglich.")
-        user.is_active = True
-        user.save(update_fields=["is_active"])
-        mfa.advance_epoch(user)
-        member.user = user
-        reactivated = True
-        member_base_role.assign_member(member, actor, control=control)
+        reactivated = reactivate_corrected_account(request, member, actor, event, control, legacy_death=True)
     return record(member, actor, "death_correct", day, reference, related=event, details={
         "corrected_event": event.pk, "restored_membership": previous_type.pk,
         "restored_status": previous_status.pk, "superseded_status": deceased.pk,
@@ -285,7 +307,7 @@ def ensure_no_later_periods(member, day, *, membership=None, status=None):
         raise ValidationError("Spätere oder abweichende Zuordnungen zuerst klären.")
 
 
-def correct_event(request, member, actor, reference):
+def correct_event(request, member, actor, reference, data, control):
     event = correctable_event(member)
     if event is None:
         raise ValidationError("Kein eindeutig korrigierbarer zuletzt erfasster Vorgang vorhanden.")
@@ -360,6 +382,10 @@ def correct_event(request, member, actor, reference):
     else:
         raise ValidationError("Dieser Vorgang kann hier nicht korrigiert werden.")
 
+    if data.get("reactivate_account"):
+        if event.kind not in {"resign", "exclude", "dissolve"}:
+            raise PermissionDenied
+        facts["account_reactivated"] = reactivate_corrected_account(request, member, actor, event, control)
     correction = record(member, actor, "event_correct", day, reference, related=event, details=facts)
     if event.kind == "rejoin":
         # A mistaken readmission may have granted access, including future grants.
@@ -383,13 +409,16 @@ def apply(request, key, data):
     if not reference or len(reference) > 200:
         raise ValidationError("Nachweis oder Beschlussreferenz angeben.")
     kind = data.get("kind")
-    protect_administrative_target(request, member, disabling=kind in {"death", "dissolve"})
+    disabling = kind in END_STATES or kind == "archive"
+    protect_administrative_target(request, member, disabling=disabling)
+    if disabling and member.user_id and protected_account(member.user):
+        raise ValidationError("Technisches Verwaltungskonto zuerst separat klären.")
     if kind == "death_correct":
         return correct_death(request, member, actor, reference, data, control)
     if kind == "resign_correct":
         return correct_resignation(member, actor, reference)
     if kind == "event_correct":
-        return correct_event(request, member, actor, reference)
+        return correct_event(request, member, actor, reference, data, control)
     today = timezone.localdate()
     day = data.get("effective_date")
     notice = data.get("notice_date")
@@ -529,6 +558,6 @@ def process_due():
             if event is None:
                 continue
             member = Member.objects.select_for_update().get(pk=event.member_id)
-            end_access(member, event)
+            end_access(member, event, scheduled=True)
             count += 1
     return count
