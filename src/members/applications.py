@@ -108,6 +108,8 @@ def delivery_allowed(payload):
     """Check exact application, email and current one-time token before SMTP."""
     if not available():
         return False
+    if not mail.valid_recipients(payload["recipients"]) or len(payload["recipients"]) != 1:
+        return False
     path = payload["context"]["path"]
     token = path.rstrip("/").rsplit("/", 1)[-1]
     proof = invitations.token_digest(token)
@@ -116,7 +118,7 @@ def delivery_allowed(payload):
     return MembershipApplication.objects.filter(
         pk=payload["application_id"], token_digest=proof, verified_at__isnull=True,
         expires_at__gt=timezone.now(), email=payload["recipients"][0],
-    ).exists() and len(payload["recipients"]) == 1
+    ).exists()
 
 
 @transaction.atomic

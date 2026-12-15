@@ -39,6 +39,7 @@ def apply(request):
     if wait:
         return limited(request, wait)
     if request.POST.get("website"):
+        request.session["membership_application_submitted"] = True
         return redirect("member_applications:submitted")
     form = ApplicationForm(request.POST)
     if form.is_valid():
@@ -47,6 +48,7 @@ def apply(request):
         except (ValidationError, DatabaseError):
             form.add_error(None, "Antrag konnte nicht entgegengenommen werden. Bitte später erneut versuchen.")
             return render(request, "members/application_form.html", {"form": form}, status=503)
+        request.session["membership_application_submitted"] = True
         return redirect("member_applications:submitted")
     return render(request, "members/application_form.html", {"form": form}, status=400)
 
@@ -55,7 +57,9 @@ def apply(request):
 @require_safe
 def submitted(request):
     require_available()
-    return render(request, "members/application_result.html", {"submitted": True})
+    if request.method == "GET" and request.session.pop("membership_application_submitted", False):
+        return render(request, "members/application_result.html", {"submitted": True})
+    return redirect("member_applications:apply")
 
 
 @never_cache

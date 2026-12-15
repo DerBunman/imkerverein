@@ -1,0 +1,158 @@
+from datetime import timedelta
+from logging import LogRecord
+from unittest.mock import patch
+
+import pytest
+from django.core.exceptions import ValidationError
+from django.test import Client, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.logging import RedactResetPath
+from accounts.models import Invitation, User
+from accounts.permissions import PermissionCode
+from members import applications
+from members.models import Member, MembershipApplication, MembershipType
+from notifications import outbox
+from notifications.models import OutboxMessage
+
+from .helpers import account
+
+pytestmark = pytest.mark.django_db
+
+CODE = PermissionCode.MEMBERS_APPLICATIONS
+
+
+@pytest.fixture
+def enabled(settings, mailoutbox):
+    settings.MEMBER_APPLICATIONS_ENABLED = True
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    MembershipType.objects.get_or_create(key="ORDINARY", defaults={"name": "Ordentliches Mitglied"})
+    return mailoutbox
+
+
+def data(**changes):
+    return {"given_names": "Demo", "family_name": "Biene", "email": "visitor@example.invalid",
+            "requested_type": "ORDINARY", "privacy": "on", "postal_code": "01234", **changes}
+
+
+def submit(client, **changes):
+    return client.post(reverse("member_applications:apply"), data(**changes))
+
+
+def link():
+    job = OutboxMessage.objects.get(kind="application")
+    return outbox.decode(job)["context"]["path"]
+
+
+def test_application_submission_delivery_confirmation_and_review(enabled, local_cms):
+    _, reviewer = account("app-reviewer", CODE)
+    admin = reverse("member_application_admin:index")
+    client = Client()
+    users_before = User.objects.count()
+    assert client.get(reverse("member_applications:apply")).status_code == 200
+    assert submit(client).status_code == 302
+    application = MembershipApplication.objects.get()
+    assert application.verified_at is None and application.postal_code == "01234"
+    assert application.expires_at - application.created_at == timedelta(hours=24)
+    assert not enabled
+    path = link()
+    token = path.rstrip("/").rsplit("/", 1)[-1]
+    job = OutboxMessage.objects.get()
+    assert token not in job.encrypted_payload and token != application.token_digest
+    assert b"visitor@example.invalid" not in reviewer.get(admin).content
+    assert outbox.run_batch() == {"sent": 1}
+    assert len(enabled) == 1 and enabled[0].to == ["visitor@example.invalid"]
+    assert f"https://testserver{path}" in enabled[0].body
+    job.refresh_from_db()
+    assert not job.encrypted_payload
+    scanner = Client()
+    assert scanner.get(path).status_code == 302
+    application.refresh_from_db()
+    assert application.verified_at is None
+    response = client.get(path)
+    assert response.status_code == 302
+    assert response.url == reverse("member_applications:confirm")
+    assert response["Referrer-Policy"] == "no-referrer"
+    assert client.get(response.url).status_code == 200
+    assert client.post(response.url).status_code == 302
+    application.refresh_from_db()
+    assert application.verified_at and application.token_digest is None
+    assert b"visitor@example.invalid" in reviewer.get(admin).content
+    assert b"Best\xc3\xa4tigung nicht verf\xc3\xbcgbar" in scanner.post(response.url).content
+    assert User.objects.count() == users_before
+    assert not Member.objects.exists() and not Invitation.objects.exists()
+    assert outbox.run_batch() == {}
+
+
+def test_application_validation_rate_limit_and_duplicate(enabled):
+    client = Client()
+    assert submit(client, email="real@example.com").status_code == 400
+    assert submit(client, email="no-privacy@example.invalid", privacy="").status_code == 400
+    assert submit(client, email="spam@example.invalid", website="bot").status_code == 302
+    assert not MembershipApplication.objects.exists()
+    assert submit(client).status_code == 302
+    assert submit(client, family_name="Abweichend").status_code == 302
+    assert submit(client).status_code == 429
+    assert MembershipApplication.objects.count() == OutboxMessage.objects.count() == 1
+    assert MembershipApplication.objects.get().family_name == "Biene"
+    assert not enabled
+
+
+def test_application_permission_and_csrf(enabled, local_cms):
+    admin = reverse("member_application_admin:index")
+    _, manager = account("app-general", PermissionCode.MEMBERS_MANAGE)
+    _, unverified = account("app-no-mfa", CODE, verified=False)
+    _, scoped = account("app-scoped", CODE, scope=("members", "42"))
+    for client in (Client(), manager, unverified, scoped):
+        assert client.get(admin).status_code == 403
+    _, reviewer = account("app-authorized", CODE)
+    assert reviewer.get(admin).status_code == 200
+    assert admin.encode() in reviewer.get(reverse("accounts:home")).content
+    strict = Client(enforce_csrf_checks=True)
+    assert submit(strict).status_code == 403
+    assert submit(Client()).status_code == 302
+    assert strict.get(link()).status_code == 302
+    assert strict.post(reverse("member_applications:confirm")).status_code == 403
+    assert MembershipApplication.objects.get().verified_at is None
+    with override_settings(MEMBER_APPLICATIONS_ENABLED=False):
+        assert Client().get(reverse("member_applications:apply")).status_code == 404
+        assert Client().get(link()).status_code == 404
+
+
+def test_application_rollback_and_stale_delivery(enabled):
+    client = Client()
+    with patch("notifications.outbox.enqueue_application", side_effect=ValidationError("queue full")):
+        assert submit(client).status_code == 503
+    assert not MembershipApplication.objects.exists()
+    assert not OutboxMessage.objects.exists()
+    assert submit(client).status_code == 302
+    path = link()
+    client.get(path)
+    assert client.post(reverse("member_applications:confirm")).status_code == 302
+    assert outbox.run_batch() == {"cancelled": 1}
+    assert not enabled
+    assert OutboxMessage.objects.get().encrypted_payload == ""
+
+
+def test_application_expired_link_cleanup_and_redaction(enabled):
+    client = Client()
+    assert submit(client).status_code == 302
+    path = link()
+    token = path.rstrip("/").rsplit("/", 1)[-1]
+    record = LogRecord("django.server", 20, "", 0, "GET %s", (path,), None)
+    RedactResetPath().filter(record)
+    assert token not in record.getMessage()
+    application = MembershipApplication.objects.get()
+    MembershipApplication.objects.filter(pk=application.pk).update(
+        created_at=timezone.now() - timedelta(days=10),
+        expires_at=timezone.now() - timedelta(days=9),
+    )
+    client.get(path)
+    assert b"Best\xc3\xa4tigung nicht verf\xc3\xbcgbar" in client.post(
+        reverse("member_applications:confirm")
+    ).content
+    applications.purge_unverified()
+    assert not MembershipApplication.objects.exists()
+    assert outbox.run_batch() == {"cancelled": 1}
+    assert not enabled

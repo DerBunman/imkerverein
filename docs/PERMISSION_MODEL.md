@@ -29,3 +29,5 @@ Standardrolle „Mitglied“ (15.12.2026): frei pflegbare Grundrolle mit stabile
 #37 `members.import` ist ein eigenes privilegiertes globales Collection-Recht (keine scoped Grants, keine Ableitung aus members.manage/export); Zugriff auf Upload, Vorschau, Vorlage und Übernahme mit aktiver MFA-Sitzung und synthetischem Local-only-Adapter. Neue Grants nur explizit, Katalogmigration 0012, keine Standardrollenzuweisung. #39 ersetzt den synthetischen Kontext vor Produktivfreigabe.
 
 #45: `website.manage_contact` separat delegierbares globales Collection-Recht (privilegiert/MFA), keine automatische Zuweisung und kein Scope-Bypass. Nur isolierter Adminadapter, erneute Prüfung unter RoleControl-Sperre, CSRF, Revision gegen konkurrierende Änderungen. Keine Empfänger in öffentlichen Projektionen.
+
+#38: `members.applications` ist ein separates privilegiertes globales Leserecht für bestätigte Mitgliedsanträge (MFA; keine automatisch zugewiesene Rolle, keine Aufnahmeberechtigung). Unbestätigte Anträge nur aggregiert. #39 führt gesonderte Aufnahme-/Entscheidungsrechte ein. 28 Rechte im Katalog, unabhängige Matrix ergänzt.

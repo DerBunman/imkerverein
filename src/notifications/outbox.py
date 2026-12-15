@@ -48,6 +48,7 @@ def digest(value, domain):
     return salted_hmac("imkerverein.outbox." + domain, value, algorithm="sha256").hexdigest()
 
 
+@sensitive_variables()
 def encode(payload):
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     if len(raw) > MAX_PAYLOAD:
@@ -55,6 +56,7 @@ def encode(payload):
     return cipher().encrypt(raw).decode("ascii")
 
 
+@sensitive_variables()
 def decode(job):
     if len(job.encrypted_payload) > 2 * MAX_PAYLOAD:
         raise ValidationError("Ungültiger Mailauftrag.")
@@ -132,6 +134,7 @@ def enqueue_application(application, token):
     )
 
 
+@sensitive_variables()
 def delivery_allowed(job, payload):
     if job.kind == "contact":
         config = contact_settings.current()
@@ -215,6 +218,7 @@ def lease_valid(job):
     ).exists()
 
 
+@sensitive_variables()
 def process(job):
     if not mail.transport_ready():
         # No SMTP attempt; make the claim eligible again without spending a retry.

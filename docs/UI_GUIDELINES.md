@@ -39,3 +39,5 @@ Vereinsverwaltung → Mitgliedschaftstypen: gemeinsames Portal, aktive Typen vor
 Vereinsverwaltung → Mitglieder importieren: CSV-Vorlage, Upload, aufklappbare Feldzuordnung, Vorschautabelle mit Summen, Status und Details, explizite Auswahl bestehender Änderungen und Bestätigung; Konflikte blockieren Übernahme. Zwei getrennte Ansichten: Upload und Zuordnung, anschließend Vorschau und expliziter Importbutton ohne erneute Dateiauswahl (kein persistiertes Upload-Archiv). Eigene Importhistorie mit Aggregaten; keine Kontoaktivierung oder automatische E-Mail.
 
 Webseitenverwaltung → Kontakteinstellungen: Aktiv/Deaktiviert, mehrere Empfänger (eine Adresse pro Zeile), Bestätigungstext, direkt speichern, Änderungsverlauf. Separate Berechtigung; keine SMTP-Secrets in der UI. Nur synthetische Empfänger bis Freigabe.
+
+#38: Öffentliche Seite Mitglied werden → Mitgliedsantrag stellen; validiertes Formular, neutrale Eingangsbestätigung, einmaliger E-Mail-Link → Bestätigungsseite mit explizitem POST. Vereinsverwaltung → Mitgliedsanträge: Statusübersicht, paginierte bestätigte Anträge und ausklappbare Kontaktdaten. Noch keine Aufnahme-Aktion (#39).
