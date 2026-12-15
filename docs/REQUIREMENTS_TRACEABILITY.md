@@ -7,13 +7,13 @@ Maschinenlesbarer Plan: [roadmap.json](roadmap.json). Issues sind Fortschrittsna
 | L-01 | #30, #31, #33, #34, #49, #166 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-02 | #36, #89, #37, #39, #40, #43 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-03 | #28, #38, #39, #45, #47 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
-| L-04 | #41, #42, #44, #57, #95 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-04 | #34, #41, #42, #44, #57, #95 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-05 | #49, #51 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-06 | #53, #54, #55, #56 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-07 | #61, #58, #59, #60, #62, #63 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-08 | #64, #65, #66, #67 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-09 | #45, #46, #47, #48, #52 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
-| L-10 | #25, #27, #85, #29, #39 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
+| L-10 | #25, #27, #85, #29, #34, #39 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-11 | #69, #70, #71, #72, #141, #73 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-12 | #35, #74, #77 (Vorbereitung), #76, #77 (Go-live) | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
 | L-13 | #78, #87, #88 | Modul-Unit-/PostgreSQL-Integration, negative Rechteprüfung und relevante UAT-Szenarien in #68–72 |
@@ -26,3 +26,5 @@ Maschinenlesbarer Plan: [roadmap.json](roadmap.json). Issues sind Fortschrittsna
 Lokal: `python3 docs/tools/validate_roadmap.py` (stdlib, offline). Prüft Schema, eindeutige IDs/Anforderungen, referenzierte Graphknoten, Zyklen, Releases, MVP-Abhängigkeiten und Pflichtpfad bis Go-live. Prüft nicht live GitHub-Issue-Bodies, tatsächliche Akzeptanz, CI oder Freigaben; bei Änderung Graph und Issues gemeinsam abgleichen. Optional vollständigen Issue-Snapshot prüfen (existierende IDs, nicht erfasste Arbeitspakete, Akzeptanzmarker): `gh issue list --state all --limit 500 --json number,title,body,state > /tmp/imkerverein-issues.json` und `python3 docs/tools/validate_roadmap.py --issues /tmp/imkerverein-issues.json`. Nur der explizite gh-Aufruf benötigt GitHub-Zugang; der Validator bleibt offline. Akzeptanzmarker sind keine inhaltliche Abnahme. Testfälle mit `python3 docs/tools/validate_roadmap.py --self-test`. 
 
 L-01/#31/#33/#166: Die ergänzten Akzeptanzkriterien zu Portal, direkter Vereinsidentität, Medienlöschung, Theme-Entwurf, Editor und Veröffentlichungsstatus sind in UI_GUIDELINES.md, ADR-0015/0016/0018 und TEST_CONCEPT.md nachzuweisen. #31-core → #33 → #166; vollständiger #31-Abschluss nach #33 und #166 (kein Zyklus). #48 übernimmt die gemeinsame Editoroberfläche mit E-Mail-spezifischer Ausgabe. Keine neuen Anforderungen/Release-Knoten oder Freigaben; tatsächliche Test- und Issue-Abnahme bleibt separat.
+
+L-04/L-10: #34 liefert allgemeine interne Downloads ohne erzwungene MFA-Einrichtung und die Standardrollenvorlage; #39 übernimmt reale Mitgliedschaft und konfigurierbare Zuweisung/Widerruf (explizite Graphabhängigkeit #34). #44 bleibt separate persönliche/vertrauliche Dokumenten-ACL. Abnahme durch aktuelle Rechte-, Migrations-, Browser- und Lebenszyklustests, nicht durch historische #85/#29-Abnahmen.

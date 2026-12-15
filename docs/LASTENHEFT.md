@@ -10,13 +10,13 @@ Bestehende Informationsseite: https://sites.google.com/site/kreisimkerverbandahr
 | L-01 | Öffentliche Website: Start, Geschichte, Ziele, Vorstand, News, Termine, Kontakt, Mitglied werden, Downloads, Impressum und Datenschutz | mobil und per Tastatur nutzbar; berechtigte Redaktion pflegt Inhalte komfortabel im WYSIWYG-Editor ohne Code |
 | L-02 | Mitgliederverwaltung: Nummer, Name, Anschrift, Kontakt, Eintritt/Austritt, Status, Beitragsgruppe, erforderliche Verbandsdaten, frei pflegbare Mitgliedschaftstypen mit Historie (initial ordentlich/passiv/Ehrenmitglied), jährliche Völkerzahlen mit Korrekturhistorie | Import mit Vorschau, Dublettenprüfung, manuelle Anlage, Änderungsprotokoll; Mitgliederliste aus Datenbank, CSV/XLSX/PDF |
 | L-03 | Registrierung per Einladung oder genehmigtem Aufnahmeantrag; Konto optional | E-Mail-Verifikation, Vorstand prüft Antrag, genau ein Mitglied entsteht; kein Login-Zwang für Mitgliedschaft |
-| L-04 | Mitgliederportal mit Profil, Dokumenten, Bestell- und Zahlungshistorie, internen Terminen | ausschließlich eigene Daten; Änderungswünsche für amtliche/stabile Stammdaten genehmigbar |
+| L-04 | Mitgliederportal mit Profil, allgemeinen internen Downloads, persönlichen Dokumenten, Bestell- und Zahlungshistorie, internen Terminen | allgemeine Downloads nur für berechtigte aktive Mitglieder; persönliche Daten ausschließlich eigene; Änderungswünsche für amtliche/stabile Stammdaten genehmigbar |
 | L-05 | Öffentliche, Mitglieder- und Vorstandstermine; ICS-Export | Sichtbarkeit zuverlässig getrennt; Redaktion kann Termine pflegen |
 | L-06 | Sammelbestellungen für Winterfutter, Gläser, Mittelwände etc. | Kampagnen, Produkte, Einheiten, Fristen, positive Mengen, Mindestmengen/Staffeln, verbindliche Preise; nach Frist keine unerlaubten Änderungen |
 | L-07 | PayPal Checkout und Überweisung/Barzahlung als Alternative | Zahlung automatisch eindeutig zugeordnet; verifizierte Webhooks; manuelle Zuordnung mit Audit; Rückerstattung nachvollziehbar |
 | L-08 | Lieferantenbestellung, Wareneingang, Abholung und Abrechnung | Mengenliste pro Produkt, Abholliste pro Mitglied, offene Beträge, Gebühren und Erstattungen exportierbar |
 | L-09 | E-Mail und Benachrichtigungen | Einladungen, Bestellbestätigung, Zahlungsstatus, Fristen, Abholinfo; Versandstatus; keine Empfängerlisten offenlegen |
-| L-10 | Rollenbasierte Administration | Frei pflegbare Vereinsrollen (z. B. Vorsitzender, 2. Vorsitzender, Schriftführer, Kassenwart, Gerätewart), kombinierbare Rollen und individuell zugewiesene granulare Rechte; least privilege |
+| L-10 | Rollenbasierte Administration | Frei pflegbare Vereinsrollen (inkl. Grundrolle Mitglied, Vorsitzender, 2. Vorsitzender, Schriftführer, Kassenwart, Gerätewart), kombinierbare Rollen und individuell zugewiesene granulare Rechte; least privilege |
 | L-11 | Datenschutz, Sicherheit, Betrieb | MFA für privilegierte Rollen, HTTPS, Backup/Restore, dokumentierte Löschfristen, keine Echt-Daten in Entwicklung |
 | L-12 | Inhaltliche Migration und Abnahme | Inhalte/Rechte geprüft, Vorstand geschult, Pilotbetrieb und dokumentierter Go-live |
 
@@ -79,3 +79,5 @@ Mitgliedschaftstypen sind im Adminbereich durch ausdrücklich Berechtigte anlegb
 MVP gemäß ROADMAP.md/roadmap.json; Portal gemäß UI_GUIDELINES.md, Fachregeln und offene Entscheidungen gemäß BUSINESS_RULES.md. #111 XLSX-Import und vollständige Portabilität nach MVP, bestehende CSV/XLSX/PDF-Exporte bleiben MVP. Offline-Mitglieder durch Berechtigte in allen fachlichen Modulen berücksichtigen. Keine digitalen Stockkarten oder Versicherungsschadensmeldungen.
 
 Die offenen Vorstandsentscheidungen B01–B09 werden gesammelt anhand eines weitgehend fertigen synthetischen Demonstrationsstands v0.9 geklärt. Sie blockieren fachliche Freigabe und Produktivbetrieb, nicht die vorbereitende Entwicklung. Siehe BUSINESS_RULES.md.
+
+Grundrolle „Mitglied“: zentral und frei pflegbare Grundrechte unabhängig von Amt und Mitgliedschaftstyp; spätere ausdrücklich konfigurierte automatische Zuordnung/Entzug im Mitgliedschaftslebenszyklus (#39). Allgemeine interne Vereinsdownloads mit Passwortanmeldung und Leserecht ohne verpflichtende MFA-Einrichtung; privilegierte Verwaltung, sensible Daten und bereits eingerichtete MFA behalten ihre Schutzregeln.

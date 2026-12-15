@@ -37,6 +37,7 @@ EXPECTED = {
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
     "content.read_internal": ("content", True, True, False),
+    "downloads.read_internal": ("content", False, True, False),
     "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),
     "content.publish": ("content", True, True, False),
@@ -156,7 +157,7 @@ def test_scoped_grants_never_expand_to_other_objects_or_exports(code):
 def test_office_names_and_framework_admin_do_not_grant_business_permissions():
     ordinary = User.objects.create_user("office-matrix@example.invalid")
     admin = User.objects.create_superuser("framework-admin@example.invalid")
-    for title in ("Vorsitzender", "2. Vorsitzender", "Schriftführer", "Kassenwart", "Gerätewart"):
+    for title in ("Mitglied", "Vorsitzender", "2. Vorsitzender", "Schriftführer", "Kassenwart", "Gerätewart"):
         role, _ = Role.objects.get_or_create(name=title)
         assert not role.permissions.exists()
         RoleAssignment.objects.create(user=ordinary, role=role)
