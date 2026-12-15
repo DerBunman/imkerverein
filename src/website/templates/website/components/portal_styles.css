@@ -210,3 +210,31 @@
 }
 .portal-menu:not([open]) > summary { align-items:center; gap:.45rem; }
 @media(min-width:851px) { .portal-menu:not([open]) > summary { display:flex; } }
+
+/* One member table, two layouts: the mobile cards keep the same forms, ACLs and pagination. */
+.member-mobile-label { display:none; }
+@media screen and (max-width:850px) {
+  .portal-main .member-list-card { border:0; background:transparent; }
+  .member-list-card > .member-list-wrap { overflow:visible; border-radius:0; }
+  .member-list-table,.member-list-table tbody { display:block; min-width:0; }
+  .member-list-table thead { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+  .member-list-table .member-list-row { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem .8rem; margin-bottom:.75rem; padding:.9rem; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .member-list-table .member-list-row > :is(th,td) { display:block; min-width:0; padding:0; }
+  .member-list-table .member-list-row > .member-cell-empty { display:none; }
+  .member-list-table .member-cell-name { grid-column:1/-1; grid-row:1; font-size:1.05rem; padding-bottom:.55rem !important; border-bottom:1px solid var(--line); }
+  .member-list-table .member-cell-name small { font-size:.75rem; font-weight:400; }
+  .member-list-table .member-cell-type,.member-list-table .member-cell-status { grid-row:2; }
+  .member-list-table .member-cell-email,.member-list-table .member-cell-account,.member-list-table .member-cell-selection,.member-list-table .member-cell-invite,.member-list-table .member-cell-detail { grid-column:1/-1; }
+  .member-list-table .member-cell-selection:not(.member-cell-empty) { display:flex; align-items:center; gap:.55rem; min-height:44px; grid-row:5; }
+  .member-list-table .member-cell-email { grid-row:3; }
+  .member-list-table .member-cell-account { grid-row:4; }
+  .member-list-table .member-cell-invite form { margin:0; }
+  .member-list-table .member-cell-invite .button,.member-list-table .member-cell-detail .button { width:100%; min-height:44px; }
+  .member-list-table .member-cell-detail { padding-top:.55rem !important; border-top:1px solid var(--line); }
+  .member-list-table .member-mobile-label { display:block; color:var(--muted); font-size:.78rem; font-weight:650; margin-bottom:.12rem; }
+  .member-list-table .member-cell-selection .member-mobile-label { margin:0; font-size:.9rem; }
+  .member-list-table .member-cell-account br { display:none; }
+  .member-list-table .member-list-empty { display:block; background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+  .member-list-table .member-list-empty td { display:block; padding:1rem; }
+  .member-list-card .portal-pagination { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
+}

@@ -201,3 +201,26 @@ def test_account_metadata_and_send_are_separate(local_cms):
     assert reader.post(send_url(obj)).status_code == 403
     assert b"Keine Versandberechtigung" in reader.get(index).content
     assert not Invitation.objects.exists()
+
+
+def test_member_list_mobile_cards_share_single_invitation_selection(local_cms):
+    actor, manager = account("mobile-list-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_ACCOUNTS_READ, PermissionCode.MEMBER_INVITATIONS_SEND)
+    obj = member(actor)
+    index = reverse("member_admin:index")
+    page = manager.get(index)
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert 'class="portal-table member-list-table"' in html
+    assert 'class="member-list-row" role="row"' in html
+    assert 'class="member-cell-name"' in html
+    assert 'class="member-cell-account"' in html
+    assert html.count(f'value="{obj.pk}:invitation"') == 1
+    assert html.count(f'action="{send_url(obj)}"') == 1
+    assert 'Für Versand auswählen' in html
+    _, reader = account("mobile-list-reader", PermissionCode.MEMBERS_READ)
+    denied = reader.get(index).content.decode()
+    assert 'class="member-list-row" role="row"' in denied
+    assert f'action="{send_url(obj)}"' not in denied
+    assert 'Keine Leseberechtigung' in denied
+    assert 'Für Versand auswählen' not in denied
