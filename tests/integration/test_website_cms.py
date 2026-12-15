@@ -1161,3 +1161,66 @@ def test_theme_publication_action_is_above_editor(local_cms):
     assert action not in page
     _, edit_only = account("theme-edit-position", EDIT_THEME)
     assert "<h2>Veröffentlichung</h2>" not in edit_only.get(path("edit")).content.decode()
+
+
+def test_delete_unused_theme_images_preserves_all_revisions(local_cms, tmp_path, django_capture_on_commit_callbacks):
+    from website import media
+
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("delete-media", EDIT_THEME, PUBLISH_THEME)
+        unused = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
+        used = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
+        other = account("delete-other", EDIT_CONTENT)[1]
+        foreign = MediaAsset.objects.get(pk=upload_image(other, "history").json()["id"])
+        identity_url = reverse("website:identity")
+        def delete_url(asset):
+            return reverse("website:theme_asset_delete", args=[asset.pk])
+
+        assert editor.post(identity_url, identity_data(media_logo=str(used.pk))).status_code == 302
+        revision = Document.objects.get(pk="theme").published
+        assert editor.post(identity_url, identity_data(media_logo="")).status_code == 302
+        doc = Document.objects.get(pk="theme")
+        draft_id, published_id, version = doc.draft_id, doc.published_id, doc.publication_version
+
+        # Also protect an image referenced solely by a historic, never-public draft.
+        old_draft_asset = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
+        Revision.objects.create(document=doc, author=revision.author, payload={
+            **revision.payload, "media": {"hero": str(old_draft_asset.pk)},
+        })
+        page = editor.get(identity_url).content.decode()
+        assert delete_url(unused) in page
+        assert delete_url(used) not in page
+        assert delete_url(old_draft_asset) not in page
+        assert "In früheren Versionen verwendet" in page
+        assert editor.get(delete_url(unused)).status_code == 405
+        assert editor.post(delete_url(unused)).status_code == 403
+        for client in (Client(), account("delete-edit-only", EDIT_THEME)[1],
+                       account("delete-publish-only", PUBLISH_THEME)[1],
+                       account("delete-no-mfa", EDIT_THEME, PUBLISH_THEME, verified=False)[1]):
+            assert client.post(delete_url(unused), {"confirm": "on"}).status_code == 403
+        strict = Client(enforce_csrf_checks=True)
+        strict.cookies = editor.cookies
+        assert strict.post(delete_url(unused), {"confirm": "on"}).status_code == 403
+        assert editor.post(delete_url(foreign), {"confirm": "on"}).status_code == 404
+        for protected in (used, old_draft_asset):
+            assert editor.post(delete_url(protected), {"confirm": "on"}).status_code == 409
+            assert media.storage().exists(media.storage_name(protected))
+        filename = media.storage_name(unused)
+        assert media.storage().exists(filename)
+        with django_capture_on_commit_callbacks(execute=True) as callbacks:
+            response = editor.post(delete_url(unused), {"confirm": "on"})
+        assert response.status_code == 302
+        assert response.url == identity_url + "#vereinsbilder"
+        assert len(callbacks) == 1
+        assert not MediaAsset.objects.filter(pk=unused.pk).exists()
+        assert not media.storage().exists(filename)
+        assert editor.get(media_url("editor", "theme", unused)).status_code == 404
+        assert editor.post(delete_url(unused), {"confirm": "on"}).status_code == 404
+        doc.refresh_from_db()
+        assert (doc.draft_id, doc.published_id, doc.publication_version) == (draft_id, published_id, version)
+        assert Revision.objects.filter(pk=revision.pk).exists()
+        preview = editor.get(reverse("website:media_preview", kwargs={
+            "key": "theme", "revision_id": revision.pk, "asset_id": used.pk,
+        }))
+        assert preview.status_code == 200
+        assert b"".join(preview.streaming_content)

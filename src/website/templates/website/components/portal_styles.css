@@ -100,3 +100,8 @@
 .portal-group > summary::-webkit-details-marker { display:none; }
 .portal-group > summary .portal-chevron { margin-left:auto; flex-basis:.9rem; width:.9rem; height:.9rem; transform:rotate(-90deg); }
 .portal-group[open] > summary .portal-chevron { transform:rotate(0); }
+
+.theme-image-delete { margin-top:.4rem; border-top:1px solid var(--line); padding-top:.35rem; }
+.theme-image-delete summary { cursor:pointer; color:#9b2424; padding:.45rem 0; min-height:44px; }
+.theme-delete-form { display:grid; gap:.4rem; }
+.theme-delete-form .theme-delete-button { color:#9b2424; border-color:#9b2424; justify-self:start; }

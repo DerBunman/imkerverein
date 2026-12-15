@@ -1,4 +1,5 @@
 """Local CMS image pipeline: bounded decoding, metadata removal, scoped delivery."""
+import logging
 import re
 import warnings
 from io import BytesIO
@@ -16,7 +17,9 @@ from PIL import Image, ImageOps, PngImagePlugin
 
 from accounts import mfa, role_admin
 
-from .models import Document, MediaAsset
+from .models import Document, MediaAsset, Revision
+
+logger = logging.getLogger(__name__)
 
 MAX_INPUT = 4 * 1024 * 1024
 MAX_OUTPUT = 6 * 1024 * 1024
@@ -273,6 +276,50 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
         if name is not None:
             backend.delete(name)
         raise
+
+
+def referenced_theme_ids():
+    """All historic references, including drafts that were never published."""
+    return {
+        asset_id
+        for row in Revision.objects.filter(document_id="theme").values_list(
+            "payload__media__logo", "payload__media__favicon", "payload__media__hero",
+        ).iterator(chunk_size=200)
+        for asset_id in row
+        if isinstance(asset_id, str)
+    }
+
+
+@transaction.atomic
+def delete_unused_theme_asset(request, asset_id):
+    from . import cms
+
+    # Same lock order as save/publish/upload: prevent concurrent assignment.
+    doc, actor = cms.locked_document(request, "theme", publish=True)
+    cms.require_access(request, "theme", write=True)
+    asset = MediaAsset.objects.filter(
+        pk=asset_id, document=doc, audience="public", suffix__in=MIMES,
+    ).select_for_update().first()
+    if asset is None:
+        raise Http404
+    if str(asset.pk) in referenced_theme_ids():
+        raise ValidationError("Dieses Bild ist in einer aktuellen oder früheren Version hinterlegt und kann nicht gelöscht werden.")
+
+    name = storage_name(asset)
+    backend = storage()
+    actor_id = actor.pk
+    asset.delete()
+
+    def cleanup():
+        # Never remove the file before the database transaction has committed.
+        # An I/O error leaves an orphan, not a broken revision.
+        logger.info("Unused theme asset deleted: asset=%s actor=%s", asset_id, actor_id)
+        try:
+            backend.delete(name)
+        except OSError:
+            logger.exception("Could not remove unused theme asset file: asset=%s", asset_id)
+
+    transaction.on_commit(cleanup)
 
 
 def url(key, asset_id, *, preview_id=None, internal=False):

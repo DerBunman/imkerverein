@@ -79,6 +79,13 @@ async function prepareThemeImage(file) {
     const snapshot = () => JSON.stringify(Array.from(new FormData(editor).entries()));
     const initial = snapshot();
     let uploading = false;
+    for (const deletion of document.querySelectorAll(".theme-delete-form")) {
+      deletion.addEventListener("submit", event => {
+        if (uploading || (snapshot() !== initial && !window.confirm(
+          "Änderungen an der Vereinsidentität sind noch nicht gespeichert. Bild trotzdem löschen und diese Änderungen verwerfen?"
+        ))) event.preventDefault();
+      });
+    }
     for (const upload of document.querySelectorAll(".theme-slot-form")) {
       upload.addEventListener("submit", async event => {
         event.preventDefault();

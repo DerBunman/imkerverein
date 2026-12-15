@@ -78,6 +78,25 @@ def upload(request, key):
 
 
 @never_cache
+@csrf_protect
+@require_POST
+def delete_theme_asset(request, asset_id):
+    if not cms.can_manage_identity(request, write=True):
+        raise PermissionDenied
+    if request.POST.get("confirm") != "on":
+        raise PermissionDenied
+    try:
+        media.delete_unused_theme_asset(request, asset_id)
+    except ValidationError as error:
+        return render(request, "website/media_error.html", {
+            "message": " ".join(error.messages), "key": "theme",
+            "heading": "Bild konnte nicht gelöscht werden",
+        }, status=409)
+    messages.success(request, "Nicht verwendetes Bild aus der Bildbibliothek gelöscht.")
+    return redirect(reverse("website:identity") + "#vereinsbilder")
+
+
+@never_cache
 @require_safe
 def editor(request, key, asset_id):
     if not cms.known_key(key) or not (cms.authorized(request, key) or cms.authorized(request, key, publish=True)):
