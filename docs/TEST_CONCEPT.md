@@ -135,3 +135,5 @@ Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess gepr
 #39 Lifecycle: zusätzliche Tests zu Kündigungsgrenzen, gültigen Perioden, Token-/Grant-/Sessionwiderruf und Wiederaufnahme; technische Recovery-Autorität und Identität erhalten; Berufung ohne automatische Entscheidung. PostgreSQL-/Worker-/Browserprüfung offen.
 
 #39: Lebenszyklus ohne gesondertes Recht verweigern; administratives Ziel ohne Recovery/Step-up verweigern; Tod deaktiviert nur nicht administratives Konto, bestehende Identität bleibt. Negative Tests hinzugefügt, nicht ausgeführt.
+
+#39 Regression: zentrale Zuweisung an inaktives Mitglied trotz members.manage und Recovery-Delegation verweigern; zeitlich wirksame Kündigung entzieht direkte interne Datei-URLs bereits vor dem Worker, anschließend widerruft der Worker Grants und Sitzungen idempotent. Erneute Anmeldung darf keine Dateiberechtigung zurückbringen.

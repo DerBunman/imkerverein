@@ -319,3 +319,63 @@ def test_internal_downloads_are_never_public(local_cms, tmp_path):
         doc.refresh_from_db()
         assert publish(editor, key, doc.draft).status_code == 302
         assert reader.get(private).status_code == 404
+
+
+def test_member_resignation_denies_direct_download_before_cleanup(local_cms, tmp_path):
+    from datetime import date, timedelta
+    from unittest.mock import patch
+
+    from django.utils import timezone
+
+    from members import lifecycle
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    with override_settings(MEDIA_ROOT=tmp_path):
+        key = "internal-downloads"
+        read = PermissionCode.DOWNLOADS_READ_INTERNAL
+        actor, manager = account("exit-download-manager", EDIT_CONTENT, PUBLISH_CONTENT, read,
+                                 PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+        asset = uploaded(manager, key, audience="internal", label="Internes Testprotokoll")
+        form = page_data()
+        form.update(title="Interne Downloads", attachments_present="1", attachments=[str(asset.pk)])
+        assert manager.post(path("edit", key), form).status_code == 302
+        assert publish(manager, key, Document.objects.get(pk=key).draft).status_code == 302
+        private = media_url("internal", key, asset)
+        page = reverse("website:internal_downloads")
+        user = User.objects.create_user("exit-download-reader@example.invalid",
+                                        password="Synthetic lifecycle download test 42!")
+        member = Member.objects.create(member_number="IV-exit-download", given_names="Demo",
+                                       family_name="Biene", user=user, contact_email=user.email)
+        today = timezone.localdate()
+        start = today - timedelta(days=30)
+        Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                                  valid_from=start, recorded_by=actor)
+        MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=start, recorded_by=actor)
+        grant = DirectPermissionGrant.objects.create(user=user, permission=read)
+        reader = Client()
+        reader.force_login(user)
+        assert not mfa.requires_mfa(user)
+        response = reader.get(private)
+        assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+        notice = date(today.year, 9, 30) if today.month >= 10 else today
+        boundary = lifecycle.resignation_boundary(notice)
+        change = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+        assert manager.post(change, {"kind": "resign", "notice_date": notice.isoformat(),
+                                     "expected": lifecycle.revision(member), "reference": "Synthetische Kündigung",
+                                     "confirm": "on"}).status_code == 302
+        assert reader.get(page).status_code == 200
+        assert member.lifecycle_events.get(kind="resign").processed_at is None
+        with patch("django.utils.timezone.localdate", return_value=boundary):
+            # Effective-date denial must not depend on the periodic worker.
+            grant.refresh_from_db()
+            assert grant.revoked_at is None
+            assert reader.get(page).status_code == 404
+            assert reader.get(private).status_code == 404
+            assert lifecycle.process_due() == 1
+            grant.refresh_from_db()
+            user.refresh_from_db()
+            assert grant.revoked_at is not None and user.mfa_epoch == 1
+            assert reader.get(reverse("accounts:home")).status_code == 302
+            assert lifecycle.process_due() == 0
+            reader.force_login(user)
+            assert reader.get(private).status_code == 404

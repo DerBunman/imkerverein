@@ -266,6 +266,10 @@ def assign(request, *, user_id, role_id=None, permission=None, permissions=None,
     authority = current_authority(request, write=True, capability="can_assign")
     target = target_account(authority, user_id)
     require_member_target(request, target)
+    from members.selectors import bound_account_allows
+
+    if not bound_account_allows(target, timezone.localdate()):
+        raise RoleChangeDenied("Für die Rechtevergabe ist eine aktive Mitgliedschaft erforderlich.")
     now = timezone.now()
     if valid_until is not None and (timezone.is_naive(valid_until) or valid_until <= now):
         raise ValidationError("Das Ablaufdatum muss in der Zukunft liegen.")

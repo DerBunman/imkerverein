@@ -541,3 +541,26 @@ def test_role_assignment_member_names_respect_scope(root):
     assert not client.get(url("role_admin"), {"q": "Verborgene"}).context["account_rows"]
     form = client.get(url("role_grant")).content
     assert b"Sichtbare Biene" in form and b"Verborgene Biene" not in form
+
+
+def test_central_grant_denies_inactive_member_even_with_management_scope(root):
+    from datetime import timedelta
+
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    actor, client = root
+    target = account("inactive-grant-target")
+    member = Member.objects.create(member_number="IV-inactive-grant", given_names="Demo",
+                                   family_name="Biene", user=target, contact_email=target.email)
+    today = timezone.localdate()
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=today - timedelta(days=10), valid_until=today, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="ended", valid_from=today, recorded_by=actor)
+    DirectPermissionGrant.objects.create(user=actor, permission=MANAGE, scope_resource="members",
+                                         scope_id=str(member.pk))
+    role = Role.objects.create(name="Inaktives Mitglied Testrolle")
+    RolePermission.objects.create(role=role, permission=READ)
+    assert client.post(url("role_grant"), {"user": target.pk, "role": role.pk}).status_code == 403
+    assert client.post(url("role_grant"), {"user": target.pk, "permissions": [READ]}).status_code == 403
+    assert not RoleAssignment.objects.filter(user=target).exists()
+    assert not DirectPermissionGrant.objects.filter(user=target).exists()
