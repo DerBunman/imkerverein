@@ -7,7 +7,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import DirectPermissionGrant
+from accounts import mfa, policy
+from accounts.models import DirectPermissionGrant, Role, RoleAssignment, RolePermission, User
 from accounts.permissions import PermissionCode
 from members import member_admin, member_invites
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
@@ -103,3 +104,40 @@ def test_member_list_account_projection_preserves_object_scopes(local_cms):
     response = client.get(url, {"q": "QUERY-"})
     row = next(row for row in response.context["page_obj"] if row.pk == first.pk)
     assert not row.can_read_account and not row.can_invite and row.account_state is None
+
+
+def test_scope_batch_matches_fresh_checks_and_reduces_queries(local_cms):
+    read, edit, publish = (PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_EDIT,
+                           PermissionCode.CONTENT_PUBLISH)
+    actor, client = account("batch-policy", read)
+    role = Role.objects.create(name="Batch editor")
+    RolePermission.objects.create(role=role, permission=edit)
+    RolePermission.objects.create(role=role, permission=publish)
+    assignment = RoleAssignment.objects.create(
+        user=actor, role=role, scope_resource="content", scope_id="home",
+    )
+    request = client.get(reverse("accounts:home")).wsgi_request
+    context = policy.AccessContext(user_id=actor.pk, active_membership=True,
+                                   resource="content", object_allowed=True)
+    codes = (read, edit, publish, PermissionCode.MEMBERS_READ, "unknown")
+    with CaptureQueriesContext(connection) as individual:
+        expected = {code: policy.object_scopes_request(request, code, context=context) for code in codes}
+    with CaptureQueriesContext(connection) as batch:
+        actual = policy.object_scopes_batch_request(request, codes, context=context)
+    assert actual == expected == {
+        read: None, edit: frozenset({"home"}), publish: frozenset({"home"}),
+        PermissionCode.MEMBERS_READ: frozenset(), "unknown": frozenset(),
+    }
+    assert len(batch) < len(individual), (len(batch), len(individual))
+    assignment.revoked_at = timezone.now()
+    assignment.save(update_fields=["revoked_at"])
+    assert policy.object_scopes_batch_request(request, codes, context=context)[edit] == frozenset()
+    assignment.revoked_at = None
+    assignment.save(update_fields=["revoked_at"])
+    assert policy.object_scopes_batch_request(request, codes, context=context)[edit] == frozenset({"home"})
+    User.objects.filter(pk=actor.pk).update(mfa_epoch=actor.mfa_epoch + 1)
+    assert all(value == frozenset() for value in
+               policy.object_scopes_batch_request(request, codes, context=context).values())
+    request.session.pop(mfa.MARKER, None)
+    assert all(value == frozenset() for value in
+               policy.object_scopes_batch_request(request, codes, context=context).values())

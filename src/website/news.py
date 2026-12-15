@@ -40,7 +40,8 @@ def effective(doc, now):
 
 
 def reader_scopes(request):
-    return {audience: cms.permission_scopes(request, code) for audience, code in cms.READ_CODES.items()}
+    projection = cms.permission_scopes_many(request, *cms.READ_CODES.values())
+    return {audience: projection[code] for audience, code in cms.READ_CODES.items()}
 
 
 def has_reader_access(request):

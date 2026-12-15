@@ -49,8 +49,21 @@ def scopes(request, code):
     return policy.object_scopes_request(request, code, context=context(actor))
 
 
+def scopes_many(request, *codes):
+    if request.method not in {"GET", "HEAD"}:
+        return {code: scopes(request, code) for code in codes}
+    actor = actor_for(request)
+    if actor is None:
+        return {code: frozenset() for code in codes}
+    return policy.object_scopes_batch_request(request, codes, context=context(actor))
+
+
 def visible(request):
-    read, manage = scopes(request, READ), scopes(request, MANAGE)
+    projection = scopes_many(request, READ, MANAGE)
+    return visible_from_scopes(projection[READ], projection[MANAGE])
+
+
+def visible_from_scopes(read, manage):
     if read is None or manage is None:
         return Member.objects.all()
     # Discard malformed scope IDs without querying a UUID field with invalid input.
@@ -64,7 +77,7 @@ def visible(request):
 
 
 def can_list(request):
-    return any(value is None or bool(value) for value in (scopes(request, READ), scopes(request, MANAGE)))
+    return any(value is None or bool(value) for value in scopes_many(request, READ, MANAGE).values())
 
 
 def allowed(request, member, code):

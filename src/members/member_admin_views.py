@@ -27,10 +27,14 @@ from .selectors import membership_snapshot, membership_snapshots
 @never_cache
 @require_safe
 def index(request):
-    if not member_admin.can_list(request):
+    projection = member_admin.scopes_many(
+        request, member_admin.READ, member_admin.MANAGE, member_admin.ACCOUNT_READ, member_admin.INVITE,
+    )
+    read, manage = projection[member_admin.READ], projection[member_admin.MANAGE]
+    if read is not None and manage is not None and not (read or manage):
         raise PermissionDenied
     query = request.GET.get("q", "").strip()[:150]
-    members = member_admin.visible(request).select_related("user")
+    members = member_admin.visible_from_scopes(read, manage).select_related("user")
     if query:
         members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
                                  | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
@@ -40,10 +44,8 @@ def index(request):
     page.object_list = rows
     snapshots = membership_snapshots(rows, timezone.localdate())
     # Read-only projection for this list; detail and write endpoints recheck each object.
-    account_read = member_admin.scopes(request, member_admin.ACCOUNT_READ)
-    invite = member_admin.scopes(request, member_admin.INVITE)
-    read = member_admin.scopes(request, member_admin.READ)
-    manage = member_admin.scopes(request, member_admin.MANAGE)
+    account_read = projection[member_admin.ACCOUNT_READ]
+    invite = projection[member_admin.INVITE]
     for member in rows:
         member.snapshot = snapshots[member.pk]
         key = str(member.pk)

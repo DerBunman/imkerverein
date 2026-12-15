@@ -11,7 +11,7 @@ from django.utils.text import slugify
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from accounts.policy import AccessContext, allows_request, object_scopes_request
+from accounts.policy import AccessContext, allows_request, object_scopes_batch_request
 from accounts.request_cache import read_cached
 
 from . import media, news_projection, richtext
@@ -99,26 +99,28 @@ def require_audience(request, key, audience, *, write=False):
 
 
 def permission_scopes(request, code):
+    return permission_scopes_many(request, code)[code]
+
+
+def permission_scopes_many(request, *codes):
     if not role_admin.local_enabled() or request is None:
-        return frozenset()
-    # Read-only snapshot for lists/navigation on this request. Mutations never use it.
-    cache = None
+        return {code: frozenset() for code in codes}
+    # Existing read-only list/navigation snapshot; never used by object authorization.
+    cache = {}
     if request.method in {"GET", "HEAD"}:
         cache = getattr(request, "_cms_scope_cache", None)
         if cache is None:
             cache = request._cms_scope_cache = {}
-        if code in cache:
-            return cache[code]
-    actor = mfa.current_account(request)
-    if actor is None or not role_admin.eligible_account(actor):
-        result = frozenset()
-    else:
-        result = object_scopes_request(request, code, context=AccessContext(
-            user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
-        ))
-    if cache is not None:
-        cache[code] = result
-    return result
+    missing = tuple(code for code in codes if code not in cache)
+    if missing:
+        actor = mfa.current_account(request)
+        if actor is None or not role_admin.eligible_account(actor):
+            cache.update({code: frozenset() for code in missing})
+        else:
+            cache.update(object_scopes_batch_request(request, missing, context=AccessContext(
+                user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+            )))
+    return {code: cache[code] for code in codes}
 
 
 def editable_page_keys(request):
@@ -127,8 +129,8 @@ def editable_page_keys(request):
         return tuple(key for key in (*PAGES, *custom_editor_documents(request).values_list("pk", flat=True)) if any(
             authorized(request, key, publish=publish) for publish in (False, True)
         ))
-    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
-    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    projection = permission_scopes_many(request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
+    edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
     static = tuple(key for key in PAGES
                    if (edit is None or publish is None or key in edit or key in publish)
                    and (key != INTERNAL_DOWNLOADS or can_read_downloads(request)))
@@ -140,8 +142,8 @@ def scope_q(scopes):
 
 
 def custom_editor_documents(request):
-    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
-    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    projection = permission_scopes_many(request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
+    edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
     docs = Document.objects.filter(key__regex=r"^page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?$")
     if edit is not None and publish is not None:
         docs = docs.filter(pk__in=edit | publish)
@@ -154,13 +156,15 @@ def can_create_page(request):
 
 
 def editor_documents(request):
-    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
-    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    projection = permission_scopes_many(
+        request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH, *READ_CODES.values(),
+    )
+    edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
     docs = Document.objects.filter(key__startswith="news-")
     if edit is not None and publish is not None:
         docs = docs.filter(pk__in=edit | publish)
     for audience, code in READ_CODES.items():
-        scopes = permission_scopes(request, code)
+        scopes = projection[code]
         if scopes is None:
             continue
         docs = docs.annotate(**{

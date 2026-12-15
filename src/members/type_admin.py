@@ -45,8 +45,18 @@ def scopes(request, code):
     return policy.object_scopes_request(request, code, context=context(actor))
 
 
+def scopes_many(request, *codes):
+    if request.method not in {"GET", "HEAD"}:
+        return {code: scopes(request, code) for code in codes}
+    actor = actor_for(request)
+    if actor is None:
+        return {code: frozenset() for code in codes}
+    return policy.object_scopes_batch_request(request, codes, context=context(actor))
+
+
 def visible_types(request):
-    manage, approve = scopes(request, MANAGE), scopes(request, APPROVE)
+    projection = scopes_many(request, MANAGE, APPROVE)
+    manage, approve = projection[MANAGE], projection[APPROVE]
     kinds = MembershipType.objects.all()
     if manage is not None and approve is not None:
         kinds = kinds.filter(key__in=manage | approve)
@@ -54,7 +64,8 @@ def visible_types(request):
 
 
 def can_list(request):
-    manage, approve = scopes(request, MANAGE), scopes(request, APPROVE)
+    projection = scopes_many(request, MANAGE, APPROVE)
+    manage, approve = projection[MANAGE], projection[APPROVE]
     if manage is None or approve is None:
         return True
     return bool(manage or approve) and MembershipType.objects.filter(key__in=manage | approve).exists()

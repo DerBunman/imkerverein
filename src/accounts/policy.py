@@ -122,7 +122,40 @@ def object_scopes_request(request, permission, *, context):
     verified = mfa.verified_for(request, user)
     if (rule.privileged or mfa.requires_mfa(user)) and not verified:
         return frozenset()
+    return _granted_object_scopes(user, permission, rule, timezone.now())
+
+
+def object_scopes_batch_request(request, permissions, *, context):
+    """Fresh, explicit read projection for several codes of one resource.
+
+    Share principal/session/MFA/membership checks only within this call.
+    No request cache; direct reads and mutations still recheck independently.
+    """
+    denied = {code: frozenset() for code in permissions}
+    if request.method not in {"GET", "HEAD"}:
+        return {code: object_scopes_request(request, code, context=context) for code in denied}
+    if (not isinstance(context, AccessContext) or context.active_membership is not True
+            or context.object_allowed is not True):
+        return denied
+    rules = {code: rule for code in denied
+             if (rule := CATALOG.get(code)) is not None and rule.object_required
+             and not rule.owner_only and rule.resource == context.resource}
+    if not rules:
+        return denied
+    user = mfa.current_account(request)
+    if user is None or context.user_id != user.pk or not bound_account_allows(user, timezone.localdate()):
+        return denied
+    verified = mfa.verified_for(request, user)
+    if not verified and mfa.requires_mfa(user):
+        return denied
     now = timezone.now()
+    for code, rule in rules.items():
+        if verified or not rule.privileged:
+            denied[code] = _granted_object_scopes(user, code, rule, now)
+    return denied
+
+
+def _granted_object_scopes(user, permission, rule, now):
     active = Q(valid_from__lte=now, revoked_at__isnull=True) & (
         Q(valid_until__isnull=True) | Q(valid_until__gt=now)
     )
