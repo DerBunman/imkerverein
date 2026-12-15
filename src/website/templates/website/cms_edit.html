@@ -21,11 +21,7 @@
   <h2>Vereinsidentität und Designvorlage</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:":3" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endfor %}</div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
-  <h2>Schriften, Formen und Medienplatzhalter</h2>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
-  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:30" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2 id="eigene-vereinsbilder">Eigene Vereinsbilder</h2>
+  <h3 id="eigene-vereinsbilder">Eigene Vereinsbilder</h3>
   {% for notice in messages %}<p role="status" class="notice">{{ notice }}</p>{% endfor %}
   <p class="muted">Pro Bereich ein Bild hochladen oder ein vorhandenes Bild auswählen. Ein Upload speichert nur die jeweilige Bildzuordnung im Entwurf. Andere Änderungen bitte vorher speichern. Die Veröffentlichung erfolgt separat.</p>
   <div class="cms-fields">
@@ -49,6 +45,10 @@
     </div>
     {% endfor %}
   </div>
+  <h2>Schriften, Formen und Medienplatzhalter</h2>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
+  <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:30" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
   <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}
     <div class="cms-field">
