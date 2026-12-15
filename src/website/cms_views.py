@@ -15,7 +15,7 @@ from accounts import mfa, role_admin
 from . import cms, news, richtext
 from .cms_forms import NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
-from .models import Document, Publication, Revision
+from .models import Document, MediaAsset, Publication, Revision
 
 
 def rights(request, key):
@@ -98,6 +98,27 @@ def editor_context(request, key, *, form=None, message=None):
             # Never silently change a private default to public.
             form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
+    theme_images = []
+    theme_image_fields = []
+    if key == "theme" and edit:
+        assets = list(MediaAsset.objects.filter(
+            document_id="theme", audience="public", suffix__in=("jpg", "png"),
+        ).order_by("-created_at", "-pk")[:40])
+        images_by_id = {str(asset.pk): asset for asset in assets}
+        for name, label in (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild")):
+            field = form[f"media_{name}"]
+            theme_image_fields.append({
+                "field": field, "selected": images_by_id.get(field.value()),
+            })
+        published = cms.published_payload("theme") or {}
+        for asset in assets:
+            asset_id = str(asset.pk)
+            roles = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
+            theme_images.append({
+                "asset": asset,
+                "draft_roles": [label for name, label in roles if current.get("media", {}).get(name) == asset_id],
+                "published_roles": [label for name, label in roles if published.get("media", {}).get(name) == asset_id],
+            })
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
@@ -109,6 +130,7 @@ def editor_context(request, key, *, form=None, message=None):
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
+        "theme_images": theme_images, "theme_image_fields": theme_image_fields,
     }
 
 

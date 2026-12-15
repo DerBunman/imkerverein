@@ -941,3 +941,32 @@ def test_theme_color_controls_preserve_inherited_values_and_validation(local_cms
     assert invalid.status_code == 200 and invalid.context["form"].errors
     assert Document.objects.get(pk="theme").draft_id == second.pk
     assert invalid.context["form"]["paper"].field.widget.attrs["placeholder"] == PRESETS["c"].paper
+
+
+def test_theme_upload_before_first_draft_and_visible_library(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("theme-upload", EDIT_THEME, PUBLISH_THEME)
+        Document.objects.filter(pk="theme", draft__isnull=True, published__isnull=True).delete()
+        assert not Document.objects.filter(pk="theme").exists()
+        response = editor.post(reverse("website:media_upload", kwargs={"key": "theme"}), {
+            "image": image_upload(), "alt": "Test Vereinslogo", "caption": "", "audience": "public",
+        }, follow=True)
+        assert response.status_code == 200
+        assert "Bild erfolgreich hochgeladen" in response.content.decode()
+        asset = MediaAsset.objects.get(document_id="theme")
+        assert asset.alt == "Test Vereinslogo"
+        assert not Document.objects.get(pk="theme").draft_id
+        private_url = media_url("editor", "theme", asset)
+        assert private_url.encode() in response.content
+        assert b"Noch nicht zugeordnet" in response.content
+        assert Client().get(private_url).status_code == 404
+        assert Client().get(media_url("public", "theme", asset)).status_code == 404
+        preview = editor.get(private_url)
+        assert preview.status_code == 200
+        assert b"".join(preview.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
+        draft = draft_theme(editor, media_logo=str(asset.pk))
+        page = editor.get(path("edit")).content.decode()
+        assert "Entwurf: Logo" in page
+        assert f'class="theme-selected-image" src="{private_url}"' in page
+        assert publish(editor, "theme", draft).status_code == 302
+        assert "Veröffentlicht: Logo" in editor.get(path("edit")).content.decode()

@@ -1,7 +1,9 @@
 from django import forms
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.http import Http404, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_POST, require_safe
@@ -41,9 +43,14 @@ def upload(request, key):
                 audience=form.cleaned_data["audience"])
         except ValidationError as error:
             message = " ".join(error.messages)
+        except OSError:
+            message = "Bild konnte nicht gespeichert werden. Bitte prüfe den Medienspeicher."
         else:
             if request.headers.get("Accept") == "application/json":
                 return JsonResponse({"id": str(asset.pk), "alt": asset.alt, "caption": asset.caption}, status=201)
+            if key == "theme":
+                messages.success(request, "Bild erfolgreich hochgeladen. Du kannst es jetzt als Logo, Favicon oder Titelbild auswählen.")
+                return redirect(reverse("website:cms_edit", kwargs={"key": key}) + "#vereinsbilder")
             return redirect("website:cms_edit", key=key)
     else:
         message = "Bitte genau ein JPEG/PNG und die Sichtbarkeit angeben."

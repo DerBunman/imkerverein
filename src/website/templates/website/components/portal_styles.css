@@ -77,3 +77,10 @@
   cursor:pointer;
 }
 .theme-color-control input[hidden] { display:none !important; }
+
+.theme-image-library { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,180px),1fr)); gap:1rem; margin-block:1rem; }
+.theme-image-card { margin:0; border:1px solid var(--line); border-radius:var(--radius); padding:.6rem; min-width:0; }
+.theme-image-card img,.theme-selected-image { display:block; width:100%; height:130px; object-fit:contain; background:var(--paper); border:1px solid var(--line); border-radius:var(--radius); }
+.theme-image-card figcaption { display:grid; gap:.2rem; margin-top:.4rem; overflow-wrap:anywhere; }
+.theme-image-card small,.theme-image-empty { color:var(--muted); }
+.theme-image-choice [hidden] { display:none !important; }

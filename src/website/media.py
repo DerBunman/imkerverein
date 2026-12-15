@@ -229,6 +229,10 @@ def create(request, key, upload, *, alt, caption, audience):
             cms.require_access(request, key, write=True)
             if cms.is_news(key):
                 cms.require_audience(request, key, audience, write=True)
+            # A static CMS document may not exist yet (upload before first draft).
+            # News keys must already exist and must never be recreated by upload.
+            if key in cms.KEYS:
+                Document.objects.get_or_create(key=key)
             doc = Document.objects.select_for_update().get(pk=key)
             check_quota(key, additional=len(data))
             asset = MediaAsset(
