@@ -8,6 +8,7 @@ urlpatterns = [
     path("aufnehmen/", views.manual_admission, name="manual_admission"),
     path("einladungen/", views.invite_selected, name="invite_selected"),
     path("<uuid:key>/", views.detail, name="detail"),
+    path("<uuid:key>/kontozugang/", views.account_access, name="account_access"),
     path("<uuid:key>/rechte/", views.rights, name="rights"),
     path("<uuid:key>/einladung/", views.invite, name="invite"),
     path("<uuid:key>/lebenszyklus/", views.lifecycle_change, name="lifecycle"),

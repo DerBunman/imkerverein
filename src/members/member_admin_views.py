@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import lifecycle, member_admin, member_invites
+from . import lifecycle, member_accounts, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import ContactForm, DecisionForm, ManualAdmissionForm
 from .models import MemberLifecycleEvent, MembershipApplication
@@ -86,12 +86,14 @@ def detail(request, key):
             return redirect("member_admin:detail", key=key)
     audit = member.changes.order_by("-created_at")
     if not member_admin.allowed(request, member, member_admin.ACCOUNT_READ):
-        audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation"))
+        audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation",
+                                          "account_locked", "account_unlocked"))
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
         "can_invite": member_admin.can_invite(request, member),
+        "account_control": member_accounts.panel(request, member),
         "account_state": (member_invites.state(member)
                           if member_admin.allowed(request, member, member_admin.ACCOUNT_READ) else None),
         "snapshot": membership_snapshot(member, timezone.localdate()),
@@ -208,3 +210,21 @@ def lifecycle_change(request, key):
 def rights(request, key):
     role_admin_views.save_account_rights(request, member_key=key)
     return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-rights")
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_POST
+@role_admin_views.explain_denial
+def account_access(request, key):
+    try:
+        active = member_accounts.change(
+            request, key, action=request.POST.get("action"), expected=request.POST.get("expected"),
+            reason=request.POST.get("reason"), confirmed=request.POST.get("confirm") == "on",
+        )
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, "Konto entsperrt." if active else "Konto gesperrt. Bestehende Sitzungen sind ungültig.")
+    return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-online-account")

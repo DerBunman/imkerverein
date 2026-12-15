@@ -152,3 +152,5 @@ Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälli
 
 
 #39 Owner-Präzisierung Mitgliedsdetail: responsives erweiterbares Kartenraster für Mitgliedschaft, Onlinekonto und vorhandene Aufnahmeangaben, breite Rollen-/Stammdatenbereiche, Verlauf/Audit nebeneinander bei ausreichender Breite. EPIC-05 (Völkerhistorie/Profil/Dokumente), EPIC-15/09 (Beiträge/Zahlungen), EPIC-14 (Ausleihen), EPIC-08 (Sammelbestellungen) und EPIC-07 (Terminanmeldungen) ergänzen bei ihrem jeweiligen Release berechtigungsgefilterte mitgliedsbezogene Karten gemäß UI_GUIDELINES.md. Keine leeren Modulplatzhalter, keine vorgezogenen Fachmodule, keine Graph-/Gate-Änderung; Laufzeit-/Browserabnahme offen.
+
+#39 Owner-Nacharbeit: getrennte Kontosperre/-entsperrung mit eigenem Objekt-Recht, Sitzungswiderruf und Audit. Mitgliedschaftsgebundener Lifecycle-Rechteentzug bleibt unverändert; normale Zugangssperre verändert keine noch gültigen Zuordnungen. Keine neue Graphkante/Gate-Änderung oder Produktivfreigabe.

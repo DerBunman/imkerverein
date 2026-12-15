@@ -19,6 +19,7 @@ from django.views.decorators.http import require_safe
 from . import mfa, portal_redirect
 from .forms import ClubPasswordResetForm, EmailLoginForm
 from .rate_limits import retry_after
+from .reset_tokens import token_generator
 
 
 class LimitedPostMixin:
@@ -83,6 +84,7 @@ def reset_origin(request):
 
 
 class ClubPasswordResetView(LimitedPostMixin, PasswordResetView):
+    token_generator = token_generator
     form_class = ClubPasswordResetForm
     template_name = "accounts/password_reset.html"
     email_template_name = "accounts/password_reset_email.txt"
@@ -101,6 +103,7 @@ class ClubPasswordResetView(LimitedPostMixin, PasswordResetView):
                 email_template_name=self.email_template_name,
                 from_email=self.from_email,
                 request=self.request,
+                token_generator=self.token_generator,
             )
         # Identical response for absent, inactive and unusable-password accounts.
         # SMTP timing remains a residual enumeration risk until the outbox (#06).
@@ -108,6 +111,7 @@ class ClubPasswordResetView(LimitedPostMixin, PasswordResetView):
 
 
 class ClubPasswordResetConfirmView(LimitedPostMixin, PasswordResetConfirmView):
+    token_generator = token_generator
     template_name = "accounts/password_reset_confirm.html"
     success_url = reverse_lazy("accounts:password_reset_complete")
     post_reset_login = False
