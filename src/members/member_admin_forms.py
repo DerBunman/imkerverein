@@ -30,7 +30,7 @@ class DecisionForm(forms.Form):
                                              queryset=MembershipType.objects.none())
     entry_date = forms.DateField(label="Eintrittsdatum", required=False, initial=timezone.localdate,
                                  widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
-    decision_date = forms.DateField(label="Beschlussdatum",
+    decision_date = forms.DateField(label="Beschlussdatum", initial=timezone.localdate,
                                     widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     resolution_reference = forms.CharField(label="Beschlussnachweis (z. B. Protokollreferenz)", max_length=200)
     person_kind = forms.ChoiceField(label="Geprüfte Personenart (bei Aufnahme)",
@@ -49,6 +49,26 @@ class DecisionForm(forms.Form):
             self.fields["organization_name"].disabled = True
         self.fields["membership_type"].queryset = MembershipType.objects.filter(is_active=True, statutory_class__in=("ordinary", "passive")).order_by("name")
         self.fields["membership_type"].label_from_instance = lambda kind: kind.name
+        for name in ("entry_date", "decision_date"):
+            self.fields[name].widget.attrs["max"] = timezone.localdate().isoformat()
+        # Ignore fields that do not belong to the selected decision even without JavaScript.
+        # For known applications the stored person kind is authoritative.
+        if self.is_bound:
+            self.data = self.data.copy()
+            outcome = self.data.get(self.add_prefix("outcome"))
+            kind = (application.person_kind if application is not None and application.person_kind != "unknown"
+                    else self.data.get(self.add_prefix("person_kind")))
+            irrelevant = set()
+            if outcome == "rejected":
+                irrelevant.update(("membership_type", "entry_date", "person_kind",
+                                   "organization_name", "representation_reference"))
+            elif outcome == "approved":
+                if kind in {"adult", "minor"}:
+                    irrelevant.add("organization_name")
+                if kind == "adult":
+                    irrelevant.add("representation_reference")
+            for name in irrelevant:
+                self.data.pop(self.add_prefix(name), None)
 
     def clean(self):
         data = super().clean()

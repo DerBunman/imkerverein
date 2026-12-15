@@ -139,3 +139,5 @@ Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess gepr
 #39 Regression: zentrale Zuweisung an inaktives Mitglied trotz members.manage und Recovery-Delegation verweigern; zeitlich wirksame Kündigung entzieht direkte interne Datei-URLs bereits vor dem Worker, anschließend widerruft der Worker Grants und Sitzungen idempotent. Erneute Anmeldung darf keine Dateiberechtigung zurückbringen.
 
 #39 Erneute Antragsbestätigung: Integrationstests für gültige/abgelaufene Links, Tokenwechsel, alten Link sperren, Versandhistorie, ausstehende/erneute und bestätigte Anträge, unveränderte Antragsidentität, Rollen-/MFA-/Scope-/CSRF-Negativfälle und Rollback bei Outbox-Fehler. Laufzeitabnahme ausstehend.
+
+#39 Entscheidung: bedingte Formulargruppen, irrelevante Angaben bei Ablehnung/natürlichen Personen werden nicht übernommen, bekannte Antragsidentität nicht per POST überschreibbar, Minderjährigen-/Vertretungsnachweis weiterhin Pflicht. Integrationstests ergänzt; Browser-/Laufzeitprüfung offen.

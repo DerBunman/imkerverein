@@ -230,3 +230,8 @@ img,svg { max-width:100%; }
 .account-actions .account-confirm:hover { background:#365b49; }
 .account-actions .account-logout { background:#fff; border-color:#9b2424; color:#9b2424; }
 .account-actions .account-logout:hover { background:#fbeaea; }
+
+/* Conditional membership fields must stay hidden even inside the shared grid. */
+[data-membership-fields] [hidden] { display:none !important; }
+[data-membership-fields] fieldset[data-admission-fields] > .cms-field { display:grid; grid-template-columns:1fr; gap:.3rem; margin-block:.75rem; }
+[data-membership-fields] fieldset[data-admission-fields] .cms-field > label { min-height:0; }

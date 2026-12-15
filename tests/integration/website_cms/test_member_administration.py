@@ -167,3 +167,54 @@ def test_member_pagination_keeps_search_and_page_boundaries(local_cms):
     assert b"Seite 2 von 2" in last.content
     assert b'rel="next"' not in last.content
     assert b'href="?q=Treffer&amp;page=1"' in last.content
+
+
+@pytest.mark.parametrize("outcome", ["approved", "rejected"])
+def test_decision_ignores_irrelevant_fields(local_cms, outcome):
+    _, board = account("conditional-decision", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("conditional@example.invalid")
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    page = board.get(path)
+    assert b'data-person-kinds="legal"' in page.content
+    assert b'data-person-kinds="minor legal"' in page.content
+    assert b"data-admission-fields" in page.content
+    assert b"membership-fields.js" in page.content
+    assert b'class="form-choice"' in page.content
+    data = {"outcome": outcome, "person_kind": "adult", "organization_name": "Irrelevant",
+            "representation_reference": "Irrelevant", "confirm": "on",
+            "decision_date": timezone.localdate().isoformat(), "resolution_reference": "Vorstand Test",
+            "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "entry_date": timezone.localdate().isoformat()}
+    if outcome == "rejected":
+        data.update({"membership_type": "invalid", "entry_date": "invalid", "person_kind": "invalid"})
+    assert board.post(path, data).status_code == 302
+    decision = ApplicationDecision.objects.get(application=app)
+    assert decision.representation_reference == ""
+    if outcome == "approved":
+        assert decision.member.person_kind == "adult"
+        assert decision.member.organization_name == ""
+    else:
+        assert decision.member_id is None
+
+
+def test_decision_legal_application_preserves_identity_and_requires_proof(local_cms):
+    _, board = account("legal-conditional", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("legal-conditional@example.invalid")
+    app.person_kind = "legal"
+    app.organization_name = "Demo Verein"
+    app.save(update_fields=["person_kind", "organization_name"])
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    form = board.get(path).context["form"]
+    assert form.fields["person_kind"].disabled
+    assert form.fields["organization_name"].disabled
+    data = {"outcome": "approved", "person_kind": "adult", "organization_name": "Manipuliert",
+            "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Vorstand Test", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "entry_date": timezone.localdate().isoformat()}
+    response = board.post(path, data)
+    assert response.status_code == 400
+    assert "representation_reference" in response.context["form"].errors
+    data["representation_reference"] = "Vertretungsnachweis Test"
+    assert board.post(path, data).status_code == 302
+    member = Member.objects.get()
+    assert member.person_kind == "legal" and member.organization_name == "Demo Verein"
