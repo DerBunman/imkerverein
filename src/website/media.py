@@ -264,6 +264,47 @@ def check_quota(key, *, additional=0):
         raise ValidationError("Medienkontingent ausgeschöpft.")
 
 
+def _clone_for_audience(asset, actor, audience, backend, created_files):
+    maximum = MAX_INPUT if asset.suffix == "pdf" else MAX_OUTPUT
+    if asset.size > maximum:
+        raise ValidationError("Mediendatei zu groß.")
+    try:
+        with backend.open(storage_name(asset), "rb") as stream:
+            data = stream.read(maximum + 1)
+    except OSError as error:
+        raise ValidationError("Mediendatei konnte nicht gelesen werden.") from error
+    if len(data) != asset.size:
+        raise ValidationError("Mediendatei fehlt oder ist beschädigt.")
+    variants = variant_payloads(data, asset.suffix, asset.width)
+    check_quota(asset.document_id, additional=asset.size + sum(len(item[0]) for item in variants.values()))
+    clone = MediaAsset(document_id=asset.document_id, author=actor, audience=audience,
+                       suffix=asset.suffix, size=asset.size, width=asset.width, height=asset.height,
+                       alt=asset.alt, caption=asset.caption)
+    expected = storage_name(clone)
+    name = backend.save(expected, ContentFile(data))
+    created_files.append(name)
+    if name != expected:
+        raise ValidationError("Medium konnte nicht eindeutig gespeichert werden.")
+    store_variants(clone, variants, backend, created_files)
+    clone.save(force_insert=True)
+    return clone
+
+
+def _rebind_media(payload, mapping):
+    def visit(node):
+        if node["type"] == "mediaImage":
+            attrs = node["attrs"]
+            attrs["id"] = mapping.get(attrs["id"], attrs["id"])
+        for child in node.get("content", []):
+            visit(child)
+    if "rich" in payload:
+        visit(payload["rich"])
+    if payload.get("cover_image"):
+        payload["cover_image"] = mapping.get(payload["cover_image"], payload["cover_image"])
+    if "attachments" in payload:
+        payload["attachments"] = [mapping.get(asset_id, asset_id) for asset_id in payload["attachments"]]
+
+
 def copy_for_audience(request, document, actor, payload, created_files):
     """Explicit, revision-safe copies. Caller owns the transaction and cleanup."""
     from . import cms
@@ -289,63 +330,69 @@ def copy_for_audience(request, document, actor, payload, created_files):
             raise ValidationError("Ungültige Mediensichtbarkeit.")
         cms.require_audience(request, document.pk, asset.audience, write=True)
         cms.require_audience(request, document.pk, audience, write=True)
-        maximum = MAX_INPUT if asset.suffix == "pdf" else MAX_OUTPUT
-        if asset.size > maximum:
-            raise ValidationError("Mediendatei zu groß.")
-        try:
-            with backend.open(storage_name(asset), "rb") as stream:
-                data = stream.read(maximum + 1)
-        except OSError as error:
-            raise ValidationError("Mediendatei konnte nicht gelesen werden.") from error
-        if len(data) != asset.size:
-            raise ValidationError("Mediendatei fehlt oder ist beschädigt.")
-        variants = variant_payloads(data, asset.suffix, asset.width)
-        check_quota(document.pk, additional=asset.size + sum(len(item[0]) for item in variants.values()))
-        clone = MediaAsset(document=document, author=actor, audience=audience,
-                           suffix=asset.suffix, size=asset.size, width=asset.width, height=asset.height,
-                           alt=asset.alt, caption=asset.caption)
-        expected = storage_name(clone)
-        name = backend.save(expected, ContentFile(data))
-        created_files.append(name)
-        if name != expected:
-            raise ValidationError("Medium konnte nicht eindeutig gespeichert werden.")
-        store_variants(clone, variants, backend, created_files)
-        clone.save(force_insert=True)
+        clone = _clone_for_audience(asset, actor, audience, backend, created_files)
         mapping[str(asset.pk)] = str(clone.pk)
 
-    def visit(node):
-        if node["type"] == "mediaImage":
-            attrs = node["attrs"]
-            attrs["id"] = mapping.get(attrs["id"], attrs["id"])
-        for child in node.get("content", []):
-            visit(child)
-    if "rich" in payload:
-        visit(payload["rich"])
-    if payload.get("cover_image"):
-        payload["cover_image"] = mapping.get(payload["cover_image"], payload["cover_image"])
-    if "attachments" in payload:
-        payload["attachments"] = [mapping.get(asset_id, asset_id) for asset_id in payload["attachments"]]
+    _rebind_media(payload, mapping)
 
 
-def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None,
-           publication_version=None, attachment=False):
-    from . import club_identity, cms
+def _check_upload_access(request, key, audience, attachment, theme_slot):
+    from . import cms
 
     cms.require_access(request, key, write=True)
     if key == "news" or not cms.known_key(key) or audience not in cms.AUDIENCES:
         raise PermissionDenied
     if attachment and (key == "theme" or theme_slot is not None):
         raise PermissionDenied
+
+
+def _check_upload_theme_slot(request, key, theme_slot, expected_revision, publication_version):
+    from . import cms
+
     if theme_slot is not None and (
         key != "theme" or theme_slot not in THEME_FIELDS or expected_revision is None or publication_version is None
     ):
         raise ValidationError("Ungültige Bildzuordnung oder fehlende Entwurfsversion.")
     if theme_slot is not None:
         cms.require_access(request, key, publish=True, write=True)
+
+
+def _check_upload_audience(request, key, audience):
+    from . import cms
+
     if not cms.is_news(key) and audience != ("internal" if key == cms.INTERNAL_DOWNLOADS else "public"):
         raise ValidationError("Ungültige Mediensichtbarkeit für diese Seite.")
     if cms.is_news(key):
         cms.require_audience(request, key, audience, write=True)
+
+
+def _locked_upload_document(request, key, audience):
+    from . import cms
+
+    role_admin.lock_control()
+    actor = mfa.current_account(request, lock=True)
+    if actor is None:
+        raise PermissionDenied
+    cms.require_access(request, key, write=True)
+    if cms.is_news(key):
+        cms.require_audience(request, key, audience, write=True)
+    # A static CMS document may not exist yet (upload before first draft).
+    # News keys must already exist and must never be recreated by upload.
+    if key in cms.KEYS:
+        Document.objects.get_or_create(key=key)
+    doc = Document.objects.select_for_update().get(pk=key)
+    if cms.is_page(key) and doc.archived_at is not None:
+        raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
+    return doc, actor
+
+
+def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None,
+           publication_version=None, attachment=False):
+    from . import club_identity, cms
+
+    _check_upload_access(request, key, audience, attachment, theme_slot)
+    _check_upload_theme_slot(request, key, theme_slot, expected_revision, publication_version)
+    _check_upload_audience(request, key, audience)
     alt = cms.text(alt, 240)
     caption = cms.text(caption, 240)
     check_quota(key)
@@ -361,20 +408,7 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
     created_files = []
     try:
         with transaction.atomic():
-            role_admin.lock_control()
-            actor = mfa.current_account(request, lock=True)
-            if actor is None:
-                raise PermissionDenied
-            cms.require_access(request, key, write=True)
-            if cms.is_news(key):
-                cms.require_audience(request, key, audience, write=True)
-            # A static CMS document may not exist yet (upload before first draft).
-            # News keys must already exist and must never be recreated by upload.
-            if key in cms.KEYS:
-                Document.objects.get_or_create(key=key)
-            doc = Document.objects.select_for_update().get(pk=key)
-            if cms.is_page(key) and doc.archived_at is not None:
-                raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
+            doc, actor = _locked_upload_document(request, key, audience)
             if theme_slot is not None:
                 cms.require_access(request, key, publish=True, write=True)
                 cms.check_expected(doc, expected_revision)

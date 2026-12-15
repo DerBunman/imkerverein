@@ -527,6 +527,36 @@ def check_publication_version(document, version):
         raise ValidationError("Der Veröffentlichungsstatus wurde inzwischen geändert. Bitte neu laden.")
 
 
+def _publication_payload(doc, key, draft):
+    if key == "theme" and not theme_draft_pending(doc):
+        raise ValidationError("Keine ausstehenden Designänderungen.")
+    payload = draft.payload
+    draft_theme = None
+    if key == "theme":
+        # Old combined revisions may contain identity changes. Publishing design
+        # only ever uses the already-live identity, never those pending values.
+        live = checked_revision(doc, doc.published)
+        draft_theme = theme_revision_payload(draft)
+        live_theme = theme_revision_payload(live) if live else DEFAULT_THEME
+        payload = theme_with_identity(draft_theme, live_theme)
+    payload = validate(key, payload, enforce_link_limit=True)
+    media.validate_references(key, payload)
+    return payload, draft_theme
+
+
+def _replace_previous_publication(doc, key, actor, now):
+    if doc.archived_at is not None:
+        if is_news(key) and Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
+            raise ValidationError("Maximalzahl aktiver Nachrichten erreicht.")
+        doc.published = None
+    elif doc.scheduled_id and doc.scheduled_for:
+        if doc.scheduled_for <= now:
+            doc.published = checked_revision(doc, doc.scheduled)
+        else:
+            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
+                                       action="cancel_schedule", effective_at=now)
+
+
 @transaction.atomic
 def publish_revision(request, key, expected, *, publication_version, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
@@ -539,33 +569,13 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    if key == "theme" and not theme_draft_pending(doc):
-        raise ValidationError("Keine ausstehenden Designänderungen.")
-    payload = draft.payload
-    if key == "theme":
-        # Old combined revisions may contain identity changes. Publishing design
-        # only ever uses the already-live identity, never those pending values.
-        live = checked_revision(doc, doc.published)
-        draft_theme = theme_revision_payload(draft)
-        live_theme = theme_revision_payload(live) if live else DEFAULT_THEME
-        payload = theme_with_identity(draft_theme, live_theme)
-    payload = validate(key, payload, enforce_link_limit=True)
-    media.validate_references(key, payload)
+    payload, draft_theme = _publication_payload(doc, key, draft)
     now = timezone.now()
     if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
         raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
     if doc.archived_at is None and draft.pk in (doc.published_id, doc.scheduled_id):
         raise ValidationError("Diese Version ist bereits veröffentlicht oder eingeplant.")
-    if doc.archived_at is not None:
-        if is_news(key) and Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
-            raise ValidationError("Maximalzahl aktiver Nachrichten erreicht.")
-        doc.published = None
-    elif doc.scheduled_id and doc.scheduled_for:
-        if doc.scheduled_for <= now:
-            doc.published = checked_revision(doc, doc.scheduled)
-        else:
-            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
-                                       action="cancel_schedule", effective_at=now)
+    _replace_previous_publication(doc, key, actor, now)
     publication = draft
     if is_news(key) and not news_projection.stamp_validated(draft):
         raise ValidationError("Die Revision wurde inzwischen geändert.")

@@ -27,10 +27,11 @@ def _index_tasks(plan):
     return nodes
 
 
-def _validate_graph(nodes):
-    def version(key):
-        return tuple(map(int, nodes[key]["release"][1:].split(".")))
+def _version(nodes, key):
+    return tuple(map(int, nodes[key]["release"][1:].split(".")))
 
+
+def _validate_graph(nodes):
     visited, active = set(), set()
 
     def visit(key):
@@ -42,7 +43,7 @@ def _validate_graph(nodes):
         for dep in nodes[key]["depends"]:
             if dep not in nodes:
                 raise ValueError(f"Unknown dependency: {key} -> {dep}")
-            if version(dep) > version(key):
+            if _version(nodes, dep) > _version(nodes, key):
                 raise ValueError(f"Later release dependency: {key} -> {dep}")
             if nodes[key]["scope"] == "core" and nodes[dep]["scope"] != "core":
                 raise ValueError(f"Optional/later dependency: {key} -> {dep}")
@@ -64,9 +65,6 @@ def _validate_requirements(plan, nodes):
 
 
 def _validate_dependencies(nodes):
-    def version(key):
-        return tuple(map(int, nodes[key]["release"][1:].split(".")))
-
     @cache
     def ancestors(key):
         result = set()
@@ -87,6 +85,10 @@ def _validate_dependencies(nodes):
     for key, prereq in (("39", "34"), ("45", "34")):
         if prereq not in nodes[key]["depends"]:
             raise ValueError(f"Missing explicit dependency: {key} -> {prereq}")
+    _validate_board_order(nodes, ancestors)
+
+
+def _validate_board_order(nodes, ancestors):
     decisions = {f"B{n:02}" for n in range(1, 10)}
     for key in decisions:
         if "board-demo" not in ancestors(key) or key not in ancestors("board-integration"):
@@ -95,7 +97,7 @@ def _validate_dependencies(nodes):
         if "board-integration" not in ancestors(gate):
             raise ValueError(f"Missing board integration gate: {gate}")
     for key in nodes:
-        if version(key) < version("board-demo") and ancestors(key) & decisions:
+        if _version(nodes, key) < _version(nodes, "board-demo") and ancestors(key) & decisions:
             raise ValueError(f"Development blocked by board decision: {key}")
 
 
