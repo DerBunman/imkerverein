@@ -1,4 +1,6 @@
 /* Shared rich content rendering and editor UI. */
+.rich-content { width:100%; min-width:0; overflow-wrap:anywhere; }
+.rich-content > * { min-width:0; max-width:100%; }
 .editor-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; margin-block:.6rem; }
 .editor-toolbar button { font-size:.88rem; padding:.45rem .7rem; }
 .editor-toolbar button[aria-pressed=true] { background:var(--primary); color:var(--on-primary); }
@@ -17,7 +19,12 @@
 [data-editor-ui][hidden], [data-editor-fallback][hidden] { display:none; }
 
 .rich-content figure,.editor-surface figure { margin:1rem 0; }
-.rich-content figure img,.editor-surface figure img { display:block; max-width:100%; max-height:36rem; height:auto; border-radius:var(--radius); }
+.rich-content figure img,.editor-surface figure img { display:block; max-width:100%; max-height:36rem; width:auto; height:auto; border-radius:var(--radius); }
+/* Balance standalone media in wide articles without stretching small images
+   or changing the compact image in the news header. */
+@media(min-width:851px) {
+  .content-detail .rich-content figure,.news-body figure { display:grid; justify-items:center; }
+}
 .rich-content figcaption,.editor-surface figcaption { color:var(--muted); font-size:.9rem; margin-top:.4rem; }
 
 /* Keep adding images and editing selected images visually distinct. */
