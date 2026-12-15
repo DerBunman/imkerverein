@@ -386,6 +386,7 @@ def test_responsive_management_sections_keep_authorized_post_actions(root):
         assert marker in html
     assert 'class="role-grid"' in html
     assert "Berechtigungen anzeigen" in html
+    assert '<details class="card audit-card" open>' in html
     assert "Protokoll anzeigen" in html
     assert f'action="{url("role_archive", role_id=role.pk)}"' in html
     assert "Archivieren bestätigen" in html
@@ -393,7 +394,12 @@ def test_responsive_management_sections_keep_authorized_post_actions(root):
     assert client.get(url("role_archive", role_id=role.pk)).status_code == 405
     assert client.get(url("role_edit", role_id=role.pk)).status_code == 200
     assert client.post(url("role_archive", role_id=role.pk)).status_code == 302
-    assert "Layout role" not in [item.name for item in client.get(url("role_admin")).context["roles"]]
+    after = client.get(url("role_admin"))
+    assert "Layout role" not in [item.name for item in after.context["roles"]]
+    audit_html = after.content.decode().split('id="audit"', 1)[1]
+    assert "Rolle archiviert" in audit_html
+    assert "Layout role" in audit_html
+    assert "recovery@example.invalid" in audit_html
 
 
 def test_self_assigned_role_explains_denial(root):

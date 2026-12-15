@@ -80,10 +80,11 @@
 </section>
 <section id="audit" class="admin-section" aria-labelledby="audit-heading">
   <div class="section-heading"><div><h2 id="audit-heading">Änderungsprotokoll</h2><p class="muted">Wer hat wann welche Rollen und Rechte geändert?</p></div></div>
-  <div class="card audit-card">
+  <details class="card audit-card" open>
+    <summary>Protokoll anzeigen / ausblenden</summary>
     {% include "website/components/audit_entries.html" with entries=events only %}
     {% if events_page.has_other_pages %}<nav class="admin-actions" aria-label="Protokollnavigation">{% if events_page.has_previous %}<a class="button secondary" href="?q={{ query|urlencode }}&amp;audit_page={{ events_page.previous_page_number }}#audit">Zurück</a>{% endif %}<span>Seite {{ events_page.number }} von {{ events_page.paginator.num_pages }}</span>{% if events_page.has_next %}<a class="button secondary" href="?q={{ query|urlencode }}&amp;audit_page={{ events_page.next_page_number }}#audit">Weiter</a>{% endif %}</nav>{% endif %}
-  </div>
+  </details>
 </section>
 {% endif %}
 {% endblock %}

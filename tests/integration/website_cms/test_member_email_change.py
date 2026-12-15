@@ -133,6 +133,7 @@ def test_change_requires_recent_mfa_and_rejects_credential_change(local_cms):
 
 def test_change_rechecks_collisions_and_membership_at_confirmation(local_cms):
     member, user, client = setup_member()
+    original_email = user.email
     link = issue(client)
     client.get(link)
     assert client.get(url("email_change_confirm")).status_code == 200
@@ -141,7 +142,12 @@ def test_change_rechecks_collisions_and_membership_at_confirmation(local_cms):
     second = issue(client, "next-address@example.invalid")
     client.get(second)
     member.status_periods.update(status="ended")
-    assert client.post(url("email_change_confirm"), {"password": PASSWORD}).status_code == 400
+    # Effective termination denies even an existing session before scheduled cleanup.
+    assert client.get(url("email_change_confirm")).status_code == 403
+    assert client.post(url("email_change_confirm"), {"password": PASSWORD}).status_code == 403
+    assert client.get(url("email_change")).status_code == 403
     user.refresh_from_db()
-    assert user.email == member.contact_email != NEW
+    member.refresh_from_db()
+    assert user.email == member.contact_email == original_email
     assert not MemberEmailChange.objects.filter(completed_at__isnull=False).exists()
+    assert not member.changes.filter(action="email_changed").exists()
