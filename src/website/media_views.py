@@ -13,7 +13,6 @@ from accounts import role_admin
 from . import club_identity, cms, media, news
 from .models import MediaAsset, Revision
 
-
 THEME_SLOT_LABELS = dict(media.THEME_SLOTS)
 
 
