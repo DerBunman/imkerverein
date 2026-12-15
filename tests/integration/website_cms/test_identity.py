@@ -40,7 +40,7 @@ def test_theme_image_selection_applies_directly_and_reset_preserves_identity(loc
         assert url.encode() in html and b"brand-logo" in html
         response = Client().get(url)
         assert response.status_code == 200
-        assert b"".join(response.streaming_content).startswith(b"\\x89PNG\\r\\n\\x1a\\n")
+        assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
         reset = draft_theme(client, "b", expected=Document.objects.get(pk="theme").draft_id, reset="on")
         assert publish(client, "theme", reset).status_code == 302
         preserved = Client().get(url)

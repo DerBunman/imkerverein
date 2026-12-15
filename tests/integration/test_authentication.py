@@ -66,7 +66,11 @@ def test_login_logout_and_argon2(client, account):
     assert client.session["_auth_user_id"] == str(account.pk)
     response = client.get(url("home"))
     assert response.status_code == 200
-    assert "keine Vereinsberechtigungen" in response.content.decode()
+    assert [section.title for section in response.context["dashboard_sections"]] == ["Öffentliche Nachrichten"]
+    assert [group["key"] for group in response.context["portal_groups"]] == ["account"]
+    assert not response.context["show_cms"]
+    assert not response.context["show_internal_news"]
+    assert not response.context["show_role_admin"]
     assert client.get(url("logout")).status_code == 405
     assert client.post(url("logout")).url == url("login")
     assert "_auth_user_id" not in client.session

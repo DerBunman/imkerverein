@@ -343,12 +343,12 @@ def test_news_editor_status_badges_follow_saved_revisions(local_cms):
     url = path("edit", key)
     response = editor.get(url)
     assert response.context["draft_status"] == "draft"
-    assert b'data-status="unpublished"' in response.content
-    assert b'data-status="public"' in response.content
+    assert b'<span class="cms-badge" data-status="unpublished"' in response.content
+    assert b'<span class="cms-badge" data-status="public"' in response.content
     assert publish(editor, key, old).status_code == 302
     response = editor.get(url)
     assert response.context["draft_status"] == "published"
-    assert b'data-status="published"' in response.content
+    assert b'<span class="cms-badge" data-status="published"' in response.content
     assert editor.post(url, {
         "expected": old.pk, "title": "Interne Fassung", "description": "",
         "body": "Text", "audience": "internal",
@@ -357,7 +357,7 @@ def test_news_editor_status_badges_follow_saved_revisions(local_cms):
     response = editor.get(url)
     assert response.context["draft_status"] == "changed"
     for status in ("changed", "internal", "published", "public"):
-        assert f'data-status="{status}"'.encode() in response.content
+        assert f'<span class="cms-badge" data-status="{status}"'.encode() in response.content
     future = timezone.localtime(timezone.now() + timedelta(hours=2)).strftime("%Y-%m-%dT%H:%M")
     assert editor.post(path("publish", key), {
         "expected": doc.draft_id, "confirm": "on", "publish_at": future,
@@ -367,18 +367,18 @@ def test_news_editor_status_badges_follow_saved_revisions(local_cms):
     assert response.context["draft_status"] == "scheduled"
     assert response.context["planned_revision"].payload["audience"] == "internal"
     assert response.context["effective_revision"].payload["audience"] == "public"
-    assert b'data-status="scheduled"' in response.content
+    assert b'<span class="cms-badge" data-status="scheduled"' in response.content
     doc.refresh_from_db()
     with patch("website.cms_views.timezone.now", return_value=doc.scheduled_for + timedelta(minutes=1)):
         response = editor.get(url)
         assert response.context["draft_status"] == "published"
         assert response.context["effective_revision"].payload["audience"] == "internal"
         assert response.context["planned_revision"] is None
-        assert b'data-status="scheduled"' not in response.content
+        assert b'<span class="cms-badge" data-status="scheduled"' not in response.content
     assert editor.post(reverse("website:news_archive", kwargs={"key": key}), {
         "expected": doc.draft_id, "confirm": "on", "publication_version": doc.publication_version,
     }).status_code == 302
     response = editor.get(url)
-    assert b'data-status="archived"' in response.content
-    assert b'data-status="published"' not in response.content
+    assert b'<span class="cms-badge" data-status="archived"' in response.content
+    assert b'<span class="cms-badge" data-status="published"' not in response.content
     assert "für keine Zielgruppe veröffentlicht" in response.content.decode()

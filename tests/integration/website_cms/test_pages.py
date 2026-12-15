@@ -1,4 +1,5 @@
 import json
+import re
 
 import pytest
 from django.test import Client
@@ -143,8 +144,9 @@ def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):
     assert 'data-portal-icon="bold"' in toolbar
     assert 'data-table-menu' in toolbar
     for command in ("table", "row", "column", "deleteRow", "deleteColumn", "deleteTable"):
-        assert html.count(f'data-command="{command}"') == 1
-        assert f'data-command="{command}"' in toolbar
+        button = rf'<button\b[^>]*\bdata-command="{command}"[^>]*>'
+        assert len(re.findall(button, html)) == 1
+        assert len(re.findall(button, toolbar)) == 1
     assert 'data-command="row" disabled' in toolbar
     assert 'Links und Tabelle' not in html
     assert 'data-image-upload' not in toolbar
