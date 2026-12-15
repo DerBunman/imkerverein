@@ -67,7 +67,7 @@ def validate(plan):
     missing = {k for k, t in nodes.items() if t["scope"] == "core"} - ancestors("77") - {"77"}
     if missing:
         raise ValueError(f"Core tasks not on Go-live path: {sorted(missing)}")
-    for key, prereq in [("94", "61"), ("54", "61"), ("38", "47"), ("41", "166"), ("31", "166"), ("39", "34"), ("36", "18"), ("board-demo", "68"), ("board-integration", "board-demo"), ("76", "G5a"), ("77", "G5b"), ("G5b", "77-prep")]:
+    for key, prereq in [("94", "61"), ("54", "61"), ("38", "47"), ("41", "166"), ("31", "166"), ("39", "34"), ("45", "34"), ("36", "18"), ("board-demo", "68"), ("board-integration", "board-demo"), ("76", "G5a"), ("77", "G5b"), ("G5b", "77-prep")]:
         if prereq not in ancestors(key):
             raise ValueError(f"Missing mandatory dependency: {key} -> {prereq}")
     decisions = {f"B{n:02}" for n in range(1, 10)}
@@ -131,6 +131,7 @@ def self_test(plan):
         lambda p: next(t for t in p["tasks"] if t["id"] == "94")["depends"].remove("61"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "31")["depends"].remove("166"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "39")["depends"].remove("34"),
+        lambda p: next(t for t in p["tasks"] if t["id"] == "45")["depends"].remove("34"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "77")["depends"].append("79"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "G5b")["depends"].remove("76"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "36")["depends"].append("B01"),
