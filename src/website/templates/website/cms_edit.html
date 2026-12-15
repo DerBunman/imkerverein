@@ -93,7 +93,7 @@
       {{ field.errors }}
     </div>
   {% endfor %}</div>
-  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}<p class="muted cms-audience-help">Die Auswahl gilt für den Entwurf. Die aktuell veröffentlichte Sichtbarkeit ändert sich erst mit einer Veröffentlichung.</p>{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
+  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}<p class="muted cms-audience-help">Die Auswahl gilt für den Entwurf. Die aktuell veröffentlichte Sichtbarkeit ändert sich erst mit einer Veröffentlichung.</p>{{ form.rebind_media.as_field_group }}{% endif %}{{ form.cover_image.as_field_group }}{% include "website/components/rich_editor.html" %}{% include "website/components/attachment_editor.html" %}{% endif %}
   <div class="admin-actions"><button type="submit">Entwurf speichern</button>{% if key != "theme" %}<a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a>{% endif %}</div>
 </form>
 {% endif %}
@@ -112,4 +112,4 @@
 {% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>{{ entry.get_action_display }} · Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}{% if entry.effective_at %} · Wirksam ab {{ entry.effective_at }}{% endif %}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
 </section>
 {% endblock %}
-{% block scripts %}{% if can_edit %}{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{% if can_edit %}<script src="{% static 'website/image-picker.js' %}" defer></script>{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}

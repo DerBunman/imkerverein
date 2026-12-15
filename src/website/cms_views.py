@@ -14,7 +14,15 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import mfa, role_admin
 
 from . import club_identity, cms, media, news, richtext
-from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
+from .cms_forms import (
+    BoundedJSONField,
+    IdentityForm,
+    NewsForm,
+    PageForm,
+    PublishForm,
+    RestoreForm,
+    ThemeForm,
+)
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, Publication, Revision
 from .publication_status import publication_state
@@ -36,6 +44,12 @@ def current_document(key):
 
 def form_class(key):
     return ThemeForm if key == "theme" else NewsForm if cms.is_news(key) else PageForm
+
+
+def editor_form(key, *args, **kwargs):
+    if key != "theme":
+        kwargs["key"] = key
+    return form_class(key)(*args, **kwargs)
 
 
 def list_editor_targets(request, current, search=""):
@@ -65,6 +79,28 @@ def editor_targets(request, key):
     return JsonResponse({"targets": list_editor_targets(request, current, request.GET.get("q", "")[:120].strip())})
 
 
+@never_cache
+@csrf_protect
+@require_POST
+def editor_link_check(request, key):
+    # This endpoint does not resolve arbitrary submitted URLs, only bounded,
+    # typed internal references under the same permissions as the editor.
+    cms.require_access(request, key, write=True)
+    if key in {"theme", "news"}:
+        raise PermissionDenied
+    audience = request.POST.get("audience", "public")
+    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != "public"):
+        return JsonResponse({"error": "Ungültige Sichtbarkeit."}, status=400)
+    cms.require_audience(request, key, audience, write=True)
+    try:
+        value = BoundedJSONField(required=True).clean(request.POST.get("rich"))
+        value = richtext.validate_document(value)
+        warnings = richtext.link_warnings(value, request=request, source_audience=audience)
+    except ValidationError:
+        return JsonResponse({"error": "Der Inhalt konnte nicht geprüft werden."}, status=400)
+    return JsonResponse({"warnings": warnings})
+
+
 def editor_context(request, key, *, form=None, message=None):
     edit, publish = rights(request, key)
     doc = current_document(key)
@@ -74,7 +110,7 @@ def editor_context(request, key, *, form=None, message=None):
     history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
     publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
     if edit and form is None:
-        form = form_class(key)(payload=current, expected=expected)
+        form = editor_form(key, payload=current, expected=expected)
     initial_rich = current.get("rich")
     if edit and form is not None and form.is_bound:
         candidate = getattr(form, "cleaned_data", {}).get("rich")
@@ -100,6 +136,12 @@ def editor_context(request, key, *, form=None, message=None):
             # Never silently change a private default to public.
             form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
+    audience = current.get("audience", "public")
+    if form is not None and form.is_bound and cms.is_news(key):
+        audience = getattr(form, "cleaned_data", {}).get("audience", audience)
+    if audience not in cms.AUDIENCES:
+        audience = "public"
+    warnings = richtext.link_warnings(initial_rich, request=request, source_audience=audience)
     state = publication_state(key, doc, timezone.now())
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
@@ -113,7 +155,7 @@ def editor_context(request, key, *, form=None, message=None):
                             and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
-        "editor_targets": targets, "editor_initial": initial_rich,
+        "editor_targets": targets, "editor_initial": initial_rich, "link_warnings": warnings,
         "theme_pending": state.pending_publication if key == "theme" else False,
         "pending_publication": state.pending_publication,
         "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
@@ -199,8 +241,8 @@ def edit(request, key):
             raise PermissionDenied
         doc = current_document(key)
         draft = cms.checked_revision(doc, doc.draft) if doc else None
-        form = form_class(key)(
-            request.POST, payload=draft.payload if draft else cms.default_payload(key),
+        form = editor_form(
+            key, request.POST, payload=draft.payload if draft else cms.default_payload(key),
             expected=draft.pk if draft else 0,
         )
         if form.is_valid():
@@ -297,7 +339,17 @@ def preview(request, key, revision_id, layout="public"):
     if layout != "public":
         raise Http404
     context = {"page": payload, "content_key": key, "local_theme_preview": False, "draft_preview": True,
-               "preview_revision": revision}
+               "preview_revision": revision, "news_article": cms.is_news(key),
+               "link_warnings": richtext.link_warnings(payload.get("rich"), request=request,
+                                                       source_audience=payload.get("audience", "public"))}
+    if cms.is_news(key):
+        excerpt, candidate = news.teaser(payload)
+        entry = {"page": payload, "key": key, "excerpt": excerpt}
+        if candidate:
+            image = media.cover_asset(key, {**payload, "cover_image": candidate["id"]}, preview_id=revision.pk)
+            if image:
+                entry["image"] = {**image, "alt": candidate.get("alt", image["alt"])}
+        context["entry"] = entry
     if key == "home":
         context["home_page"] = payload
         return render(request, "website/home.html", context)

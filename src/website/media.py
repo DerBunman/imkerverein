@@ -13,6 +13,7 @@ from django.db.models import Sum
 from django.http import FileResponse, Http404, HttpResponse, JsonResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.text import slugify
 from PIL import Image, ImageOps, PngImagePlugin
 
 from accounts import mfa, role_admin
@@ -31,6 +32,8 @@ ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 THEME_SLOTS = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
 THEME_FIELDS = frozenset(slot for slot, _ in THEME_SLOTS)
 MIMES = {"jpg": "image/jpeg", "png": "image/png"}
+FILE_MIMES = {**MIMES, "pdf": "application/pdf"}
+MAX_ATTACHMENTS = 10
 
 # Bounds apply before PNG text chunks or pixel buffers can be expanded.
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
@@ -52,7 +55,9 @@ class UploadLimitMiddleware:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
                 if int(raw) > (MAX_INPUT + 65536 if upload else 2560 * 1024):
                     if upload:
-                        message = "Das Bild überschreitet die Upload-Grenze von 4 MiB. Bitte verkleinern oder die automatische Bildverkleinerung nutzen."
+                        message = ("Die PDF-Datei überschreitet die Upload-Grenze von 4 MiB."
+                                   if request.path_info.endswith("/anhaenge/hochladen/") else
+                                   "Das Bild überschreitet die Upload-Grenze von 4 MiB. Bitte verkleinern oder die automatische Bildverkleinerung nutzen.")
                         if request.headers.get("Accept") == "application/json":
                             return JsonResponse({"error": message}, status=413)
                         if request.path_info == reverse("website:media_upload", kwargs={"key": "theme"}):
@@ -72,6 +77,12 @@ def theme_library():
     ).order_by("-created_at", "-pk")[:MAX_DOCUMENT_ASSETS]
 
 
+def content_image_library(key):
+    return MediaAsset.objects.filter(document_id=key, suffix__in=MIMES).order_by(
+        "-created_at", "-pk",
+    )[:MAX_DOCUMENT_ASSETS]
+
+
 def valid_id(value):
     if not isinstance(value, str) or ID.fullmatch(value) is None:
         raise ValidationError("Ungültige Bildreferenz.")
@@ -84,8 +95,26 @@ def theme_refs(value):
     return {key: valid_id(asset_id) for key, asset_id in value.items()}
 
 
-def reference_ids(payload):
+def attachment_ids(value):
+    if not isinstance(value, list) or len(value) > MAX_ATTACHMENTS:
+        raise ValidationError("Maximal zehn PDF-Anhänge sind zulässig.")
+    ids = [valid_id(asset_id) for asset_id in value]
+    if len(set(ids)) != len(ids):
+        raise ValidationError("Doppelte Anhangsreferenz.")
+    return ids
+
+
+def attachment_library(key):
+    return MediaAsset.objects.filter(document_id=key, suffix="pdf").order_by(
+        "-created_at", "-pk",
+    )[:MAX_DOCUMENT_ASSETS]
+
+
+def image_reference_ids(payload):
     ids = set(payload.get("media", {}).values())
+    if payload.get("cover_image"):
+        ids.add(payload["cover_image"])
+
     def visit(node):
         if node["type"] == "mediaImage":
             ids.add(node["attrs"]["id"])
@@ -96,24 +125,39 @@ def reference_ids(payload):
     return ids
 
 
+def reference_ids(payload):
+    return image_reference_ids(payload) | set(payload.get("attachments", []))
+
+
+def reference_types(payload):
+    images = image_reference_ids(payload)
+    attachments = set(payload.get("attachments", []))
+    if images & attachments:
+        raise ValidationError("Bild- und Anhangsreferenzen dürfen sich nicht überschneiden.")
+    return images, attachments
+
+
 def validate_references(key, payload):
-    ids = reference_ids(payload)
+    images, attachments = reference_types(payload)
+    ids = images | attachments
     if not ids:
         return
     if len(ids) > MAX_DOCUMENT_ASSETS:
-        raise ValidationError("Zu viele Bilder.")
+        raise ValidationError("Zu viele Medien.")
     audience = payload.get("audience", "public")
     assets = list(MediaAsset.objects.filter(
-        pk__in=ids, document_id=key, audience=audience, suffix__in=MIMES,
+        pk__in=ids, document_id=key, audience=audience, suffix__in=FILE_MIMES,
     ))
-    if len(assets) != len(ids):
-        raise ValidationError("Bild gehört nicht zu diesem Dokument oder dieser Sichtbarkeit.")
+    if len(assets) != len(ids) or any(
+        (asset.suffix == "pdf") != (str(asset.pk) in attachments) for asset in assets
+    ):
+        raise ValidationError("Medium gehört nicht zu diesem Dokument, Dateityp oder dieser Sichtbarkeit.")
     backend = storage()
     try:
         if any(not backend.exists(storage_name(asset)) or backend.size(storage_name(asset)) != asset.size for asset in assets):
-            raise ValidationError("Mindestens eine Bilddatei fehlt oder ist beschädigt.")
+            raise ValidationError("Mindestens eine Mediendatei fehlt oder ist beschädigt.")
     except OSError as error:
-        raise ValidationError("Bilddatei konnte nicht geprüft werden.") from error
+        raise ValidationError("Mediendatei konnte nicht geprüft werden.") from error
 
 
 def encode_image(upload):
@@ -158,7 +202,7 @@ def storage():
 
 
 def storage_name(asset):
-    if asset.suffix not in MIMES:
+    if asset.suffix not in FILE_MIMES:
         raise Http404
     return f"cms/{asset.pk.hex}.{asset.suffix}"
 
@@ -176,33 +220,37 @@ def copy_for_audience(request, document, actor, payload, created_files):
     from . import cms
 
     audience = payload["audience"]
-    ids = reference_ids(payload)
+    images, attachments = reference_types(payload)
+    ids = images | attachments
     if not ids:
         return
     if len(ids) > MAX_DOCUMENT_ASSETS:
-        raise ValidationError("Zu viele Bilder.")
-    assets = list(MediaAsset.objects.filter(pk__in=ids, document=document, suffix__in=MIMES))
-    if len(assets) != len(ids):
-        raise ValidationError("Bild gehört nicht zu diesem Dokument.")
+        raise ValidationError("Zu viele Medien.")
+    assets = list(MediaAsset.objects.filter(pk__in=ids, document=document, suffix__in=FILE_MIMES))
+    if len(assets) != len(ids) or any(
+        (asset.suffix == "pdf") != (str(asset.pk) in attachments) for asset in assets
+    ):
+        raise ValidationError("Medium gehört nicht zu diesem Dokument oder Dateityp.")
     backend = storage()
     mapping = {}
     for asset in assets:
         if asset.audience == audience:
             continue
         if asset.audience not in cms.AUDIENCES:
-            raise ValidationError("Ungültige Bildsichtbarkeit.")
+            raise ValidationError("Ungültige Mediensichtbarkeit.")
         cms.require_audience(request, document.pk, asset.audience, write=True)
         cms.require_audience(request, document.pk, audience, write=True)
         check_quota(document.pk, additional=asset.size)
-        if asset.size > MAX_OUTPUT:
-            raise ValidationError("Bilddatei zu groß.")
+        maximum = MAX_INPUT if asset.suffix == "pdf" else MAX_OUTPUT
+        if asset.size > maximum:
+            raise ValidationError("Mediendatei zu groß.")
         try:
             with backend.open(storage_name(asset), "rb") as stream:
-                data = stream.read(MAX_OUTPUT + 1)
+                data = stream.read(maximum + 1)
         except OSError as error:
-            raise ValidationError("Bilddatei konnte nicht gelesen werden.") from error
+            raise ValidationError("Mediendatei konnte nicht gelesen werden.") from error
         if len(data) != asset.size:
-            raise ValidationError("Bilddatei fehlt oder ist beschädigt.")
+            raise ValidationError("Mediendatei fehlt oder ist beschädigt.")
         clone = MediaAsset(document=document, author=actor, audience=audience,
                            suffix=asset.suffix, size=asset.size, width=asset.width, height=asset.height,
                            alt=asset.alt, caption=asset.caption)
@@ -210,7 +258,7 @@ def copy_for_audience(request, document, actor, payload, created_files):
         name = backend.save(expected, ContentFile(data))
         created_files.append(name)
         if name != expected:
-            raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
+            raise ValidationError("Medium konnte nicht eindeutig gespeichert werden.")
         clone.save(force_insert=True)
         mapping[str(asset.pk)] = str(clone.pk)
 
@@ -222,14 +270,20 @@ def copy_for_audience(request, document, actor, payload, created_files):
             visit(child)
     if "rich" in payload:
         visit(payload["rich"])
+    if payload.get("cover_image"):
+        payload["cover_image"] = mapping.get(payload["cover_image"], payload["cover_image"])
+    if "attachments" in payload:
+        payload["attachments"] = [mapping.get(asset_id, asset_id) for asset_id in payload["attachments"]]
 
 
 def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None,
-           publication_version=None):
+           publication_version=None, attachment=False):
     from . import club_identity, cms
 
     cms.require_access(request, key, write=True)
     if key == "news" or not cms.known_key(key) or audience not in cms.AUDIENCES:
+        raise PermissionDenied
+    if attachment and (key == "theme" or theme_slot is not None):
         raise PermissionDenied
     if theme_slot is not None and (
         key != "theme" or theme_slot not in THEME_FIELDS or expected_revision is None or publication_version is None
@@ -244,7 +298,13 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
     alt = cms.text(alt, 240)
     caption = cms.text(caption, 240)
     check_quota(key)
-    suffix, width, height, data = encode_image(upload)
+    if attachment:
+        from .pdf_validation import validate_pdf
+
+        data = validate_pdf(upload)
+        suffix, width, height = "pdf", 0, 0
+    else:
+        suffix, width, height, data = encode_image(upload)
     backend = storage()
     name = None
     try:
@@ -334,12 +394,31 @@ def theme_assets(payload, preview_id=None):
     }
 
 
+def cover_asset(key, payload, *, preview_id=None, internal=False):
+    asset_id = payload.get("cover_image")
+    if not asset_id or not role_admin.local_enabled():
+        return None
+    asset = MediaAsset.objects.filter(pk=asset_id, document_id=key,
+        audience=payload.get("audience", "public"), suffix__in=MIMES).first()
+    if asset is None:
+        return None
+    return {"url": url(key, asset.pk, preview_id=preview_id, internal=internal),
+            "alt": asset.alt, "caption": asset.caption}
+
+
 def file_response(asset):
     try:
         stream = storage().open(storage_name(asset), "rb")
     except FileNotFoundError as error:
         raise Http404 from error
-    response = FileResponse(stream, content_type=MIMES[asset.suffix])
+    if asset.suffix == "pdf":
+        label = asset.alt.removesuffix(".pdf").removesuffix(".PDF")
+        filename = (slugify(label)[:100] or "dokument") + ".pdf"
+        response = FileResponse(stream, content_type=FILE_MIMES[asset.suffix],
+                                as_attachment=True, filename=filename)
+        response["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    else:
+        response = FileResponse(stream, content_type=MIMES[asset.suffix])
+        response["Content-Disposition"] = f'inline; filename="bild.{asset.suffix}"'
     response["X-Content-Type-Options"] = "nosniff"
-    response["Content-Disposition"] = f'inline; filename="bild.{asset.suffix}"'
     return response

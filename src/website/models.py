@@ -45,7 +45,7 @@ class Publication(models.Model):
 
 
 class MediaAsset(models.Model):
-    """Immutable, re-encoded image owned by one CMS document and audience."""
+    """Immutable, validated media owned by one CMS document and audience. Images have pixel dimensions; PDF attachments use zero."""
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="media_assets")
     audience = models.CharField(max_length=16)

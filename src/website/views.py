@@ -25,7 +25,7 @@ def home(request):
         payload = cms.published_payload(key)
         if payload:
             pages.append((key, payload["title"]))
-    public_news, public_news_total = news.visible(request, limit=6, summary=True, teasers=True, include_total=True)
+    public_news, public_news_total = news.visible(request, limit=6, summary=True, teasers=True, include_total=True, full_first=2)
     return render(request, "website/home.html", {
         "home_page": cms.published_payload("home"),
         "contact_page": cms.published_payload("contact"),
@@ -112,9 +112,10 @@ def news_detail(request, key, internal=False):
         challenge = internal_mfa_redirect(request)
         if challenge is not None:
             return challenge
-    entries = news.visible(request, internal=internal, key=key, limit=1)
+    entries = news.visible(request, internal=internal, key=key, limit=1, teasers=True)
     if not entries:
         raise Http404
     return render(request, "website/news_internal_detail.html" if internal else "website/page.html", {
-        "page": entries[0]["page"], "published_at": entries[0]["published_at"], "show_internal_news": internal, "content_key": key, "internal_content": internal,
+        "page": entries[0]["page"], "entry": entries[0], "published_at": entries[0]["published_at"],
+        "show_internal_news": internal, "content_key": key, "internal_content": internal, "news_article": True,
     })

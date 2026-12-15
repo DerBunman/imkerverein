@@ -240,6 +240,43 @@ def target_url(target, *, request=None, source_audience="public"):
     return reverse("website:page", kwargs={"key": key})
 
 
+def link_warnings(value, *, request=None, source_audience="public"):
+    """Inspect validated content using exactly the reader's target policy.
+
+    Return only source-owned labels, never target titles, IDs, or reasons.
+    Older documents may exceed the current link budget; fail closed beyond it.
+    """
+    if value is None:
+        return []
+    document = validate_document(value, enforce_link_limit=False)
+    resolve = target_resolver(request=request, source_audience=source_audience)
+    warnings = []
+
+    def visit(node):
+        if node["type"] == "clubLink":
+            attrs = node["attrs"]
+            if resolve(attrs["target"]) is None and len(warnings) < MAX_CLUB_LINKS:
+                warnings.append(attrs["label"])
+        for child in node.get("content", []):
+            visit(child)
+
+    visit(document)
+    return warnings
+
+
+def target_resolver(*, request=None, source_audience="public"):
+    cache = {}
+
+    def resolve(target):
+        if target not in cache:
+            if len(cache) >= MAX_CLUB_LINKS:
+                return None
+            cache[target] = target_url(target, request=request, source_audience=source_audience)
+        return cache[target]
+
+    return resolve
+
+
 def join(parts):
     return format_html_join("", "{}", ((part,) for part in parts))
 
@@ -289,14 +326,7 @@ def render_node(node, *, key, preview_id=None, internal=False, resolve_target=ta
 def render_document(value, *, key=None, preview_id=None, internal=False, request=None, source_audience="public"):
     # Never discard an older document solely because of the newly introduced
     # link budget. Resolve at most MAX_CLUB_LINKS distinct targets per render.
-    cache = {}
-
-    def resolver(target):
-        if target not in cache:
-            if len(cache) >= MAX_CLUB_LINKS:
-                return None
-            cache[target] = target_url(target, request=request, source_audience=source_audience)
-        return cache[target]
+    resolver = target_resolver(request=request, source_audience=source_audience)
 
     return render_node(validate_document(value, enforce_link_limit=False), key=key, preview_id=preview_id,
                        internal=internal, resolve_target=resolver)

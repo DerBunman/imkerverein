@@ -28,7 +28,7 @@ class UploadForm(forms.Form):
 
 
 def asset_for(key, asset_id):
-    asset = MediaAsset.objects.filter(pk=asset_id, document_id=key, suffix__in=media.MIMES).first()
+    asset = MediaAsset.objects.filter(pk=asset_id, document_id=key, suffix__in=media.FILE_MIMES).first()
     if asset is None:
         raise Http404
     return asset
@@ -74,6 +74,33 @@ def upload(request, key):
     if request.headers.get("Accept") == "application/json":
         return JsonResponse({"error": message}, status=400)
     return render(request, "website/media_error.html", {"message": message, "key": key}, status=400)
+
+
+class AttachmentUploadForm(forms.Form):
+    file = forms.FileField()
+    label = forms.CharField(max_length=120, required=False)
+    audience = forms.ChoiceField(choices=list(cms.AUDIENCES.items()))
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def upload_attachment(request, key):
+    cms.require_access(request, key, write=True)
+    if key in {"theme", "news"}:
+        raise PermissionDenied
+    form = AttachmentUploadForm(request.POST, request.FILES)
+    if not form.is_valid() or len(request.FILES) != 1 or len(request.FILES.getlist("file")) != 1:
+        return JsonResponse({"error": "Bitte genau eine PDF-Datei angeben."}, status=400)
+    try:
+        asset = media.create(request, key, form.cleaned_data["file"],
+                             alt=form.cleaned_data["label"] or "PDF-Dokument", caption="",
+                             audience=form.cleaned_data["audience"], attachment=True)
+    except ValidationError as error:
+        return JsonResponse({"error": " ".join(error.messages)}, status=400)
+    except OSError:
+        return JsonResponse({"error": "Datei konnte nicht gespeichert werden."}, status=400)
+    return JsonResponse({"id": str(asset.pk), "label": asset.alt, "size": asset.size}, status=201)
 
 
 @never_cache
@@ -124,7 +151,12 @@ def referenced_asset(key, asset_id, payload):
     if not payload or str(asset_id) not in media.reference_ids(payload):
         raise Http404
     asset = asset_for(key, asset_id)
-    if asset.audience != payload.get("audience", "public"):
+    try:
+        images, attachments = media.reference_types(payload)
+    except ValidationError as error:
+        raise Http404 from error
+    expected = attachments if asset.suffix == "pdf" else images
+    if asset.audience != payload.get("audience", "public") or str(asset_id) not in expected:
         raise Http404
     return media.file_response(asset)
 

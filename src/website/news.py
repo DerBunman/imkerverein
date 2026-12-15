@@ -97,6 +97,9 @@ def teaser(payload):
     else:
         fallback = payload.get("body", "")
     excerpt = Truncator(" ".join((payload["description"] or fallback).split())).chars(280)
+    if "cover_image" in payload:
+        asset_id = payload["cover_image"]
+        first_image = {"id": asset_id} if asset_id else None
     return excerpt, first_image
 
 
@@ -107,7 +110,7 @@ def add_teaser_images(results, *, internal):
         return
     assets = {str(asset.pk): asset for asset in MediaAsset.objects.filter(
         pk__in=ids, suffix__in=media.MIMES,
-    ).only("pk", "document_id", "audience", "suffix")}
+    ).only("pk", "document_id", "audience", "suffix", "alt")}
     for entry, candidate in zip(results, candidates, strict=True):
         if not candidate:
             continue
@@ -115,11 +118,12 @@ def add_teaser_images(results, *, internal):
         if asset and asset.document_id == entry["key"] and asset.audience == entry["page"]["audience"]:
             entry["image"] = {
                 "url": media.url(entry["key"], asset.pk, internal=internal),
-                "alt": candidate["alt"],
+                "alt": candidate.get("alt", asset.alt),
             }
 
 
-def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False, teasers=False, include_total=False):
+def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False,
+            teasers=False, include_total=False, full_first=0):
     if not role_admin.local_enabled() or (key is not None and not cms.is_news(key)):
         return ([], 0) if include_total else []
     if internal and (request is None or not request.user.is_authenticated):
@@ -173,7 +177,7 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
         entry = {"key": doc.pk, "published_at": doc.effective_created}
         if teasers:
             entry["excerpt"], entry["_teaser_image"] = teaser(payload)
-        if summary:
+        if summary and len(results) >= full_first:
             payload = {name: payload[name] for name in ("title", "description", "audience")}
         entry["page"] = payload
         results.append(entry)

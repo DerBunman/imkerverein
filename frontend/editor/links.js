@@ -39,3 +39,62 @@ export function applyLink(command, root, editor, chain, status) {
   }
   return true;
 }
+
+
+// Explicit checks avoid a request on every keystroke. A changed document
+// invalidates the displayed result until the next check or saved draft.
+export function installLinkCheck(root, editor, form) {
+  const button = root.querySelector('[data-link-check]');
+  const panel = root.querySelector('[data-link-warnings]');
+  const list = root.querySelector('[data-link-warning-list]');
+  const status = root.querySelector('[data-link-check-status]');
+  const audience = form.querySelector('select[name=audience]');
+  let version = 0;
+  let checking = false;
+  const invalidate = () => {
+    version += 1;
+    panel.hidden = true;
+    status.textContent = 'Inhalt geändert. Bei Bedarf Links erneut prüfen.';
+  };
+  editor.on('update', invalidate);
+  audience?.addEventListener('change', invalidate);
+  button.addEventListener('click', async () => {
+    if (checking) return;
+    checking = true;
+    button.disabled = true;
+    const checkedVersion = version;
+    const data = new URLSearchParams({
+      csrfmiddlewaretoken: form.querySelector('[name=csrfmiddlewaretoken]').value,
+      audience: audience ? audience.value : 'public',
+      rich: JSON.stringify(editor.getJSON()),
+    });
+    status.textContent = 'Interne Links werden geprüft …';
+    try {
+      const response = await fetch(root.dataset.linkCheckUrl, {
+        method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body: data,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !Array.isArray(result.warnings)) {
+        throw new Error(result.error || 'Linkprüfung fehlgeschlagen. Anmeldung und Berechtigungen prüfen.');
+      }
+      if (checkedVersion !== version) return;
+      list.replaceChildren(...result.warnings.map(label => {
+        const item = document.createElement('li');
+        item.textContent = label;
+        return item;
+      }));
+      panel.hidden = result.warnings.length === 0;
+      status.textContent = result.warnings.length
+        ? 'Nicht verfügbare Links gefunden.'
+        : 'Alle internen Links sind derzeit verfügbar.';
+    } catch (error) {
+      if (checkedVersion === version) {
+        panel.hidden = true;
+        status.textContent = error.message || 'Linkprüfung fehlgeschlagen.';
+      }
+    } finally {
+      checking = false;
+      button.disabled = false;
+    }
+  });
+}

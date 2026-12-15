@@ -21,7 +21,7 @@ class Command(BaseCommand):
         damaged = 0
         invalid = 0
         for asset in MediaAsset.objects.iterator(chunk_size=100):
-            assets[str(asset.pk)] = (asset.document_id, asset.audience)
+            assets[str(asset.pk)] = (asset.document_id, asset.audience, asset.suffix)
             try:
                 name = media.storage_name(asset)
             except Http404:
@@ -45,14 +45,19 @@ class Command(BaseCommand):
                            else cms.validate(revision.document_id, revision.payload))
                 # Historical theme previews and restores use the live identity.
                 # Historical image IDs are audit metadata, not required files.
-                ids = (set() if revision.document_id == "theme" and revision.pk not in active_theme_revisions
-                       else media.reference_ids(payload))
+                images, attachments = (
+                    (set(), set()) if revision.document_id == "theme" and revision.pk not in active_theme_revisions
+                    else media.reference_types(payload)
+                )
+                ids = images | attachments
             except (ValidationError, TypeError, KeyError):
                 invalid += 1
                 continue
             for asset_id in ids:
                 referenced.add(asset_id)
-                if assets.get(asset_id) != (revision.document_id, payload.get("audience", "public")):
+                record = assets.get(asset_id)
+                if (record is None or record[:2] != (revision.document_id, payload.get("audience", "public"))
+                        or (record[2] == "pdf") != (asset_id in attachments)):
                     invalid += 1
 
         orphaned_files = 0

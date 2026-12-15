@@ -126,6 +126,19 @@ def test_typed_news_link_disappears_when_target_is_archived(local_cms):
     assert client.post(reverse("website:news_archive", kwargs={"key": key}), {"expected": target.pk, "confirm": "on", "publication_version": 1}).status_code == 302
     html = Client().get(page).content
     assert b"Link nicht verf" in html and b"Weiterlesen" not in html
+    assert b"Interne Links nicht verf" not in html
+    edit = client.get(path("edit", "history"))
+    assert edit.context["link_warnings"] == ["Weiterlesen"]
+    preview = client.get(path("preview", "history", revision_id=draft.pk, layout="public"))
+    assert preview.context["link_warnings"] == ["Weiterlesen"]
+    assert b"Interne Links nicht verf" in preview.content
+    check_url = reverse("website:editor_link_check", kwargs={"key": "history"})
+    check = client.post(check_url, {"rich": json.dumps(value), "audience": "public"})
+    assert check.json() == {"warnings": ["Weiterlesen"]}
+    assert Client().post(check_url, {"rich": json.dumps(value)}).status_code == 403
+    assert client.get(check_url).status_code == 405
+    assert client.post(check_url, {"rich": "invalid"}).status_code == 400
+    assert client.post(check_url, {"rich": json.dumps(value), "audience": "internal"}).status_code == 400
 
 
 def test_stale_publication_cannot_reactivate_archived_news(local_cms):
@@ -224,7 +237,10 @@ def test_news_audience_choices_and_full_width_detail(local_cms):
     assert "Fehlende Rechte" not in form.fields["audience"].help_text
     assert publish(editor, key, draft).status_code == 302
     response = Client().get(reverse("website:news_detail", kwargs={"key": key}))
-    assert b'class="card content-detail"' in response.content
+    assert response.status_code == 200
+    assert b'class="card content-detail news-detail"' in response.content
+    assert b'class="news-header"' in response.content
+    assert b'class="rich-content news-body"' in response.content
     assert b'class="card readable"' not in response.content
 
 
@@ -264,11 +280,18 @@ def test_home_news_features_two_latest_and_archive_is_single_column(local_cms, t
         html = response.content.decode()
         assert html.count('<article class="card news-teaser news-teaser-featured') == 2
         assert "Weitere Nachrichten" in html
+        featured_html = html.split('<div class="news-featured">', 1)[1].split("Weitere Nachrichten", 1)[0]
+        assert featured_html.count('class="rich-content news-body"') == 2
+        assert "<p>Automatischer Textauszug</p>" in featured_html
+        assert "Einzelansicht" in featured_html
         older_html = html.split('<div class="news-list">', 1)[1]
         assert f'src="{media_url("public", older_key, older_asset)}"' in older_html
         assert "news-teaser-with-image" in older_html
         older_article = older_html.split("<article", 1)[1].split("</article>", 1)[0]
         assert "<h2>" in older_article
+        assert "Zusammenfassung" in older_article
+        assert "Älterer Text" not in older_article
+        assert 'class="rich-content news-body"' not in older_article
         assert "Vertraulicher Titel" not in html
         archive = Client().get(reverse("website:news_list"))
         assert b'class="news-list"' in archive.content

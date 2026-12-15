@@ -1,6 +1,6 @@
 import { checkEditorLimits } from './document.js';
 
-export function installPersistence({ form, editor, status, activity, sync, syncToolbar, syncUploadButton }) {
+export function installPersistence({ form, editor, status, activity, sync, syncToolbar, syncUploadButton, syncAttachmentButton = () => {} }) {
   const snapshot = () => JSON.stringify([...new FormData(form)].filter(([name]) => name !== 'csrfmiddlewaretoken'));
   const initialSnapshot = snapshot();
   window.addEventListener('beforeunload', event => {
@@ -43,6 +43,7 @@ export function installPersistence({ form, editor, status, activity, sync, syncT
       activity.saving = false;
       fields.forEach(field => { field.disabled = false; });
       syncUploadButton();
+      syncAttachmentButton();
       editor.setEditable(true);
       syncToolbar();
     }

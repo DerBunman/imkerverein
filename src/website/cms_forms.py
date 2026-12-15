@@ -1,5 +1,7 @@
 from django import forms
 from django.core.exceptions import ValidationError
+from django.templatetags.static import static
+from django.urls import reverse
 
 from . import cms, media, richtext
 from .theme import (
@@ -21,6 +23,24 @@ COLOR_LABELS = {
     "on_accent": "Text auf Akzentfarbe", "border": "Rahmen", "focus": "Tastaturfokus",
 }
 SECTION_LABELS = {"hero": "Einstieg", **MENU_LABELS}
+
+
+class ImageSelect(forms.Select):
+    """Native choice fallback, enhanced by the shared thumbnail picker."""
+
+    def __init__(self, *, images=None, previews=None, attrs=None):
+        super().__init__(attrs={"data-image-picker": "true", **(attrs or {})})
+        self.previews = dict(previews or {})
+        for asset in images or ():
+            self.previews[str(asset.pk)] = reverse("website:media_editor", kwargs={
+                "key": asset.document_id, "asset_id": asset.pk,
+            })
+
+    def create_option(self, name, value, label, selected, index, subindex=None, attrs=None):
+        option = super().create_option(name, value, label, selected, index, subindex, attrs)
+        if url := self.previews.get(str(value)):
+            option["attrs"]["data-image-url"] = url
+        return option
 
 
 class RevisionForm(forms.Form):
@@ -77,6 +97,12 @@ class ThemeForm(RevisionForm):
                 label=label, required=False,
                 choices=[("", "Wie Vorlage")] + [(value, labels[value]) for value in options],
             )
+            if name in ASSETS:
+                preview = (static("website/landscape.svg") if name == "hero_asset"
+                           else reverse("website:favicon"))
+                option = "illustration" if name == "hero_asset" else "monogram"
+                self.fields[name].widget = ImageSelect(previews={option: preview})
+                self.fields[name].widget.choices = self.fields[name].choices
             self.initial[name] = overrides.get(name, "")
         self.fields["portal_nav"].disabled = True
         for prefix, values, labels in (
@@ -143,7 +169,10 @@ class IdentityForm(RevisionForm):
             for asset in self.assets
         ]
         for name, label in media.THEME_SLOTS:
-            self.fields[f"media_{name}"] = forms.ChoiceField(label=f"Eigenes {label}", choices=choices, required=False)
+            self.fields[f"media_{name}"] = forms.ChoiceField(
+                label=f"Eigenes {label}", choices=choices, required=False,
+                widget=ImageSelect(images=self.assets),
+            )
             self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):
@@ -176,10 +205,34 @@ class PageForm(RevisionForm):
     )
 
     rich = BoundedJSONField(required=False, widget=forms.HiddenInput)
+    attachments = forms.MultipleChoiceField(label="PDF-Anhänge", required=False, widget=forms.CheckboxSelectMultiple)
+    cover_image = forms.ChoiceField(label="Titelbild", required=False,
+        help_text="Separat vom Inhalt. Änderungen werden mit dem Entwurf gespeichert.")
 
-    def __init__(self, *args, payload, expected, **kwargs):
+    def __init__(self, *args, payload, expected, key=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial.update({**payload, "expected": expected})
+        self.cover_selection = payload.get("cover_image", "auto")
+        self.initial["cover_image"] = self.cover_selection if self.cover_selection is not None else "none"
+        assets = list(media.content_image_library(key))
+        self.fields["cover_image"].widget = ImageSelect(images=assets)
+        self.fields["cover_image"].choices = [
+            ("auto", "Automatisch (erstes Inhaltsbild als Vorschau)" if key and cms.is_news(key) else "Kein eigenes Titelbild"),
+            ("none", "Kein Titelbild / Vorschaubild"),
+            *[(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}")
+              for asset in assets],
+        ]
+        if key and cms.is_news(key):
+            self.fields["cover_image"].help_text = (
+                "Kleines Bild im Nachrichtenkopf neben Datum und Überschrift. "
+                "Änderungen werden mit dem Entwurf gespeichert."
+            )
+        self.attachment_selection = payload.get("attachments", [])
+        self.initial["attachments"] = self.attachment_selection
+        self.fields["attachments"].choices = [
+            (str(asset.pk), f"{asset.alt or 'PDF-Dokument'} ({asset.size / 1024:.0f} KiB)")
+            for asset in media.attachment_library(key)
+        ]
         self.has_rich = "rich" in payload
         if self.has_rich:
             self.fields["body"].widget.attrs["readonly"] = True
@@ -196,6 +249,18 @@ class PageForm(RevisionForm):
         data = super().clean()
         if not self.errors:
             payload = {name: data[name] for name in ("title", "body", "description")}
+            selection = data["cover_image"]
+            if "cover_image" not in self.data:
+                selection = self.cover_selection if self.cover_selection is not None else "none"
+            if selection == "none":
+                payload["cover_image"] = None
+            elif selection and selection != "auto":
+                payload["cover_image"] = media.valid_id(selection)
+            attachments = data["attachments"]
+            if "attachments_present" not in self.data and "attachments" not in self.data:
+                attachments = self.attachment_selection
+            if attachments:
+                payload["attachments"] = media.attachment_ids(attachments)
             if data["rich"] is not None:
                 payload["rich"] = data["rich"]
             data["payload"] = payload
@@ -205,9 +270,9 @@ class PageForm(RevisionForm):
 class NewsForm(PageForm):
     audience = forms.ChoiceField(label="Sichtbarkeit", choices=list(cms.AUDIENCES.items()))
     rebind_media = forms.BooleanField(
-        label="Bilder ausdrücklich für die neue Sichtbarkeit kopieren",
+        label="Bilder und Anhänge ausdrücklich für die neue Sichtbarkeit kopieren",
         required=False,
-        help_text="Nur bei beabsichtigtem Zielgruppenwechsel aktivieren. Historische Bilder bleiben unverändert.",
+        help_text="Nur bei beabsichtigtem Zielgruppenwechsel aktivieren. Historische Medien bleiben unverändert.",
     )
 
     def clean(self):

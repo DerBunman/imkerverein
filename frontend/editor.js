@@ -3,8 +3,9 @@ import { secureUrl, ClubLink, MediaImage } from './editor/extensions.js';
 import { commands, syncFormattingControls } from './editor/toolbar.js';
 import { plainDocument } from './editor/document.js';
 import { installImageTools, imageSelection } from './editor/images.js';
-import { installLinkSearch, applyLink } from './editor/links.js';
+import { installLinkSearch, installLinkCheck, applyLink } from './editor/links.js';
 import { installPersistence } from './editor/persistence.js';
+import { installAttachments } from './editor/attachments.js';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 
@@ -60,7 +61,10 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     const activity = { saving: false, saved: false, uploading: false };
     const images = installImageTools({ root, editor, form, status, activity, sync });
     installLinkSearch(root, status);
-    installPersistence({ form, editor, status, activity, sync, syncToolbar, syncUploadButton: images.syncUploadButton });
+    installLinkCheck(root, editor, form);
+    const attachments = installAttachments({ form, activity, editor, syncUploadButton: images.syncUploadButton });
+    installPersistence({ form, editor, status, activity, sync, syncToolbar,
+      syncUploadButton: images.syncUploadButton, syncAttachmentButton: attachments?.sync });
     // Mouse toolbar actions should preserve the editor's text selection.
     root.querySelector('.editor-toolbar-main').addEventListener('mousedown', event => {
       if (event.target.closest('button')) event.preventDefault();
