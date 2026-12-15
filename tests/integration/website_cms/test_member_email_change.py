@@ -1,12 +1,13 @@
 from datetime import timedelta
 
+import pyotp
 import pytest
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts import invitations
-from accounts.models import DirectPermissionGrant, RoleAdministration, User
+from accounts import invitations, mfa
+from accounts.models import DirectPermissionGrant, MFADevice, RoleAdministration, User
 from accounts.permissions import PermissionCode
 from accounts.reset_tokens import token_generator
 from members.models import MemberEmailChange
@@ -105,3 +106,42 @@ def test_change_denies_collisions_and_recovery_accounts(local_cms):
     RoleAdministration.objects.create(user=user, recovery=True)
     assert client.get(url("email_change")).status_code == 403
     assert not OutboxMessage.objects.exists()
+
+
+def test_change_requires_recent_mfa_and_rejects_credential_change(local_cms):
+    _, user, client = setup_member()
+    seed = pyotp.random_base32()
+    MFADevice.objects.create(user=user, encrypted_seed=mfa.encrypt_seed(user, seed))
+    start = client.get(url("email_change"))
+    assert start.url == url("mfa_challenge")
+    assert client.post(url("email_change"), {"email": NEW, "password": PASSWORD}).url == url("mfa_challenge")
+    assert not MemberEmailChange.objects.exists()
+    assert client.post(url("mfa_challenge"), {"code": pyotp.TOTP(seed).now()}).url == url("email_change")
+    link = issue(client)
+    session = client.session
+    session[mfa.MARKER] = {**session[mfa.MARKER], "at": int((timezone.now() - timedelta(hours=1)).timestamp())}
+    session.save()
+    client.get(link)
+    assert client.post(url("email_change_confirm"), {"password": PASSWORD}).url == url("mfa_challenge")
+    assert MemberEmailChange.objects.get().completed_at is None
+    # Recovery code rotates the credential epoch and invalidates the pending link.
+    codes = mfa.new_recovery_codes(MFADevice.objects.get(user=user))
+    assert client.post(url("mfa_challenge"), {"code": codes[0]}).url == url("email_change_confirm")
+    assert client.get(url("email_change_confirm")).status_code == 400
+    assert outbox.run_batch() == {"cancelled": 1}
+
+
+def test_change_rechecks_collisions_and_membership_at_confirmation(local_cms):
+    member, user, client = setup_member()
+    link = issue(client)
+    client.get(link)
+    assert client.get(url("email_change_confirm")).status_code == 200
+    User.objects.create_user(NEW, password=PASSWORD)
+    assert client.post(url("email_change_confirm"), {"password": PASSWORD}).status_code == 400
+    second = issue(client, "next-address@example.invalid")
+    client.get(second)
+    member.status_periods.update(status="ended")
+    assert client.post(url("email_change_confirm"), {"password": PASSWORD}).status_code == 400
+    user.refresh_from_db()
+    assert user.email == member.contact_email != NEW
+    assert not MemberEmailChange.objects.filter(completed_at__isnull=False).exists()

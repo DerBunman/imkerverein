@@ -1,4 +1,6 @@
 """No GET mutation; verification links retain only a digest in the session."""
+from typing import ClassVar
+
 from django import forms
 from django.contrib.auth import logout
 from django.contrib.auth.decorators import login_required
@@ -20,7 +22,7 @@ from .rate_limits import retry_after
 class ChangeForm(PasswordForm):
     email = forms.EmailField(label="Neue E-Mail-Adresse", max_length=254,
                              widget=forms.EmailInput(attrs={"autocomplete": "email"}))
-    field_order = ["email", "password"]
+    field_order: ClassVar[list[str]] = ["email", "password"]
 
 
 def step_up(request, user, destination):
