@@ -357,3 +357,25 @@ def test_legacy_audit_without_values_is_explicit(local_cms):
     assert page.status_code == 200
     assert "Vorher-/Nachher-Werte wurden damals nicht gespeichert." in page.content.decode()
     assert "Geändertes Feld" in page.content.decode()
+
+
+def test_member_list_compact_values_keep_full_values(local_cms):
+    actor, reader = account("compact-reader", PermissionCode.MEMBERS_READ)
+    number = "IV-" + "a" * 32
+    email = "very-long-synthetic-member-address@example.invalid"
+    member = create_member(number, "Sehr langer synthetischer Vorname")
+    member.contact_email = email
+    member.save(update_fields=["contact_email"])
+    MembershipStatusPeriod.objects.create(member=member, status="excluded", valid_from=timezone.localdate(),
+                                          recorded_by=actor)
+    response = reader.get(reverse("member_admin:index"))
+    assert response.status_code == 200
+    assert b"Ausgeschlossen" in response.content
+    assert b'member-column-status' in response.content
+    assert f'data-copy-text="{number}"'.encode() in response.content
+    assert f'data-copy-text="{email}"'.encode() in response.content
+    assert f'href="mailto:{email}"'.encode() in response.content
+    assert b'E-Mail-Adresse kopieren' in response.content
+    assert b'Mitgliedsnummer kopieren' in response.content
+    assert b'compact-value-text' in response.content
+    assert b'role="status" aria-live="polite" data-copy-feedback' in response.content

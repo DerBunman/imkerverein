@@ -238,3 +238,50 @@
   .member-list-table .member-list-empty td { display:block; padding:1rem; }
   .member-list-card .portal-pagination { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); }
 }
+
+/* Compact values retain the complete authorized text and an optional copy action. */
+.compact-value { display:flex; align-items:center; gap:.3rem; min-width:0; max-width:100%; }
+.compact-value > .compact-value-text,.compact-email-link { flex:1 1 0; min-width:0; }
+.compact-value .compact-email-link { align-items:center; }
+.compact-value-text,.member-list-truncate { display:block; min-width:0; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.compact-email-link { color:var(--primary); text-decoration:underline; text-underline-offset:.15em; }
+.compact-copy-button { flex:0 0 auto; display:inline-flex; align-items:center; justify-content:center; width:2.1rem; min-height:2.1rem; padding:.25rem; border-color:var(--line); background:var(--surface); color:var(--primary); }
+.compact-copy-button[hidden],.compact-copy-button .copy-done,.compact-copy-button.is-copied .copy-ready { display:none; }
+.compact-copy-button.is-copied .copy-done { display:inline-flex; color:#176139; }
+.compact-copy-button .copy-ready { display:inline-flex; }
+.compact-copy-feedback { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
+.member-list-name { color:inherit; text-decoration:none; }
+.member-list-name:hover,.member-list-name:focus-visible { text-decoration:underline; }
+.member-list-table .member-list-number { margin-top:.15rem; }
+.member-list-table .member-cell-invite form { margin:0; }
+.member-list-table .member-cell-detail .button { white-space:nowrap; overflow-wrap:normal; align-items:center; }
+.member-list-table .member-cell-detail .button > span,.member-list-table .member-cell-invite .button > span { overflow-wrap:normal; word-break:normal; }
+.member-list-table .status-inline,.member-list-table .status-inline > span { min-width:0; overflow-wrap:normal; word-break:normal; }
+@media screen and (min-width:851px) {
+  .member-list-table { table-layout:fixed; min-width:68rem; }
+  .member-list-table :is(th,td) { padding:.65rem .65rem; overflow-wrap:normal; word-break:normal; }
+  .member-list-table thead th { white-space:nowrap; }
+  .member-column-selection { width:4.7rem; }
+  .member-column-name { width:14%; }
+  .member-column-type { width:11%; }
+  .member-column-status { width:10rem; }
+  .member-column-email { width:18%; }
+  .member-column-account { width:14%; }
+  .member-column-detail { width:7rem; }
+  .member-list-table .member-cell-status .status-inline { white-space:nowrap; align-items:center; }
+  .member-list-table .member-cell-detail .button { padding:.45rem .65rem; }
+  .member-list-table .member-cell-invite .button { width:100%; padding:.45rem .6rem; align-items:center; }
+  .member-list-table .member-cell-account small .icon-label { align-items:center; }
+  .member-list-table .member-cell-account small .icon-label > span { overflow-wrap:normal; }
+  .member-list-table .member-cell-invite small .icon-label > span { overflow-wrap:normal; }
+}
+@media screen and (max-width:850px) {
+  .member-list-table .compact-copy-button { width:44px; min-height:44px; }
+  .member-list-table .member-list-name { white-space:normal; overflow-wrap:anywhere; }
+  .member-list-table .member-cell-status .status-inline { white-space:nowrap; font-size:.9rem; }
+  .member-list-table .member-list-row { grid-template-columns:minmax(0,1fr) minmax(9rem,1fr); }
+}
+@media print {
+  .compact-copy-button,.compact-copy-feedback { display:none !important; }
+  .compact-value-text,.member-list-truncate { white-space:normal; overflow:visible; overflow-wrap:anywhere; }
+}

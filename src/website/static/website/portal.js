@@ -38,3 +38,35 @@ if (portal) {
     }
   }
 }
+
+// Copy only values already rendered by the authorized server response.
+if (portal) {
+  const feedback = portal.querySelector("[data-copy-feedback]");
+  for (const button of portal.querySelectorAll("[data-copy-text]")) {
+    button.hidden = false;
+    const label = button.getAttribute("aria-label");
+    let resetTimer;
+    button.addEventListener("click", async () => {
+      const value = button.dataset.copyText;
+      if (!value) return;
+      try {
+        await navigator.clipboard.writeText(value);
+      } catch {
+        // Clipboard API can be unavailable on local HTTP or denied by the browser.
+        window.prompt("Zum Kopieren markieren:", value);
+        return;
+      }
+      button.classList.add("is-copied");
+      button.title = "Kopiert";
+      button.setAttribute("aria-label", "Kopiert");
+      if (feedback) feedback.textContent = "In die Zwischenablage kopiert.";
+      window.clearTimeout(resetTimer);
+      resetTimer = window.setTimeout(() => {
+        button.classList.remove("is-copied");
+        button.title = label;
+        button.setAttribute("aria-label", label);
+        if (feedback) feedback.textContent = "";
+      }, 1800);
+    });
+  }
+}
