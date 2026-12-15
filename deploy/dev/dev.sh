@@ -153,6 +153,12 @@ case "$action" in
         ;;
     check-security) dc build app; local_security ;;
     check-images) local_images ;;
+    benchmark)
+        dc build app db
+        trap 'tc down --volumes --remove-orphans' EXIT
+        tc up -d --wait test-db
+        tc run --rm -T -e IMKERVEREIN_BENCHMARK=1 test pytest -p no:cacheprovider -s tests/integration/website_cms/test_performance_baseline.py
+        ;;
     test)
         dc build app db
         trap 'tc down --volumes --remove-orphans' EXIT
