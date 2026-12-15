@@ -97,6 +97,9 @@ def update_contact(request, key, data):
         raise PermissionDenied
     if revision(member) != data["expected"]:
         raise ValidationError("Der Datensatz wurde inzwischen geändert. Bitte neu laden.")
+    if member.person_kind == "legal" and any(getattr(member, key) != data[key]
+                                              for key in ("given_names", "family_name")):
+        raise ValidationError("Vertretungswechsel separat mit Nachweis bearbeiten.")
     email = data["contact_email"].strip().lower()
     if email != member.contact_email:
         from . import member_invites
@@ -137,20 +140,33 @@ def decide(request, key, data):
     if not decision_date or decision_date > timezone.localdate() or not reference or len(reference) > 200:
         raise ValidationError("Beschlussdatum und Beschlussnachweis des Vorstands angeben.")
     outcome = data["outcome"]
+    representation = ""
     if outcome == "approved":
+        person_kind = data.get("person_kind")
+        organization = (data.get("organization_name") or "").strip()
+        representation = (data.get("representation_reference") or "").strip()
+        if person_kind not in {"adult", "minor", "legal"} or (person_kind == "legal") != bool(organization):
+            raise ValidationError("Personenart und gegebenenfalls Organisationsname prüfen.")
+        if application.person_kind != "unknown" and (person_kind != application.person_kind or organization != application.organization_name):
+            raise ValidationError("Abweichende Personenart oder Organisation separat mit Nachweis klären.")
+        if len(organization) > 200 or len(representation) > 200 or (person_kind in {"minor", "legal"} and not representation):
+            raise ValidationError("Zustimmung gesetzlicher Vertreter bzw. Vertretungsnachweis erforderlich.")
         kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, key__in=("ORDINARY", "PASSIVE")).first()
         day = data["entry_date"]
         if kind is None or day is None or day > timezone.localdate():
             raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")
-        if Member.objects.filter(
-            Q(contact_email__iexact=application.email)
-            | Q(given_names__iexact=application.given_names, family_name__iexact=application.family_name)
-        ).exists():
+        duplicate = Q(contact_email__iexact=application.email)
+        if person_kind == "legal":
+            duplicate |= Q(organization_name__iexact=organization)
+        else:
+            duplicate |= Q(given_names__iexact=application.given_names, family_name__iexact=application.family_name)
+        if Member.objects.filter(duplicate).exists():
             raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
         identity = uuid4()
         member = Member.objects.create(
             id=identity, member_number="IV-" + identity.hex,
             given_names=application.given_names, family_name=application.family_name,
+            person_kind=person_kind, organization_name=organization,
             contact_email=application.email, street=application.street, postal_code=application.postal_code,
             locality=application.locality, phone=application.phone,
             first_entry_date=day, first_entry_year=day.year,
@@ -162,4 +178,5 @@ def decide(request, key, data):
     elif outcome != "rejected":
         raise ValidationError("Ungültige Entscheidung.")
     return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome,
-                                              decision_date=decision_date, resolution_reference=reference)
+                                              decision_date=decision_date, resolution_reference=reference,
+                                              representation_reference=representation)

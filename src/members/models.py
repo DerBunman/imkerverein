@@ -8,6 +8,14 @@ from django.db import models
 from django.db.models.functions import ExtractYear, Lower
 
 
+PERSON_KINDS = (
+    ("unknown", "Ungeklärt"),
+    ("adult", "Natürliche Person, volljährig"),
+    ("minor", "Natürliche Person, minderjährig bei Aufnahme"),
+    ("legal", "Juristische Person"),
+)
+
+
 class Member(models.Model):
     """Stable club identity; optional account binding is owned by #39."""
 
@@ -17,6 +25,8 @@ class Member(models.Model):
     salutation = models.CharField(max_length=80, blank=True)
     given_names = models.CharField(max_length=150)
     family_name = models.CharField(max_length=150)
+    person_kind = models.CharField(max_length=12, choices=PERSON_KINDS, default="unknown")
+    organization_name = models.CharField(max_length=200, blank=True, default="")
     street = models.CharField(max_length=200, blank=True)
     postal_code = models.CharField(max_length=20, blank=True)
     locality = models.CharField(max_length=160, blank=True)
@@ -30,8 +40,18 @@ class Member(models.Model):
     archived_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    @property
+    def display_name(self):
+        return self.organization_name if self.person_kind == "legal" else f"{self.given_names} {self.family_name}"
+
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_person_kind_valid",
+                                   condition=models.Q(person_kind__in=["unknown", "adult", "minor", "legal"])),
+            models.CheckConstraint(name="members_organization_pair", condition=(
+                (models.Q(person_kind="legal") & ~models.Q(organization_name=""))
+                | (~models.Q(person_kind="legal") & models.Q(organization_name=""))
+            )),
             models.CheckConstraint(name="members_number_not_blank", condition=~models.Q(member_number="")),
             models.CheckConstraint(name="members_names_not_blank", condition=~models.Q(given_names="") & ~models.Q(family_name="")),
             models.CheckConstraint(name="members_entry_year_range", condition=(models.Q(first_entry_year__isnull=True) | models.Q(first_entry_year__gte=1, first_entry_year__lte=9999))),
@@ -201,6 +221,8 @@ class MembershipApplication(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False, serialize=False)
     given_names = models.CharField(max_length=150)
     family_name = models.CharField(max_length=150)
+    person_kind = models.CharField(max_length=12, choices=PERSON_KINDS, default="unknown")
+    organization_name = models.CharField(max_length=200, blank=True, default="")
     email = models.EmailField()
     street = models.CharField(max_length=200, blank=True)
     postal_code = models.CharField(max_length=20, blank=True)
@@ -217,6 +239,12 @@ class MembershipApplication(models.Model):
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_app_person_kind_valid",
+                                   condition=models.Q(person_kind__in=["unknown", "adult", "minor", "legal"])),
+            models.CheckConstraint(name="members_app_organization_pair", condition=(
+                (models.Q(person_kind="legal") & ~models.Q(organization_name=""))
+                | (~models.Q(person_kind="legal") & models.Q(organization_name=""))
+            )),
             models.CheckConstraint(condition=~models.Q(given_names="") & ~models.Q(family_name=""), name="members_application_names"),
             models.CheckConstraint(condition=models.Q(email=Lower("email")) & ~models.Q(email=""), name="members_application_email"),
             models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")), name="members_application_expiry"),
@@ -248,6 +276,7 @@ class ApplicationDecision(models.Model):
     outcome = models.CharField(max_length=12, choices=[("approved", "Aufgenommen"), ("rejected", "Abgelehnt")])
     decision_date = models.DateField(null=True, blank=True)
     resolution_reference = models.CharField(max_length=200, blank=True, default="")
+    representation_reference = models.CharField(max_length=200, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

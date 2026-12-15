@@ -1,9 +1,9 @@
 {% extends "website/portal_base.html" %}
-{% block title %}{{ member.given_names }} {{ member.family_name }} – Mitglieder{% endblock %}
+{% block title %}{{ member.display_name }} – Mitglieder{% endblock %}
 {% block content %}
 <p><a href="{% url 'member_admin:index' %}">← Mitgliederübersicht</a></p>
-<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} {{ member.given_names }} {{ member.family_name }}</h1><p class="muted">{{ member.member_number }}</p></div></header>
-<section class="card"><h2>Mitgliedschaft und Konto</h2><dl><dt>Mitgliedschaftstyp</dt><dd>{{ snapshot.membership.membership_type.name|default:"Ungeklärt" }}</dd><dt>Status</dt><dd>{% if member.archived_at %}Archiviert{% else %}{{ snapshot.status.get_status_display|default:"Ungeklärt" }}{% endif %}</dd><dt>Ersteintritt</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% else %}{{ member.first_entry_year|default:"Ungeklärt" }}{% endif %}</dd></dl></section>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} {{ member.display_name }}</h1><p class="muted">{{ member.member_number }}</p></div></header>
+<section class="card"><h2>Mitgliedschaft und Konto</h2><dl><dt>Personenart</dt><dd>{{ member.get_person_kind_display }}</dd>{% if member.person_kind == "legal" %}<dt>Vertretung bei Aufnahme</dt><dd>{{ member.given_names }} {{ member.family_name }}</dd>{% endif %}<dt>Mitgliedschaftstyp</dt><dd>{{ snapshot.membership.membership_type.name|default:"Ungeklärt" }}</dd><dt>Status</dt><dd>{% if member.archived_at %}Archiviert{% else %}{{ snapshot.status.get_status_display|default:"Ungeklärt" }}{% endif %}</dd><dt>Ersteintritt</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% else %}{{ member.first_entry_year|default:"Ungeklärt" }}{% endif %}</dd></dl></section>
 {% if can_read_account %}<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Onlinekonto</h2>
 {% include "members/account_status.html" with state=account_state only %}
 <dl><dt>E-Mail</dt><dd>{{ member.contact_email|default:"Nicht hinterlegt" }}</dd>

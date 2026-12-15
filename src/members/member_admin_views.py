@@ -28,7 +28,8 @@ def index(request):
     members = member_admin.visible(request).select_related("user")
     if query:
         members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
-                                 | Q(member_number__icontains=query) | Q(contact_email__icontains=query))
+                                 | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
+                                 | Q(organization_name__icontains=query))
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
     for member in page.object_list:
         member.snapshot = membership_snapshot(member, timezone.localdate())
@@ -89,7 +90,7 @@ def decide(request, key):
     application = get_object_or_404(MembershipApplication, pk=key, verified_at__isnull=False)
     if hasattr(application, "decision"):
         return redirect("member_application_admin:index")
-    form = DecisionForm(request.POST if request.method == "POST" else None)
+    form = DecisionForm(request.POST if request.method == "POST" else None, application=application)
     if request.method == "POST" and form.is_valid():
         try:
             decision = member_admin.decide(request, key, form.cleaned_data)

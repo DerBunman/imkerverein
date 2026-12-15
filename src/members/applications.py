@@ -48,6 +48,10 @@ def require_review(request):
 def submit(data):
     if not available() or not mail.synthetic_address(data["email"]) or not data["privacy"]:
         raise ValidationError("Antrag derzeit nicht möglich.")
+    kind = data.get("person_kind")
+    organization = (data.get("organization_name") or "").strip()
+    if kind not in {"adult", "minor", "legal"} or (kind == "legal") != bool(organization) or len(organization) > 200:
+        raise ValidationError("Personenart und gegebenenfalls Organisationsname angeben.")
     email = data["email"].strip().lower()
     now = timezone.now()
     # Serialize duplicate-email checks and the bounded local queue.
@@ -64,6 +68,7 @@ def submit(data):
     proof = invitations.token_digest(token)
     application = MembershipApplication.objects.create(
         given_names=data["given_names"], family_name=data["family_name"], email=email,
+        person_kind=kind, organization_name=organization,
         street=data["street"], postal_code=data["postal_code"], locality=data["locality"], phone=data["phone"],
         token_digest=proof, notice_version=NOTICE_VERSION,
         created_at=now, expires_at=now + LIFETIME,

@@ -31,7 +31,7 @@ def enabled(settings, mailoutbox):
 
 
 def data(**changes):
-    return {"given_names": "Demo", "family_name": "Biene", "email": "visitor@example.invalid",
+    return {"given_names": "Demo", "family_name": "Biene", "email": "visitor@example.invalid", "person_kind": "adult",
             "privacy": "on", "postal_code": "01234", **changes}
 
 

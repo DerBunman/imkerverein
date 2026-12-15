@@ -250,6 +250,9 @@ def build_preview(upload, delimiter, source, overrides, default_type, default_st
                 continue
             row.previous = {key: getattr(existing, key) for key in FIELDS if key in data}
             row.changes = {key: data[key] for key, value in row.previous.items() if data[key] != value}
+            if existing.person_kind == "legal" and any(key in row.changes for key in ("given_names", "family_name")):
+                row.messages.append("Vertretungswechsel separat mit Nachweis klären.")
+                continue
             if row.changes and not stable:
                 row.messages.append("Möglicher Bestandsdatensatz. Für Änderungen stabile Mitgliedsnummer angeben.")
                 continue

@@ -61,7 +61,7 @@ def test_admission_once_and_rejection(local_cms):
     app = application("admit@example.invalid")
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     kind = MembershipType.objects.get(key="ORDINARY")
-    data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
+    data = {"outcome": "approved", "person_kind": "adult", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
             "confirm": "on", "decision_date": timezone.localdate().isoformat(),
             "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     assert review.post(path, data).status_code == 403
@@ -89,7 +89,7 @@ def test_admission_duplicate_and_mfa(local_cms):
     app = application("existing@example.invalid")
     url = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     kind = MembershipType.objects.get(key="ORDINARY")
-    data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
+    data = {"outcome": "approved", "person_kind": "adult", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
             "confirm": "on", "decision_date": timezone.localdate().isoformat(),
             "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     _, no_mfa = account("admission-no-mfa", PermissionCode.MEMBERS_MANAGE,
@@ -104,7 +104,7 @@ def test_honorary_admission_rejected(local_cms):
     _, board = account("honorary-admission", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
     app = application("honorary@example.invalid")
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
-    data = {"outcome": "approved", "membership_type": MembershipType.objects.get(key="HONORARY").pk,
+    data = {"outcome": "approved", "person_kind": "adult", "membership_type": MembershipType.objects.get(key="HONORARY").pk,
             "entry_date": timezone.localdate().isoformat(), "confirm": "on", "decision_date": timezone.localdate().isoformat(),
             "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     assert board.post(path, data).status_code == 400
@@ -115,9 +115,23 @@ def test_missing_resolution_rejected(local_cms):
     _, board = account("missing-resolution", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
     app = application("resolution@example.invalid")
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
-    data = {"outcome": "approved", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+    data = {"outcome": "approved", "person_kind": "adult", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
             "entry_date": timezone.localdate().isoformat(), "confirm": "on",
             "decision_date": timezone.localdate().isoformat(), "resolution_reference": ""}
     assert board.post(path, data).status_code == 400
     assert not ApplicationDecision.objects.exists()
     assert not Member.objects.exists()
+
+def test_minor_and_legal_admission_require_representation(local_cms):
+    _, board = account("representation-board", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("minor@example.invalid")
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    data = {"outcome": "approved", "person_kind": "minor", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Vorstand Test", "confirm": "on"}
+    assert board.post(path, data).status_code == 400
+    assert not Member.objects.exists()
+    data["representation_reference"] = "Zustimmungsnachweis Test"
+    assert board.post(path, data).status_code == 302
+    assert Member.objects.get().person_kind == "minor"
+    assert ApplicationDecision.objects.get().representation_reference == data["representation_reference"]

@@ -25,7 +25,8 @@ def active(member):
 
 def unique_address(member):
     email = User.objects.normalize_email(member.contact_email)
-    return bool(mail.synthetic_address(email) and not Member.objects.exclude(pk=member.pk)
+    return bool(member.person_kind not in {"minor", "legal"} and mail.synthetic_address(email)
+                and not Member.objects.exclude(pk=member.pk)
                 .filter(contact_email__iexact=email).exists())
 
 
@@ -81,6 +82,8 @@ def action_for(member):
 def blocked_reason(member):
     if not active(member):
         return "Mitgliedschaft nicht aktiv"
+    if member.person_kind in {"minor", "legal"}:
+        return "Onlinevertretung noch nicht freigegeben"
     if not member.contact_email:
         return "Keine E-Mail hinterlegt"
     if not mail.synthetic_address(member.contact_email.strip().lower()):
