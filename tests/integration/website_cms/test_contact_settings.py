@@ -1,4 +1,5 @@
 from unittest.mock import patch
+from uuid import uuid4
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -6,7 +7,7 @@ from django.test import Client, override_settings
 from django.urls import reverse
 
 from accounts.permissions import PermissionCode
-from notifications import mail
+from notifications import mail, outbox
 from notifications.models import ContactSettings, ContactSettingsAudit
 
 from .helpers import account
@@ -58,9 +59,11 @@ def test_contact_settings_validation_audit_and_delivery(local_cms, mailoutbox):
     assert response.status_code == 200
     assert b"a@example.invalid" not in response.content
     assert visitor.post(public, {
-        "email": "visitor@example.invalid", "message": "<script>Test</script>",
+        "submission_id": str(uuid4()), "email": "visitor@example.invalid", "message": "<script>Test</script>",
         "to": "forged@example.invalid",
     }).status_code == 302
+    assert not mailoutbox
+    assert outbox.run_batch() == {"sent": 1}
     message = mailoutbox[0]
     assert message.to == [] and message.bcc == config.recipients
     assert message.reply_to == ["visitor@example.invalid"]

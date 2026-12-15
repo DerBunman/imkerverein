@@ -52,8 +52,10 @@ def encode(payload):
 
 
 def decode(job):
+    if len(job.encrypted_payload) > 2 * MAX_PAYLOAD:
+        raise ValidationError("Ungültiger Mailauftrag.")
     payload = json.loads(cipher().decrypt(job.encrypted_payload.encode("ascii")))
-    if payload["event"] != str(job.pk) or payload["kind"] != job.kind:
+    if not isinstance(payload, dict) or payload["event"] != str(job.pk) or payload["kind"] != job.kind:
         raise ValidationError("Ungültiger Mailauftrag.")
     return payload
 
@@ -77,7 +79,7 @@ def enqueue_contact(data):
         if not constant_time_compare(previous.payload_digest, contents):
             raise ValidationError("Anfrage wurde bereits verwendet. Bitte Formular neu laden.")
         return previous
-    if OutboxMessage.objects.filter(state__in=["pending", "sending"]).count() >= MAX_QUEUE:
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
         raise ValidationError("Mailwarteschlange ausgelastet.")
     event = uuid4()
     payload = {

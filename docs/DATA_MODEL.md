@@ -68,3 +68,5 @@ Member is the authoritative existing record. Bind invitations to a stable member
 #37 Präzisierung: neue Importe erhalten immer initiale Typ-/Statusperioden mit CSV-Gültigkeitsdatum oder explizit bestätigtem Import-Gültigkeitsdatum (heute vorbelegt). Eintrittsjahr bzw. Datum bleiben separat. Bereits vorhandene Mitglieder erhalten keine stillen Typ-/Statusänderungen durch Importstandards.
 
 #45: `notifications.ContactSettings` singleton id=1, Aktivierung, Empfängerliste max. zehn, Bestätigungstext, Revision und Akteur/Zeit; Audit speichert Revision, geänderte Feldnamen, Anzahl Empfänger, Status, Akteur/Zeit. Keine Mailinhalte oder Tokens. Vor erster Konfiguration lokale Defaults, danach Datenbank maßgeblich; #47 besitzt Outbox.
+
+#47: `notifications.OutboxMessage` UUID, eindeutiger HMAC-Dedup-Key, Inhalts-HMAC, Kind, State, verschlüsselte Nutzdaten, Versuche/Manuellzähler, Fällig-/Ablaufzeit, Lease-ID/-Zeit, feste Fehlercodes und Zeitstempel. DB-Constraints für Zustände, Lease-Paar, Versuchslimits und terminale Payload-Löschung; Indizes für Fälligkeit, Lease und Ablauf. Lokale Aufbewahrung 24h Payload/30 Tage Status; produktive Retention/Backup-Freigabe offen.
