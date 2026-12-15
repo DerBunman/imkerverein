@@ -116,5 +116,5 @@ def news_detail(request, key, internal=False):
     if not entries:
         raise Http404
     return render(request, "website/news_internal_detail.html" if internal else "website/page.html", {
-        "page": entries[0]["page"], "published_at": entries[0]["published_at"], "show_internal_news": internal, "content_key": key, "internal_content": internal,
+        "page": entries[0]["page"], "published_at": entries[0]["published_at"], "show_internal_news": internal, "content_key": key, "internal_content": internal, "news_article": True,
     })

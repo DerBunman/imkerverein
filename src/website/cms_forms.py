@@ -27,6 +27,7 @@ SECTION_LABELS = {"hero": "Einstieg", **MENU_LABELS}
 
 class ImageSelect(forms.Select):
     """Native choice fallback, enhanced by the shared thumbnail picker."""
+
     def __init__(self, *, images=None, previews=None, attrs=None):
         super().__init__(attrs={"data-image-picker": "true", **(attrs or {})})
         self.previews = dict(previews or {})

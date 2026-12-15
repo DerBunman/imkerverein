@@ -12,7 +12,8 @@
     return image;
   }
   for (const select of document.querySelectorAll('select[data-image-picker]')) {
-    const label = select.labels?.[0]?.textContent.trim() || 'Bild';
+    const fieldLabel = select.labels?.[0];
+    const label = fieldLabel?.textContent.trim() || 'Bild';
     const picker = document.createElement('details');
     picker.className = 'image-picker';
     const summary = document.createElement('summary');
@@ -76,6 +77,12 @@
     });
     document.addEventListener('click', event => {
       if (picker.open && !picker.contains(event.target)) picker.open = false;
+    });
+    fieldLabel?.addEventListener('click', event => {
+      if (select.hidden && !select.disabled) {
+        event.preventDefault();
+        summary.focus();
+      }
     });
     select.addEventListener('change', refresh);
     select.addEventListener('image-picker-refresh', refresh);

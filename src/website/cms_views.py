@@ -303,7 +303,7 @@ def preview(request, key, revision_id, layout="public"):
     if layout != "public":
         raise Http404
     context = {"page": payload, "content_key": key, "local_theme_preview": False, "draft_preview": True,
-               "preview_revision": revision}
+               "preview_revision": revision, "news_article": cms.is_news(key)}
     if key == "home":
         context["home_page"] = payload
         return render(request, "website/home.html", context)
