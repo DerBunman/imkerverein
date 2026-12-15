@@ -15,7 +15,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import member_base_role, role_admin
+from . import audit_display, member_base_role, role_admin
 from .models import (
     DirectPermissionGrant,
     Role,
@@ -84,6 +84,12 @@ def account_identity(user, members):
         "email": user.email,
         "member": member,
     }
+
+
+def audit_entries(request, events):
+    events = list(events)
+    user_ids = {key for event in events for key in (event.actor_id, event.target_user_id) if key}
+    return audit_display.role_entries(events, member_identities(request, user_ids))
 
 
 class IdentityChoiceField(forms.ModelChoiceField):
@@ -223,10 +229,11 @@ def overview(request):
         RoleAdministration.objects.filter(revoked_at__isnull=True)
         .select_related("user").order_by("user__email")[:PAGE_SIZE] if authority.recovery else []
     )
-    events = (
-        RoleAuditEvent.objects.select_related("actor", "target_user", "role")
-        .order_by("-created_at", "-pk")[:PAGE_SIZE] if authority.recovery else []
-    )
+    events_page = Paginator(
+        RoleAuditEvent.objects.select_related("actor", "target_user", "role").order_by("-created_at", "-pk"),
+        PAGE_SIZE,
+    ).get_page(request.GET.get("audit_page")) if authority.recovery else None
+    events = audit_entries(request, events_page) if events_page is not None else []
     admin_identities = member_identities(request, [item.user_id for item in administrators])
     for item in administrators:
         item.identity = account_identity(item.user, admin_identities)
@@ -235,7 +242,7 @@ def overview(request):
         "authority": authority, "roles": roles, "role_grants": role_grants,
         "permission_grants": permission_grants, "administrators": administrators,
         "people": people, "account_rows": rows, "query": query,
-        "events": events, "recent": role_admin.mfa.is_verified(request, recent=True),
+        "events": events, "events_page": events_page, "recent": role_admin.mfa.is_verified(request, recent=True),
         "base_role": control.member_base_role if control else None,
     })
 
@@ -450,6 +457,9 @@ def rights_panel(request, user, *, member=None):
     return {
         "user": user, "roles": grants, "permissions": direct, "can_assign": can_assign,
         "missing_member_manage": not can_manage_member,
+        "can_view_audit": authority.recovery,
+        "audit_entries": audit_entries(request, RoleAuditEvent.objects.filter(target_user=user)
+            .select_related("actor", "target_user", "role").order_by("-created_at", "-pk")[:20]) if authority.recovery else [],
         "form": AccountGrantForm(authority, user) if can_assign else None,
         "now": timezone.now(),
         "action": (reverse("member_admin:rights", kwargs={"key": member.pk}) if member

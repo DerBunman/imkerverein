@@ -86,8 +86,11 @@ def lock_control():
 
 
 def audit(actor, action, *, target=None, role=None, details=None):
+    details = dict(details or {})
+    if role is not None:
+        details.setdefault("role_name", role.name)
     RoleAuditEvent.objects.create(
-        actor=actor, action=action, target_user=target, role=role, details=details or {},
+        actor=actor, action=action, target_user=target, role=role, details=details,
     )
 
 

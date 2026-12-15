@@ -78,12 +78,23 @@ def revision_token(kind):
 
 
 def audit(kind, actor, action, details):
-    MembershipTypeAudit.objects.create(membership_type=kind, actor=actor, action=action, details=details)
+    MembershipTypeAudit.objects.create(membership_type=kind, actor=actor, action=action, details={**details, "type_name": kind.name})
 
 
 def snapshot(kind):
     return {"name": kind.name, "description": kind.description, "is_active": kind.is_active,
             "statutory_class": kind.statutory_class}
+
+
+def version_snapshot(version):
+    if version is None:
+        return {}
+    return {
+        **{field: getattr(version, field) for field, _ in FLAGS},
+        "valid_from": version.valid_from.isoformat() if version.valid_from else None,
+        "valid_until": version.valid_until.isoformat() if version.valid_until else None,
+        "default_association_fee_group": version.default_association_fee_group,
+    }
 
 
 def locked_actor(request):
@@ -156,12 +167,13 @@ def save_draft(request, key, data):
         raise ValidationError("Inaktiven Typ zuerst wieder aktivieren.")
     if any(type(data.get(field)) is not bool for field, _ in FLAGS):
         raise ValidationError("Für jede Regel Ja oder Nein auswählen.")
+    before = version_snapshot(latest(kind))
     version = MembershipTypeVersion.objects.create(
         membership_type=kind, created_by=actor, valid_from=data["valid_from"],
         valid_until=data["valid_until"], default_association_fee_group=data["default_association_fee_group"],
         **{field: data[field] for field, _ in FLAGS},
     )
-    audit(kind, actor, "draft", {"version": version.pk})
+    audit(kind, actor, "draft", {"version": version.pk, "before": before, "after": version_snapshot(version)})
 
 
 @transaction.atomic
@@ -191,11 +203,12 @@ def approve_demo(request, key, data):
             raise ValidationError("Der Zeitraum überschneidet eine bereits freigegebene Version.")
         old.valid_until = version.valid_from
         old.save(update_fields=["valid_until"])
-        audit(kind, actor, "close_interval", {"version": old.pk, "until": old.valid_until.isoformat()})
+        audit(kind, actor, "close_interval", {"version": old.pk, "until": old.valid_until.isoformat(),
+                                            "before": {"valid_until": None}, "after": {"valid_until": old.valid_until.isoformat()}})
     version.approved_at = timezone.now()
     version.approved_by = actor
     version.save(update_fields=["approved_at", "approved_by"])
-    audit(kind, actor, "approve_demo", {"version": version.pk})
+    audit(kind, actor, "approve_demo", {"version": version.pk, "before": {"approved": False}, "after": {"approved": True}})
 
 
 def current_version(kind):
