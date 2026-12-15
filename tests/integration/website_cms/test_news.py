@@ -237,7 +237,10 @@ def test_news_audience_choices_and_full_width_detail(local_cms):
     assert "Fehlende Rechte" not in form.fields["audience"].help_text
     assert publish(editor, key, draft).status_code == 302
     response = Client().get(reverse("website:news_detail", kwargs={"key": key}))
-    assert b'class="card content-detail"' in response.content
+    assert response.status_code == 200
+    assert b'class="card content-detail news-detail"' in response.content
+    assert b'class="news-header"' in response.content
+    assert b'class="rich-content news-body"' in response.content
     assert b'class="card readable"' not in response.content
 
 
