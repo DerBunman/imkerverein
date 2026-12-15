@@ -1,9 +1,10 @@
 from django import template
 from django.core.exceptions import ValidationError
 from django.template.defaultfilters import linebreaksbr
-from django.utils.html import format_html
+from django.utils.html import format_html, format_html_join
 
 from website import media, richtext
+from website.models import MediaAsset
 
 register = template.Library()
 
@@ -15,14 +16,35 @@ def render_content(context, payload, key=None):
     preview_id = revision.pk if revision and revision.document_id == key else None
     if "rich" in payload:
         try:
-            return richtext.render_document(
+            content = richtext.render_document(
                 payload["rich"], key=key, preview_id=preview_id,
                 internal=context.get("internal_content", False), request=context.get("request"),
                 source_audience=payload.get("audience", "public"),
             )
         except ValidationError:
             return format_html("<p>{}</p>", "Inhalt nicht verfügbar.")
-    return format_html("<p>{}</p>", linebreaksbr(payload["body"], autoescape=True))
+    else:
+        content = format_html("<p>{}</p>", linebreaksbr(payload["body"], autoescape=True))
+    downloads = attachment_list(payload, key, preview_id=preview_id,
+                                internal=context.get("internal_content", False))
+    return format_html("{}{}", content, downloads)
+
+
+def attachment_list(payload, key, *, preview_id=None, internal=False):
+    ids = payload.get("attachments", [])
+    if not ids or not key:
+        return ""
+    assets = {str(asset.pk): asset for asset in MediaAsset.objects.filter(
+        pk__in=ids, document_id=key, audience=payload.get("audience", "public"), suffix="pdf",
+    )}
+    links = format_html_join("", '<li><a href="{}">{}</a> <small>PDF · {} KiB</small></li>', (
+        (media.url(key, asset.pk, preview_id=preview_id, internal=internal),
+         asset.alt or "PDF-Dokument", f"{asset.size / 1024:.0f}")
+        for asset_id in ids if (asset := assets.get(asset_id)) is not None
+    ))
+    if not links:
+        return ""
+    return format_html('<section class="content-attachments" aria-label="Anhänge"><h3>Anhänge</h3><ul>{}</ul></section>', links)
 
 
 @register.simple_tag(takes_context=True)

@@ -205,6 +205,7 @@ class PageForm(RevisionForm):
     )
 
     rich = BoundedJSONField(required=False, widget=forms.HiddenInput)
+    attachments = forms.MultipleChoiceField(label="PDF-Anhänge", required=False, widget=forms.CheckboxSelectMultiple)
     cover_image = forms.ChoiceField(label="Titelbild", required=False,
         help_text="Separat vom Inhalt. Änderungen werden mit dem Entwurf gespeichert.")
 
@@ -226,6 +227,12 @@ class PageForm(RevisionForm):
                 "Kleines Bild im Nachrichtenkopf neben Datum und Überschrift. "
                 "Änderungen werden mit dem Entwurf gespeichert."
             )
+        self.attachment_selection = payload.get("attachments", [])
+        self.initial["attachments"] = self.attachment_selection
+        self.fields["attachments"].choices = [
+            (str(asset.pk), f"{asset.alt or 'PDF-Dokument'} ({asset.size / 1024:.0f} KiB)")
+            for asset in media.attachment_library(key)
+        ]
         self.has_rich = "rich" in payload
         if self.has_rich:
             self.fields["body"].widget.attrs["readonly"] = True
@@ -249,6 +256,11 @@ class PageForm(RevisionForm):
                 payload["cover_image"] = None
             elif selection and selection != "auto":
                 payload["cover_image"] = media.valid_id(selection)
+            attachments = data["attachments"]
+            if "attachments_present" not in self.data and "attachments" not in self.data:
+                attachments = self.attachment_selection
+            if attachments:
+                payload["attachments"] = media.attachment_ids(attachments)
             if data["rich"] is not None:
                 payload["rich"] = data["rich"]
             data["payload"] = payload
@@ -258,9 +270,9 @@ class PageForm(RevisionForm):
 class NewsForm(PageForm):
     audience = forms.ChoiceField(label="Sichtbarkeit", choices=list(cms.AUDIENCES.items()))
     rebind_media = forms.BooleanField(
-        label="Bilder ausdrücklich für die neue Sichtbarkeit kopieren",
+        label="Bilder und Anhänge ausdrücklich für die neue Sichtbarkeit kopieren",
         required=False,
-        help_text="Nur bei beabsichtigtem Zielgruppenwechsel aktivieren. Historische Bilder bleiben unverändert.",
+        help_text="Nur bei beabsichtigtem Zielgruppenwechsel aktivieren. Historische Medien bleiben unverändert.",
     )
 
     def clean(self):

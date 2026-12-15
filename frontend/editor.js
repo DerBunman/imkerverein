@@ -5,6 +5,7 @@ import { plainDocument } from './editor/document.js';
 import { installImageTools, imageSelection } from './editor/images.js';
 import { installLinkSearch, installLinkCheck, applyLink } from './editor/links.js';
 import { installPersistence } from './editor/persistence.js';
+import { installAttachments } from './editor/attachments.js';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 
@@ -61,6 +62,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     const images = installImageTools({ root, editor, form, status, activity, sync });
     installLinkSearch(root, status);
     installLinkCheck(root, editor, form);
+    installAttachments({ form, activity, editor, syncUploadButton: images.syncUploadButton });
     installPersistence({ form, editor, status, activity, sync, syncToolbar, syncUploadButton: images.syncUploadButton });
     // Mouse toolbar actions should preserve the editor's text selection.
     root.querySelector('.editor-toolbar-main').addEventListener('mousedown', event => {

@@ -73,3 +73,10 @@
 .link-warnings p { margin:.4rem 0; }
 .link-warnings ul { margin:.4rem 0; overflow-wrap:anywhere; }
 .editor-link-check { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin-block:.6rem; }
+
+[data-attachment-upload][hidden] { display:none !important; }
+.attachment-editor [data-attachment-choices] { display:grid; gap:.3rem; }
+.attachment-editor [data-attachment-choices] label { overflow-wrap:anywhere; }
+.attachment-editor [data-attachment-upload] { margin-block:.65rem; }
+.content-attachments { border-top:1px solid var(--line); margin-top:1.2rem; padding-top:.7rem; }
+.content-attachments li { overflow-wrap:anywhere; }

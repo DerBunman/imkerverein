@@ -45,8 +45,10 @@ class Command(BaseCommand):
                            else cms.validate(revision.document_id, revision.payload))
                 # Historical theme previews and restores use the live identity.
                 # Historical image IDs are audit metadata, not required files.
-                images, attachments = ( (set(), set()) if revision.document_id == "theme"
-                    and revision.pk not in active_theme_revisions else media.reference_types(payload))
+                images, attachments = (
+                    (set(), set()) if revision.document_id == "theme" and revision.pk not in active_theme_revisions
+                    else media.reference_types(payload)
+                )
                 ids = images | attachments
             except (ValidationError, TypeError, KeyError):
                 invalid += 1

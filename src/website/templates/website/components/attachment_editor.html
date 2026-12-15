@@ -1,0 +1,15 @@
+<fieldset class="editor-tools attachment-editor" data-attachment-editor data-upload-url="{% url 'website:attachment_upload' key %}">
+  <legend>PDF-Anhänge</legend>
+  <p class="muted">Bis zu zehn Anhänge pro Fassung, jeweils maximal 4 MiB und 100 Seiten. Nur statische, unverschlüsselte PDFs ohne Formulare, Links oder eingebettete Dateien. Dateien werden erst durch Veröffentlichung der gewählten Fassung freigegeben.</p>
+  <input type="hidden" name="attachments_present" value="1">
+  {{ form.attachments.errors }}
+  <div data-attachment-choices>{{ form.attachments }}</div>
+  <details data-attachment-upload hidden>
+    <summary>PDF hochladen</summary>
+    <div class="cms-field"><label for="attachment-file">PDF-Datei</label><input id="attachment-file" type="file" accept="application/pdf,.pdf"></div>
+    <div class="cms-field"><label for="attachment-label">Bezeichnung (optional)</label><input id="attachment-label" maxlength="120"></div>
+    <button type="button" class="button secondary" data-upload-attachment disabled>Hochladen und auswählen</button>
+    <p data-attachment-status role="status" aria-live="polite"></p>
+  </details>
+  <small>Abwählen entfernt einen Anhang nur aus dem nächsten Entwurf; frühere Revisionen behalten ihre Dateien.</small>
+</fieldset>
