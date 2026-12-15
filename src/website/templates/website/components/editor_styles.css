@@ -68,3 +68,8 @@
 .content-cover { margin:1rem 0 1.5rem; }
 .content-cover img { display:block; max-width:100%; max-height:24rem; width:auto; height:auto; border-radius:var(--radius); }
 .content-cover figcaption { margin-top:.4rem; color:var(--muted); font-size:.9rem; }
+
+.link-warnings[hidden] { display:none !important; }
+.link-warnings p { margin:.4rem 0; }
+.link-warnings ul { margin:.4rem 0; overflow-wrap:anywhere; }
+.editor-link-check { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; margin-block:.6rem; }

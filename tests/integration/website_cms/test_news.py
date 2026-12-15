@@ -126,6 +126,19 @@ def test_typed_news_link_disappears_when_target_is_archived(local_cms):
     assert client.post(reverse("website:news_archive", kwargs={"key": key}), {"expected": target.pk, "confirm": "on", "publication_version": 1}).status_code == 302
     html = Client().get(page).content
     assert b"Link nicht verf" in html and b"Weiterlesen" not in html
+    assert b"Interne Links nicht verf" not in html
+    edit = client.get(path("edit", "history"))
+    assert edit.context["link_warnings"] == ["Weiterlesen"]
+    preview = client.get(path("preview", "history", revision_id=draft.pk, layout="public"))
+    assert preview.context["link_warnings"] == ["Weiterlesen"]
+    assert b"Interne Links nicht verf" in preview.content
+    check_url = reverse("website:editor_link_check", kwargs={"key": "history"})
+    check = client.post(check_url, {"rich": json.dumps(value), "audience": "public"})
+    assert check.json() == {"warnings": ["Weiterlesen"]}
+    assert Client().post(check_url, {"rich": json.dumps(value)}).status_code == 403
+    assert client.get(check_url).status_code == 405
+    assert client.post(check_url, {"rich": "invalid"}).status_code == 400
+    assert client.post(check_url, {"rich": json.dumps(value), "audience": "internal"}).status_code == 400
 
 
 def test_stale_publication_cannot_reactivate_archived_news(local_cms):

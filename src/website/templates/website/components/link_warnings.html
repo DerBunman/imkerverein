@@ -1,0 +1,5 @@
+<aside class="notice link-warnings" data-link-warnings role="status" aria-live="polite"{% if not link_warnings %} hidden{% endif %}>
+  <strong>Interne Links nicht verfügbar</strong>
+  <p>Diese Linktexte führen derzeit zu keinem für die gewählte Zielgruppe verfügbaren Ziel. Bitte prüfen oder ersetzen. Die Veröffentlichung bleibt möglich; Leser sehen einen neutralen Hinweis.</p>
+  <ul data-link-warning-list>{% for label in link_warnings %}<li>{{ label }}</li>{% endfor %}</ul>
+</aside>

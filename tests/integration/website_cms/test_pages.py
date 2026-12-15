@@ -116,6 +116,15 @@ def test_protected_typed_link_never_resolves_publicly(local_cms):
     html = Client().get(reverse("website:news_detail", kwargs={"key": public_key})).content
     assert b"Vertraulicher Link" not in html and b"Link nicht verf" in html
     assert b"Internes Linkziel" not in Client().get(reverse("website:news_list")).content
+    check_url = reverse("website:editor_link_check", kwargs={"key": public_key})
+    result = editor.post(check_url, {"rich": json.dumps(value), "audience": "public"})
+    assert result.json() == {"warnings": ["Vertraulicher Link"]}
+    assert b"Internes Linkziel" not in result.content
+    assert target_key.encode() not in result.content
+    internal_check = reverse("website:editor_link_check", kwargs={"key": key})
+    assert editor.post(internal_check, {"rich": json.dumps(value), "audience": "internal"}).json() == {"warnings": []}
+    _, public_editor = account("link-check-no-private", EDIT_CONTENT)
+    assert public_editor.post(internal_check, {"rich": json.dumps(value), "audience": "internal"}).status_code == 403
 
 
 def test_editor_paragraphs_override_form_grid_layout(local_cms):
