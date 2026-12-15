@@ -12,6 +12,7 @@ from django.core.exceptions import ImproperlyConfigured
 from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
 from django.urls import reverse_lazy
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
@@ -135,6 +136,15 @@ def home(request, section="dashboard"):
         return render(request, "accounts/security.html", {"mfa_enabled": enabled})
     if section == "profile":
         return render(request, "accounts/profile.html", {"account": user})
+
+    from members.models import Member
+    from members.selectors import active_member, membership_snapshot
+
+    member = Member.objects.filter(user_id=user.pk).first()
+    today = timezone.localdate()
+    if member is not None and not active_member(member, today):
+        status = membership_snapshot(member, today)["status"]
+        return render(request, "accounts/restricted_home.html", {"membership_status": status})
 
     from website.portal import dashboard_sections
 

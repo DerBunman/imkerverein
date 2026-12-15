@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 
 import pytest
+from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
@@ -53,11 +54,23 @@ def test_lifecycle_end_and_rejoin(local_cms):
     assert grant.revoked_at is not None
     assert user.mfa_epoch == 1 and user.is_active
     assert member.lifecycle_events.get(kind="exclude").processed_at is not None
+    former = Client()
+    assert former.post(reverse("accounts:login"), {"username": user.email,
+                      "password": "Synthetic life test 42!"}).url == reverse("accounts:home")
+    response = former.get(reverse("accounts:home"))
+    assert response.status_code == 200
+    assert "Mitgliedschaft beendet".encode() in response.content
+    assert b"Interne Nachrichten" not in response.content
+    assert b"data-group=\"member\"" not in response.content
+    assert former.get(reverse("accounts:security")).status_code == 200
+    assert former.get(reverse("accounts:profile")).status_code == 200
+    assert former.get(reverse("website:internal_downloads")).status_code == 404
     assert manager.post(path, values).status_code == 400
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
                                       membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
     assert member.status_periods.order_by("-valid_from").first().status == "active"
     assert member.memberships.order_by("-valid_from").first().membership_type.key == "PASSIVE"
+    assert b"Mitgliedschaft beendet" not in former.get(reverse("accounts:home")).content
     grant.refresh_from_db()
     assert grant.revoked_at is not None
 
@@ -74,6 +87,10 @@ def test_death_disables_account_but_preserves_identity(local_cms):
     assert not user.is_active
     assert member.user_id == user.pk
     assert member.status_periods.order_by("-valid_from").first().status == "deceased"
+    former = Client()
+    assert former.post(reverse("accounts:login"), {"username": user.email,
+                      "password": "Synthetic life test 43!"}).status_code == 200
+    assert former.get(reverse("accounts:home")).status_code == 302
 
 
 def test_recovery_authority_cannot_be_removed_by_lifecycle_manager(local_cms):

@@ -54,3 +54,5 @@ Rollen und Rechte: Vorlagen und Grundrollenkonfiguration zentral, Zuordnungen pr
 #39: Fehlende Kontostatus-/Versandrechte in der Mitgliederliste und im Detail ausdrücklich erklären statt leerer Spalten. Grundrollenauswahl erklärt ausgeschlossene Rollen einschließlich privilegierter Rechte und bietet direkte Bearbeitungslinks. Rechtekarte ohne members.manage nur lesbar.
 
 #39 Tabellenpagination: gemeinsame Portal-Komponente mit abgesetzter Fußzeile, Ergebnisbereich, Seitenanzeige und gleich großen Zurück-/Weiter-Aktionen mit lokalen Pfeil-Icons; an den Grenzen nicht interaktive deaktivierte Zustände. Suche bleibt beim Blättern erhalten. Fußzeile außerhalb des horizontal scrollbaren Tabellenbereichs, auf schmalen Geräten umbrechbar. Mitglieder, Anträge und Personen/Rechte verwenden dieselbe Komponente.
+
+#39: Bei nicht aktiver Mitgliedschaft erhält ein weiterhin anmeldbares Konto eine verständliche eigene Statusansicht mit Konto-/Sicherheitsaktionen statt leerem Vereinsdashboard. Keine nicht freigegebenen Finanz- oder Vereinsfunktionen anzeigen. Unabhängige technische Administration bleibt gesondert berechtigt.
