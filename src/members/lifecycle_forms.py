@@ -30,11 +30,18 @@ class LifecycleForm(forms.Form):
                                              queryset=MembershipType.objects.none(), required=False)
     reference = forms.CharField(label="Nachweis / Beschlussreferenz", max_length=200)
     confirm = forms.BooleanField(label="Ich bestätige die dokumentierte Änderung.")
+    reactivate_account = forms.BooleanField(label="Auch das zuvor gesperrte Onlinekonto entsperren", required=False,
+                                             help_text="Nur nach Identitätsprüfung durch Recovery-Administration; alte Rechte und Sitzungen bleiben widerrufen.")
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, can_reactivate=False, **kwargs):
         super().__init__(*args, **kwargs)
         kind = self.data.get("kind") if self.is_bound else self.initial.get("kind")
         today = timezone.localdate()
+        if kind != "death_correct" or not can_reactivate:
+            del self.fields["reactivate_account"]
+        if kind == "death_correct":
+            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
+            self.fields["confirm"].label = "Ich bestätige, dass der Todesfall irrtümlich erfasst wurde."
         if kind not in DATE_KINDS:
             del self.fields["effective_date"]
         else:

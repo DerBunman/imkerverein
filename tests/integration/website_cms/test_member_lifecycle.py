@@ -279,3 +279,55 @@ def test_honorary_source_and_unclassified_target_remain_protected(local_cms):
     assert b"bestehende Ehrenmitgliedschaft" in response.content
     assert not member.lifecycle_events.exists()
     assert member.memberships.get().membership_type_id == honorary.pk
+
+
+@pytest.mark.parametrize("days_ago", [0, 10])
+def test_erroneous_death_correction_restores_original_periods(local_cms, days_ago):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("death-correction-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("death-correction-target@example.invalid", password="Synthetic correction 93!")
+    member = create_member(actor, user=user)
+    day = timezone.localdate() - timedelta(days=days_ago)
+    member.memberships.update(valid_from=day)
+    member.status_periods.update(valid_from=day)
+    original_type = member.memberships.get()
+    original_status = member.status_periods.get()
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death", effective_date=day.isoformat())).status_code == 302
+    death = member.lifecycle_events.get(kind="death")
+    page = manager.get(path, {"vorgang": "death"})
+    assert b"Todesfall korrigieren" in page.content
+    assert b'name="effective_date"' not in page.content
+    assert b'name="membership_type"' not in page.content
+    assert b'name="reactivate_account"' not in page.content
+    _, reader = account("death-correction-reader", PermissionCode.MEMBERS_READ)
+    assert reader.post(path, payload(member, kind="death_correct")).status_code == 403
+    assert manager.post(path, payload(member, kind="death_correct", reactivate_account="on")).status_code == 403
+    data = payload(member, kind="death_correct")
+    assert manager.post(path, data).status_code == 302
+    assert manager.post(path, data).status_code == 400
+    correction = member.lifecycle_events.get(kind="death_correct")
+    assert correction.related_event_id == death.pk and correction.effective_date == day
+    snapshot = membership_snapshot(member, day)
+    assert snapshot["membership"].pk == original_type.pk
+    assert snapshot["status"].pk == original_status.pk and snapshot["status"].status == "active"
+    assert member.status_periods.get(status="deceased").superseded
+    assert member.memberships.count() == 1
+    user.refresh_from_db()
+    grant.refresh_from_db()
+    assert not user.is_active and grant.revoked_at is not None
+    assert manager.post(path, payload(member, kind="death_correct")).status_code == 400
+
+
+def test_archived_death_cannot_be_silently_corrected(local_cms):
+    actor, manager = account("archive-correction-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death", effective_date=timezone.localdate().isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="archive")).status_code == 302
+    assert manager.post(path, payload(member, kind="death_correct")).status_code == 400
+    assert member.lifecycle_events.count() == 2

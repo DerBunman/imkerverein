@@ -5,7 +5,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts import member_base_role, mfa, role_admin
+from accounts import invitations, member_base_role, mfa, role_admin
 from accounts.models import DirectPermissionGrant, RoleAdministration, RoleAssignment, User
 from accounts.permissions import PermissionCode
 
@@ -63,9 +63,11 @@ def protect_administrative_target(request, member, *, disabling=False):
 def end_access(member, event):
     """Under RoleControl lock. Keep account identity, independent recovery authority and history."""
     member_invites.revoke_pending(member)
+    access_details = {"event": event.pk}
     if member.user_id:
         user = User.objects.select_for_update().get(pk=member.user_id)
         now = timezone.now()
+        access_details.update(user=user.pk, was_active=user.is_active, prior_epoch=user.mfa_epoch)
         if event.kind in {"death", "dissolve"}:
             if RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists():
                 raise ValidationError("Technische Verwaltungsautorität muss separat geschützt und übertragen werden.")
@@ -84,10 +86,11 @@ def end_access(member, event):
             role_admin.audit(event.actor, "member.lifecycle.revoke_direct", target=user,
                              details={"grant_id": grant.pk, "event": event.pk})
         mfa.advance_epoch(user)
+        access_details["revoked_epoch"] = user.mfa_epoch
     event.processed_at = timezone.now()
     event.save(update_fields=["processed_at"])
     MemberChange.objects.create(member=member, actor=event.actor, action="lifecycle_access_revoked",
-                                details={"event": event.pk})
+                                details=access_details)
 
 
 def close_period(period, day):
@@ -110,6 +113,94 @@ def record(member, actor, kind, day, reference, *, notice=None, related=None, pr
     return event
 
 
+def correctable_death(member):
+    """Only the latest, unarchived, actually effective erroneous death may be undone."""
+    event = member.lifecycle_events.order_by("-pk").first()
+    snapshot = membership_snapshot(member, timezone.localdate())
+    status = snapshot["status"]
+    if (member.archived_at or event is None or event.kind != "death" or not event.processed_at
+            or snapshot["membership"] is not None or not status or status.status != "deceased"
+            or status.valid_from != event.effective_date or status.valid_until is not None):
+        return None
+    return event
+
+
+def correction_account_allowed(request, member):
+    if not member.user_id or not member_admin.allowed(request, member, member_admin.ACCOUNT_READ):
+        return False
+    try:
+        authority = role_admin.current_authority(request, step_up=True)
+    except PermissionDenied:
+        return False
+    return authority.recovery
+
+
+def correction_predecessor(query, event, details, key):
+    candidates = query.filter(valid_until=event.effective_date)
+    if details.get(key):
+        candidates = candidates.filter(pk=details[key])
+    rows = list(candidates[:2])
+    if len(rows) != 1:
+        raise ValidationError("Die ursprüngliche Zuordnung ist nicht eindeutig. Historie zuerst klären.")
+    return rows[0]
+
+
+def restore_period(period, prior_end):
+    period.valid_until = date.fromisoformat(prior_end) if prior_end else None
+    period.superseded = False
+    period.save(update_fields=["valid_until", "superseded"])
+
+
+def correct_death(request, member, actor, reference, data, control):
+    event = correctable_death(member)
+    if event is None:
+        raise ValidationError("Kein eindeutig korrigierbarer Todesfall. Spätere Vorgänge oder Archivierung zuerst klären.")
+    day = event.effective_date
+    deceased = member.status_periods.get(status="deceased", valid_from=day, valid_until__isnull=True)
+    if (member.memberships.filter(valid_from__gte=day, superseded=False).exists()
+            or member.status_periods.filter(valid_from__gte=day, superseded=False).exclude(pk=deceased.pk).exists()):
+        raise ValidationError("Spätere Zuordnungen oder Statusänderungen zuerst klären.")
+    audit = member.changes.filter(action="lifecycle", details__event=event.pk).first()
+    details = audit.details if audit else {}
+    previous_type = correction_predecessor(member.memberships.all(), event, details, "closed_membership")
+    previous_status = correction_predecessor(
+        member.status_periods.filter(status__in=["active", "suspended"]), event, details, "closed_status",
+    )
+    # Clear the erroneous effective status before reopening its predecessor.
+    close_period(deceased, day)
+    restore_period(previous_type, details.get("prior_membership_end"))
+    restore_period(previous_status, details.get("prior_status_end"))
+    reactivated = False
+    if data.get("reactivate_account"):
+        if not correction_account_allowed(request, member):
+            raise PermissionDenied
+        user = User.objects.select_for_update().get(pk=member.user_id)
+        access = member.changes.filter(action="lifecycle_access_revoked", details__event=event.pk).first()
+        facts = access.details if access else {}
+        if (user.is_active or user.is_staff or user.is_superuser
+                or facts.get("was_active") is False
+                or (facts.get("user") is not None and facts["user"] != user.pk)
+                or (facts.get("revoked_epoch") is not None and facts["revoked_epoch"] != user.mfa_epoch)
+                or RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists()
+                or role_admin.live_grants(RoleAssignment.objects.filter(user=user)).exists()
+                or role_admin.live_grants(DirectPermissionGrant.objects.filter(user=user)).exists()
+                or not user.has_usable_password() or not member_invites.unique_address(member)
+                or user.email != member.contact_email.strip().lower()
+                or not invitations.has_verified_email(user)):
+            raise ValidationError("Das Konto kann nicht sicher entsperrt werden. Korrektur ohne Kontoentsperrung möglich.")
+        user.is_active = True
+        user.save(update_fields=["is_active"])
+        mfa.advance_epoch(user)
+        member.user = user
+        reactivated = True
+        member_base_role.assign_member(member, actor, control=control)
+    return record(member, actor, "death_correct", day, reference, related=event, details={
+        "corrected_event": event.pk, "restored_membership": previous_type.pk,
+        "restored_status": previous_status.pk, "superseded_status": deceased.pk,
+        "account_reactivated": reactivated,
+    })
+
+
 @transaction.atomic
 def apply(request, key, data):
     control = role_admin.lock_control()
@@ -126,6 +217,8 @@ def apply(request, key, data):
         raise ValidationError("Nachweis oder Beschlussreferenz angeben.")
     kind = data.get("kind")
     protect_administrative_target(request, member, disabling=kind in {"death", "dissolve"})
+    if kind == "death_correct":
+        return correct_death(request, member, actor, reference, data, control)
     today = timezone.localdate()
     day = data.get("effective_date")
     notice = data.get("notice_date")
@@ -160,12 +253,17 @@ def apply(request, key, data):
             statuses.filter(valid_from__gte=day).exclude(pk=status.pk).exists()
         ):
             raise ValidationError("Nach diesem Datum bestehen weitere Zuordnungen oder Statusänderungen. Diese müssen zuerst geklärt werden.")
+        prior_ends = {
+            "prior_membership_end": membership.valid_until.isoformat() if membership.valid_until else None,
+            "prior_status_end": status.valid_until.isoformat() if status.valid_until else None,
+        }
         close_period(membership, day)
         close_period(status, day)
         MembershipStatusPeriod.objects.create(member=member, status=END_STATES[kind],
                                                valid_from=day, recorded_by=actor)
         event = record(member, actor, kind, day, reference, notice=notice if kind == "resign" else None,
-                       processed=False, details={"closed_membership": membership.pk, "closed_status": status.pk})
+                       processed=False, details={"closed_membership": membership.pk, "closed_status": status.pk,
+                                                 **prior_ends})
         if day <= today:
             end_access(member, event)
         return event

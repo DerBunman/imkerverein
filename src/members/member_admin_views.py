@@ -144,18 +144,27 @@ def lifecycle_change(request, key):
     if not lifecycle.can_manage(request, member):
         raise PermissionDenied
     selected = request.POST.get("kind") if request.method == "POST" else request.GET.get("vorgang", "type_change")
-    actions = [{"key": code, "label": label, "description": description} for code, label, description in ACTIONS]
-    current = next((action for action in actions if action["key"] == selected), None)
-    honorary = request.method != "POST" and selected == "honorary"
     today = timezone.localdate()
     snapshot = membership_snapshot(member, today)
-    form = None if honorary else LifecycleForm(
-        request.POST if request.method == "POST" else None,
-        initial={"expected": lifecycle.revision(member), "kind": selected,
+    deceased = bool(snapshot["status"] and snapshot["status"].status == "deceased")
+    if selected == "death_correct" or (request.method != "POST" and selected == "death" and deceased):
+        selected = "death"
+    death_correction = selected == "death" and deceased
+    death_event = lifecycle.correctable_death(member) if death_correction else None
+    actions = [{"key": code, "label": "Todesfall korrigieren" if code == "death" and deceased else label,
+                "description": description} for code, label, description in ACTIONS]
+    current = next((action for action in actions if action["key"] == selected), None)
+    honorary = request.method != "POST" and selected == "honorary"
+    can_reactivate = bool(death_event and lifecycle.correction_account_allowed(request, member))
+    form = None if honorary or (request.method != "POST" and death_correction and not death_event) else LifecycleForm(
+        request.POST if request.method == "POST" else None, can_reactivate=can_reactivate,
+        initial={"expected": lifecycle.revision(member), "kind": "death_correct" if death_correction else selected,
                  "effective_date": today, "notice_date": today},
     )
     if request.method == "POST" and form.is_valid():
         try:
+            if request.POST.get("reactivate_account") and not can_reactivate:
+                raise PermissionDenied
             event = lifecycle.apply(request, key, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
@@ -165,6 +174,7 @@ def lifecycle_change(request, key):
     return render(request, "members/lifecycle.html", {
         "member": member, "form": form, "actions": actions, "selected": selected,
         "current": current, "honorary": honorary, "snapshot": snapshot, "today": today,
+        "death_correction": death_correction, "death_event": death_event,
     }, status=400 if request.method == "POST" else 200)
 
 

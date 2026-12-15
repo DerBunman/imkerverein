@@ -64,3 +64,5 @@ Rollen und Rechte: Vorlagen und Grundrollenkonfiguration zentral, Zuordnungen pr
 #39 Mitgliedsanträge: In der Spalte Mailversand bei berechtigten unbestätigten Anträgen die sekundäre Aktion „Bestätigung erneut senden“ mit lokalem Mail-Icon, auch bei abgelaufener Frist. Bei noch anstehendem/laufendem Versand und bestätigten Anträgen keine erneute Aktion. Rückmeldung über die gemeinsame Meldungskomponente; Annahme des Mailauftrags nicht als Zustellung ausgeben.
 
 #39: Bei ungeklärtem bisherigen Mitgliedschaftstyp im Typwechselformular konkret erklären, dass eine individuelle reguläre Zuordnung möglich ist, ohne den Typ global umzudefinieren. B01-Hinweis nur bei tatsächlichem Ehrenstatus.
+
+#39: Beim bereits erfassten Todesfall dieselbe Vorgangsseite als Korrektur anzeigen, Datum aus Originalereignis lesen, nur Nachweis und Bestätigung verlangen. Direkter Link in Mitgliedsdetail; Sperrgrund bei späteren Vorgängen/Archivierung. Kontoentsperrung nur als gesonderte optionale Recovery-Aktion, nicht implizit.

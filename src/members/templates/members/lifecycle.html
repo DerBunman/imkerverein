@@ -14,6 +14,12 @@
 <p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Noch nicht freigegeben" only %}</p>
 <p>Eine Ehrenmitgliedschaft wird auf Vorschlag des Vorstands durch die Hauptversammlung verliehen. Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit.</p>
 <p>Der Verein muss noch festlegen, ob die Ehrenmitgliedschaft den bisherigen Mitgliedschaftstyp ersetzt oder zusätzlich als Auszeichnung geführt wird. Bis zur Klärung dieser Regel (B01) ist die Verleihung hier gesperrt. Es werden keine Mitgliedsdaten oder Beitragsregeln geändert.</p>
+{% elif death_correction %}
+{% if death_event %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Todesfall bereits erfasst" only %}</p>
+<p>Erfasstes Todesdatum: <strong>{{ death_event.effective_date|date:"d.m.Y" }}</strong> · Eingetragen am {{ death_event.created_at|date:"d.m.Y H:i" }}.</p>
+<p>Die Korrektur stellt die ursprüngliche Mitgliedschaft und ihren Status ohne Unterbrechung wieder her. Der fehlerhafte Eintrag bleibt im Protokoll. Alte Rollen, Einladungslinks und Sitzungen bleiben widerrufen. Eine Kontoentsperrung ist nur nach gesonderter Prüfung möglich.</p>
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Todesfall korrigieren</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% else %}<p class="notice">Der Todesfall kann nicht eindeutig korrigiert werden. Spätere Vorgänge oder eine Archivierung müssen zuerst geklärt werden.</p>{% if form.errors %}{{ form.errors }}{% endif %}{% endif %}
 {% else %}
 <p>{{ current.description }}</p>
 {% if selected == "type_change" and snapshot.membership %}
