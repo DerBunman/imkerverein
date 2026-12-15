@@ -1,5 +1,16 @@
 """Derived validation evidence for immutable published news; not an ACL."""
-from django.db.models import BinaryField, BooleanField, Case, CharField, F, Func, Q, TextField, Value, When
+from django.db.models import (
+    BinaryField,
+    BooleanField,
+    Case,
+    CharField,
+    F,
+    Func,
+    Q,
+    TextField,
+    Value,
+    When,
+)
 from django.db.models.functions import Cast, Concat
 
 from .models import Revision
