@@ -46,3 +46,5 @@ Recovery-Administration konfiguriert genau eine aktive Rolle anhand stabiler Dat
 #39 Driftkorrektur: members.accounts.read (Kontostatus/Loginmetadaten) und members.invitations.send (Einladung/Erinnerung) sind unabhängige privilegierte objektbezogene Katalogrechte. Versand verlangt zusätzlich Kontostatusrecht und Mitglieder-Lese- oder Verwaltungsrecht am selben Objekt. Kein impliziter Grant durch members.manage, kein automatisches Migrieren bestehender Grants; Kontoaudit nur mit Kontostatusrecht. Normale Aufnahme nur ORDINARY/PASSIVE, Ehrenstatus separat (§3/§10).
 
 #39: Beschlussdatum und Protokollreferenz bei neuer Aufnahme/Ablehnung Pflicht; historische Entscheidungen ohne Nachweis nicht nachträglich erfinden.
+
+#39: zentrale HTTP-Policy und Scope-Listen lehnen eine ungültige bestehende Mitgliedsbindung ab, selbst wenn ein älterer Adapter synthetische aktive Mitgliedschaft meldet. Aktives Typ- UND Statusintervall, nicht archiviert. Ungebundene lokale Testkonten und Recovery-Verwaltungsautorität bleiben separat; kein produktiver Bypass.

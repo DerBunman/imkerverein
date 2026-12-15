@@ -32,3 +32,18 @@ def approved_type_version(membership_type, day):
 def honorary_policy(day):
     policy = effective_period(MembershipPolicyVersion.objects.filter(approved_at__isnull=False), day)
     return policy.mode if policy else "unconfirmed"
+
+def active_member(member, day):
+    """Both independently recorded effective periods are required."""
+    if member is None or member.archived_at:
+        return False
+    snapshot = membership_snapshot(member, day)
+    return bool(snapshot["membership"] and snapshot["status"] and snapshot["status"].status == "active")
+
+
+def bound_account_allows(user, day):
+    """Reject invalid real bindings; unbound synthetic adapters retain their own guards."""
+    from .models import Member
+
+    member = Member.objects.filter(user_id=user.pk).first()
+    return member is None or active_member(member, day)

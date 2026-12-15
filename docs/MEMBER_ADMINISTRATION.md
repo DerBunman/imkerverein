@@ -25,3 +25,5 @@ Reguläre Aufnahme nur ORDINARY/PASSIVE, Ehrenstatus ausschließlich über geson
 
 ## Beschlussnachweis und Typvorgaben
 Neue Aufnahme-/Ablehnungsentscheidungen erfordern Beschlussdatum und Protokollreferenz (Migration 0009, Altentscheidungen bleiben unverändert und unbekannte Nachweise leer). Bekannte Satzungsflags werden bei fehlender Vorbelegung im Typeditor vorgeschlagen, unbekannte Werte ohne Vorauswahl; bestehende Entwürfe/Versionen nicht überschrieben. Die beiden fachlichen Auswahlwerte bleiben Ja/Nein; leerer Platzhalter ist keine speicherbare Regel. Vollständiger IAM-/Lifecycle-/Recovery-Schutz, Minderjährigen-/Vertretungsmodell und gesonderte Ehrenverleihung bleiben offen. Tests noch nicht ausgeführt.
+
+Gemeinsame aktive Mitgliedschaftsprüfung für gebundene Konten: members.selectors.active_member verlangt nicht archiviert, aktuelles Typintervall und aktuellen aktiven Status; accounts.policy HTTP- und Scope-Einstiege verweigern ungültige reale Bindungen auch bei alten synthetischen Kontexten. Ungebundene lokale Testkonten behalten die vorhandenen Local-only-Guards; vollständige produktive IAM-Integration und Lifecycle/Recovery bleiben offen.

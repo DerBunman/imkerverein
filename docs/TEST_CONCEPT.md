@@ -129,3 +129,5 @@ Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess gepr
 - #94/#61: Kalenderjahr, keine anteilige Rückerstattung beim unterjährigen Erlöschen, offene Forderungen erhalten, Ehrenbefreiung nur Ortsbeitrag, Kassenbericht und Prüfer-Lesezugriff ohne Buchungsrecht; #78 Inventaränderungen nachvollziehbar mitteilen; #49/#34 Versammlungsfrist/Protokollzugang und Offline-Kommunikation bei UAT abgleichen. B01 beide Varianten weiterhin testen.
 
 #39 Driftkorrektur (Tests ergänzt, Ausführung ausstehend): getrennte Konto-/Einladungsrechte in unabhängiger Katalogmatrix, fehlende Rechte verweigern Versand und Loginmetadaten, normale Aufnahme mit HONORARY sowie ohne Beschlussnachweis verweigern; bekannte Typflag-Vorschläge, unbekannte Auswahl nicht als Nein speichern. Vollständige Lifecycle-/Recovery-/Minderjährigen-/Vertretungsregression noch offen.
+
+#39: Regression für gebundenes Konto ohne Typintervall, mit vollständiger aktiver Mitgliedschaft und nach Statusende am zentralen HTTP-Policy-Einstieg ergänzt; Laufzeitausführung offen.

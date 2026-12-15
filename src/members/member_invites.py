@@ -14,15 +14,13 @@ from notifications.models import OutboxMessage
 
 from . import member_admin
 from .models import Member, MemberChange, MemberInvitation
-from .selectors import membership_snapshot
+from .selectors import active_member
 
 MAX_PER_DAY = 5
 
 
 def active(member):
-    snapshot = membership_snapshot(member, timezone.localdate())
-    return bool(not member.archived_at and snapshot["membership"] and snapshot["status"]
-                and snapshot["status"].status == "active")
+    return active_member(member, timezone.localdate())
 
 
 def unique_address(member):

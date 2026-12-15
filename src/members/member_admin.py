@@ -19,7 +19,7 @@ from .models import (
     MembershipStatusPeriod,
     MembershipType,
 )
-from .selectors import membership_snapshot
+from .selectors import bound_account_allows
 
 READ = PermissionCode.MEMBERS_READ
 MANAGE = PermissionCode.MEMBERS_MANAGE
@@ -31,14 +31,9 @@ def actor_for(request, *, lock=False):
     actor = type_admin.actor_for(request, lock=lock)
     if actor is None:
         return None
-    member = Member.objects.filter(user=actor).first()
     # Existing unbound synthetic administration accounts remain usable locally.
-    # A linked account must have a real, currently active membership.
-    if member is not None:
-        snapshot = membership_snapshot(member, timezone.localdate())
-        status = snapshot["status"]
-        if member.archived_at or snapshot["membership"] is None or status is None or status.status != "active":
-            return None
+    if not bound_account_allows(actor, timezone.localdate()):
+        return None
     return actor
 
 

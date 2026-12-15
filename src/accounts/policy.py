@@ -7,6 +7,7 @@ from django.utils import timezone
 from . import member_base_role, mfa
 from .models import DirectPermissionGrant, RoleAssignment, User
 from .permissions import CATALOG
+from members.selectors import bound_account_allows
 
 
 @dataclass(frozen=True)
@@ -92,7 +93,7 @@ def allows_request(request, permission: str, *, context: AccessContext | None = 
     if not isinstance(context, AccessContext):
         return False
     user = mfa.current_account(request)
-    if user is None:
+    if user is None or not bound_account_allows(user, timezone.localdate()):
         return False
     verified = mfa.verified_for(request, user)
     if mfa.requires_mfa(user) and not verified:
@@ -114,6 +115,8 @@ def object_scopes_request(request, permission, *, context):
         or context.user_id != user.pk or context.active_membership is not True
         or context.object_allowed is not True or context.resource != rule.resource
     ):
+        return frozenset()
+    if not bound_account_allows(user, timezone.localdate()):
         return frozenset()
     verified = mfa.verified_for(request, user)
     if (rule.privileged or mfa.requires_mfa(user)) and not verified:

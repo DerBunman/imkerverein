@@ -201,3 +201,27 @@ def test_http_policy_derives_mfa_and_rechecks_revoked_grants_and_session():
     # Even a previously resolved request cannot reuse a stale password-bound session.
     User.objects.filter(pk=user.pk).update(mfa_epoch=user.mfa_epoch + 1)
     assert not allows_request(request, code, context=ctx)
+
+def test_bound_member_requires_both_current_intervals_for_http_policy():
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    user = User.objects.create_user("bound-matrix@example.invalid")
+    code = PermissionCode.DOWNLOADS_READ_INTERNAL
+    DirectPermissionGrant.objects.create(user=user, permission=code)
+    member = Member.objects.create(member_number="BOUND-MATRIX", given_names="Demo",
+                                   family_name="Matrix", user=user)
+    client = Client()
+    client.force_login(user)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    ctx = context_for(user, code)
+    assert not allows_request(request, code, context=ctx)
+    today = timezone.localdate()
+    status = MembershipStatusPeriod.objects.create(member=member, status="active",
+                                                    valid_from=today, recorded_by=user)
+    assert not allows_request(request, code, context=ctx)
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=today, recorded_by=user)
+    assert allows_request(request, code, context=ctx)
+    status.status = "ended"
+    status.save(update_fields=["status"])
+    assert not allows_request(request, code, context=ctx)
