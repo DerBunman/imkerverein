@@ -12,13 +12,14 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import role_admin
+from . import member_base_role, role_admin
 from .models import (
     DirectPermissionGrant,
     Role,
     RoleAdministration,
     RoleAssignment,
     RoleAuditEvent,
+    RoleControl,
     User,
 )
 from .permissions import PermissionCode
@@ -166,6 +167,7 @@ def overview(request):
         "authority": authority, "roles": roles, "role_grants": role_grants,
         "permission_grants": permission_grants, "administrators": administrators,
         "events": events, "recent": role_admin.mfa.is_verified(request, recent=True),
+        "base_role": RoleControl.objects.filter(pk=1).select_related("member_base_role").first().member_base_role,
     })
 
 
@@ -280,3 +282,47 @@ def role_archive(request, role_id):
             "detail": " ".join(error.messages),
         }, status=409)
     return redirect("accounts:role_admin")
+
+
+class BaseRoleForm(forms.Form):
+    role = forms.ChoiceField(label="Automatische Grundrolle", required=False)
+    expected = forms.CharField(required=False, widget=forms.HiddenInput)
+    sync_existing = forms.BooleanField(
+        label="Auch bereits aktivierte, berechtigte Mitgliedskonten zuordnen", required=False,
+        help_text="Kann bewusst erneut ausgeführt werden. Manuelle Rollen und Einzelrechte bleiben erhalten.",
+    )
+    confirm = forms.BooleanField(label="Ich bestätige die Änderung der automatischen Rechtezuordnung.")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["role"].choices = [("", "Keine automatische Grundrolle")] + [
+            (str(role.pk), role.name) for role in member_base_role.eligible_roles()
+        ]
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+@explain_denial
+def base_role_edit(request):
+    authority = role_admin.current_authority(request)
+    if not authority.recovery:
+        raise PermissionDenied
+    control = RoleControl.objects.filter(pk=1).first()
+    if control is None:
+        raise PermissionDenied
+    current = str(control.member_base_role_id or "")
+    form = BaseRoleForm(request.POST if request.method == "POST" else None,
+                        initial={"role": current, "expected": current})
+    if request.method == "POST" and form.is_valid():
+        data = form.cleaned_data
+        try:
+            member_base_role.configure(request, role_id=int(data["role"]) if data["role"] else None,
+                                       expected=data["expected"], sync_existing=data["sync_existing"])
+        except (ValidationError, IntegrityError) as error:
+            add_service_error(form, error)
+        else:
+            return redirect("accounts:role_admin")
+    return render(request, "accounts/role_admin_form.html", {
+        "form": form, "heading": "Automatische Grundrolle festlegen",
+    })

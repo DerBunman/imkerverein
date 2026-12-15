@@ -5,7 +5,7 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Invitation, User
+from accounts.models import Invitation, Role, RoleAssignment, RoleControl, RolePermission, User
 from accounts.permissions import PermissionCode
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from notifications import outbox
@@ -148,3 +148,22 @@ def test_table_invitation_action_and_reason(local_cms):
     assert send_url(obj).encode() not in page.content
     _, reader = account("table-invite-reader", PermissionCode.MEMBERS_READ)
     assert send_url(obj).encode() not in reader.get(index).content
+
+
+def test_activation_assigns_configured_safe_role(local_cms):
+    from accounts import mfa
+
+    actor, manager = account("base-invite-manager", PermissionCode.MEMBERS_MANAGE)
+    obj = member(actor)
+    role = Role.objects.create(name="Test-Grundrolle")
+    RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_READ_INTERNAL)
+    RoleControl.objects.filter(pk=1).update(member_base_role=role)
+    assert manager.post(send_url(obj)).status_code == 302
+    path = outbox.decode(OutboxMessage.objects.get())["context"]["path"]
+    client = Client()
+    client.get(path)
+    assert accept(client).url == reverse("accounts:invitation_complete")
+    obj.refresh_from_db()
+    grant = RoleAssignment.objects.get(user=obj.user, role=role)
+    assert grant.automatic_member_role
+    assert not mfa.requires_mfa(obj.user)

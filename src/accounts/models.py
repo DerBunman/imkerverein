@@ -155,6 +155,7 @@ class ScopedGrant(models.Model):
 
 
 class RoleAssignment(ScopedGrant):
+    automatic_member_role = models.BooleanField(default=False, editable=False)
     user = models.ForeignKey(User, on_delete=models.PROTECT, related_name="club_roles")
     role = models.ForeignKey(Role, on_delete=models.PROTECT, related_name="assignments")
 
@@ -255,6 +256,7 @@ class RoleControl(models.Model):
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     initialized = models.BooleanField(default=False)
+    member_base_role = models.ForeignKey(Role, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

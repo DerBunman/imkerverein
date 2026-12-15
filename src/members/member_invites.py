@@ -51,6 +51,9 @@ def bind_accepted(invitation, user):
         raise invitations.InvitationUnavailable
     member.user = user
     member.save(update_fields=["user"])
+    from accounts import member_base_role
+
+    member_base_role.assign_member(member, binding.actor)
     MemberChange.objects.create(member=member, actor=binding.actor, action="account_activation",
                                 details={"invitation": invitation.pk, "user": user.pk})
 

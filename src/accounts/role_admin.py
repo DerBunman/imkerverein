@@ -182,7 +182,7 @@ def bootstrap_local(email):
 
 @transaction.atomic
 def save_role(request, *, role_id=None, name, description, office_hint, active, codes):
-    lock_control()
+    control = lock_control()
     authority = current_authority(request, write=True, capability="can_manage")
     selected = check_codes(authority, codes)
     name = name.strip()
@@ -194,6 +194,13 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
     before = {}
     if role is not None:
         previous = check_role_edit(authority, role)
+        if control.member_base_role_id == role.pk:
+            from .member_base_role import SAFE_CODES
+
+            if not active or not selected or not selected <= SAFE_CODES:
+                raise ValidationError("Die automatische Grundrolle muss aktiv bleiben und darf nur normale Mitgliedsrechte enthalten. Zuerst die automatische Zuordnung ändern.")
+            if selected != previous and not authority.recovery:
+                raise PermissionDenied
         if (
             not (authority.recovery or authority.can_assign)
             and (selected != previous or active != role.is_active)
@@ -247,7 +254,7 @@ def assign(request, *, user_id, role_id=None, permission=None, permissions=None,
         selected = check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
         if not selected:
             raise ValidationError("Die Rolle enthält keine Berechtigungen.")
-        query = RoleAssignment.objects.filter(user=target, role=role, scope_resource="", scope_id="")
+        query = RoleAssignment.objects.filter(user=target, role=role, scope_resource="", scope_id="", automatic_member_role=False)
         if live_grants(query).exists():
             raise ValidationError("Die Rolle ist bereits zugeordnet.")
         grant = RoleAssignment.objects.create(
@@ -362,12 +369,14 @@ def revoke_authority(request, *, user_id):
 @transaction.atomic
 def archive_role(request, *, role_id):
     """Remove an unused role from normal administration, retaining its history."""
-    lock_control()
+    control = lock_control()
     authority = current_authority(request, write=True, capability="can_manage")
     role = Role.objects.select_for_update().filter(pk=role_id, archived_at__isnull=True).first()
     if role is None:
         raise PermissionDenied
     check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
+    if control.member_base_role_id == role.pk:
+        raise ValidationError("Zuerst die automatische Grundrollenzuordnung deaktivieren.")
     if live_grants(role.assignments.all()).exists():
         raise ValidationError("Die Rolle ist noch zugeordnet. Entziehe zuerst alle aktuellen und zukünftigen Zuordnungen.")
     role.archived_at = timezone.now()

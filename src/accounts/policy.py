@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from django.db.models import Q
 from django.utils import timezone
 
-from . import mfa
+from . import member_base_role, mfa
 from .models import DirectPermissionGrant, RoleAssignment, User
 from .permissions import CATALOG
 
@@ -71,7 +71,7 @@ def allows(user, permission: str, *, context: AccessContext | None = None) -> bo
 
     return (
         RoleAssignment.objects.filter(
-            active & scope,
+            active & scope & member_base_role.grant_scope(user, permission),
             user_id=user.pk,
             role__is_active=True,
             role__permissions__permission=permission,
@@ -124,7 +124,7 @@ def object_scopes_request(request, permission, *, context):
     )
     scope = Q(scope_resource="", scope_id="") | Q(scope_resource=rule.resource)
     roles = RoleAssignment.objects.filter(
-        active & scope, user_id=user.pk, role__is_active=True,
+        active & scope & member_base_role.grant_scope(user, permission), user_id=user.pk, role__is_active=True,
         role__permissions__permission=permission,
     ).values_list("scope_resource", "scope_id")
     direct = DirectPermissionGrant.objects.filter(

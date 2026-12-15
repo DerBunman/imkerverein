@@ -19,6 +19,7 @@ urlpatterns = [
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
     path("rollen/", role_admin_views.overview, name="role_admin"),
     path("rollen/neu/", role_admin_views.role_edit, name="role_create"),
+    path("rollen/grundrolle/", role_admin_views.base_role_edit, name="role_base"),
     path("rollen/<int:role_id>/bearbeiten/", role_admin_views.role_edit, name="role_edit"),
     path("rollen/<int:role_id>/archivieren/", role_admin_views.role_archive, name="role_archive"),
     path("rollen/zuweisen/", role_admin_views.grant_create, name="role_grant"),

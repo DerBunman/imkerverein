@@ -14,6 +14,7 @@
   <a href="#assignments">Zuordnungen <span>{{ role_grants.paginator.count|add:permission_grants.paginator.count }}</span></a>
   {% if authority.recovery %}<a href="#delegation">Verwaltungsdelegation</a><a href="#audit">Änderungsprotokoll</a>{% endif %}
 </nav>
+{% if authority.recovery %}<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Automatische Grundrolle</h2><p>{% if base_role %}{{ base_role.name }}{% else %}Nicht eingerichtet{% endif %}</p><p class="muted">Neue, berechtigte Mitgliedskonten erhalten die ausgewählte Rolle automatisch. Nur normale Mitgliedsrechte; keine Verwaltungsrechte. Bestehende Konten können ausdrücklich einbezogen werden. Beim Wechsel oder Deaktivieren werden ausschließlich automatische Zuordnungen entzogen.</p><a class="button secondary icon-label" href="{% url 'accounts:role_base' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Grundrolle konfigurieren</a></section>{% endif %}
 <section id="roles" class="admin-section" aria-labelledby="roles-heading">
   <div class="section-heading"><div><h2 id="roles-heading">Rollen</h2><p class="muted">Berechtigungen zu Rollen zusammenfassen und verwalten.</p></div></div>
   <div class="role-grid">
@@ -46,7 +47,7 @@
   <div class="admin-columns">
     <article class="card list-card"><h3>Rollenzuordnungen <span class="count">{{ role_grants.paginator.count }}</span></h3>
       {% for grant in role_grants %}
-      <div class="admin-row"><div class="row-copy"><strong>{{ grant.user.email }}</strong><p>{{ grant.role.name }}</p><small>{% if grant.valid_until %}Bis {{ grant.valid_until }}{% else %}Unbefristet{% endif %}</small></div>
+      <div class="admin-row"><div class="row-copy"><strong>{{ grant.user.email }}</strong><p>{{ grant.role.name }}{% if grant.automatic_member_role %} · Automatische Grundrolle{% endif %}</p><small>{% if grant.valid_until %}Bis {{ grant.valid_until }}{% else %}Unbefristet{% endif %}</small></div>
       {% if authority.recovery or authority.can_assign %}<form method="post" action="{% url 'accounts:role_revoke' 'role' grant.pk %}">{% csrf_token %}<button class="button secondary" type="submit" aria-label="{{ grant.role.name }} für {{ grant.user.email }} entziehen">Entziehen</button></form>{% endif %}</div>
       {% empty %}<p class="empty-state">Keine Rollenzuordnungen.</p>{% endfor %}
       {% if role_grants.paginator.num_pages > 1 %}
