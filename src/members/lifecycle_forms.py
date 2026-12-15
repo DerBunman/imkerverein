@@ -39,15 +39,10 @@ class LifecycleForm(forms.Form):
         today = timezone.localdate()
         if kind not in {"death_correct", "event_correct"} or not can_reactivate:
             del self.fields["reactivate_account"]
-        if kind == "event_correct":
-            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
-            self.fields["confirm"].label = "Ich bestätige, dass der angezeigte Vorgang irrtümlich erfasst wurde."
-        if kind == "resign_correct":
-            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
-            self.fields["confirm"].label = "Ich bestätige, dass die Kündigung irrtümlich erfasst wurde."
-        if kind == "death_correct":
-            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
-            self.fields["confirm"].label = "Ich bestätige, dass der Todesfall irrtümlich erfasst wurde."
+        self._configure_reference(kind)
+        self._configure_fields(kind, today)
+
+    def _configure_fields(self, kind, today):
         if kind not in DATE_KINDS:
             del self.fields["effective_date"]
         else:
@@ -73,6 +68,17 @@ class LifecycleForm(forms.Form):
                 is_active=True, statutory_class__in=("ordinary", "passive"),
             ).order_by("name")
             field.label_from_instance = lambda membership_type: membership_type.name
+
+    def _configure_reference(self, kind):
+        if kind == "event_correct":
+            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
+            self.fields["confirm"].label = "Ich bestätige, dass der angezeigte Vorgang irrtümlich erfasst wurde."
+        if kind == "resign_correct":
+            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
+            self.fields["confirm"].label = "Ich bestätige, dass die Kündigung irrtümlich erfasst wurde."
+        if kind == "death_correct":
+            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
+            self.fields["confirm"].label = "Ich bestätige, dass der Todesfall irrtümlich erfasst wurde."
         if kind == "resign":
             self.fields["reference"].label = "Nachweis der Kündigung"
             self.fields["reference"].help_text = "Zum Beispiel Eingangsschreiben oder Ablagereferenz."

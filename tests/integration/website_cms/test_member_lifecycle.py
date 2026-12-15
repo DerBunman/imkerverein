@@ -705,3 +705,32 @@ def test_termination_rolls_back_periods_account_grants_and_audit(local_cms, monk
     assert not member.lifecycle_events.exists()
     assert set(MemberChange.objects.filter(member=member).values_list("pk", flat=True)) == before_audit
     assert set(RoleAuditEvent.objects.filter(target_user=user).values_list("pk", flat=True)) == before_roles
+
+
+def test_failed_type_correction_preserves_original_event_and_periods(local_cms, monkeypatch):
+    from members.models import MemberChange
+
+    actor, manager = account("correction-rollback", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    manager.post(path, payload(member, kind="type_change", effective_date=timezone.localdate().isoformat(),
+                               membership_type=MembershipType.objects.get(key="PASSIVE").pk))
+    event = member.lifecycle_events.get(kind="type_change")
+    before = lifecycle.revision(member)
+    before_audit = set(MemberChange.objects.filter(member=member).values_list("pk", flat=True))
+    original = lifecycle.record
+
+    def fail_after_record(*args, **kwargs):
+        original(*args, **kwargs)
+        raise RuntimeError("synthetic correction failure")
+
+    monkeypatch.setattr(lifecycle, "record", fail_after_record)
+    with pytest.raises(RuntimeError, match="synthetic correction failure"):
+        manager.post(path, payload(member, kind="event_correct"))
+
+    member.refresh_from_db()
+    assert lifecycle.revision(member) == before
+    assert lifecycle.latest_uncorrected(member).pk == event.pk
+    assert not member.lifecycle_events.filter(kind="event_correct").exists()
+    assert set(MemberChange.objects.filter(member=member).values_list("pk", flat=True)) == before_audit
