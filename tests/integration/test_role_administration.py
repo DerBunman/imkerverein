@@ -104,7 +104,43 @@ def test_seed_templates_do_not_overwrite():
     seeded.refresh_from_db()
     assert seeded.name == "Eigener Vorsitz"
     assert seeded.description == "Nicht überschreiben"
-    assert Role.objects.filter(template_key__isnull=False).count() == 5
+    assert Role.objects.filter(template_key__in={
+        "CHAIR", "DEPUTY_CHAIR", "SECRETARY", "TREASURER", "EQUIPMENT_STEWARD",
+    }).count() == 5
+
+
+def test_member_role_template_preserves_configuration_and_has_no_implicit_rights():
+    migration = import_module("accounts.migrations.0011_member_role_template")
+    editor = SimpleNamespace(connection=connection)
+    migration.seed_member_template(apps, editor)
+    member = Role.objects.get(template_key="MEMBER")
+    assert member.name == "Mitglied"
+    assert member.is_active and not member.office_hint
+    assert not member.permissions.exists()
+    assert not member.assignments.exists()
+    member.name = "Eigene Mitgliederrolle"
+    member.description = "Nicht überschreiben"
+    member.save()
+    RolePermission.objects.create(role=member, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    user = account("ordinary-member")
+    RoleAssignment.objects.create(role=member, user=user)
+    migration.seed_member_template(apps, editor)
+    member.refresh_from_db()
+    assert member.name == "Eigene Mitgliederrolle"
+    assert member.description == "Nicht überschreiben"
+    assert member.permissions.get().permission == PermissionCode.DOWNLOADS_READ_INTERNAL
+    assert member.assignments.get().user == user
+    assert not mfa.requires_mfa(user)
+
+
+def test_member_template_does_not_replace_existing_case_insensitive_name():
+    migration = import_module("accounts.migrations.0011_member_role_template")
+    # Isolated test data only: simulate an installation with a custom role.
+    Role.objects.filter(template_key="MEMBER").update(template_key=None, name="MITGLIED")
+    custom, _ = Role.objects.get_or_create(name="MITGLIED", defaults={"description": "Eigene Rolle"})
+    migration.seed_member_template(apps, SimpleNamespace(connection=connection))
+    assert not Role.objects.filter(template_key="MEMBER").exists()
+    assert Role.objects.get(name__iexact="Mitglied").pk == custom.pk
 
 
 def test_local_bootstrap_and_no_implicit_authority(local):
