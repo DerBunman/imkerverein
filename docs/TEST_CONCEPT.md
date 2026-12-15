@@ -59,3 +59,5 @@ Konsolidierung #166: Query-Anzahl der lesenden Seitenprojektion gegen Einzelprü
 Die gemeinsame Browser-Bildverarbeitung besitzt sieben deterministische Node-Unit-Tests mit simulierten Canvas-/Bitmap-Schnittstellen. Diese werden im Editor-Build ausgeführt; sie ersetzen keine echte Browserprüfung der Bildqualität/Transparenz oder des Uploads.
 
 Zusätzlich: Identitätsservice mit leerem Zustand, altem kombinierten Entwurf und direkt übernommener Identität prüfen; historische Vorschau behält das Design und verwendet die aktuelle Identität. Vorhandene Rollback- und Löschtests bleiben maßgeblich.
+
+Die Editor-Module besitzen ergänzende Node-Tests für Dokumentgrenzen und Klartextkonvertierung; vollständige Browserprüfung weiterhin erforderlich.

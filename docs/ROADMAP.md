@@ -79,3 +79,5 @@ Vor weiteren fachlichen Modulen: eigenständiges Portaldesign, Dashboard unter `
 Technische Konsolidierung vor #166-Abnahme (kein neuer Knoten): gemeinsame Publikationsprojektion, benannte Formulargruppen, requestlokale Seitenrechte, gemeinsame Bildbibliothek/-vorbereitung und getrennte Editor-Extensions/Toolbar. Lokale JavaScript-Unit-Tests und vollständige CI/Browserprüfung erforderlich. Physische Entkopplung der Vereinsidentität (verlustfreie Migration mit Altbestands-/Rollbacktest), weitere Editor-/CSS-/Testdatei-Aufteilung und echte Browser-Regressionstests bleiben innerhalb #166 offene technische Arbeit; keine Freigabe durch diesen Zwischenstand.
 
 #166 Konsolidierungsstand: Identitätsservice aus CMS und Medienpipeline herausgelöst; physische Trennung und geprüfte Migration weiterhin offen. Keine Änderung der Release-Abhängigkeiten.
+
+Editor-Module und gemeinsamer Rich-Text-/Editor-Stylesheet sind weiter konsolidiert. Keine Änderung der fachlichen Funktionen oder Release-Abhängigkeiten; Build-/Browserabnahme offen.
