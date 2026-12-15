@@ -81,3 +81,5 @@ Technische Konsolidierung vor #166-Abnahme (kein neuer Knoten): gemeinsame Publi
 #166 Konsolidierungsstand: Identitätsservice aus CMS und Medienpipeline herausgelöst; physische Trennung und geprüfte Migration weiterhin offen. Keine Änderung der Release-Abhängigkeiten.
 
 Editor-Module und gemeinsamer Rich-Text-/Editor-Stylesheet sind weiter konsolidiert. Keine Änderung der fachlichen Funktionen oder Release-Abhängigkeiten; Build-/Browserabnahme offen.
+
+CMS-Integrationstests nach Berechtigungen, Theme, Identität, Medien, News, Seiten und Portal gegliedert (`tests/integration/website_cms/`). Alle 49 Testfunktionen mit unveränderten Testkörpern erhalten. Ausführung mit PostgreSQL bleibt offen; physische Identitätsmigration und echte Browser-Regressionstests nicht abgeschlossen.

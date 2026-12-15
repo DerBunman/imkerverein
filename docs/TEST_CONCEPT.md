@@ -61,3 +61,5 @@ Die gemeinsame Browser-Bildverarbeitung besitzt sieben deterministische Node-Uni
 Zusätzlich: Identitätsservice mit leerem Zustand, altem kombinierten Entwurf und direkt übernommener Identität prüfen; historische Vorschau behält das Design und verwendet die aktuelle Identität. Vorhandene Rollback- und Löschtests bleiben maßgeblich.
 
 Die Editor-Module besitzen ergänzende Node-Tests für Dokumentgrenzen und Klartextkonvertierung; vollständige Browserprüfung weiterhin erforderlich.
+
+Die 49 CMS-Integrationstests sind nach Fachbereich in `tests/integration/website_cms/` gegliedert; Testkörper und gemeinsame Hilfsfunktionen bleiben unverändert. Gezielte Ausführung: `pytest tests/integration/website_cms/`. Fünf zusätzliche Node-Dokumenttests wurden lokal mit byteidentischen Git-Blobs erfolgreich ausgeführt (Klartext, Tabellenstruktur, Zellattribute, Link-/Tiefenlimits). PostgreSQL-, Frontend-Build- und echte Browserabnahme bleiben offen.

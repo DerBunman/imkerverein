@@ -1,10 +1,10 @@
-import json
 from unittest.mock import patch
+
 import pytest
 from django.core.management import call_command
 from django.test import Client, override_settings
 from django.urls import reverse
-from accounts import mfa
+
 from website import cms
 from website.models import Document, MediaAsset, Publication, Revision
 

@@ -1,11 +1,13 @@
 import json
 from io import BytesIO
+
 import pyotp
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image, PngImagePlugin
+
 from accounts import mfa
 from accounts.models import DirectPermissionGrant, MFADevice, User
 from accounts.permissions import PermissionCode

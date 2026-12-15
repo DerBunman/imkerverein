@@ -1,13 +1,14 @@
 import json
 from io import BytesIO
+
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, override_settings
 from django.urls import reverse
 from PIL import Image
+
 from accounts.permissions import PermissionCode
-from website import cms
 from website.models import Document, MediaAsset
 
 from .helpers import (

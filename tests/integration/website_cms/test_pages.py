@@ -1,11 +1,12 @@
 import json
+
 import pytest
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+
 from accounts import mfa
 from accounts.permissions import PermissionCode
-from website import cms
 from website.models import Document
 
 from .helpers import (

@@ -1,8 +1,10 @@
 from unittest.mock import patch
+
 import pytest
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
+
 from accounts.models import RoleAdministration
 from website import cms
 from website.models import Document

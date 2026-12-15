@@ -1,7 +1,9 @@
 from unittest.mock import patch
+
 import pytest
 from django.test import Client
 from django.urls import reverse
+
 from website import cms
 from website.models import Document, Publication, Revision
 from website.theme import MENU_LABELS, SECTIONS
