@@ -163,11 +163,12 @@ def overview(request):
         RoleAuditEvent.objects.select_related("actor", "target_user", "role")
         .order_by("-created_at", "-pk")[:PAGE_SIZE] if authority.recovery else []
     )
+    control = RoleControl.objects.filter(pk=1).select_related("member_base_role").first()
     return render(request, "accounts/role_admin.html", {
         "authority": authority, "roles": roles, "role_grants": role_grants,
         "permission_grants": permission_grants, "administrators": administrators,
         "events": events, "recent": role_admin.mfa.is_verified(request, recent=True),
-        "base_role": RoleControl.objects.filter(pk=1).select_related("member_base_role").first().member_base_role,
+        "base_role": control.member_base_role if control else None,
     })
 
 
@@ -324,5 +325,5 @@ def base_role_edit(request):
         else:
             return redirect("accounts:role_admin")
     return render(request, "accounts/role_admin_form.html", {
-        "form": form, "heading": "Automatische Grundrolle festlegen",
+        "form": form, "heading": "Automatische Grundrolle festlegen", "recovery_business_grants": True,
     })

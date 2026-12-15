@@ -20,7 +20,7 @@
   <div class="role-grid">
   {% for role in roles %}
     <article class="card role-card">
-      <div class="role-card-heading"><h3>{{ role.name }}</h3>{% if role.is_active %}<span class="status-label">Aktiv</span>{% else %}<span class="status-label inactive">Inaktiv</span>{% endif %}</div>
+      <div class="role-card-heading"><h3>{{ role.name }}{% if role.pk == base_role.pk %} <small>· Grundrolle</small>{% endif %}</h3>{% if role.is_active %}<span class="status-label">Aktiv</span>{% else %}<span class="status-label inactive">Inaktiv</span>{% endif %}</div>
       {% if role.office_hint %}<p class="role-office">Vereinsfunktion: {{ role.office_hint }}</p>{% endif %}
       {% if role.description %}<p>{{ role.description }}</p>{% endif %}
       <div class="role-facts"><span>{{ role.permissions.all|length }} Berechtigung{{ role.permissions.all|length|pluralize:"en" }}</span><span>{% if role.has_live_assignments %}Zugeordnet{% else %}Nicht zugeordnet{% endif %}</span></div>
@@ -30,7 +30,7 @@
       {% if authority.recovery or authority.can_manage %}
       <div class="role-actions">
         <a class="button secondary" href="{% url 'accounts:role_edit' role.pk %}" aria-label="Rolle {{ role.name }} bearbeiten">Bearbeiten</a>
-        {% if not role.has_live_assignments %}
+        {% if not role.has_live_assignments and role.pk != base_role.pk %}
         <details class="archive-action"><summary>Archivieren</summary>
           <p>Rolle aus der Verwaltung entfernen? Die Historie bleibt erhalten.</p>
           <form method="post" action="{% url 'accounts:role_archive' role.pk %}">{% csrf_token %}<button class="button secondary" type="submit" aria-label="Rolle {{ role.name }} archivieren">Archivieren bestätigen</button></form>

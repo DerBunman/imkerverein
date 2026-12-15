@@ -44,7 +44,7 @@ def grant_scope(user, permission):
     if not eligible_member(member):
         return manual
     control = RoleControl.objects.filter(pk=1).first()
-    if control is None or not control.member_base_role_id:
+    if control is None or not control.member_base_role_id or not valid_role(control.member_base_role):
         return manual
     return manual | Q(automatic_member_role=True, role_id=control.member_base_role_id,
                       scope_resource="", scope_id="")
