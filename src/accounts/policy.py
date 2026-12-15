@@ -137,22 +137,58 @@ def object_scopes_batch_request(request, permissions, *, context):
     if (not isinstance(context, AccessContext) or context.active_membership is not True
             or context.object_allowed is not True):
         return denied
-    rules = {code: rule for code in denied
-             if (rule := CATALOG.get(code)) is not None and rule.object_required
-             and not rule.owner_only and rule.resource == context.resource}
+    rules = _object_scope_rules(denied, context.resource)
     if not rules:
         return denied
     user = mfa.current_account(request)
-    if user is None or context.user_id != user.pk or not bound_account_allows(user, timezone.localdate()):
+    if user is None or context.user_id != user.pk:
+        return denied
+    return _project_object_scopes(request, user, denied, rules, context.resource)
+
+
+def local_object_scopes_batch_request(request, permissions, *, resource, require_mfa=False):
+    """Fresh local-only GET/HEAD scope projection; no caller-provided identity.
+
+    Combine the synthetic-account adapter and policy checks without loading the
+    same principal twice. The caller still owns object selection. Never use
+    this API as a write guard or a substitute for direct object authorization.
+    """
+    denied = {code: frozenset() for code in permissions}
+    rules = _object_scope_rules(denied, resource)
+    if not rules:
+        return denied
+    user = _local_read_account(request)
+    if user is None:
+        return denied
+    return _project_object_scopes(request, user, denied, rules, resource, require_mfa=require_mfa)
+
+
+def _local_read_account(request):
+    from . import role_admin
+
+    if request.method not in {"GET", "HEAD"} or not role_admin.local_enabled():
+        return None
+    user = mfa.current_account(request)
+    return user if user is not None and role_admin.eligible_account(user) else None
+
+
+def _object_scope_rules(permissions, resource):
+    return {code: rule for code in permissions
+            if (rule := CATALOG.get(code)) is not None and rule.object_required
+            and not rule.owner_only and rule.resource == resource}
+
+
+def _project_object_scopes(request, user, denied, rules, resource, *, require_mfa=False):
+    if not bound_account_allows(user, timezone.localdate()):
         return denied
     verified = mfa.verified_for(request, user)
-    if not verified and mfa.requires_mfa(user):
+    if not verified and (require_mfa or mfa.requires_mfa(user)):
         return denied
     now = timezone.now()
     # Privileged codes can never come from the automatic member base role.
     privileged = tuple(code for code, rule in rules.items() if rule.privileged and verified)
     if privileged:
-        denied.update(_privileged_object_scopes(user, privileged, context.resource, now))
+        denied.update(_privileged_object_scopes(user, privileged, resource, now))
     for code, rule in rules.items():
         if not rule.privileged:
             denied[code] = _granted_object_scopes(user, code, rule, now)
@@ -170,17 +206,12 @@ def local_collection_navigation_permissions(request, permissions):
 
     Not an endpoint authorization API. Never reuse this result for writes.
     """
-    from . import role_admin
-
-    if request.method not in {"GET", "HEAD"} or not role_admin.local_enabled():
-        return frozenset()
     codes = {code for code in permissions
              if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
     if not codes:
         return frozenset()
-    user = mfa.current_account(request)
-    if (user is None or not role_admin.eligible_account(user)
-            or not bound_account_allows(user, timezone.localdate())
+    user = _local_read_account(request)
+    if (user is None or not bound_account_allows(user, timezone.localdate())
             or not mfa.verified_for(request, user)):
         return frozenset()
     eligible = _active_grants(timezone.now()) & Q(scope_resource="", scope_id="")

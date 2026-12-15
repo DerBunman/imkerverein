@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import audit_history, lifecycle, member_accounts, member_admin, member_invites
+from . import applications, audit_history, lifecycle, member_accounts, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
     ContactForm,
@@ -60,7 +60,7 @@ def index(request):
         member.account_state = states.get(member.pk)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
-                  "can_admit_manually": member_admin.can_decide(request),
+                  "can_admit_manually": manage is None and applications.can_review(request),
                   "missing_account_read": any(not row.can_read_account for row in page.object_list),
                   "missing_invite": any(not row.can_invite for row in page.object_list)})
 

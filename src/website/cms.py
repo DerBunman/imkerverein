@@ -11,7 +11,7 @@ from django.utils.text import slugify
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from accounts.policy import AccessContext, allows_request, object_scopes_batch_request
+from accounts.policy import AccessContext, allows_request, local_object_scopes_batch_request, object_scopes_batch_request
 from accounts.request_cache import read_cached
 
 from . import media, news_projection, richtext
@@ -112,7 +112,9 @@ def permission_scopes_many(request, *codes):
         if cache is None:
             cache = request._cms_scope_cache = {}
     missing = tuple(code for code in codes if code not in cache)
-    if missing:
+    if missing and request.method in {"GET", "HEAD"}:
+        cache.update(local_object_scopes_batch_request(request, missing, resource="content"))
+    elif missing:
         actor = mfa.current_account(request)
         if actor is None or not role_admin.eligible_account(actor):
             cache.update({code: frozenset() for code in missing})
@@ -218,14 +220,9 @@ def theme_navigation_permissions(request):
         edit = authorized(request, "theme")
         publish = authorized(request, "theme", publish=True)
     else:
-        edit = publish = False
-        actor = mfa.current_account(request) if role_admin.local_enabled() else None
-        if actor is not None and role_admin.eligible_account(actor):
-            codes = (PermissionCode.WEBSITE_MANAGE_THEME, PermissionCode.WEBSITE_PUBLISH_THEME)
-            scopes = object_scopes_batch_request(request, codes, context=AccessContext(
-                user_id=actor.pk, active_membership=True, resource="website", object_allowed=True,
-            ))
-            edit, publish = (scopes[code] is None or "theme" in scopes[code] for code in codes)
+        codes = (PermissionCode.WEBSITE_MANAGE_THEME, PermissionCode.WEBSITE_PUBLISH_THEME)
+        scopes = local_object_scopes_batch_request(request, codes, resource="website")
+        edit, publish = (scopes[code] is None or "theme" in scopes[code] for code in codes)
     return {"theme": edit or publish, "identity": edit and publish}
 
 

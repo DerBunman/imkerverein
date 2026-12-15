@@ -48,10 +48,7 @@ def scopes(request, code):
 def scopes_many(request, *codes):
     if request.method not in {"GET", "HEAD"}:
         return {code: scopes(request, code) for code in codes}
-    actor = actor_for(request)
-    if actor is None:
-        return {code: frozenset() for code in codes}
-    return policy.object_scopes_batch_request(request, codes, context=context(actor))
+    return policy.local_object_scopes_batch_request(request, codes, resource=RESOURCE, require_mfa=True)
 
 
 def visible_types(request):

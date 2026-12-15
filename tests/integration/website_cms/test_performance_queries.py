@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts import mfa, policy
 from accounts.models import DirectPermissionGrant, Role, RoleAssignment, RolePermission, User
 from accounts.permissions import PermissionCode
-from members import lifecycle, member_admin, member_invites
+from members import lifecycle, member_admin, member_invites, type_admin
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from members.selectors import membership_snapshot, membership_snapshots
 from website import cms, portal
@@ -249,3 +249,48 @@ def test_content_navigation_projection_matches_registered_policies(local_cms, co
     request = client.get(reverse("accounts:home")).wsgi_request
     projected = cms.content_navigation_permissions(request)
     assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("downloads", "news")}
+
+
+@pytest.mark.parametrize("verified", [True, False])
+def test_local_object_scope_projection_preserves_adapter_guards(local_cms, verified):
+    read, manage, internal = (PermissionCode.MEMBERS_READ, PermissionCode.MEMBERS_MANAGE,
+                              PermissionCode.CONTENT_READ_INTERNAL)
+    actor, client = account("local-projection", read, manage, internal, verified=verified)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    codes = (read, manage)
+    with CaptureQueriesContext(connection) as individual:
+        expected = {code: member_admin.scopes(request, code) for code in codes}
+    with CaptureQueriesContext(connection) as batch:
+        actual = member_admin.scopes_many(request, *codes)
+    assert actual == expected
+    assert actual == dict.fromkeys(codes, None if verified else frozenset())
+    if verified:
+        assert len(batch) < len(individual), (len(batch), len(individual))
+    type_codes = (type_admin.MANAGE, type_admin.APPROVE)
+    assert type_admin.scopes_many(request, *type_codes) == {
+        code: type_admin.scopes(request, code) for code in type_codes
+    }
+    assert policy.local_object_scopes_batch_request(
+        request, (internal,), resource="content",
+    ) == {internal: None if verified else frozenset()}
+    request.method = "POST"
+    assert policy.local_object_scopes_batch_request(
+        request, codes, resource="members", require_mfa=True,
+    ) == dict.fromkeys(codes, frozenset())
+    request.method = "GET"
+    User.objects.filter(pk=actor.pk).update(is_active=False)
+    assert member_admin.scopes_many(request, *codes) == dict.fromkeys(codes, frozenset())
+
+
+def test_member_list_admission_button_matches_current_policy(local_cms):
+    actor, client = account("list-admission", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    url = reverse("member_admin:index")
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.context["can_admit_manually"] is member_admin.can_decide(response.wsgi_request) is True
+    DirectPermissionGrant.objects.filter(user=actor, permission=PermissionCode.MEMBERS_APPLICATIONS).update(
+        revoked_at=timezone.now(),
+    )
+    response = client.get(url)
+    assert response.status_code == 200
+    assert response.context["can_admit_manually"] is member_admin.can_decide(response.wsgi_request) is False
