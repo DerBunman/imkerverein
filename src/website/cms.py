@@ -193,7 +193,7 @@ def theme_revision_payload(revision):
     snapshot = getattr(revision, "identity_snapshot", None)
     if "name" in raw or "tagline" in raw or "media" in raw:
         legacy = validate("theme", raw)
-        if snapshot is not None and identity_values(legacy) != {
+        if snapshot is not None and identity_values(raw) != {
             "name": snapshot.name, "tagline": snapshot.tagline, "media": snapshot.media,
         }:
             raise ValidationError("Widersprüchliche historische Vereinsidentität.")
@@ -379,7 +379,9 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
         # Old combined revisions may contain identity changes. Publishing design
         # only ever uses the already-live identity, never those pending values.
         live = checked_revision(doc, doc.published)
-        payload = theme_with_identity(theme_revision_payload(draft), theme_revision_payload(live) if live else DEFAULT_THEME)
+        draft_theme = theme_revision_payload(draft)
+        live_theme = theme_revision_payload(live) if live else DEFAULT_THEME
+        payload = theme_with_identity(draft_theme, live_theme)
     payload = validate(key, payload, enforce_link_limit=True)
     media.validate_references(key, payload)
     now = timezone.now()
@@ -398,7 +400,7 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
             Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
                                        action="cancel_schedule", effective_at=now)
     publication = draft
-    if key == "theme" and identity_values(theme_revision_payload(draft)) != identity_values(payload):
+    if key == "theme" and identity_values(draft_theme) != identity_values(payload):
         publication = create_theme_revision(doc, actor, payload)
     Publication.objects.create(revision=publication, actor=actor, effective_at=publish_at or now)
     if publish_at is None:

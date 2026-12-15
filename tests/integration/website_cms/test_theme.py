@@ -5,7 +5,7 @@ from django.test import Client
 from django.urls import reverse
 
 from website import cms
-from website.models import Document, Publication, Revision
+from website.models import ClubIdentitySnapshot, Document, Publication, Revision
 from website.theme import MENU_LABELS, SECTIONS
 
 from .helpers import (
@@ -194,3 +194,24 @@ def test_theme_publication_rejects_identity_only_draft(local_cms):
     doc.refresh_from_db()
     assert doc.published_id == initial.pk
     assert doc.publication_version == version
+
+
+def test_theme_identity_snapshot_write_rolls_back_atomically(local_cms):
+    _, editor = account("identity-snapshot-rollback", EDIT_THEME, PUBLISH_THEME)
+    draft = draft_theme(editor, "b")
+    old_count = Revision.objects.count()
+    with patch("website.cms.ClubIdentitySnapshot.objects.create", side_effect=RuntimeError("test rollback")):
+        with pytest.raises(RuntimeError):
+            editor.post(path("edit"), theme_data("c", draft.pk))
+    assert Document.objects.get(pk="theme").draft_id == draft.pk
+    assert Revision.objects.count() == old_count
+    assert ClubIdentitySnapshot.objects.filter(revision=draft).count() == 1
+
+
+def test_missing_identity_snapshot_is_not_published(local_cms):
+    _, editor = account("missing-snapshot", EDIT_THEME, PUBLISH_THEME)
+    draft = draft_theme(editor, "b")
+    assert publish(editor, "theme", draft).status_code == 302
+    ClubIdentitySnapshot.objects.filter(revision=draft).delete()
+    assert cms.published_payload("theme") is None
+    assert Client().get("/").context["site_theme"].preset == "a"
