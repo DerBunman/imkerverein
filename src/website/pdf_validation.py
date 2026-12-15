@@ -11,7 +11,8 @@ MAX_PDF_BYTES = 4 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_PAGES = 100
 # Conservative static-document policy. No annotations, actions, forms,
-# embedded files, multimedia, encryption or external stream references.
+# arbitrary embedded files, multimedia, encryption or external stream references.
+# Narrow exceptions for tagged PDF attributes and C2PA metadata below.
 FORBIDDEN_NAMES = frozenset({
     "/AA", "/A", "/OpenAction", "/AcroForm", "/XFA", "/JavaScript", "/JS",
     "/Launch", "/EmbeddedFiles", "/EmbeddedFile", "/Filespec", "/FileAttachment",
@@ -19,6 +20,63 @@ FORBIDDEN_NAMES = frozenset({
     "/ImportData", "/URI", "/GoToR", "/GoToE", "/Rendition", "/Encrypt", "/Annots",
     "/EF", "/AF", "/FFilter", "/FDecodeParms", "/Collection", "/RichMediaSettings",
 })
+
+
+def content_credentials_exceptions(objects):
+    """Recognize only the standard, single C2PA manifest shape.
+
+    This is a structural exception, not authentication of the manifest.
+    The original PDF is still delivered only as a download.
+    """
+    def value(reference):
+        if not isinstance(reference, str):
+            return None
+        entry = objects.get("obj:" + reference)
+        return entry.get("value") if isinstance(entry, dict) else None
+
+    trailer = objects.get("trailer", {}).get("value", {})
+    catalog = value(trailer.get("/Root")) if isinstance(trailer, dict) else None
+    if not isinstance(catalog, dict) or catalog.get("/Type") != "/Catalog":
+        return {}
+    associated = catalog.get("/AF")
+    names = catalog.get("/Names")
+    if not isinstance(associated, list) or len(associated) != 1 or not isinstance(names, dict):
+        return {}
+    reference = associated[0]
+    spec = value(reference)
+    if not isinstance(spec, dict) or set(spec) - {
+        "/Type", "/Subtype", "/AFRelationship", "/Desc", "/F", "/UF", "/EF",
+    }:
+        return {}
+    if (spec.get("/Type") != "/Filespec"
+            or spec.get("/Subtype") not in ("u:application/c2pa", "/application/c2pa")
+            or spec.get("/AFRelationship") != "/C2PA_Manifest"
+            or spec.get("/F") != "u:Content Credentials"
+            or spec.get("/UF", "u:Content Credentials") != "u:Content Credentials"):
+        return {}
+    embedded = names.get("/EmbeddedFiles")
+    if not isinstance(embedded, dict) or embedded != {
+        "/Names": ["u:Content Credentials", reference],
+    }:
+        return {}
+    ef = spec.get("/EF")
+    if not isinstance(ef, dict) or set(ef) != {"/F"} or not isinstance(ef["/F"], str):
+        return {}
+    entry = objects.get("obj:" + ef["/F"])
+    stream = entry.get("stream", {}).get("dict") if isinstance(entry, dict) else None
+    if (not isinstance(stream, dict)
+            or stream.get("/Type") != "/EmbeddedFile"
+            or stream.get("/Subtype") != "/application/c2pa"
+            or set(stream) - {"/Type", "/Subtype", "/Filter", "/Length", "/Params"}
+            or stream.get("/Filter") not in (None, "/FlateDecode")):
+        return {}
+    # Do not globally allow these names; grant only at these exact dictionaries.
+    return {
+        id(catalog): {"/AF"},
+        id(names): {"/EmbeddedFiles"},
+        id(spec): {"/EF", "/Filespec"},
+        id(stream): {"/EmbeddedFile"},
+    }
 
 
 def inspect_structure(report):
@@ -32,21 +90,40 @@ def inspect_structure(report):
             or not 1 <= len(pages) <= MAX_PAGES
             or not isinstance(encryption, dict) or encryption.get("encrypted") is not False):
         raise ValidationError("Nur unverschlüsselte PDF-Dokumente mit 1 bis 100 Seiten sind zulässig.")
-    pending = [objects[1]]
+    exceptions = content_credentials_exceptions(objects[1])
+    pending = [(objects[1], frozenset())]
     seen = 0
     while pending:
-        item = pending.pop()
+        item, allowed_name = pending.pop()
         seen += 1
         if seen > 100000:
             raise ValidationError("PDF-Struktur ist zu komplex.")
         if isinstance(item, dict):
-            if FORBIDDEN_NAMES.intersection(item) or ("/F" in item and "/Length" in item):
-                raise ValidationError("PDF enthält aktive oder eingebettete Inhalte.")
-            pending.extend(item.values())
+            allowed = exceptions.get(id(item), set())
+            # Tagged PDFs use /A for accessibility/layout attributes on
+            # StructElem. Other dictionaries must not contain /A actions.
+            if item.get("/Type") == "/StructElem":
+                allowed = allowed | {"/A"}
+            blocked = FORBIDDEN_NAMES.intersection(item) - allowed
+            if blocked:
+                raise ValidationError("PDF enthält nicht unterstützte aktive Funktionen oder Dateianhänge.")
+            # qpdf JSON v2 omits /Length for stream dictionaries. Check the
+            # actual stream wrapper, not the presence of /Length.
+            stream = item.get("stream")
+            if isinstance(stream, dict) and isinstance(stream.get("dict"), dict):
+                if "/F" in stream["dict"]:
+                    raise ValidationError("PDF enthält externe Datenströme.")
+            if "/F" in item and "/Length" in item:
+                raise ValidationError("PDF enthält externe Datenströme.")
+            for key, child in item.items():
+                # Only the /Type value of the recognized credential objects
+                # can use the normally forbidden type names.
+                permitted = frozenset(allowed) if key == "/Type" else frozenset()
+                pending.append((child, permitted))
         elif isinstance(item, list):
-            pending.extend(item)
-        elif isinstance(item, str) and item in FORBIDDEN_NAMES:
-            raise ValidationError("PDF enthält aktive oder eingebettete Inhalte.")
+            pending.extend((child, frozenset()) for child in item)
+        elif isinstance(item, str) and item in FORBIDDEN_NAMES and item not in allowed_name:
+            raise ValidationError("PDF enthält nicht unterstützte aktive Funktionen oder Dateianhänge.")
 
 
 def run_validator(source, output, *options):

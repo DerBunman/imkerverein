@@ -1,6 +1,6 @@
 <fieldset class="editor-tools attachment-editor" data-attachment-editor data-upload-url="{% url 'website:attachment_upload' key %}">
   <legend>PDF-Anhänge</legend>
-  <p class="muted">Bis zu zehn Anhänge pro Fassung, jeweils maximal 4 MiB und 100 Seiten. Nur statische, unverschlüsselte PDFs ohne Formulare, Links oder eingebettete Dateien. Dateien werden erst durch Veröffentlichung der gewählten Fassung freigegeben.</p>
+  <p class="muted">Bis zu zehn Anhänge pro Fassung, jeweils maximal 4 MiB und 100 Seiten. Unverschlüsselte PDFs ohne aktive Funktionen, Formulare oder beliebige Dateianhänge. Layoutattribute und standardförmige Content Credentials sind zulässig. Dateien werden erst durch Veröffentlichung der gewählten Fassung freigegeben.</p>
   <input type="hidden" name="attachments_present" value="1">
   {{ form.attachments.errors }}
   <div data-attachment-choices>{{ form.attachments }}</div>

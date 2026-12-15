@@ -29,7 +29,7 @@ from .helpers import (
 pytestmark = pytest.mark.django_db
 
 
-def pdf_bytes(*, catalog_extra=b"", page_extra=b""):
+def pdf_bytes(*, catalog_extra=b"", page_extra=b"", extra_objects=()):
     """Tiny synthetic PDF with a real xref table; no fixture or dependency."""
     stream = b"q\nQ\n"
     objects = [
@@ -39,6 +39,7 @@ def pdf_bytes(*, catalog_extra=b"", page_extra=b""):
         b"/Contents 4 0 R " + page_extra + b" >>",
         b"<< /Length " + str(len(stream)).encode() + b" >>\nstream\n" + stream + b"endstream",
     ]
+    objects.extend(extra_objects)
     content = bytearray(b"%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
     offsets = []
     for number, body in enumerate(objects, 1):
@@ -163,3 +164,27 @@ def test_pdf_attachment_type_document_and_audience_boundaries(local_cms, tmp_pat
         assert reader.get(media_url("internal", key, asset)).status_code == 404
         response = Client().get(media_url("public", key, copy))
         assert response.status_code == 200 and b"".join(response.streaming_content) == pdf_bytes()
+
+
+def test_pdf_upload_accepts_tagged_layout_and_content_credentials(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("pdf-metadata", EDIT_CONTENT, PUBLISH_CONTENT)
+        tagged = pdf_bytes(
+            catalog_extra=b"/StructTreeRoot 5 0 R /MarkInfo << /Marked true >>",
+            extra_objects=(
+                b"<< /Type /StructTreeRoot /K [6 0 R] >>",
+                b"<< /Type /StructElem /S /Figure /P 5 0 R /Pg 3 0 R /K [] /A << /O /Layout /Placement /Block /BBox [0 0 100 100] >> >>",
+            ),
+        )
+        assert upload_pdf(editor, "history", data=tagged).status_code == 201
+        # Synthetic provenance shape only; never commit personal uploaded PDFs.
+        manifest = b"synthetic test metadata"
+        credentials = pdf_bytes(
+            catalog_extra=b"/AF [5 0 R] /Names << /EmbeddedFiles << /Names [(Content Credentials) 5 0 R] >> >>",
+            extra_objects=(
+                b"<< /Type /Filespec /Subtype (application/c2pa) /AFRelationship /C2PA_Manifest /F (Content Credentials) /UF (Content Credentials) /EF << /F 6 0 R >> >>",
+                b"<< /Type /EmbeddedFile /Subtype /application#2fc2pa /Length "
+                + str(len(manifest)).encode() + b" >>\nstream\n" + manifest + b"\nendstream",
+            ),
+        )
+        assert upload_pdf(editor, "history", data=credentials).status_code == 201
