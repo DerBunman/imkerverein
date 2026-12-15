@@ -125,3 +125,5 @@ Kontakt-Konfiguration (Owner-Freigabe 15.12.2026): #45 implementiert unter Webse
 #37 Owner-Feedback: fehlende CSV-Typen/Status für Neuanlagen nicht mehr offen lassen, sondern pro Import konfigurierte Standardzuordnung (Ordentliches Mitglied/Aktiv, bestätigtes Gültigkeitsdatum). Eintrittspräzision bleibt unverändert. Bestehende Zuordnungen bleiben unberührt, Grundrolle Mitglied erst bei Kontobindung #39.
 
 #37 Owner-UX: getrennte Upload-/Bestätigungsansicht, einmalige Dateiauswahl und eindeutiger Importbutton, Einzeländerungen weiterhin auswählbar. Begrenzter Browser-Payload, keine dauerhafte Dateiablage, bestehende signierte Vorschau und atomare erneute Prüfung bleiben erhalten.
+
+#37 lokal grün laut Owner auf f245036. #45 vor #38 vorgezogen (Roadmap-Voraussetzungen #45/#47): zentraler lokaler Mailadapter, deutsche HTML/Text-Vorlagen und Kontakteinstellungen, separate Berechtigung und Audit. #47 übernimmt persistente Outbox/Scheduler und asynchrone Kontaktannahme. Laufzeit-/Mailpit-Abnahme offen, keine Live-Freigabe.

@@ -95,7 +95,10 @@ def message_for(kind, recipients, context, *, reply_to=None):
         raise ValidationError("Persönliche Nachrichten benötigen genau einen Empfänger.")
     context = dict(context)
     if kind != "contact":
-        context["url"] = canonical_link(context.pop("path", ""))
+        path = context.pop("path", "")
+        if kind == "reminder" and path != "/konto/login/":
+            raise ValidationError("Anmeldeerinnerung darf nur auf die Anmeldung verweisen.")
+        context["url"] = canonical_link(path)
     if reply_to:
         if kind != "contact" or len(reply_to) != 1:
             raise ValidationError("Ungültige Antwortadresse.")

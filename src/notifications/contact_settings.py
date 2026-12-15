@@ -47,6 +47,8 @@ def valid(config):
 def available():
     if not mail.transport_ready():
         return False
+    if not settings.CONTACT_FORM_ENABLED and not role_admin.local_enabled():
+        return False
     config = current()
     return config.enabled and valid(config)
 
@@ -103,6 +105,8 @@ def save(request, data):
     if previous.revision != data["expected"]:
         raise ValidationError("Einstellungen wurden zwischenzeitlich geändert. Bitte neu laden.")
     new = Configuration(data["enabled"], data["recipients"], data["confirmation"], previous.revision + 1)
+    if not isinstance(new.confirmation, str) or not new.confirmation.strip() or len(new.confirmation) > 500:
+        raise ValidationError("Ungültiger Bestätigungstext.")
     if (new.enabled or new.recipients) and not valid(new):
         raise ValidationError("Ungültige Kontakteinstellungen.")
     fields = [key for key in ("enabled", "recipients", "confirmation")

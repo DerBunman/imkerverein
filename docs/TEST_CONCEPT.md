@@ -110,3 +110,5 @@ Korrektur des Test-Commits e5cc19a: String-Ersetzung hatte die Regex-Zeile abges
 #37 ergänzt: Standardtyp und Status für alle neuen Mitglieder, Gültigkeitsdatum unabhängig vom Eintritt, überschreibbare Importstandards, explizite CSV-Werte, Wiederholungsimport ohne Änderung vorhandener Typen und Schutz gegen geänderte Vorschau-Defaults bzw. deaktivierte Typen. Tests aktualisiert, Laufzeitprüfung offen.
 
 #37 Zwei-Schritt-Import: zusätzliche Regression für separate Vorschau ohne Upload-Feld und globale Checkbox, tatsächlicher Apply ausschließlich mit Vorschauwerten, fehlender/ungültiger/manipulierter Payload, no-store und kein Payload in Ergebnisansicht. Aktuelle Laufzeitausführung offen.
+
+#45: `test_contact_settings.py` prüft separates Recht, MFA, Scope, CSRF, Produktionsguard, Empfänger-Validierung/Dubletten, Audit und stale Revision, mehrere BCC-Empfänger, keine öffentliche Empfängeranzeige, editierbaren Bestätigungstext, Abschalten, HTML-Escaping, kanonischen Origin und Sperre realer Empfänger. Bestehende Kontakttests bleiben, Mailfehler-Patch auf zentralen Adapter umgestellt. Migration accounts 0013/notifications 0001, Runtime und Mailpit noch offen.
