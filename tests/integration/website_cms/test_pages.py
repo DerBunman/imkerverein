@@ -184,3 +184,29 @@ def test_publication_action_is_above_page_and_news_editors(local_cms):
         assert action not in editor.get(url).content.decode()
     for key in ("board", "imprint", "privacy"):
         assert f'action="{path("publish", key)}"' not in editor.get(path("edit", key)).content.decode()
+
+
+def test_about_and_page_withdrawal(local_cms):
+    _, editor = account("about-editor", EDIT_CONTENT)
+    _, publisher = account("about-publisher", PUBLISH_CONTENT)
+    home = reverse("website:home")
+    assert path("edit", "about").encode() in editor.get(home).content
+    data = page_data(body="Vereinsgeschichte Test")
+    data["title"] = "Unser Testverein"
+    assert editor.post(path("edit", "about"), data).status_code == 302
+    doc = Document.objects.get(pk="about")
+    draft = doc.draft
+    assert b"Vereinsgeschichte Test" not in Client().get(home).content
+    assert publish(publisher, "about", draft).status_code == 302
+    assert b"Vereinsgeschichte Test" in Client().get(home).content
+    doc.refresh_from_db()
+    withdraw = reverse("website:cms_page_unpublish", kwargs={"key": "about"})
+    data = {"expected": draft.pk, "publication_version": doc.publication_version, "confirm": "on"}
+    assert editor.post(withdraw, data).status_code == 403
+    assert publisher.post(withdraw, {**data, "publication_version": 0}).status_code == 409
+    assert publisher.post(withdraw, data).status_code == 302
+    assert b"Vereinsgeschichte Test" not in Client().get(home).content
+    doc.refresh_from_db()
+    assert doc.published_id is None and doc.draft_id == draft.pk
+    assert publish(publisher, "about", draft).status_code == 302
+    assert b"Vereinsgeschichte Test" in Client().get(home).content

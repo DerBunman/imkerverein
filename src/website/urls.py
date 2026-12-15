@@ -32,6 +32,7 @@ urlpatterns = [
     path("interne-nachrichten/<str:key>/", views.news_detail, {"internal": True}, name="news_internal_detail"),
     path("verwaltung/webseite/vereinsidentitaet/", cms_views.identity, name="identity"),
     path("verwaltung/webseite/<str:key>/", cms_views.edit, name="cms_edit"),
+    path("verwaltung/webseite/<str:key>/zuruecknehmen/", cms_views.page_unpublish, name="cms_page_unpublish"),
     path("verwaltung/webseite/<str:key>/veroeffentlichen/", cms_views.publish, name="cms_publish"),
     path("verwaltung/webseite/<str:key>/wiederherstellen/", cms_views.restore, name="cms_restore"),
     path("verwaltung/webseite/<str:key>/vorschau/<int:revision_id>/<str:layout>/", cms_views.preview, name="cms_preview"),

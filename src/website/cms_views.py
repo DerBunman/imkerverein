@@ -148,6 +148,7 @@ def editor_context(request, key, *, form=None, message=None):
     state = publication_state(key, doc, timezone.now())
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
+        "can_unpublish": bool(publish and key in cms.PAGES and key not in cms.RESTRICTED and state.effective),
         "draft": draft, "expected": expected, "history": history, "publications": publications,
         "publication_version": doc.publication_version if doc else 0,
         "effective_revision": state.effective,
@@ -231,6 +232,25 @@ def overview(request):
     for entry in entries:
         entry["document"] = docs.get(entry["key"])
     return render(request, "website/cms_overview.html", {"entries": entries})
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def page_unpublish(request, key):
+    cms.require_access(request, key, publish=True, write=True)
+    form = PublishForm(request.POST)
+    if form.is_valid() and form.cleaned_data["publish_at"] is None:
+        try:
+            cms.unpublish_page(request, key, form.cleaned_data["expected"],
+                               publication_version=form.cleaned_data["publication_version"])
+        except ValidationError as error:
+            message = " ".join(error.messages)
+        else:
+            return redirect("website:cms_edit", key=key)
+    else:
+        message = "Bitte die Rücknahme ausdrücklich bestätigen."
+    return render(request, "website/cms_edit.html", editor_context(request, key, message=message), status=409)
 
 
 @never_cache
@@ -330,6 +350,7 @@ def preview(request, key, revision_id, layout="public"):
         if layout == "public":
             context.update({
                 "home_page": cms.published_payload("home"),
+                "about_page": cms.published_payload("about"),
                 "contact_page": cms.published_payload("contact"),
                 "join_page": cms.published_payload("join"),
                 "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals")
@@ -356,8 +377,15 @@ def preview(request, key, revision_id, layout="public"):
     if key == cms.INTERNAL_DOWNLOADS:
         context["internal_content"] = True
         return render(request, "website/internal_downloads.html", context)
-    if key == "home":
-        context["home_page"] = payload
+    if key in {"home", "about"}:
+        context.update({
+            "home_page": payload if key == "home" else cms.published_payload("home"),
+            "about_page": payload if key == "about" else cms.published_payload("about"),
+            "contact_page": cms.published_payload("contact"),
+            "join_page": cms.published_payload("join"),
+            "published_pages": [(page_key, page["title"]) for page_key in ("history", "goals")
+                                if (page := cms.published_payload(page_key))],
+        })
         return render(request, "website/home.html", context)
     return render(request, "website/page.html", context)
 

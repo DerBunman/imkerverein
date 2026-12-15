@@ -40,8 +40,8 @@
   <section class="section" id="events"><div class="wrap"><h2>Termine</h2><div class="card"><p>Es sind noch keine freigegebenen Termine veröffentlicht.</p></div></div></section>
   {% elif section == "about" %}
   <section class="section" id="about"><div class="wrap"><div class="callout dark">
-    <h2>Unser Verein</h2>
-    {% if published_pages %}<p>Mehr über die Geschichte und Ziele unseres Vereins.</p>{% else %}<p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% endif %}
+    <div class="content-edit-heading"><h2>{% if about_page %}{{ about_page.title }}{% else %}Unser Verein{% endif %}</h2>{% content_edit_link "about" "Unser Verein bearbeiten" %}</div>
+    {% if about_page %}{% render_cover about_page "about" %}<div class="rich-content">{% render_content about_page "about" %}</div>{% elif published_pages %}<p>Mehr über die Geschichte und Ziele unseres Vereins.</p>{% else %}<p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% endif %}
     <div class="actions">
       {% for key, title in published_pages %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% content_edit_link key title|add:" bearbeiten" %}</div>{% endfor %}
       {% if join_page and "contact" not in site_theme.sections %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' 'join' %}">Mitglied werden</a>{% content_edit_link "join" "Mitglied werden bearbeiten" %}</div>{% endif %}

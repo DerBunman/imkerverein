@@ -65,6 +65,13 @@
       {% elif key == "theme" %}
         <div class="cms-publication-actions"><button type="button" disabled>Veröffentlichen</button></div>
       {% endif %}
+      {% if can_unpublish %}
+        <form class="cms-publication-actions" method="post" action="{% url 'website:cms_page_unpublish' key %}">{% csrf_token %}
+          <input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
+          <p><label><input type="checkbox" name="confirm" required> Veröffentlichung ausdrücklich zurücknehmen</label></p>
+          <button class="button secondary" type="submit">Veröffentlichung zurücknehmen</button>
+        </form>
+      {% endif %}
     {% endif %}
   </section>
 </div>

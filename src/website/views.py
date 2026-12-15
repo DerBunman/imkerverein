@@ -28,6 +28,7 @@ def home(request):
     public_news, public_news_total = news.visible(request, limit=6, summary=True, teasers=True, include_total=True, full_first=2)
     return render(request, "website/home.html", {
         "home_page": cms.published_payload("home"),
+        "about_page": cms.published_payload("about"),
         "contact_page": cms.published_payload("contact"),
         "join_page": cms.published_payload("join"),
         "published_pages": pages,

@@ -18,7 +18,7 @@ from .theme import resolve_theme
 
 INTERNAL_DOWNLOADS = "internal-downloads"
 PAGES = MappingProxyType({
-    "home": "Startseite", "history": "Geschichte", "goals": "Ziele",
+    "home": "Startseite", "about": "Unser Verein", "history": "Geschichte", "goals": "Ziele",
     "board": "Vorstand", "join": "Mitglied werden", "contact": "Kontakt",
     "downloads": "Downloads", INTERNAL_DOWNLOADS: "Interne Downloads", "imprint": "Impressum", "privacy": "Datenschutz",
 })
@@ -447,6 +447,22 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     doc.archived_at = None
     doc.publication_version += 1
     doc.save(update_fields=["published", "scheduled", "scheduled_for", "archived_at", "publication_version"])
+
+
+@transaction.atomic
+def unpublish_page(request, key, expected, *, publication_version):
+    if key not in PAGES or key in RESTRICTED:
+        raise PermissionDenied
+    doc, actor = locked_document(request, key, publish=True)
+    check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
+    if not doc.published_id:
+        raise ValidationError("Die Seite ist nicht veröffentlicht.")
+    revision = checked_revision(doc, doc.published)
+    Publication.objects.create(revision=revision, actor=actor, action="archive", effective_at=timezone.now())
+    doc.published = None
+    doc.publication_version += 1
+    doc.save(update_fields=["published", "publication_version"])
 
 
 @transaction.atomic
