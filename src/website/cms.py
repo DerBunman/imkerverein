@@ -211,10 +211,14 @@ def require_access(request, key, *, publish=False, write=False):
 
 def content_navigation_permissions(request):
     """Menu visibility only, using the existing GET/HEAD content-scope projection."""
-    codes = (PermissionCode.DOWNLOADS_READ_INTERNAL, PermissionCode.CONTENT_READ_INTERNAL,
-             PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
-    scopes = permission_scopes_many(request, *codes)
-    downloads = any(scopes[code] is None or INTERNAL_DOWNLOADS in scopes[code] for code in codes[:2])
+    download_codes = (PermissionCode.DOWNLOADS_READ_INTERNAL, PermissionCode.CONTENT_READ_INTERNAL)
+    # The internal-news menu also needs the board audience. Group it here
+    # rather than resolving the same principal again in the next adapter.
+    scopes = permission_scopes_many(
+        request, *download_codes, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH,
+        PermissionCode.CONTENT_READ_BOARD,
+    )
+    downloads = any(scopes[code] is None or INTERNAL_DOWNLOADS in scopes[code] for code in download_codes)
     edit, publish = scopes[PermissionCode.CONTENT_EDIT], scopes[PermissionCode.CONTENT_PUBLISH]
     news = any(value is None or "news" in value for value in (edit, publish))
     pages = any(

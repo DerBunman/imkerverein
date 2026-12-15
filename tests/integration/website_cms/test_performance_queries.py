@@ -246,6 +246,7 @@ def test_collection_navigation_matches_registered_policies_and_revocation(local_
     (PermissionCode.CONTENT_EDIT, ("content", cms.INTERNAL_DOWNLOADS)),
     (PermissionCode.DOWNLOADS_READ_INTERNAL, ("content", cms.INTERNAL_DOWNLOADS)),
     (PermissionCode.CONTENT_READ_INTERNAL, ("content", "home")),
+    (PermissionCode.CONTENT_READ_BOARD, ("content", "news-000000000000000000000001")),
 ])
 def test_content_navigation_projection_matches_registered_policies(local_cms, code, scope):
     _, client = account("navigation-content", code, scope=scope)
@@ -333,10 +334,10 @@ def test_representative_route_query_budgets(local_cms):
     cases = (
         (public, reverse("website:home"), 20),
         (public, reverse("website:news_list"), 12),
-        (client, reverse("accounts:home"), 100),
-        (client, reverse("website:news_admin"), 100),
-        (client, reverse("member_admin:index"), 115),
-        (client, reverse("member_admin:detail", kwargs={"key": members[0].pk}), 150),
+        (client, reverse("accounts:home"), 75),
+        (client, reverse("website:news_admin"), 75),
+        (client, reverse("member_admin:index"), 90),
+        (client, reverse("member_admin:detail", kwargs={"key": members[0].pk}), 120),
     )
     for browser, url, budget in cases:
         with CaptureQueriesContext(connection) as captured:
@@ -374,3 +375,21 @@ def test_detail_audit_actor_projection_preserves_privacy(local_cms):
     assert audit_history.actor_labels(request, actors, display_scopes={
         member_admin.READ: None, member_admin.MANAGE: None,
     }) == {user_id: f"Konto #{user_id}" for user_id in actors}
+
+
+def test_content_navigation_groups_board_reader_scope_without_extra_queries(local_cms):
+    code = PermissionCode.CONTENT_READ_BOARD
+    key = "news-000000000000000000000001"
+    actor, client = account("board-menu-projection", code, scope=("content", key))
+    request = client.get(reverse("accounts:home")).wsgi_request
+    # Start a new projection for this rendering test, without the dashboard's
+    # already populated CMS list cache.
+    request._cms_scope_cache = {}
+    cms.content_navigation_permissions(request)
+    with CaptureQueriesContext(connection) as captured:
+        assert portal.NAVIGATION["internal"].allowed(request)
+        assert cms.permission_scopes(request, code) == frozenset({key})
+    assert not len(captured)
+    DirectPermissionGrant.objects.filter(user=actor, permission=code).update(revoked_at=timezone.now())
+    fresh = client.get(reverse("accounts:home")).wsgi_request
+    assert not portal.NAVIGATION["internal"].allowed(fresh)
