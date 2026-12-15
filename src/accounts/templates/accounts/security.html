@@ -15,7 +15,7 @@
 </form>
 <p>Für diese Sicherheitsänderung ist eine kürzlich erfolgte MFA-Prüfung nötig. <a href="{% url 'accounts:mfa_challenge' %}">Erneut bestätigen</a></p>
 {% else %}
-<p>Noch nicht aktiviert.</p>
+<p>Noch nicht aktiviert. Für normale Mitgliedsfunktionen ist die Einrichtung freiwillig. Verwaltungsrechte und vertrauliche Funktionen erfordern MFA.</p>
 <p><a href="{% url 'accounts:mfa_setup' %}">Zwei-Faktor-Authentifizierung einrichten</a></p>
 {% endif %}
 </section>

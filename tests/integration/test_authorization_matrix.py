@@ -39,7 +39,7 @@ EXPECTED = {
     "website.manage_contact": ("website", True, False, False),
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
-    "content.read_internal": ("content", True, True, False),
+    "content.read_internal": ("content", False, True, False),
     "downloads.read_internal": ("content", False, True, False),
     "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),

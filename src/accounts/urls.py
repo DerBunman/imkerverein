@@ -27,6 +27,7 @@ urlpatterns = [
     path("rollen/delegation-entziehen/<int:user_id>/", role_admin_views.authority_revoke, name="role_authority_revoke"),
     path("einladung/link/<str:token>/", invitation_views.open_link, name="invitation_link"),
     path("einladung/annehmen/", invitation_views.accept, name="invitation_accept"),
+    path("einladung/konto-wechseln/", invitation_views.switch_account, name="invitation_switch"),
     path("einladung/abgeschlossen/", invitation_views.complete, name="invitation_complete"),
     path("mfa/pruefen/", mfa_views.challenge, name="mfa_challenge"),
     path("mfa/einrichten/", mfa_views.setup, name="mfa_setup"),

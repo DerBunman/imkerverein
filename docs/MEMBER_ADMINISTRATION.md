@@ -13,3 +13,6 @@ Mitgliederliste und Detailseite zeigen Kontostatus, Aktivierung und letzten voll
 
 ## Satzungsabgleich 15.12.2026
 Fachliche Abnahmepunkte #39: siehe BUSINESS_RULES.md B03/B04/B07, DATA_MODEL.md und TEST_CONCEPT.md. Aufnahmebeschluss des Vorstands nachweisen (Bedienberechtigung allein ersetzt ihn nicht); Minderjährigenzustimmung/juristische Personen/Vertretung berücksichtigen; regulären Austritt mit Frist/Jahresendwirkung, weitere Endegründe und Berufung nachvollziehbar abbilden; Beitragsrückstand und Kontosperre getrennt behandeln, Historie und Forderungen erhalten. Dies sind Anforderungen, kein neuer Implementierungs-/Testnachweis. Einladungslogik, 7-Tage-Gültigkeit und bestehende Schutzregeln bleiben unverändert.
+
+## Owner-Korrektur: MFA, Kontowechsel und Tabellenaktion
+Allgemeine interne Nachrichten ohne obligatorische MFA bei ausschließlich nicht privilegierten Grants. Kritische Verwaltungsrechte und Vorstandsinhalte bleiben MFA-pflichtig. Einladung bei bestehender Anmeldung zeigt Kontowechsel statt Dashboard; ausdrücklich bestätigter CSRF-POST meldet ab und übernimmt nur den Einladungsdigest in die frische Session. Tabellenaktion direkt beim Kontostatus; bei nicht versandfähigen Datensätzen verständlicher Grund statt wirkungslosem Link, Rückkehr zur Liste nach Einzelversand. Keine Freigabe realer Mailadressen.

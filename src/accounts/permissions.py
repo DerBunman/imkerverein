@@ -59,7 +59,7 @@ CATALOG = MappingProxyType({
     PermissionCode.WEBSITE_MANAGE_CONTACT: PermissionRule("website", True, False),
     PermissionCode.WEBSITE_MANAGE_THEME: PermissionRule("website", True, True),
     PermissionCode.WEBSITE_PUBLISH_THEME: PermissionRule("website", True, True),
-    PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", True, True),
+    PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", False, True),
     PermissionCode.DOWNLOADS_READ_INTERNAL: PermissionRule("content", False, True),
     PermissionCode.CONTENT_READ_BOARD: PermissionRule("content", True, True),
     PermissionCode.CONTENT_EDIT: PermissionRule("content", True, True),

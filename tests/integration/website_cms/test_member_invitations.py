@@ -129,3 +129,22 @@ def test_address_change_revokes_pending_link(local_cms):
     client.get(path)
     assert b"nicht verf" in accept(client).content
     assert outbox.run_batch() == {"cancelled": 1}
+
+
+def test_table_invitation_action_and_reason(local_cms):
+    actor, manager = account("table-invite-manager", PermissionCode.MEMBERS_MANAGE)
+    obj = member(actor)
+    index = reverse("member_admin:index")
+    page = manager.get(index)
+    assert b"Kontoeinladung senden" in page.content
+    assert send_url(obj).encode() in page.content
+    assert b'name="return_to" value="list"' in page.content
+    assert manager.post(send_url(obj), {"expected_action": "invitation", "return_to": "list"}).url == index
+    assert b"Einladung erneut senden" in manager.get(index).content
+    obj.contact_email = "real@example.com"
+    obj.save(update_fields=["contact_email"])
+    page = manager.get(index)
+    assert b"Testbetrieb: nur @example.invalid" in page.content
+    assert send_url(obj).encode() not in page.content
+    _, reader = account("table-invite-reader", PermissionCode.MEMBERS_READ)
+    assert send_url(obj).encode() not in reader.get(index).content

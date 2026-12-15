@@ -1,10 +1,11 @@
+from django.contrib.auth import logout
 from django.contrib.auth.forms import SetPasswordForm
 from django.core.exceptions import ValidationError
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_http_methods, require_safe
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from . import invitations
 from .models import User
@@ -17,14 +18,15 @@ from .rate_limits import retry_after
 def open_link(request, token):
     # A mail scanner or link preview must never consume the invitation. Do not
     # carry the URL token to the password form, redirects or permanent storage.
-    if request.user.is_authenticated:
-        return redirect("accounts:home")
-    request.session.pop(invitations.PENDING, None)
-    digest = invitations.token_digest(token)
-    if invitations.usable(digest) is not None:
-        request.session.cycle_key()
-        request.session[invitations.PENDING] = digest
-    return redirect("accounts:invitation_accept")
+    if request.method == "GET":
+        request.session.pop(invitations.PENDING, None)
+        digest = invitations.token_digest(token)
+        if invitations.usable(digest) is not None:
+            request.session.cycle_key()
+            request.session[invitations.PENDING] = digest
+    response = redirect("accounts:invitation_accept")
+    response["Referrer-Policy"] = "no-referrer"
+    return response
 
 
 @never_cache
@@ -33,7 +35,10 @@ def open_link(request, token):
 @require_http_methods(["GET", "POST"])
 def accept(request):
     if request.user.is_authenticated:
-        return redirect("accounts:home")
+        if invitations.usable(request.session.get(invitations.PENDING)) is None:
+            request.session.pop(invitations.PENDING, None)
+            return render(request, "accounts/invitation_invalid.html", status=200)
+        return render(request, "accounts/invitation_switch.html", status=409 if request.method == "POST" else 200)
     if request.method == "POST":
         wait = retry_after(request, "invite")
         if wait:
@@ -61,7 +66,22 @@ def accept(request):
             request.session.flush()
             return redirect("accounts:invitation_complete")
     return render(request, "accounts/invitation_accept.html", {"form": form})
-    
+
+@never_cache
+@csrf_protect
+@require_POST
+@sensitive_variables("digest")
+def switch_account(request):
+    digest = request.session.get(invitations.PENDING)
+    if not request.user.is_authenticated or invitations.usable(digest) is None:
+        request.session.pop(invitations.PENDING, None)
+        return redirect("accounts:invitation_accept")
+    # Explicit user action only; flush every old authentication/MFA/session fact.
+    # Preserve only the server-side digest in the fresh anonymous session.
+    logout(request)
+    request.session[invitations.PENDING] = digest
+    return redirect("accounts:invitation_accept")
+
 
 @never_cache
 @require_safe

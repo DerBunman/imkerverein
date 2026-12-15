@@ -77,6 +77,29 @@ def action_for(member):
     return "invitation"
 
 
+def blocked_reason(member):
+    if not active(member):
+        return "Mitgliedschaft nicht aktiv"
+    if not member.contact_email:
+        return "Keine E-Mail hinterlegt"
+    if not mail.synthetic_address(member.contact_email.strip().lower()):
+        return "Testbetrieb: nur @example.invalid"
+    if not unique_address(member):
+        return "E-Mail nicht eindeutig"
+    if member.user_id:
+        if not member.user.is_active:
+            return "Konto gesperrt"
+        if member.user.completed_login_at is not None:
+            return ""
+        if not reminder_allowed(member):
+            return "Kontobindung oder E-Mail nicht verifiziert"
+    elif User.objects.filter(email__iexact=member.contact_email).exists():
+        return "E-Mail bereits einem Konto zugeordnet"
+    if not mail.transport_ready():
+        return "Mailtransport nicht verfügbar"
+    return ""
+
+
 def state(member):
     binding = member.account_invitations.select_related("invitation").order_by("-created_at", "-pk").first()
     invite = binding.invitation if binding else None
@@ -99,6 +122,7 @@ def state(member):
         label, tone = "Kein Onlinekonto", "neutral"
     action = action_for(member)
     return {"label": label, "tone": tone, "action": action, "invite": invite,
+            "blocked_reason": "" if action else blocked_reason(member),
             "activation": invite.accepted_at if invite and member.user_id == invite.accepted_user_id else None,
             "mail_state": job.get_state_display() if job else "",
             "button": "Anmeldeerinnerung senden" if action == "reminder" else

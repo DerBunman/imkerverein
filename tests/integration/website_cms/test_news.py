@@ -7,6 +7,8 @@ from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts import mfa
+from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from website.models import Document, MediaAsset, Publication, Revision
 
@@ -405,3 +407,24 @@ def test_news_editor_status_badges_follow_saved_revisions(local_cms):
     assert b'<span class="cms-badge" data-status="archived"' in response.content
     assert b'<span class="cms-badge" data-status="published"' not in response.content
     assert "für keine Zielgruppe veröffentlicht" in response.content.decode()
+
+
+def test_normal_internal_news_without_mfa(local_cms):
+    _, editor = account("password-only-editor", EDIT_CONTENT, PUBLISH_CONTENT,
+                        PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_READ_BOARD)
+    key, draft = create_news(editor, title="Allgemeine Vereinsnachricht", audience="internal")
+    assert publish(editor, key, draft).status_code == 302
+    board_key, board_draft = create_news(editor, title="Vertraulicher Vorstand", audience="board")
+    assert publish(editor, board_key, board_draft).status_code == 302
+    password = "Synthetic ordinary member password 93!"
+    user = User.objects.create_user("password-only-reader@example.invalid", password=password)
+    DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
+    assert not mfa.requires_mfa(user)
+    reader = Client()
+    assert reader.post(reverse("accounts:login"), {"username": user.email, "password": password}).url == reverse("accounts:home")
+    assert reader.get(reverse("website:news_internal_detail", kwargs={"key": key})).status_code == 200
+    assert reader.get(reverse("website:news_internal_detail", kwargs={"key": board_key})).status_code == 404
+    assert reader.get(path("edit", key)).status_code == 403
+    assert reader.get(reverse("accounts:security")).status_code == 200
+    DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.MEMBERS_MANAGE)
+    assert mfa.requires_mfa(user)

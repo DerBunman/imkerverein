@@ -146,8 +146,30 @@ def test_logged_in_account_cannot_accept(client):
     _, token = invitations.issue(EMAIL)
     existing = User.objects.create_user("existing@example.invalid")
     client.force_login(existing)
-    assert open_link(client, token).url == url("home")
-    assert accept(client).url == url("home")
+    assert open_link(client, token).url == url("invitation_accept")
+    response = client.get(url("invitation_accept"))
+    assert response.status_code == 200
+    assert "Abmelden und Einladung annehmen" in response.content.decode()
+    assert accept(client).status_code == 409
+    assert User.objects.count() == 1
+    assert client.session["_auth_user_id"] == str(existing.pk)
+    assert client.get(url("invitation_switch")).status_code == 405
+    assert client.post(url("invitation_switch")).url == url("invitation_accept")
+    assert "_auth_user_id" not in client.session
+    assert accept(client).url == url("invitation_complete")
+    assert User.objects.count() == 2
+    existing.refresh_from_db()
+    assert existing.email == "existing@example.invalid"
+
+
+def test_invitation_switch_requires_csrf_and_valid_link():
+    _, token = invitations.issue(EMAIL)
+    existing = User.objects.create_user("switch@example.invalid")
+    client = Client(enforce_csrf_checks=True)
+    client.force_login(existing)
+    open_link(client, token)
+    assert client.post(url("invitation_switch")).status_code == 403
+    assert client.session["_auth_user_id"] == str(existing.pk)
     assert User.objects.count() == 1
 
 

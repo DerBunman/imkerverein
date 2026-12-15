@@ -100,6 +100,8 @@ def invite(request, key):
         messages.error(request, error.messages[0])
     else:
         messages.success(request, "Mailauftrag gespeichert. Versand erfolgt über die Warteschlange.")
+    if request.POST.get("return_to") == "list":
+        return redirect("member_admin:index")
     return redirect("member_admin:detail", key=key)
 
 
