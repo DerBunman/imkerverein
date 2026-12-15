@@ -28,7 +28,7 @@ def index(request):
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
     for member in page.object_list:
         member.snapshot = membership_snapshot(member, timezone.localdate())
-    return render(request, "members/member_member_admin.html", {"page_obj": page, "query": query})
+    return render(request, "members/member_admin.html", {"page_obj": page, "query": query})
 
 
 @never_cache
