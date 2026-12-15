@@ -1,6 +1,5 @@
 from django.db import migrations, models
 
-
 KINDS = [
     ("resign", "Austritt"), ("exclude", "Ausschluss"), ("death", "Tod"),
     ("dissolve", "Auflösung juristischer Person"), ("type_change", "Typwechsel"),

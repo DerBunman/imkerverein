@@ -8,7 +8,6 @@ from django.db import models
 from django.db.models.functions import ExtractYear, Lower
 from django.utils import timezone
 
-
 PERSON_KINDS = (
     ("unknown", "Ungeklärt"),
     ("adult", "Natürliche Person, volljährig"),

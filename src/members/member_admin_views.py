@@ -14,7 +14,12 @@ from accounts import role_admin_views
 
 from . import lifecycle, member_accounts, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
-from .member_admin_forms import ContactForm, DecisionForm, ManualAdmissionForm, PersonClassificationForm
+from .member_admin_forms import (
+    ContactForm,
+    DecisionForm,
+    ManualAdmissionForm,
+    PersonClassificationForm,
+)
 from .models import MemberLifecycleEvent, MembershipApplication
 from .selectors import membership_snapshot
 
