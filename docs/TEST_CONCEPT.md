@@ -63,3 +63,6 @@ Zusätzlich: Identitätsservice mit leerem Zustand, altem kombinierten Entwurf u
 Die Editor-Module besitzen ergänzende Node-Tests für Dokumentgrenzen und Klartextkonvertierung; vollständige Browserprüfung weiterhin erforderlich.
 
 Die 49 CMS-Integrationstests sind nach Fachbereich in `tests/integration/website_cms/` gegliedert; Testkörper und gemeinsame Hilfsfunktionen bleiben unverändert. Gezielte Ausführung: `pytest tests/integration/website_cms/`. Fünf zusätzliche Node-Dokumenttests wurden lokal mit byteidentischen Git-Blobs erfolgreich ausgeführt (Klartext, Tabellenstruktur, Zellattribute, Link-/Tiefenlimits). PostgreSQL-, Frontend-Build- und echte Browserabnahme bleiben offen.
+
+
+#34 (Teilstand öffentliche Downloads): redaktionell pflegbare CMS-Seite `downloads`, öffentliche Navigation im Footer erst nach Veröffentlichung, typisiertes CMS-Linkziel und bestehende revisionsgebundene PDF-Auslieferung. Tests für Entwurf, getrennte Edit-/Publish-Rechte, keine private Datei im öffentlichen Dokument, Abruf nach Veröffentlichung und Entzug durch neue Revision; lokaler CMS-Guard bleibt unverändert. Geschützte gemeinsame Downloads, Kontaktformular/Spam-Schutz und Browser-/PostgreSQL-Abnahme bleiben offen.

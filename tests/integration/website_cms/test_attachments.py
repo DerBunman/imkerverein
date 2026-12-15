@@ -188,3 +188,48 @@ def test_pdf_upload_accepts_tagged_layout_and_content_credentials(local_cms, tmp
             ),
         )
         assert upload_pdf(editor, "history", data=credentials).status_code == 201
+
+
+
+def test_public_downloads_page_uses_cms_publication_and_attachment_permissions(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("downloads-editor", EDIT_CONTENT)
+        _, publisher = account("downloads-publisher", PUBLISH_CONTENT)
+        visitor = Client()
+        downloads_url = reverse("website:page", kwargs={"key": "downloads"})
+        home_url = reverse("website:home")
+        assert visitor.get(downloads_url).status_code == 404
+        assert downloads_url.encode() not in visitor.get(home_url).content
+        assert editor.get(path("edit", "downloads")).status_code == 200
+        assert visitor.get(path("edit", "downloads")).status_code == 403
+        assert upload_pdf(publisher, "downloads").status_code == 403
+        assert upload_pdf(editor, "downloads", audience="internal").status_code == 400
+        asset = uploaded(editor, "downloads", label="Synthetischer Mitgliedsantrag")
+        url = media_url("public", "downloads", asset)
+        form = page_data()
+        form.update(title="Downloads", attachments_present="1", attachments=[str(asset.pk)])
+        assert editor.post(path("edit", "downloads"), form).status_code == 302
+        doc = Document.objects.get(pk="downloads")
+        draft = doc.draft
+        assert visitor.get(url).status_code == 404
+        assert visitor.get(downloads_url).status_code == 404
+        assert downloads_url.encode() not in visitor.get(home_url).content
+        assert publish(editor, "downloads", draft).status_code == 403
+        assert publish(publisher, "downloads", draft).status_code == 302
+        response = visitor.get(downloads_url)
+        assert response.status_code == 200 and url.encode() in response.content
+        assert b"Synthetischer Mitgliedsantrag" in response.content
+        assert downloads_url.encode() in visitor.get(home_url).content
+        assert path("edit", "downloads").encode() not in response.content
+        assert path("edit", "downloads").encode() in editor.get(downloads_url).content
+        target_url = reverse("website:editor_targets", kwargs={"key": "history"})
+        assert ["page:downloads", "Downloads"] in editor.get(target_url).json()["targets"]
+        response = visitor.get(url)
+        assert response.status_code == 200
+        assert b"".join(response.streaming_content) == pdf_bytes()
+        form = page_data(draft.pk)
+        form.update(title="Downloads", attachments_present="1")
+        assert editor.post(path("edit", "downloads"), form).status_code == 302
+        doc.refresh_from_db()
+        assert publish(publisher, "downloads", doc.draft).status_code == 302
+        assert visitor.get(url).status_code == 404

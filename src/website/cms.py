@@ -19,7 +19,7 @@ from .theme import resolve_theme
 PAGES = MappingProxyType({
     "home": "Startseite", "history": "Geschichte", "goals": "Ziele",
     "board": "Vorstand", "join": "Mitglied werden", "contact": "Kontakt",
-    "imprint": "Impressum", "privacy": "Datenschutz",
+    "downloads": "Downloads", "imprint": "Impressum", "privacy": "Datenschutz",
 })
 NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
 AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
