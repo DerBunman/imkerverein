@@ -75,6 +75,7 @@ def detail(request, key):
         "statuses": member.status_periods.order_by("-valid_from")[:50],
         "audit": audit[:20],
         "lifecycle_events": member.lifecycle_events.order_by("-created_at")[:20],
+        "can_manage_lifecycle": lifecycle.can_manage(request, member),
     }, status=400 if request.method == "POST" else 200)
 
 

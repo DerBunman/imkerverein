@@ -133,3 +133,5 @@ Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess gepr
 #39: Regression für gebundenes Konto ohne Typintervall, mit vollständiger aktiver Mitgliedschaft und nach Statusende am zentralen HTTP-Policy-Einstieg ergänzt; Laufzeitausführung offen.
 
 #39 Lifecycle: zusätzliche Tests zu Kündigungsgrenzen, gültigen Perioden, Token-/Grant-/Sessionwiderruf und Wiederaufnahme; technische Recovery-Autorität und Identität erhalten; Berufung ohne automatische Entscheidung. PostgreSQL-/Worker-/Browserprüfung offen.
+
+#39: Lebenszyklus ohne gesondertes Recht verweigern; administratives Ziel ohne Recovery/Step-up verweigern; Tod deaktiviert nur nicht administratives Konto, bestehende Identität bleibt. Negative Tests hinzugefügt, nicht ausgeführt.

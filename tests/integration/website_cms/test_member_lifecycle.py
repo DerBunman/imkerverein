@@ -34,7 +34,8 @@ def test_resignation_cutoff():
 
 
 def test_lifecycle_end_and_rejoin(local_cms):
-    actor, manager = account("lifecycle-manager", PermissionCode.MEMBERS_MANAGE)
+    actor, manager = account("lifecycle-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
     user = User.objects.create_user("ended-member@example.invalid", password="Synthetic life test 42!")
     member = create_member(actor, user=user)
     grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
@@ -43,6 +44,8 @@ def test_lifecycle_end_and_rejoin(local_cms):
     today = timezone.localdate()
     values = payload(member, kind="exclude", effective_date=(today - timedelta(days=1)).isoformat())
     assert reader.post(path, values).status_code == 403
+    _, contact_manager = account("lifecycle-contact-only", PermissionCode.MEMBERS_MANAGE)
+    assert contact_manager.post(path, values).status_code == 403
     assert manager.post(path, values).status_code == 302
     assert member.status_periods.order_by("-valid_from").first().status == "excluded"
     grant.refresh_from_db()
@@ -57,3 +60,34 @@ def test_lifecycle_end_and_rejoin(local_cms):
     assert member.memberships.order_by("-valid_from").first().membership_type.key == "PASSIVE"
     grant.refresh_from_db()
     assert grant.revoked_at is not None
+
+def test_death_disables_account_but_preserves_identity(local_cms):
+    actor, manager = account("death-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("death-member@example.invalid", password="Synthetic life test 43!")
+    member = create_member(actor, user=user)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death",
+                                      effective_date=timezone.localdate().isoformat())).status_code == 302
+    user.refresh_from_db()
+    member.refresh_from_db()
+    assert not user.is_active
+    assert member.user_id == user.pk
+    assert member.status_periods.order_by("-valid_from").first().status == "deceased"
+
+
+def test_recovery_authority_cannot_be_removed_by_lifecycle_manager(local_cms):
+    from accounts.models import RoleAdministration
+
+    actor, manager = account("recovery-target-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    target, _ = account("protected-recovery", PermissionCode.MEMBERS_READ)
+    RoleAdministration.objects.create(user=target, recovery=True, can_manage=True, can_assign=True)
+    member = create_member(actor, user=target)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death",
+                                      effective_date=timezone.localdate().isoformat())).status_code == 403
+    target.refresh_from_db()
+    assert target.is_active
+    assert RoleAdministration.objects.get(user=target).revoked_at is None
+    assert not member.lifecycle_events.exists()

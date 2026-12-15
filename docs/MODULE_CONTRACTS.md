@@ -59,3 +59,5 @@ Interne Linkziele: vorhandene stabile typisierte IDs und serverseitige Resolver/
 #39: separate Rechte members.accounts.read und members.invitations.send (MFA/Objektscope), Versand nur zusammen mit Kontostatus- und Mitglieder-Lese-/Verwaltungsrecht. Normale Aufnahme nur ORDINARY/PASSIVE; Beschlussdatum und -referenz Pflicht, keine implizite Ehrenverleihung. Vollständiger IAM-/Lifecycle-Adapter weiterhin offene Abnahme.
 
 #39: gemeinsamer members.selectors.active_member/bound_account_allows für aktuelle reale Bindungen, von Einladung, Mitgliederverwaltung und zentralen HTTP-Policy-/Scope-Einstiegen verwendet. Kein Produktionsadapter für ungebundene Konten; bestehende Local-only-Guards bleiben Pflicht.
+
+#39 Lifecycle-Änderung benötigt members.manage plus members.lifecycle.manage am Objekt; aktive Verwaltungsautorität ist separat vor impliziter Entfernung geschützt. Fällige Beendigung verarbeitet der bestehende lokale Scheduler in begrenzten Transaktionen; Gate für Produktion unverändert.

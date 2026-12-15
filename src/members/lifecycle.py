@@ -6,7 +6,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts import member_base_role, mfa, role_admin
-from accounts.models import DirectPermissionGrant, RoleAssignment, User
+from accounts.models import DirectPermissionGrant, RoleAdministration, RoleAssignment, User
+from accounts.permissions import PermissionCode
 
 from . import import_service, member_admin, member_invites
 from .models import (
@@ -43,7 +44,20 @@ def revision(member):
 
 
 def can_manage(request, member):
-    return member_admin.allowed(request, member, member_admin.MANAGE)
+    return (member_admin.allowed(request, member, member_admin.MANAGE)
+            and member_admin.allowed(request, member, PermissionCode.MEMBER_LIFECYCLE_MANAGE))
+
+
+def protect_administrative_target(request, member, *, disabling=False):
+    if not member.user_id or not RoleAdministration.objects.filter(
+        user_id=member.user_id, revoked_at__isnull=True,
+    ).exists():
+        return
+    authority = role_admin.current_authority(request, step_up=True)
+    if not authority.recovery:
+        raise PermissionDenied
+    if disabling:
+        raise ValidationError("Verwaltungsautorität zuerst separat und mit Recovery-Schutz übertragen oder widerrufen.")
 
 
 def end_access(member, event):
@@ -52,6 +66,11 @@ def end_access(member, event):
     if member.user_id:
         user = User.objects.select_for_update().get(pk=member.user_id)
         now = timezone.now()
+        if event.kind in {"death", "dissolve"}:
+            if RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists():
+                raise ValidationError("Technische Verwaltungsautorität muss separat geschützt und übertragen werden.")
+            user.is_active = False
+            user.save(update_fields=["is_active"])
         # Business grants all require active membership; no implicit resurrection on rejoin.
         # Technical RoleAdministration is independent and is deliberately never changed here.
         for grant in role_admin.live_grants(RoleAssignment.objects.filter(user=user)):
@@ -103,6 +122,7 @@ def apply(request, key, data):
     if not reference or len(reference) > 200:
         raise ValidationError("Nachweis oder Beschlussreferenz angeben.")
     kind = data.get("kind")
+    protect_administrative_target(request, member, disabling=kind in {"death", "dissolve"})
     today = timezone.localdate()
     day = data.get("effective_date")
     notice = data.get("notice_date")
@@ -177,6 +197,8 @@ def apply(request, key, data):
     else:
         if membership or not status or status.status not in {"ended", "excluded"}:
             raise ValidationError("Nur beendete, wiederaufnahmefähige Mitgliedschaft wählen.")
+        if member.memberships.filter(valid_until__gt=day).exists():
+            raise ValidationError("Datum überschneidet eine frühere Typzuordnung.")
         if member.status_periods.filter(valid_from__gte=day).exists():
             raise ValidationError("Datum überschneidet eine vorhandene Statuszuordnung.")
         close_period(status, day)

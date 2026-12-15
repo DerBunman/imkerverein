@@ -31,3 +31,5 @@ Historische 20-Rechte-Abnahme oben bleibt erhalten; aktueller Katalog enthält 2
 #45: 27 Rechte nach `website.manage_contact` (privilegiert, global), unabhängige Matrix und negative Endpunkttests. Keine implizite Freigabe durch Content-Bearbeitungsrecht. Laufzeitabnahme offen.
 
 #39: Katalog 30 Rechte nach members.accounts.read / members.invitations.send, beide privilegiert/objektbezogen. Unabhängige Matrix erweitert; Negativtests für getrennte Kontometadaten/Versand, kein Grant aus members.manage. Laufzeitausführung und vollständiger Lifecycle-Review offen.
+
+#39: Katalog 31 Rechte nach members.lifecycle.manage. Mitgliederstammdatenrecht allein erlaubt keinen Lebenszyklus; separate negative Tests einschließlich administrativer Zielkonten, Tod und Kontodeaktivierung ergänzt. Laufzeitausführung offen.

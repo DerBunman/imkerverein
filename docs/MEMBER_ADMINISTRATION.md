@@ -33,3 +33,5 @@ Migration members 0010: dokumentierte Ereignisse mit Grund, Wirksamkeit, Kündig
 
 ## Rollen-UI – Owner-Nacharbeit
 Personenorientierte Rollenübersicht, Suche, Mitgliedsnamen bei bestehendem Objektzugriff, gemeinsame Rechtekarte in der Mitgliedsdetailansicht und konto-bezogene Ausweichseite. Mehrfachzuweisung und Entzug verwenden unveränderte IAM-Mutationsdienste unter gemeinsamer Sperre, Zielkonto aus Mitgliedsbindung; keine erweiterte Delegation. Keine Schemaänderung.
+
+Lifecycle-Härtung (accounts 0018): separates members.lifecycle.manage zusätzlich zu members.manage; keine impliziten Grants. Administrative Zielkonten nur Recovery mit frischer MFA; bei Tod/Auflösung aktive Verwaltungsautorität zuerst im separaten, geschützten Recovery-Prozess übertragen/widerrufen. Tod/Auflösung ohne Verwaltungsautorität deaktiviert das gebundene Konto (Identität bleibt). Kein automatischer Kontowechsel oder Wiederaktivieren bestehender Konten. Dieser lokale Schutz ersetzt nicht die ausstehende produktive Recovery-Abnahme.
