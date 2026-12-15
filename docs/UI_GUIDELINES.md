@@ -98,3 +98,6 @@ Mit dem jeweiligen Modul ergänzen: EPIC-05 Völkermeldung (Meldejahr, letzte g�
 
 
 #39 Bei vorgemerkter korrigierbarer Kündigung Status und Wirksamkeitsdatum im Mitgliedschaftsverlauf sowie berechtigter Button „Kündigungseintrag korrigieren“; kontextbezogene Bestätigung und Nachweis. Historie kennzeichnet den Originaleintrag als korrigiert. Keine rechtliche Rücknahme oder automatische Reaktivierung von Zugriffen.
+
+
+#39 Mitgliedschaftsverlauf zeigt kontextbezogenen Button für den letzten noch nicht korrigierten Vorgang. Korrekturansicht nennt Originaltyp und Wirksamkeitsdatum, verlangt Grund/Nachweis und Bestätigung; Kennzeichnung korrigierter Originale und Verweis auf Original im Verlauf. Bei Wiederaufnahme-Korrektur deutlicher Hinweis auf Zugriffsverlust. Kein blindes Zurücksetzen älterer, widersprüchlicher oder nicht belegbarer Ereignisse.

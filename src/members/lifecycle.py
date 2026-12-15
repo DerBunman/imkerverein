@@ -1,5 +1,5 @@
 """Local-only membership transitions. Technical authority remains independent."""
-from datetime import date
+from datetime import date, datetime
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -23,6 +23,8 @@ from .selectors import membership_snapshot
 END_STATES = {"resign": "ended", "exclude": "excluded", "death": "deceased", "dissolve": "dissolved"}
 TERMINAL = frozenset(END_STATES.values())
 MAX_DUE = 25
+CORRECTION_KINDS = ("death_correct", "resign_correct", "event_correct")
+GENERIC_CORRECTABLE = frozenset({"type_change", "resign", "exclude", "dissolve", "rejoin", "archive", "appeal"})
 
 
 def resignation_boundary(notice):
@@ -113,9 +115,19 @@ def record(member, actor, kind, day, reference, *, notice=None, related=None, pr
     return event
 
 
+def uncorrected_events(member):
+    return member.lifecycle_events.exclude(kind__in=CORRECTION_KINDS).exclude(
+        related_events__kind__in=CORRECTION_KINDS,
+    )
+
+
+def latest_uncorrected(member):
+    return uncorrected_events(member).order_by("-pk").first()
+
+
 def correctable_death(member):
     """Only the latest, unarchived, actually effective erroneous death may be undone."""
-    event = member.lifecycle_events.order_by("-pk").first()
+    event = latest_uncorrected(member)
     snapshot = membership_snapshot(member, timezone.localdate())
     status = snapshot["status"]
     if (member.archived_at or event is None or event.kind != "death" or not event.processed_at
@@ -203,7 +215,7 @@ def correct_death(request, member, actor, reference, data, control):
 
 def correctable_resignation(member):
     """Only an unprocessed, future, latest resignation can be corrected here."""
-    event = member.lifecycle_events.order_by("-pk").first()
+    event = latest_uncorrected(member)
     if (member.archived_at or event is None or event.kind != "resign" or event.processed_at
             or event.effective_date <= timezone.localdate()):
         return None
@@ -246,6 +258,116 @@ def correct_resignation(member, actor, reference):
     })
 
 
+def correctable_event(member):
+    """Offer the most recent uncorrected event, not an arbitrary historical rewrite."""
+    event = latest_uncorrected(member)
+    if event is None or event.kind not in GENERIC_CORRECTABLE or not event.processed_at:
+        return None
+    if event.effective_date > timezone.localdate() or (member.archived_at and event.kind != "archive"):
+        return None
+    return event
+
+
+def correction_details(member, event, required):
+    audit = member.changes.filter(action="lifecycle", details__event=event.pk).first()
+    details = audit.details if audit else {}
+    if not all(key in details for key in required):
+        raise ValidationError("Der Altvorgang enthält nicht alle ursprünglichen Intervall- oder Archivdaten. "
+                              "Die Historie muss anhand der Originalunterlagen separat geklärt werden.")
+    return details
+
+
+def ensure_no_later_periods(member, day, *, membership=None, status=None):
+    if (member.memberships.filter(superseded=False, valid_from__gte=day)
+            .exclude(pk=getattr(membership, "pk", None)).exists()
+            or member.status_periods.filter(superseded=False, valid_from__gte=day)
+            .exclude(pk=getattr(status, "pk", None)).exists()):
+        raise ValidationError("Spätere oder abweichende Zuordnungen zuerst klären.")
+
+
+def correct_event(request, member, actor, reference):
+    event = correctable_event(member)
+    if event is None:
+        raise ValidationError("Kein eindeutig korrigierbarer zuletzt erfasster Vorgang vorhanden.")
+    day = event.effective_date
+    snapshot = membership_snapshot(member, timezone.localdate())
+    membership, status = snapshot["membership"], snapshot["status"]
+    facts = {"corrected_event": event.pk, "corrected_kind": event.kind}
+
+    if event.kind in {"resign", "exclude", "dissolve"}:
+        details = correction_details(member, event, ("closed_membership", "closed_status",
+                                                     "prior_membership_end", "prior_status_end"))
+        if (membership is not None or not status or status.status != END_STATES[event.kind]
+                or status.valid_from != day or status.valid_until is not None):
+            raise ValidationError("Der wirksame Endstatus passt nicht mehr zum ursprünglichen Vorgang.")
+        ensure_no_later_periods(member, day, status=status)
+        previous_type = correction_predecessor(member.memberships.all(), event, details, "closed_membership")
+        previous_status = correction_predecessor(
+            member.status_periods.filter(status__in=["active", "suspended"]), event, details, "closed_status",
+        )
+        close_period(status, day)
+        restore_period(previous_type, details["prior_membership_end"])
+        restore_period(previous_status, details["prior_status_end"])
+        facts.update(restored_membership=previous_type.pk, restored_status=previous_status.pk,
+                     superseded_status=status.pk)
+    elif event.kind == "type_change":
+        details = correction_details(member, event, ("closed_membership", "opened_membership",
+                                                     "prior_membership_end", "new_type_id"))
+        if (not membership or membership.pk != details["opened_membership"]
+                or membership.membership_type_id != details["new_type_id"]
+                or membership.valid_from != day or membership.valid_until is not None
+                or not status or status.status != "active" or status.valid_from > day):
+            raise ValidationError("Der aktuelle Typ oder Status passt nicht mehr zum Typwechsel.")
+        ensure_no_later_periods(member, day, membership=membership, status=status)
+        previous = correction_predecessor(member.memberships.all(), event, details, "closed_membership")
+        close_period(membership, day)
+        restore_period(previous, details["prior_membership_end"])
+        facts.update(restored_membership=previous.pk, superseded_membership=membership.pk)
+    elif event.kind == "rejoin":
+        details = correction_details(member, event, ("closed_status", "opened_status", "opened_membership",
+                                                     "prior_status_end", "prior_archive", "new_type_id"))
+        if (not membership or membership.pk != details["opened_membership"]
+                or membership.membership_type_id != details["new_type_id"]
+                or membership.valid_from != day or membership.valid_until is not None
+                or not status or status.pk != details["opened_status"] or status.status != "active"
+                or status.valid_from != day or status.valid_until is not None):
+            raise ValidationError("Die laufende Mitgliedschaft passt nicht mehr zur Wiederaufnahme.")
+        ensure_no_later_periods(member, day, membership=membership, status=status)
+        previous_status = correction_predecessor(
+            member.status_periods.filter(status__in=["ended", "excluded"]), event, details, "closed_status",
+        )
+        # Revoking a mistaken readmission must not disable the last technical
+        # administrator indirectly; require a separate transfer first.
+        protect_administrative_target(request, member, disabling=True)
+        close_period(membership, day)
+        close_period(status, day)
+        restore_period(previous_status, details["prior_status_end"])
+        member.archived_at = datetime.fromisoformat(details["prior_archive"]) if details["prior_archive"] else None
+        member.save(update_fields=["archived_at"])
+        facts.update(restored_status=previous_status.pk, superseded_membership=membership.pk,
+                     superseded_status=status.pk, restored_archive=details["prior_archive"])
+    elif event.kind == "archive":
+        if (not member.archived_at or timezone.localtime(member.archived_at).date() != day
+                or membership is not None or not status or status.status not in TERMINAL):
+            raise ValidationError("Archivierung oder Endstatus passen nicht mehr zum Vorgang.")
+        facts["prior_archive"] = member.archived_at.isoformat()
+        member.archived_at = None
+        member.save(update_fields=["archived_at"])
+    elif event.kind == "appeal":
+        if not event.related_event_id or event.related_event.kind != "exclude":
+            raise ValidationError("Die dokumentierte Berufung ist nicht eindeutig zugeordnet.")
+        # An appeal was recorded only; its legal effect is deliberately not inferred.
+    else:
+        raise ValidationError("Dieser Vorgang kann hier nicht korrigiert werden.")
+
+    correction = record(member, actor, "event_correct", day, reference, related=event, details=facts)
+    if event.kind == "rejoin":
+        # A mistaken readmission may have granted access, including future grants.
+        # Remove it, invalidate sessions/reset tokens and keep all audit rows.
+        end_access(member, correction)
+    return correction
+
+
 @transaction.atomic
 def apply(request, key, data):
     control = role_admin.lock_control()
@@ -266,6 +388,8 @@ def apply(request, key, data):
         return correct_death(request, member, actor, reference, data, control)
     if kind == "resign_correct":
         return correct_resignation(member, actor, reference)
+    if kind == "event_correct":
+        return correct_event(request, member, actor, reference)
     today = timezone.localdate()
     day = data.get("effective_date")
     notice = data.get("notice_date")
@@ -277,10 +401,10 @@ def apply(request, key, data):
     if kind == "appeal":
         if not day or day > today:
             raise ValidationError("Gültiges Eingangsdatum der Berufung angeben.")
-        excluded = member.lifecycle_events.filter(kind="exclude").order_by("-effective_date", "-pk").first()
+        excluded = uncorrected_events(member).filter(kind="exclude").order_by("-effective_date", "-pk").first()
         if excluded is None or day < excluded.effective_date:
             raise ValidationError("Kein nachvollziehbarer Ausschluss für diese Berufung vorhanden.")
-        if excluded.related_events.filter(kind="appeal").exists():
+        if uncorrected_events(member).filter(kind="appeal", related_event=excluded).exists():
             raise ValidationError("Eine Berufung wurde bereits dokumentiert.")
         return record(member, actor, kind, day, reference, related=excluded)
 
@@ -359,7 +483,8 @@ def apply(request, key, data):
             raise ValidationError("Spätere Statusänderungen zuerst klären.")
         details = {"old_type_id": membership.membership_type_id, "old_type_name": membership.membership_type.name,
                    "new_type_id": new_type.pk, "new_type_name": new_type.name, "closed_membership": membership.pk,
-                   "old_statutory_class": old_class, "new_statutory_class": new_type.statutory_class}
+                   "old_statutory_class": old_class, "new_statutory_class": new_type.statutory_class,
+                   "prior_membership_end": membership.valid_until.isoformat() if membership.valid_until else None}
         close_period(membership, day)
     else:
         if membership or not status or status.status not in {"ended", "excluded"}:
@@ -368,14 +493,19 @@ def apply(request, key, data):
             raise ValidationError("Datum überschneidet eine frühere Typzuordnung.")
         if statuses.filter(valid_from__gte=day).exclude(pk=status.pk).exists():
             raise ValidationError("Datum überschneidet eine vorhandene Statuszuordnung.")
-        details = {"closed_status": status.pk, "new_type_id": new_type.pk, "new_type_name": new_type.name}
+        details = {"closed_status": status.pk, "new_type_id": new_type.pk, "new_type_name": new_type.name,
+                   "prior_status_end": status.valid_until.isoformat() if status.valid_until else None,
+                   "prior_archive": member.archived_at.isoformat() if member.archived_at else None}
         close_period(status, day)
-        MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day,
-                                               recorded_by=actor)
+        opened_status = MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day,
+                                                               recorded_by=actor)
+        details["opened_status"] = opened_status.pk
         if member.archived_at:
             member.archived_at = None
             member.save(update_fields=["archived_at"])
-    Membership.objects.create(member=member, membership_type=new_type, valid_from=day, recorded_by=actor)
+    opened_membership = Membership.objects.create(member=member, membership_type=new_type, valid_from=day,
+                                                  recorded_by=actor)
+    details["opened_membership"] = opened_membership.pk
     event = record(member, actor, kind, day, reference, details=details)
     if kind == "rejoin":
         member_base_role.assign_member(member, actor, control=control)

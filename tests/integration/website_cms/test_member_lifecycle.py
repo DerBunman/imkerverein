@@ -437,3 +437,115 @@ def test_effective_resignation_is_not_correctable_by_pending_workflow(local_cms)
     assert manager.post(path, payload(member, kind="resign", notice_date=notice.isoformat())).status_code == 302
     assert manager.post(path, payload(member, kind="resign_correct")).status_code == 400
     assert member.lifecycle_events.count() == 1
+
+
+@pytest.mark.parametrize("kind", ["type_change", "exclude", "dissolve", "resign"])
+def test_correct_effective_event_preserves_history_and_no_grant_resurrection(local_cms, kind):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("event-correction-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("event-correction-target@example.invalid", password="Synthetic correction 93!")
+    member = create_member(actor, user=user)
+    day = timezone.localdate() - timedelta(days=5)
+    data = {"kind": kind, "effective_date": day.isoformat()}
+    if kind == "resign":
+        day = date(timezone.localdate().year, 1, 1)
+        notice = date(day.year - 1, 9, 30)
+        member.memberships.update(valid_from=notice - timedelta(days=1))
+        member.status_periods.update(valid_from=notice - timedelta(days=1))
+        data = {"kind": kind, "notice_date": notice.isoformat()}
+    elif kind == "type_change":
+        data["membership_type"] = MembershipType.objects.get(key="PASSIVE").pk
+    original = member.memberships.get()
+    original_status = member.status_periods.get()
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, **data)).status_code == 302
+    event = member.lifecycle_events.get(kind=kind)
+    assert manager.get(path, {"vorgang": "event_correct"}).status_code == 200
+    _, reader = account("event-correction-reader", PermissionCode.MEMBERS_READ)
+    values = payload(member, kind="event_correct")
+    assert reader.post(path, values).status_code == 403
+    assert manager.post(path, values).status_code == 302
+    assert manager.post(path, values).status_code == 400
+    assert member.lifecycle_events.get(kind="event_correct").related_event_id == event.pk
+    snapshot = membership_snapshot(member, day)
+    assert snapshot["membership"].pk == original.pk
+    assert snapshot["status"].pk == original_status.pk
+    grant.refresh_from_db()
+    user.refresh_from_db()
+    assert (grant.revoked_at is None) == (kind == "type_change")
+    assert user.is_active == (kind != "dissolve")
+    assert user.mfa_epoch == (0 if kind == "type_change" else 1)
+    assert lifecycle.latest_uncorrected(member) is None
+
+
+def test_correction_of_archive_rejoin_and_appeal_can_unwind_in_order(local_cms):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("unwind-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("unwind-target@example.invalid", password="Synthetic correction 93!")
+    member = create_member(actor, user=user)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    today = timezone.localdate()
+    assert manager.post(path, payload(member, kind="exclude", effective_date=today.isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="appeal", effective_date=today.isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="archive")).status_code == 302
+    member.refresh_from_db()
+    archived = member.archived_at
+    assert archived is not None
+    assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
+                                     membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
+    member.refresh_from_db()
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    member.refresh_from_db()
+    grant.refresh_from_db()
+    assert grant.revoked_at is not None and member.archived_at == archived
+    assert membership_snapshot(member, today)["status"].status == "excluded"
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    member.refresh_from_db()
+    assert member.archived_at is None
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    assert lifecycle.latest_uncorrected(member).kind == "exclude"
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    assert membership_snapshot(member, today)["status"].status == "active"
+    grant.refresh_from_db()
+    assert grant.revoked_at is not None
+    assert member.lifecycle_events.filter(kind="event_correct").count() == 4
+
+
+def test_legacy_typ_change_without_prior_end_evidence_fails_closed(local_cms):
+    actor, manager = account("legacy-correction-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    today = timezone.localdate()
+    assert manager.post(path, payload(member, kind="type_change", effective_date=today.isoformat(),
+                                     membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
+    audit = member.changes.get(action="lifecycle")
+    audit.details.pop("prior_membership_end")
+    audit.save(update_fields=["details"])
+    page = manager.post(path, payload(member, kind="event_correct"))
+    assert page.status_code == 400
+    assert b"Altvorgang" in page.content
+    assert member.lifecycle_events.count() == 1
+    assert member.memberships.filter(superseded=False, valid_until__isnull=True).get().membership_type.key == "PASSIVE"
+
+
+def test_archive_correction_allows_death_correction_without_unlock(local_cms):
+    actor, manager = account("death-unarchive-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("death-unarchive-target@example.invalid", password="Synthetic correction 93!")
+    member = create_member(actor, user=user)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="death", effective_date=timezone.localdate().isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="archive")).status_code == 302
+    member.refresh_from_db()
+    assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
+    member.refresh_from_db()
+    assert manager.post(path, payload(member, kind="death_correct")).status_code == 302
+    user.refresh_from_db()
+    assert not user.is_active

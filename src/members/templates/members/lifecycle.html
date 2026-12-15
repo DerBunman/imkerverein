@@ -14,6 +14,14 @@
 <p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Noch nicht freigegeben" only %}</p>
 <p>Eine Ehrenmitgliedschaft wird auf Vorschlag des Vorstands durch die Hauptversammlung verliehen. Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit.</p>
 <p>Der Verein muss noch festlegen, ob die Ehrenmitgliedschaft den bisherigen Mitgliedschaftstyp ersetzt oder zusätzlich als Auszeichnung geführt wird. Bis zur Klärung dieser Regel (B01) ist die Verleihung hier gesperrt. Es werden keine Mitgliedsdaten oder Beitragsregeln geändert.</p>
+{% elif selected == "event_correct" %}
+{% if correction_event %}
+<p>{% include "website/components/status_inline.html" with tone="warning" icon="undo" label="Letzter nicht korrigierter Vorgang" only %}</p>
+<p><strong>{{ correction_event.get_kind_display }}</strong> · wirksam {{ correction_event.effective_date|date:"d.m.Y" }} · erfasst {{ correction_event.created_at|date:"d.m.Y H:i" }}.</p>
+<p>Nur einen dokumentierten Fehleintrag korrigieren. Die frühere Zuordnung wird, soweit eindeutig nachweisbar, wiederhergestellt. Der ursprüngliche Vorgang bleibt in der Historie. Widerrufene Rechte, Sitzungen und Einladungen werden nicht reaktiviert; ein gesperrtes Konto bleibt gesperrt.</p>
+{% if correction_event.kind == "rejoin" %}<p class="notice">Bei Korrektur der Wiederaufnahme werden mitgliedschaftsgebundene Zugriffe, Einladungen und Sitzungen entzogen. Technische Verwaltungsautorität muss zuvor separat geklärt sein.</p>{% endif %}
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="undo" only %} Vorgang korrigieren</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
+{% else %}<p class="notice">Kein eindeutig korrigierbarer letzter Vorgang vorhanden.</p>{% if form.errors %}{{ form.errors }}{% endif %}{% endif %}
 {% elif selected == "resign_correct" %}
 {% if resignation %}<p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Kündigung vorgemerkt" only %}</p>
 <p>Eingang: <strong>{{ resignation.notice_date|date:"d.m.Y" }}</strong> · Ende wirksam ab {{ resignation.effective_date|date:"d.m.Y" }}.</p>

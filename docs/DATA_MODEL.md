@@ -93,3 +93,6 @@ BUSINESS_RULES.md ist maßgeblich: natürliche und juristische Personen abbilden
 
 
 #39 members 0017: MemberLifecycleEvent.kind resign_correct mit verpflichtender Referenz auf den irrtümlichen resign-Vorgang (maximal eine Korrektur je Original); korrigierter künftiger Endstatus bleibt als superseded Nullintervall erhalten. processed_at des Originals bedeutet in diesem Fall durch verknüpfte Korrektur erledigt, nicht Zugriffsbereinigung. Keine Bestandsumschreibung.
+
+
+#39 members 0018: event_correct referenziert den letzten noch nicht korrigierten Originalvorgang; gemeinsamer UniqueConstraint über alle drei Korrekturarten verhindert Mehrfachkorrekturen. Neue Typwechsel-/Wiederaufnahme-Audits erfassen geöffnete/geschlossene Intervall-IDs, bisherige Endgrenzen und (Wiederaufnahme) vorherigen Archivzeitpunkt. Keine nachträgliche Erfindung fehlender Altdaten. Fehlzuordnungen als superseded Nullintervalle, Originalereignisse unverändert; verknüpfter Korrektureintrag dokumentiert Wiederherstellung. Bei Wiederaufnahmekorrektur zusätzlich gesonderter Zugriffs-Widerruf.

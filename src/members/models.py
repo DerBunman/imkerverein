@@ -346,6 +346,7 @@ class MemberLifecycleEvent(models.Model):
         APPEAL = "appeal", "Berufung"
         DEATH_CORRECT = "death_correct", "Todesfall korrigiert"
         RESIGN_CORRECT = "resign_correct", "Kündigungseintrag korrigiert"
+        EVENT_CORRECT = "event_correct", "Mitgliedschaftsvorgang korrigiert"
 
     member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="lifecycle_events")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
@@ -362,7 +363,7 @@ class MemberLifecycleEvent(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(name="members_lifecycle_kind_valid",
                                    condition=models.Q(kind__in=["resign", "exclude", "death", "dissolve",
-                                                               "type_change", "rejoin", "archive", "appeal", "death_correct", "resign_correct"])),
+                                                               "type_change", "rejoin", "archive", "appeal", "death_correct", "resign_correct", "event_correct"])),
             models.CheckConstraint(name="members_lifecycle_reference_required",
                                    condition=~models.Q(reference="")),
             models.CheckConstraint(name="members_lifecycle_notice_pair", condition=(
@@ -370,13 +371,12 @@ class MemberLifecycleEvent(models.Model):
                 | (~models.Q(kind="resign") & models.Q(notice_date__isnull=True))
             )),
             models.CheckConstraint(name="members_lifecycle_appeal_pair", condition=(
-                models.Q(kind__in=["appeal", "death_correct", "resign_correct"], related_event__isnull=False)
-                | (~models.Q(kind__in=["appeal", "death_correct", "resign_correct"]) & models.Q(related_event__isnull=True))
+                models.Q(kind__in=["appeal", "death_correct", "resign_correct", "event_correct"], related_event__isnull=False)
+                | (~models.Q(kind__in=["appeal", "death_correct", "resign_correct", "event_correct"]) & models.Q(related_event__isnull=True))
             )),
-            models.UniqueConstraint(fields=["related_event"], condition=models.Q(kind="death_correct"),
-                                    name="members_death_correction_once"),
-            models.UniqueConstraint(fields=["related_event"], condition=models.Q(kind="resign_correct"),
-                                    name="members_resign_correction_once"),
+            models.UniqueConstraint(fields=["related_event"],
+                                    condition=models.Q(kind__in=["death_correct", "resign_correct", "event_correct"]),
+                                    name="members_event_correction_once"),
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["processed_at", "effective_date"], name="members_lifecycle_due"),
