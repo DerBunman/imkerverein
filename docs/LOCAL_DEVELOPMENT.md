@@ -120,3 +120,5 @@ Nach `make update` eine synthetische Kontaktanfrage abschicken. Die Nachricht wi
 
 ## Mitgliedsanträge #38
 Nach `make update` öffentliche Seite `/mitglied-werden/` öffnen. Ausschließlich synthetische Namen und `@example.invalid`-Adresse verwenden. Antrag absenden, Mailpit auf localhost:8025 prüfen (Worker automatisch, optional make mail-run), Link öffnen und ausdrücklich bestätigen. Berechtigung „Mitgliedsanträge einsehen“ für ein lokales Verwaltungskonto zuweisen, dann Vereinsverwaltung → Mitgliedsanträge öffnen. E-Mail-Bestätigung ist kein Beitritt; #39 übernimmt Aufnahme. Link 24h, keine zweite aktive Anfrage pro E-Mail; produktive Felder/Fristen/Datenschutz noch freizugeben.
+
+#38: Formular ohne Typauswahl. Auch unbestätigte Anträge stehen in der Antragsliste. Mailstatus getrennt von E-Mail-Bestätigung; bei ausstehendem Versand `make mail-status`, `make mail-run`, `docker compose logs --tail=80 worker` und Mailpit prüfen. Links im Editor unter Vereinsfunktionen, direkter CTA auf Startseite. Ausschließlich synthetische Daten.

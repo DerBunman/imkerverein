@@ -132,4 +132,6 @@ Kontakt-Konfiguration (Owner-Freigabe 15.12.2026): #45 implementiert unter Webse
 
 #47 Owner-Entscheidung: Scheduler als eigener Compose-Dienst mit identischem App-Image, nicht als Host-systemd-Timer. Lokale Make-Wartungsabläufe stoppen den Worker; Produktions-Scaffold bleibt ohne freigegebenen Transport inaktiv. Ressourcen- und Laufzeitprüfung offen.
 
-#47 lokal grün laut Owner auf 51560b3; Compose-Start belegt. #38 darauf gestapelt: lokaler Mitgliedsantrag, E-Mail-Bestätigung über Outbox, geschützt einsehbare bestätigte Anträge, keine Aufnahme oder Kontoanlage. #39 übernimmt Aufnahme-/Ablehnungsentscheidung, Mitglieds-/Kontobindung und Einladung; B07/produktive Datenschutzfreigabe offen.
+#47 lokal grün laut Owner auf 51560b3; Compose-Start belegt. #38 darauf gestapelt: lokaler Mitgliedsantrag, E-Mail-Bestätigung über Outbox, geschützt einsehbare Anträge aller Zustände, keine Aufnahme oder Kontoanlage. #39 übernimmt Aufnahme-/Ablehnungsentscheidung, Mitglieds-/Kontobindung und Einladung; B07/produktive Datenschutzfreigabe offen.
+
+#38 Owner-Korrektur: keine Typauswahl im Antrag, alle Antragszustände und Versandstatus in geschützter Übersicht, öffentliche Antragsfunktion und Kontaktformular im redaktionellen Linkgenerator, Antrag-CTA auf Startseite. Lokale Mailursache ohne Queue-Protokoll nicht nachweisbar.

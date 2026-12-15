@@ -120,3 +120,5 @@ Korrektur des Test-Commits e5cc19a: String-Ersetzung hatte die Regex-Zeile abges
 Scheduler-Shell separat im Arbeitscontainer mit synthetischem Ersatzprozess geprüft: `sh -n` und SIGTERM während laufendem Batch sowie während Wartepause erfolgreich; laufender Batch beendet, kein weiterer gestartet. Kein Docker-/Django-Laufzeittest.
 
 #38 Integrationstests `test_membership_applications.py`: Formularvalidierung, synthetische Empfänger, Honeypot/Rate-Limit, doppelte E-Mail, CSRF, MFA und Scope, verschlüsselter Outbox-Token, Mailversand, Scanner-GET ohne Bestätigung, einmaliger POST, keine Konto-/Mitgliederanlage, Rollback bei Queue-Fehler, abgelaufene/verbrauchte Links, stale Mailjob, lokale Bereinigung und Logredaktion. Runtime-/Mailpit-Browserabnahme offen.
+
+#38 Regressionen: unerlaubte Typ-POST-Werte werden ignoriert, bestehende/unbestätigte Anträge in geschützter Liste, Versandstatus wartend/angenommen/fehlgeschlagen, weitere Kontaktdaten erst bestätigt, funktionale Linkziele und Startseiten-CTA mit Availability-Guard. Laufzeittests offen.

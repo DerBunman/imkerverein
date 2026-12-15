@@ -171,3 +171,22 @@ def test_pending_application_mail_failure_visible(enabled, local_cms):
     html = reviewer.get(reverse("member_application_admin:index")).content.decode()
     assert "Versand fehlgeschlagen" in html and "E-Mail noch nicht bestätigt" in html
     assert "Synthetische Straße 1" not in html
+
+
+def test_public_application_function_in_editor_and_home(enabled, local_cms):
+    from website import richtext
+
+    _, editor = account("app-link-editor", PermissionCode.CONTENT_EDIT)
+    target = "action:membership-application"
+    url = reverse("member_applications:apply")
+    assert richtext.valid_target(target)
+    assert richtext.target_url(target) == url
+    editor_url = reverse("website:editor_targets", kwargs={"key": "home"})
+    response = editor.get(editor_url)
+    assert response.status_code == 200
+    assert [target, "Mitgliedsantrag stellen"] in response.json()["targets"]
+    assert url.encode() in Client().get(reverse("website:home")).content
+    with override_settings(MEMBER_APPLICATIONS_ENABLED=False):
+        assert richtext.target_url(target) is None
+        assert target not in {item[0] for item in editor.get(editor_url).json()["targets"]}
+        assert url.encode() not in Client().get(reverse("website:home")).content

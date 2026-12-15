@@ -72,7 +72,7 @@ def group_editor_targets(targets):
 
 def list_editor_targets(request, current, search=""):
     audience = current.get("audience", "public")
-    targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
+    targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else richtext.ACTION_TARGETS[target][0])
                for target in sorted(richtext.TARGETS)
                if richtext.target_url(target, request=request, source_audience=audience)]
     targets.extend((f"page:{key}", payload["title"]) for key, payload in cms.public_custom_pages())

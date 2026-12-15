@@ -14,6 +14,7 @@
         <div class="actions">
           <a class="button" href="{% url 'accounts:home' %}">Zum Mitgliederbereich</a>
           {% if "about" in site_theme.sections %}<a class="button secondary" href="#about">Verein entdecken</a>{% endif %}
+          {% if member_application_available and not draft_preview and "contact" not in site_theme.sections and "about" not in site_theme.sections %}<a class="button secondary" href="{% url 'member_applications:apply' %}">Mitgliedsantrag stellen</a>{% endif %}
         </div>
       </div>
       {% if theme_media.hero %}<div class="scene"><img src="{{ theme_media.hero.url }}" alt="{{ theme_media.hero.alt }}"></div>{% elif site_theme.hero_asset == "illustration" %}
@@ -44,15 +45,17 @@
     {% if about_page %}{% render_cover about_page "about" %}<div class="rich-content">{% render_content about_page "about" %}</div>{% elif published_pages %}<p>Mehr über die Geschichte und Ziele unseres Vereins.</p>{% else %}<p>Geschichte, Ziele und Vereinsangebote werden nach Freigabe durch den Vorstand ergänzt.</p>{% endif %}
     <div class="actions">
       {% for key, title in published_pages %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' key %}">{{ title }}</a>{% content_edit_link key title|add:" bearbeiten" %}</div>{% endfor %}
+      {% if member_application_available and not draft_preview and "contact" not in site_theme.sections %}<a class="button secondary" href="{% url 'member_applications:apply' %}">Mitgliedsantrag stellen</a>{% endif %}
       {% if join_page and "contact" not in site_theme.sections %}<div class="content-link-group"><a class="button secondary" href="{% url 'website:page' 'join' %}">Mitglied werden</a>{% content_edit_link "join" "Mitglied werden bearbeiten" %}</div>{% endif %}
     </div>
   </div></div></section>
   {% elif section == "contact" %}
   <section class="section" id="contact"><div class="wrap">
-    <div class="content-edit-heading"><h2>Kontakt{% if join_page %} und Mitglied werden{% endif %}</h2>{% content_edit_link "contact" "Kontakt bearbeiten" %}</div>
+    <div class="content-edit-heading"><h2>Kontakt{% if join_page or member_application_available %} und Mitglied werden{% endif %}</h2>{% content_edit_link "contact" "Kontakt bearbeiten" %}</div>
     <div class="card">
       {% if contact_page %}{% if contact_page.title != "Kontakt" %}<h3>{{ contact_page.title }}</h3>{% endif %}{% render_cover contact_page "contact" %}<div class="rich-content">{% render_content contact_page "contact" %}</div>{% else %}<p>Kontaktdaten folgen mit der Inhaltsfreigabe.</p>{% endif %}
       {% if contact_form_available and not draft_preview %}<div class="actions"><a class="button" href="{% url 'website:contact_form' %}">Nachricht schreiben</a></div>{% endif %}
+      {% if member_application_available and not draft_preview %}<div class="actions"><a class="button" href="{% url 'member_applications:apply' %}">Mitgliedsantrag stellen</a></div>{% endif %}
       {% if join_page %}<div class="actions"><a class="button" href="{% url 'website:page' 'join' %}">Mitglied werden</a>{% content_edit_link "join" "Mitglied werden bearbeiten" %}</div>{% endif %}
     </div>
   </div></section>

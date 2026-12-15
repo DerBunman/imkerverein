@@ -30,4 +30,6 @@ Standardrolle „Mitglied“ (15.12.2026): frei pflegbare Grundrolle mit stabile
 
 #45: `website.manage_contact` separat delegierbares globales Collection-Recht (privilegiert/MFA), keine automatische Zuweisung und kein Scope-Bypass. Nur isolierter Adminadapter, erneute Prüfung unter RoleControl-Sperre, CSRF, Revision gegen konkurrierende Änderungen. Keine Empfänger in öffentlichen Projektionen.
 
-#38: `members.applications` ist ein separates privilegiertes globales Leserecht für bestätigte Mitgliedsanträge (MFA; keine automatisch zugewiesene Rolle, keine Aufnahmeberechtigung). Unbestätigte Anträge nur aggregiert. #39 führt gesonderte Aufnahme-/Entscheidungsrechte ein. 28 Rechte im Katalog, unabhängige Matrix ergänzt.
+#38: `members.applications` ist ein separates privilegiertes globales Leserecht für bestätigte Mitgliedsanträge (MFA; keine automatisch zugewiesene Rolle, keine Aufnahmeberechtigung). Unbestätigte Anträge mit Name/E-Mail und Status; weitere Kontaktdaten erst bestätigt. #39 führt gesonderte Aufnahme-/Entscheidungsrechte ein. 28 Rechte im Katalog, unabhängige Matrix ergänzt.
+
+#38 Owner-Präzisierung: das vorhandene globale Recht members.applications umfasst auch Name/E-Mail und technische Versand-/Bestätigungszustände unbestätigter Anträge. Weitere Kontaktdaten erst nach Verifikation, keine Aufnahme- oder Typentscheidung durch dieses Leserecht.
