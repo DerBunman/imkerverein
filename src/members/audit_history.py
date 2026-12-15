@@ -2,7 +2,7 @@
 from datetime import date
 
 from . import import_csv
-from .models import MemberLifecycleEvent, MembershipStatusPeriod, PERSON_KINDS
+from .models import PERSON_KINDS, MemberLifecycleEvent, MembershipStatusPeriod
 
 FIELD_LABELS = {
     **import_csv.LABELS,
