@@ -36,7 +36,7 @@ COPY pyproject.toml uv.lock ./
 
 FROM dependencies AS development
 COPY --from=editor-build /build/dist /opt/editor-assets
-RUN uv sync --locked --no-install-project
+RUN uv sync --locked --no-install-project --group security
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
 USER 10001:10001
