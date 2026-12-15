@@ -96,3 +96,5 @@ Kontakt-Konfiguration (Owner-Freigabe 15.12.2026): #45 implementiert unter Webse
 #45 setzt für die Kontakt-Konfiguration zusätzlich #34 voraus; #47 folgt #45. Release v0.3.0 und MVP bleiben unverändert. Anliegen-Routing ist optionale Erweiterung, kein Go-live-Blocker.
 
 #34 Owner-Ergänzung: Unser Verein redaktionell pflegbar; explizite Rücknahme von Seitenveröffentlichungen mit Historie und Wiederveröffentlichung. Keine neue Migration oder Rechteklasse; bestehende Publikationssperren bleiben. Aktuelle Tests/Browserabnahme offen.
+
+#34/#31 Ergänzung: frei anlegbare öffentliche Inhaltsseiten (bis zu 50, dauerhafte Kurzadresse, WYSIWYG/Medien, optionale Hauptnavigation, Links unter Unser Verein und typisierte Linkziele) umgesetzt im bestehenden Feature-Branch. Explizite Rücknahme mit erhaltener Historie und Wiederveröffentlichung. Keine neue Migration oder Rechteklasse; bestehende Publikationssperren unverändert. Laufzeit-/Browser-/Security-Abnahme offen.

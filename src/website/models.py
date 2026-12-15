@@ -6,7 +6,7 @@ from django.db import models
 
 
 class Document(models.Model):
-    """Fixed server-owned document key, with independent draft/publication pointers."""
+    """Stable CMS document key, with independent draft/publication pointers."""
 
     key = models.CharField(max_length=32, primary_key=True)
     draft = models.ForeignKey(

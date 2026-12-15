@@ -233,6 +233,15 @@ def test_public_downloads_page_uses_cms_publication_and_attachment_permissions(l
         response = visitor.get(url)
         assert response.status_code == 200
         assert b"".join(response.streaming_content) == pdf_bytes()
+        doc.refresh_from_db()
+        withdraw = reverse("website:cms_page_unpublish", kwargs={"key": "downloads"})
+        assert publisher.post(withdraw, {"expected": draft.pk, "publication_version": doc.publication_version,
+                                         "confirm": "on"}).status_code == 302
+        assert visitor.get(downloads_url).status_code == 404
+        assert visitor.get(url).status_code == 404
+        assert downloads_url.encode() not in visitor.get(home_url).content
+        assert publish(publisher, "downloads", draft).status_code == 302
+        assert visitor.get(url).status_code == 200
         form = page_data(draft.pk)
         form.update(title="Downloads", attachments_present="1")
         assert editor.post(path("edit", "downloads"), form).status_code == 302

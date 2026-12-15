@@ -136,7 +136,7 @@ def scope_q(scopes):
 def custom_editor_documents(request):
     edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
     publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
-    docs = Document.objects.filter(key__startswith="page-")
+    docs = Document.objects.filter(key__regex=r"^page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?$")
     if edit is not None and publish is not None:
         docs = docs.filter(pk__in=edit | publish)
     return docs.order_by("key")
