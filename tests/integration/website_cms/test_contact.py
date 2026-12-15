@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import patch
 
 import pytest
@@ -6,7 +7,6 @@ from django.urls import reverse
 
 from accounts.models import AuthRateBucket
 from accounts.rate_limits import LIMITS
-
 
 pytestmark = pytest.mark.django_db
 
@@ -46,15 +46,22 @@ def test_public_form_csrf_and_fixed_recipient(enabled, mailoutbox):
     data = payload(to="other@example.invalid", from_email="forged@example.invalid")
     response = client.post(enabled, {**data, "csrfmiddlewaretoken": token})
     assert response.status_code == 302
-    assert response.url == enabled + "?sent=1"
+    assert response.url == enabled
     assert len(mailoutbox) == 1
     message = mailoutbox[0]
     assert message.to == ["kontakt@example.invalid"]
     assert message.from_email == "dev@example.invalid"
     assert message.reply_to == ["visitor@example.invalid"]
     assert "Synthetische Anfrage" in message.body
-    assert client.get(response.url).status_code == 200
+    assert "Deine Testnachricht wurde entgegengenommen" in client.get(response.url).content.decode()
+    assert "Deine Testnachricht wurde entgegengenommen" not in client.get(enabled + "?sent=1").content.decode()
     assert len(mailoutbox) == 1
+
+
+@pytest.fixture(autouse=True)
+def fixed_rate_window():
+    with patch("accounts.rate_limits.timezone.now", return_value=datetime(2026, 12, 15, 12, tzinfo=timezone.utc)):
+        yield
 
 
 def test_honeypot_invalid_and_rate_limit(enabled, mailoutbox):
@@ -83,3 +90,12 @@ def test_request_size_limit(enabled, mailoutbox):
     response = Client().post(enabled, payload(message="x" * 33000))
     assert response.status_code == 413
     assert not mailoutbox
+
+
+def test_global_rate_limit_across_sources(enabled, mailoutbox):
+    client = Client()
+    for i in range(LIMITS["contact"].total):
+        assert client.post(enabled, payload(), REMOTE_ADDR=f"192.0.2.{i + 1}").status_code == 302
+    response = client.post(enabled, payload(), REMOTE_ADDR="192.0.2.200")
+    assert response.status_code == 429
+    assert len(mailoutbox) == LIMITS["contact"].total

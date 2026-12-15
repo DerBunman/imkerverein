@@ -34,6 +34,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a local database password}
       MEDIA_ROOT: /app/media/private
       PUBLIC_MEDIA_ROOT: /app/media/public
+      CONTACT_RECIPIENT: ${CONTACT_RECIPIENT:-kontakt@example.invalid}
     ports:
       - "127.0.0.1:${DEV_PORT:-8000}:8000"
     volumes:

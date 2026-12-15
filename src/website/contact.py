@@ -89,7 +89,8 @@ def contact_form(request):
     context = {"page": page, "content_key": "contact"}
     if request.method != "POST":
         return render(request, "website/contact.html", {
-            **context, "form": ContactForm(), "sent": request.GET.get("sent") == "1",
+            **context, "form": ContactForm(),
+            "sent": request.session.pop("contact_sent", False) if request.method == "GET" else False,
         })
     wait = rate_limits.retry_after(request, "contact")
     if wait:
@@ -100,10 +101,11 @@ def contact_form(request):
         return response
     form = ContactForm(request.POST)
     if request.POST.get("website"):
-        return redirect(request.path + "?sent=1")
+        return redirect("website:contact_form")
     if not form.is_valid():
         return render(request, "website/contact.html", {**context, "form": form}, status=400)
     if not deliver(form.cleaned_data):
         form.add_error(None, "Die Nachricht konnte nicht übermittelt werden. Bitte später erneut versuchen.")
         return render(request, "website/contact.html", {**context, "form": form}, status=503)
-    return redirect(request.path + "?sent=1")
+    request.session["contact_sent"] = True
+    return redirect("website:contact_form")
