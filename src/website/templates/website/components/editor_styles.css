@@ -87,3 +87,10 @@
 .attachment-editor [data-attachment-upload] { margin-block:.65rem; }
 .content-attachments { border-top:1px solid var(--line); margin-top:1.2rem; padding-top:.7rem; }
 .content-attachments li { overflow-wrap:anywhere; }
+
+/* Native, keyboard-accessible target picker; icons are local portal SVGs. */
+.editor-target-filters { display:flex; flex-wrap:wrap; gap:.4rem; }
+.editor-target-filters .button { display:inline-flex; align-items:center; gap:.35rem; min-height:44px; padding:.4rem .65rem; }
+.editor-target-filters .button[aria-pressed="true"] { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+.editor-target-filters .portal-icon { width:1.15rem; height:1.15rem; }
+[data-target-count] { color:var(--muted); }

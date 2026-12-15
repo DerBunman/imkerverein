@@ -1,8 +1,49 @@
 import { secureUrl } from './extensions.js';
 
 export function installLinkSearch(root, status) {
-  root.querySelector('[data-target-search-button]').addEventListener('click', async () => {
-    const select = root.querySelector('#editor-target');
+  const select = root.querySelector('#editor-target');
+  const filters = [...root.querySelectorAll('[data-target-filter]')];
+  const count = root.querySelector('[data-target-count]');
+  const searchButton = root.querySelector('[data-target-search-button]');
+  const types = filters.filter(button => button.dataset.targetFilter).map(button => ({
+    kind: button.dataset.targetFilter,
+    prefix: button.dataset.targetPrefix,
+    label: button.dataset.targetGroup,
+  }));
+  let targets = [...select.options].map(option => [option.value, option.dataset.targetLabel]);
+  let activeKind = '';
+  const render = () => {
+    const previous = select.value;
+    const groups = [];
+    let total = 0;
+    for (const type of types) {
+      if (activeKind && activeKind !== type.kind) continue;
+      const group = document.createElement('optgroup');
+      group.label = type.label;
+      for (const [value, label] of targets) {
+        if (typeof value !== 'string' || typeof label !== 'string' ||
+            value.split(':', 1)[0] !== type.kind) continue;
+        const option = new Option(type.prefix + ': ' + label, value);
+        option.dataset.targetLabel = label;
+        group.append(option);
+        total += 1;
+      }
+      if (group.children.length) groups.push(group);
+    }
+    select.replaceChildren(...groups);
+    if ([...select.options].some(option => option.value === previous)) select.value = previous;
+    select.disabled = total === 0;
+    count.textContent = total ? total + ' Linkziele verfügbar' : 'Keine passenden Linkziele.';
+  };
+  filters.forEach(button => button.addEventListener('click', () => {
+    activeKind = button.dataset.targetFilter;
+    filters.forEach(item => item.setAttribute('aria-pressed', String(item === button)));
+    render();
+  }));
+  render();
+  searchButton.addEventListener('click', async () => {
+    if (searchButton.disabled) return;
+    searchButton.disabled = true;
     const search = root.querySelector('#editor-target-search').value.trim();
     const url = new URL(root.dataset.targetUrl, window.location.origin);
     url.searchParams.set('q', search);
@@ -10,10 +51,17 @@ export function installLinkSearch(root, status) {
       const response = await fetch(url.href, { credentials: 'same-origin', headers: { Accept: 'application/json' } });
       if (!response.ok) throw new Error('Linkziele konnten nicht geladen werden.');
       const result = await response.json();
-      select.replaceChildren(...result.targets.map(([value, label]) => new Option(label, value)));
+      if (!Array.isArray(result.targets) ||
+          !result.targets.every(item => Array.isArray(item) && item.length === 2)) {
+        throw new Error('Ungültige Linkziele.');
+      }
+      targets = result.targets;
+      render();
       status.textContent = result.targets.length ? 'Passende Linkziele geladen.' : 'Keine passenden Linkziele.';
     } catch (error) {
       status.textContent = error.message || 'Linksuche fehlgeschlagen.';
+    } finally {
+      searchButton.disabled = false;
     }
   });
 }

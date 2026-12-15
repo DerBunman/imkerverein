@@ -319,3 +319,28 @@ def test_archived_pages_sort_after_active_across_pagination(local_cms):
     archived = [bool(entry["document"] and entry["document"].archived_at) for entry in all_entries]
     assert archived == sorted(archived)
     assert sum(archived) == 30
+
+
+def test_editor_link_targets_grouped_and_prefixed(local_cms):
+    _, editor = account("typed-link-picker", EDIT_CONTENT, PUBLISH_CONTENT)
+    assert editor.post(path("edit", "history"), page_data()).status_code == 302
+    draft = Document.objects.get(pk="history").draft
+    assert publish(editor, "history", draft).status_code == 302
+    key, draft = create_news(editor, title="Bienenkunde News", audience="public")
+    assert publish(editor, key, draft).status_code == 302
+    response = editor.get(path("edit", "goals"))
+    groups = response.context["editor_target_groups"]
+    assert [group["kind"] for group in groups] == ["page", "news", "action"]
+    assert ("page:history", "Geschichte") in groups[0]["targets"]
+    assert ("news:" + key, "Bienenkunde News") in groups[1]["targets"]
+    assert ("action:account", "Mitgliederbereich") in groups[2]["targets"]
+    html = response.content.decode()
+    assert "Seite: Geschichte" in html
+    assert "News: Bienenkunde News" in html
+    assert "Funktion: Mitgliederbereich" in html
+    assert 'data-target-filter="news"' in html
+    assert 'data-portal-icon="news"' in html
+    assert '<optgroup label="Seiten">' in html
+    search = reverse("website:editor_targets", kwargs={"key": "goals"})
+    assert ["news:" + key, "Bienenkunde News"] in editor.get(search, {"q": "Bienenkunde"}).json()["targets"]
+    assert Client().get(search).status_code == 403

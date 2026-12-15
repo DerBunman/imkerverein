@@ -9,7 +9,13 @@
     <details class="editor-tools editor-insert-panel"><summary>{% include "website/components/portal_icon.html" with icon="link" only %}<span>Links einfügen</span></summary>
       <div class="cms-fields">
         <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
-        <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label><select id="editor-target">{% for value, label in editor_targets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
+        <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label>
+          <div class="editor-target-filters" role="group" aria-label="Linkzieltyp filtern">
+            <button type="button" class="button secondary" data-target-filter="" aria-pressed="true">{% include "website/components/portal_icon.html" with icon="link" only %}Alle</button>
+            {% for group in editor_target_groups %}<button type="button" class="button secondary" data-target-filter="{{ group.kind }}" data-target-prefix="{{ group.prefix }}" data-target-group="{{ group.label }}" aria-pressed="false">{% include "website/components/portal_icon.html" with icon=group.icon only %}{{ group.label }}</button>{% endfor %}
+          </div>
+          <select id="editor-target">{% for group in editor_target_groups %}{% if group.targets %}<optgroup label="{{ group.label }}">{% for value, label in group.targets %}<option value="{{ value }}" data-target-label="{{ label }}">{{ group.prefix }}: {{ label }}</option>{% endfor %}</optgroup>{% endif %}{% endfor %}</select>
+          <small data-target-count role="status" aria-live="polite"></small><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
       </div>
 
     </details>

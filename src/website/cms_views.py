@@ -54,6 +54,22 @@ def editor_form(key, *args, **kwargs):
     return form_class(key)(*args, **kwargs)
 
 
+# Presentation metadata for typed, server-authorized internal references.
+LINK_TARGET_TYPES = (
+    {"kind": "page", "prefix": "Seite", "label": "Seiten", "icon": "pages"},
+    {"kind": "news", "prefix": "News", "label": "News", "icon": "news"},
+    {"kind": "action", "prefix": "Funktion", "label": "Vereinsfunktionen", "icon": "dashboard"},
+)
+
+
+def group_editor_targets(targets):
+    return [
+        {**kind, "targets": [(value, label) for value, label in targets
+                             if value.split(":", 1)[0] == kind["kind"]]}
+        for kind in LINK_TARGET_TYPES
+    ]
+
+
 def list_editor_targets(request, current, search=""):
     audience = current.get("audience", "public")
     targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
@@ -170,7 +186,8 @@ def editor_context(request, key, *, form=None, message=None):
                             and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
-        "editor_targets": targets, "editor_initial": initial_rich, "link_warnings": warnings,
+        "editor_targets": targets, "editor_target_groups": group_editor_targets(targets),
+        "editor_initial": initial_rich, "link_warnings": warnings,
         "theme_pending": state.pending_publication if key == "theme" else False,
         "pending_publication": state.pending_publication,
         "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
