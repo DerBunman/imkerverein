@@ -250,13 +250,15 @@ def validate(key, payload, *, enforce_link_limit=False):
     required = {"title", "body", "description"}
     if is_news(key):
         required.add("audience")
-    if not required <= set(payload) <= required | {"rich", "cover_image"}:
+    if not required <= set(payload) <= required | {"rich", "cover_image", "attachments"}:
         raise ValidationError("Ungültige Seitenfelder.")
     result = {
         "title": text(payload["title"], 120, required=True),
         "body": text(payload["body"], 20000),
         "description": text(payload["description"], 160),
     }
+    if "attachments" in payload:
+        result["attachments"] = media.attachment_ids(payload["attachments"])
     if "cover_image" in payload:
         result["cover_image"] = (None if payload["cover_image"] is None
                                  else media.valid_id(payload["cover_image"]))

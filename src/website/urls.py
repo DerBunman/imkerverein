@@ -14,6 +14,7 @@ urlpatterns = [
     path("verwaltung/linkpruefung/<str:key>/", cms_views.editor_link_check, name="editor_link_check"),
     path("verwaltung/editor-lizenzen.txt", cms_views.editor_asset, {"licenses": True}, name="editor_licenses"),
     path("verwaltung/medien/<str:key>/hochladen/", media_views.upload, name="media_upload"),
+    path("verwaltung/medien/<str:key>/anhaenge/hochladen/", media_views.upload_attachment, name="attachment_upload"),
     path("verwaltung/medien/theme/<uuid:asset_id>/loeschen/", media_views.delete_theme_asset, name="theme_asset_delete"),
     path("verwaltung/medien/<str:key>/<uuid:asset_id>/", media_views.editor, name="media_editor"),
     path("verwaltung/medien/<str:key>/vorschau/<int:revision_id>/<uuid:asset_id>/", media_views.preview, name="media_preview"),
