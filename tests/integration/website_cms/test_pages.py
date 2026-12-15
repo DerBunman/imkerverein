@@ -251,3 +251,71 @@ def test_custom_page_creation_publication_and_withdrawal(local_cms):
     assert doc.revisions.filter(pk=draft.pk).exists()
     assert publish(publisher, key, draft).status_code == 302
     assert Client().get(url).status_code == 200
+
+
+def test_page_archive_restore_and_active_first_order(local_cms):
+    from unittest.mock import patch
+
+    from website import cms
+
+    _, editor = account("page-archive-editor", EDIT_CONTENT)
+    _, publisher = account("page-archive-publisher", PUBLISH_CONTENT)
+    create = reverse("website:cms_page_create")
+    overview = reverse("website:cms")
+    assert cms.CUSTOM_PAGE_LIMIT > 50
+    assert editor.post(create, {"title": "Archiv Test", "slug": "aaa"}).status_code == 302
+    key = "page-aaa"
+    doc = Document.objects.get(pk=key)
+    draft = doc.draft
+    archive = reverse("website:cms_page_archive", kwargs={"key": key})
+    restore = reverse("website:cms_page_reactivate", kwargs={"key": key})
+    public = reverse("website:page", kwargs={"key": key})
+    data = {"expected": draft.pk, "publication_version": doc.publication_version, "confirm": "on"}
+    assert editor.post(archive, data).status_code == 403
+    assert publisher.post(reverse("website:cms_page_archive", kwargs={"key": "home"}), data).status_code == 403
+    assert publisher.post(reverse("website:cms_page_archive", kwargs={"key": "privacy"}), data).status_code == 403
+    assert publish(publisher, key, draft).status_code == 302
+    doc.refresh_from_db()
+    data["publication_version"] = doc.publication_version
+    assert publisher.post(archive, data).status_code == 409
+    withdraw = reverse("website:cms_page_unpublish", kwargs={"key": key})
+    assert publisher.post(withdraw, data).status_code == 302
+    doc.refresh_from_db()
+    data["publication_version"] = doc.publication_version
+    assert publisher.post(archive, data).status_code == 302
+    doc.refresh_from_db()
+    assert doc.archived_at is not None and doc.published_id is None and doc.draft_id == draft.pk
+    assert Client().get(public).status_code == 404
+    assert publish(publisher, key, draft).status_code == 409
+    assert doc.revisions.count() == 1
+    data["publication_version"] = doc.publication_version
+    with patch.object(cms, "CUSTOM_PAGE_LIMIT", 1):
+        assert editor.post(create, {"title": "Aktiv Test", "slug": "zzz"}).status_code == 302
+        assert publisher.post(restore, data).status_code == 409
+    entries = publisher.get(overview).context["entries"]
+    keys = [entry["key"] for entry in entries]
+    assert keys[-1] == key
+    assert keys.index("page-zzz") < keys.index(key)
+    assert [entry["key"] for entry in publisher.get(overview + "?archived=1").context["entries"]] == [key]
+    assert publisher.post(restore, data).status_code == 302
+    doc.refresh_from_db()
+    assert doc.archived_at is None and doc.published_id is None and doc.draft_id == draft.pk
+    assert publish(publisher, key, draft).status_code == 302
+    assert Client().get(public).status_code == 200
+
+
+def test_archived_pages_sort_after_active_across_pagination(local_cms):
+    _, publisher = account("archive-list-publisher", PUBLISH_CONTENT)
+    for i in range(30):
+        Document.objects.create(key=f"page-aaa-{i:02}", archived_at=timezone.now())
+        Document.objects.create(key=f"page-zzz-{i:02}")
+    overview = reverse("website:cms")
+    first = publisher.get(overview).context
+    assert len(first["entries"]) == 25
+    assert all(not entry["document"] or not entry["document"].archived_at for entry in first["entries"])
+    all_entries = []
+    for n in range(1, first["paging"].paginator.num_pages + 1):
+        all_entries.extend(publisher.get(overview + f"?page={n}").context["entries"])
+    archived = [bool(entry["document"] and entry["document"].archived_at) for entry in all_entries]
+    assert archived == sorted(archived)
+    assert sum(archived) == 30

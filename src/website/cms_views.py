@@ -243,7 +243,11 @@ def overview(request):
         pk__in=[entry["key"] for entry in entries], archived_at__isnull=False,
     ).values_list("pk", flat=True))
     show_archive = request.GET.get("archived") == "1"
-    entries = [entry for entry in entries if (entry["key"] in archived_keys) == show_archive]
+    if show_archive:
+        entries = [entry for entry in entries if entry["key"] in archived_keys]
+    else:
+        # Stable partition before pagination: every active page precedes the archive.
+        entries.sort(key=lambda entry: entry["key"] in archived_keys)
     page = Paginator(entries, 25).get_page(request.GET.get("page"))
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in page]).select_related("draft", "published")}
     for entry in page:

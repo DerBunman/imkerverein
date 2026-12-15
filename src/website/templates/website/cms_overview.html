@@ -2,7 +2,7 @@
 {% block title %}Seiteninhalte{% endblock %}
 {% block content %}
 <header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche und interne Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div>{% if can_create %}<a class="button" href="{% url 'website:cms_page_create' %}">+ Seite anlegen</a>{% endif %}</header>
-<div class="admin-actions">{% if show_archive %}<a class="button secondary" href="{% url 'website:cms' %}">Aktive Seiten anzeigen</a>{% else %}<a class="button secondary" href="{% url 'website:cms' %}?archived=1">Archivierte Seiten ({{ archived_count }})</a>{% endif %}</div>
+<div class="admin-actions">{% if show_archive %}<a class="button secondary" href="{% url 'website:cms' %}">Alle Seiten anzeigen</a>{% else %}<a class="button secondary" href="{% url 'website:cms' %}?archived=1">Nur archivierte Seiten ({{ archived_count }})</a>{% endif %}</div>
 <section class="card portal-table-wrap" aria-label="Bearbeitbare Seiten" tabindex="0">
   <table class="portal-table" aria-label="Bearbeitbare Seiten">
     <thead><tr><th scope="col">Seite</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
@@ -16,7 +16,7 @@
             {% if not entry.document.archived_at and entry.document.draft_id and entry.document.draft_id != entry.document.published_id %}<div class="cms-status-line">{% include "website/components/cms_badge.html" with kind="changed" only %}</div>{% endif %}
           </div>
         </td>
-        <td class="table-action"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}" aria-label="{{ entry.label }} bearbeiten">Bearbeiten</a></td>
+        <td class="table-action"><a class="button secondary" href="{% url 'website:cms_edit' entry.key %}" aria-label="{{ entry.label }} {% if entry.document.archived_at %}ansehen{% else %}bearbeiten{% endif %}">{% if entry.document.archived_at %}Ansehen{% else %}Bearbeiten{% endif %}</a></td>
       </tr>
       {% empty %}<tr><td colspan="3">Keine Seiten in dieser Ansicht.</td></tr>
       {% endfor %}
