@@ -235,3 +235,16 @@ form .editor-surface p { display:block; }
 .editor-workspace .editor-surface p { margin-block:.65em; }
 .editor-workspace .editor-surface [contenteditable=true]:focus-visible { outline-offset:3px; }
 @media(max-width:520px) { .editor-workspace .editor-toolbar-main { padding:.25rem; } .editor-button-group { border-inline-end:0; padding-inline-end:0; } }
+
+/* Native disclosure keeps table actions keyboard accessible without a custom menu widget. */
+.editor-dropdown { position:relative; }
+.editor-dropdown > summary { display:flex; align-items:center; justify-content:center; gap:.2rem; min-width:56px; min-height:44px; padding:0 .35rem; border:1px solid transparent; border-radius:var(--radius); cursor:pointer; list-style:none; color:var(--ink); }
+.editor-dropdown > summary::-webkit-details-marker { display:none; }
+.editor-dropdown > summary .portal-chevron { width:.85rem; height:.85rem; }
+.editor-dropdown > summary:hover,.editor-dropdown[open] > summary { background:var(--surface); border-color:var(--line); }
+.editor-dropdown[data-in-table="true"] > summary { background:var(--primary); color:var(--on-primary); }
+.editor-dropdown-panel { position:absolute; z-index:12; top:calc(100% + .25rem); inset-inline-end:0; width:max-content; max-width:calc(100vw - 3rem); background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:.3rem; box-shadow:0 6px 20px #0002; }
+.editor-dropdown-panel .editor-dropdown-action { display:flex; width:100%; justify-content:flex-start; text-align:start; gap:.65rem; border:1px solid transparent; background:transparent; color:var(--ink); padding:.45rem .6rem; font-weight:500; }
+.editor-dropdown-panel .editor-dropdown-action:hover:not(:disabled) { background:var(--paper); border-color:var(--line); }
+.editor-dropdown-panel .editor-dropdown-action[data-command="deleteTable"] { color:#9b2424; border-top-color:var(--line); }
+@media(max-width:520px) { .editor-dropdown-panel { inset-inline-end:auto; inset-inline-start:0; } }

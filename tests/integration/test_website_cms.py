@@ -1378,5 +1378,10 @@ def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):
     assert 'aria-label="Fett"' in toolbar
     assert 'title="Fett"' in toolbar
     assert 'data-portal-icon="bold"' in toolbar
-    assert '<details' not in toolbar
+    assert 'data-table-menu' in toolbar
+    for command in ("table", "row", "column", "deleteRow", "deleteColumn", "deleteTable"):
+        assert html.count(f'data-command="{command}"') == 1
+        assert f'data-command="{command}"' in toolbar
+    assert 'data-command="row" disabled' in toolbar
+    assert 'Links und Tabelle' not in html
     assert 'data-image-upload' not in toolbar

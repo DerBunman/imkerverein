@@ -169,6 +169,17 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
       for (const command of ['undo', 'redo']) {
         root.querySelector(`[data-command="${command}"]`).disabled = !editor.can()[command]();
       }
+      const tableMenu = root.querySelector('[data-table-menu]');
+      const inTable = editor.isActive('table');
+      tableMenu.dataset.inTable = String(inTable);
+      const tableActions = {
+        row: 'addRowAfter', column: 'addColumnAfter', deleteRow: 'deleteRow',
+        deleteColumn: 'deleteColumn', deleteTable: 'deleteTable',
+      };
+      tableMenu.querySelector('[data-command="table"]').disabled = inTable;
+      for (const [command, action] of Object.entries(tableActions)) {
+        tableMenu.querySelector(`[data-command="${command}"]`).disabled = !inTable || !editor.can()[action]();
+      }
     };
     const sync = () => {
       hidden.value = JSON.stringify(editor.getJSON());
@@ -316,6 +327,17 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     root.querySelector('.editor-toolbar-main').addEventListener('mousedown', event => {
       if (event.target.closest('button')) event.preventDefault();
     });
+    const tableMenu = root.querySelector('[data-table-menu]');
+    document.addEventListener('click', event => {
+      if (!tableMenu.contains(event.target)) tableMenu.open = false;
+    });
+    tableMenu.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && tableMenu.open) {
+        event.preventDefault();
+        tableMenu.open = false;
+        tableMenu.querySelector('summary').focus();
+      }
+    });
     root.addEventListener('click', event => {
       const button = event.target.closest('button[data-command]');
       if (!button || uploading || saving) return;
@@ -360,6 +382,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         } }).run();
       } else if (commands[command]) {
         commands[command](chain).run();
+        if (tableMenu.contains(button)) tableMenu.open = false;
       }
       sync();
       status.textContent = 'Änderungen werden mit „Entwurf speichern“ gesichert.';

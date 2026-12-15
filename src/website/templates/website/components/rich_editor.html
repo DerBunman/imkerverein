@@ -4,19 +4,12 @@
   {{ form.rich }}{{ form.rich.errors }}
   {{ editor_initial|json_script:"rich-editor-initial" }}
   <div data-editor-ui hidden>
-    <details class="editor-tools editor-insert-panel"><summary>{% include "website/components/portal_icon.html" with icon="link" only %}<span>Links und Tabelle</span></summary>
+    <details class="editor-tools editor-insert-panel"><summary>{% include "website/components/portal_icon.html" with icon="link" only %}<span>Links einfügen</span></summary>
       <div class="cms-fields">
         <div class="cms-field"><label for="editor-external-url">Externer HTTPS-Link</label><input id="editor-external-url" type="url" autocomplete="off" placeholder="https://"><button type="button" class="button secondary" data-command="link">Link auf markierten Text anwenden</button><button type="button" class="button secondary" data-command="unlink">Link entfernen</button></div>
         <div class="cms-field"><label for="editor-target-search">Interne Ziele suchen</label><input id="editor-target-search" maxlength="120"><button type="button" class="button secondary" data-target-search-button>Ziele suchen</button><label for="editor-target">Internes Ziel</label><select id="editor-target">{% for value, label in editor_targets %}<option value="{{ value }}">{{ label }}</option>{% endfor %}</select><label for="editor-label">Linktext</label><input id="editor-label" maxlength="120"><label><input type="checkbox" id="editor-cta"> Als Aktionsbutton</label><button type="button" class="button secondary" data-command="internal">Einfügen</button></div>
       </div>
-      <div class="editor-toolbar editor-icon-tools" role="group" aria-label="Tabellenwerkzeuge">
-        {% include "website/components/editor_button.html" with command="table" icon="table" label="Tabelle (3 × 3)" only %}
-        {% include "website/components/editor_button.html" with command="row" icon="row-add" label="Zeile hinzufügen" only %}
-        {% include "website/components/editor_button.html" with command="column" icon="column-add" label="Spalte hinzufügen" only %}
-        {% include "website/components/editor_button.html" with command="deleteRow" icon="row-remove" label="Zeile entfernen" only %}
-        {% include "website/components/editor_button.html" with command="deleteColumn" icon="column-remove" label="Spalte entfernen" only %}
-        {% include "website/components/editor_button.html" with command="deleteTable" icon="table-remove" label="Tabelle entfernen" only %}
-      </div>
+
     </details>
     <details class="editor-tools" data-image-upload>
       <summary>{% include "website/components/portal_icon.html" with icon="image" only %}<span>Bild einfügen</span></summary>
@@ -60,6 +53,19 @@
           {% include "website/components/editor_button.html" with command="bulletList" icon="list" label="Aufzählung" toggle=True only %}
           {% include "website/components/editor_button.html" with command="orderedList" icon="list-ordered" label="Nummerierung" toggle=True only %}
           {% include "website/components/editor_button.html" with command="blockquote" icon="quote" label="Zitat" toggle=True only %}
+        </div>
+        <div class="editor-button-group" role="group" aria-label="Tabellenwerkzeuge">
+          <details class="editor-dropdown" data-table-menu>
+            <summary title="Tabellenwerkzeuge" aria-label="Tabellenwerkzeuge">{% include "website/components/portal_icon.html" with icon="table" only %}{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+            <div class="editor-dropdown-panel" role="group" aria-label="Tabellenaktionen">
+              <button type="button" class="button secondary editor-dropdown-action" data-command="table">{% include "website/components/portal_icon.html" with icon="table" only %}<span>Tabelle einfügen (3 × 3)</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="row" disabled>{% include "website/components/portal_icon.html" with icon="row-add" only %}<span>Zeile hinzufügen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="column" disabled>{% include "website/components/portal_icon.html" with icon="column-add" only %}<span>Spalte hinzufügen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="deleteRow" disabled>{% include "website/components/portal_icon.html" with icon="row-remove" only %}<span>Zeile entfernen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="deleteColumn" disabled>{% include "website/components/portal_icon.html" with icon="column-remove" only %}<span>Spalte entfernen</span></button>
+              <button type="button" class="button secondary editor-dropdown-action" data-command="deleteTable" disabled>{% include "website/components/portal_icon.html" with icon="table-remove" only %}<span>Tabelle entfernen</span></button>
+            </div>
+          </details>
         </div>
         <div class="editor-button-group" role="group" aria-label="Verlauf">
           {% include "website/components/editor_button.html" with command="undo" icon="undo" label="Rückgängig" only %}
