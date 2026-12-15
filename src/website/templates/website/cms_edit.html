@@ -93,7 +93,7 @@
       {{ field.errors }}
     </div>
   {% endfor %}</div>
-  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}<p class="muted cms-audience-help">Die Auswahl gilt für den Entwurf. Die aktuell veröffentlichte Sichtbarkeit ändert sich erst mit einer Veröffentlichung.</p>{{ form.rebind_media.as_field_group }}{% endif %}{% include "website/components/rich_editor.html" %}{% endif %}
+  {% else %}{{ form.title.as_field_group }}{{ form.description.as_field_group }}{% if is_news %}{{ form.audience.as_field_group }}<p class="muted cms-audience-help">Die Auswahl gilt für den Entwurf. Die aktuell veröffentlichte Sichtbarkeit ändert sich erst mit einer Veröffentlichung.</p>{{ form.rebind_media.as_field_group }}{% endif %}{{ form.cover_image.as_field_group }}{% include "website/components/rich_editor.html" %}{% endif %}
   <div class="admin-actions"><button type="submit">Entwurf speichern</button>{% if key != "theme" %}<a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a>{% endif %}</div>
 </form>
 {% endif %}

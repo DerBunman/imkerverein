@@ -72,6 +72,12 @@ def theme_library():
     ).order_by("-created_at", "-pk")[:MAX_DOCUMENT_ASSETS]
 
 
+def content_image_library(key):
+    return MediaAsset.objects.filter(document_id=key, suffix__in=MIMES).order_by(
+        "-created_at", "-pk",
+    )[:MAX_DOCUMENT_ASSETS]
+
+
 def valid_id(value):
     if not isinstance(value, str) or ID.fullmatch(value) is None:
         raise ValidationError("Ungültige Bildreferenz.")
@@ -86,6 +92,8 @@ def theme_refs(value):
 
 def reference_ids(payload):
     ids = set(payload.get("media", {}).values())
+    if payload.get("cover_image"):
+        ids.add(payload["cover_image"])
     def visit(node):
         if node["type"] == "mediaImage":
             ids.add(node["attrs"]["id"])
@@ -222,6 +230,8 @@ def copy_for_audience(request, document, actor, payload, created_files):
             visit(child)
     if "rich" in payload:
         visit(payload["rich"])
+    if payload.get("cover_image"):
+        payload["cover_image"] = mapping.get(payload["cover_image"], payload["cover_image"])
 
 
 def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None,
@@ -332,6 +342,18 @@ def theme_assets(payload, preview_id=None):
         name: {"url": url("theme", asset_id, preview_id=preview_id), "alt": assets[asset_id].alt, "mime": MIMES[assets[asset_id].suffix]}
         for name, asset_id in payload["media"].items() if asset_id in assets
     }
+
+
+def cover_asset(key, payload, *, preview_id=None, internal=False):
+    asset_id = payload.get("cover_image")
+    if not asset_id or not role_admin.local_enabled():
+        return None
+    asset = MediaAsset.objects.filter(pk=asset_id, document_id=key,
+        audience=payload.get("audience", "public"), suffix__in=MIMES).first()
+    if asset is None:
+        return None
+    return {"url": url(key, asset.pk, preview_id=preview_id, internal=internal),
+            "alt": asset.alt, "caption": asset.caption}
 
 
 def file_response(asset):

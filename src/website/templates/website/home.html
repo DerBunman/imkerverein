@@ -10,7 +10,7 @@
       <div>
         <p class="eyebrow">Imkern im Brohltal</p>
         <h1>{% if home_page %}{{ home_page.title }}{% else %}Gemeinsam für Bienen und Natur.{% endif %}</h1>
-        {% if home_page %}<div class="rich-content">{% render_content home_page "home" %}</div>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
+        {% if home_page %}{% render_cover home_page "home" %}<div class="rich-content">{% render_content home_page "home" %}</div>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
         <div class="actions">
           <a class="button" href="{% url 'accounts:home' %}">Zum Mitgliederbereich</a>
           {% if "about" in site_theme.sections %}<a class="button secondary" href="#about">Verein entdecken</a>{% endif %}
@@ -51,7 +51,7 @@
   <section class="section" id="contact"><div class="wrap">
     <h2>Kontakt{% if join_page %} und Mitglied werden{% endif %}</h2>
     <div class="card">
-      {% if contact_page %}{% if contact_page.title != "Kontakt" %}<h3>{{ contact_page.title }}</h3>{% endif %}<div class="rich-content">{% render_content contact_page "contact" %}</div>{% else %}<p>Kontaktdaten folgen mit der Inhaltsfreigabe.</p>{% endif %}
+      {% if contact_page %}{% if contact_page.title != "Kontakt" %}<h3>{{ contact_page.title }}</h3>{% endif %}{% render_cover contact_page "contact" %}<div class="rich-content">{% render_content contact_page "contact" %}</div>{% else %}<p>Kontaktdaten folgen mit der Inhaltsfreigabe.</p>{% endif %}
       {% if join_page %}<div class="actions"><a class="button" href="{% url 'website:page' 'join' %}">Mitglied werden</a></div>{% endif %}
     </div>
   </div></section>

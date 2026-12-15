@@ -38,6 +38,12 @@ def form_class(key):
     return ThemeForm if key == "theme" else NewsForm if cms.is_news(key) else PageForm
 
 
+def editor_form(key, *args, **kwargs):
+    if key != "theme":
+        kwargs["key"] = key
+    return form_class(key)(*args, **kwargs)
+
+
 def list_editor_targets(request, current, search=""):
     targets = [(target, cms.PAGES[target.split(":", 1)[1]] if target.startswith("page:") else "Mitgliederbereich")
                for target in sorted(richtext.TARGETS) if richtext.target_url(target)]
@@ -74,7 +80,7 @@ def editor_context(request, key, *, form=None, message=None):
     history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
     publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
     if edit and form is None:
-        form = form_class(key)(payload=current, expected=expected)
+        form = editor_form(key, payload=current, expected=expected)
     initial_rich = current.get("rich")
     if edit and form is not None and form.is_bound:
         candidate = getattr(form, "cleaned_data", {}).get("rich")
@@ -199,8 +205,8 @@ def edit(request, key):
             raise PermissionDenied
         doc = current_document(key)
         draft = cms.checked_revision(doc, doc.draft) if doc else None
-        form = form_class(key)(
-            request.POST, payload=draft.payload if draft else cms.default_payload(key),
+        form = editor_form(
+            key, request.POST, payload=draft.payload if draft else cms.default_payload(key),
             expected=draft.pk if draft else 0,
         )
         if form.is_valid():

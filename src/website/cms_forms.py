@@ -176,10 +176,20 @@ class PageForm(RevisionForm):
     )
 
     rich = BoundedJSONField(required=False, widget=forms.HiddenInput)
+    cover_image = forms.ChoiceField(label="Titelbild", required=False,
+        help_text="Separat vom Inhalt. Änderungen werden mit dem Entwurf gespeichert.")
 
-    def __init__(self, *args, payload, expected, **kwargs):
+    def __init__(self, *args, payload, expected, key=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.initial.update({**payload, "expected": expected})
+        self.cover_selection = payload.get("cover_image", "auto")
+        self.initial["cover_image"] = self.cover_selection if self.cover_selection is not None else "none"
+        self.fields["cover_image"].choices = [
+            ("auto", "Automatisch (erstes Inhaltsbild als Vorschau)"),
+            ("none", "Kein Titelbild / Vorschaubild"),
+            *[(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}")
+              for asset in media.content_image_library(key)],
+        ]
         self.has_rich = "rich" in payload
         if self.has_rich:
             self.fields["body"].widget.attrs["readonly"] = True
@@ -196,6 +206,13 @@ class PageForm(RevisionForm):
         data = super().clean()
         if not self.errors:
             payload = {name: data[name] for name in ("title", "body", "description")}
+            selection = data["cover_image"]
+            if "cover_image" not in self.data:
+                selection = self.cover_selection if self.cover_selection is not None else "none"
+            if selection == "none":
+                payload["cover_image"] = None
+            elif selection and selection != "auto":
+                payload["cover_image"] = media.valid_id(selection)
             if data["rich"] is not None:
                 payload["rich"] = data["rich"]
             data["payload"] = payload
