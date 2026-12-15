@@ -102,9 +102,10 @@ def detail(request, key):
         "statuses": member.status_periods.order_by("-valid_from")[:50],
         "audit": audit[:20],
         "lifecycle_events": member.lifecycle_events.annotate(corrected=Exists(
-            MemberLifecycleEvent.objects.filter(kind="death_correct", related_event_id=OuterRef("pk")),
+            MemberLifecycleEvent.objects.filter(kind__in=["death_correct", "resign_correct"], related_event_id=OuterRef("pk")),
         )).order_by("-created_at", "-pk")[:20],
         "can_manage_lifecycle": lifecycle.can_manage(request, member),
+        "pending_resignation": lifecycle.correctable_resignation(member),
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -179,10 +180,16 @@ def lifecycle_change(request, key):
     death_event = lifecycle.correctable_death(member) if death_correction else None
     actions = [{"key": code, "label": "Todesfall korrigieren" if code == "death" and deceased else label,
                 "description": description} for code, label, description in ACTIONS]
+    resignation = lifecycle.correctable_resignation(member)
+    if resignation or selected == "resign_correct":
+        actions.append({"key": "resign_correct", "label": "Kündigungseintrag korrigieren",
+                        "description": "Nur irrtümlich erfasste, noch nicht wirksame Kündigung korrigieren."})
     current = next((action for action in actions if action["key"] == selected), None)
     honorary = request.method != "POST" and selected == "honorary"
     can_reactivate = bool(death_event and lifecycle.correction_account_allowed(request, member))
-    form = None if honorary or (request.method != "POST" and death_correction and not death_event) else LifecycleForm(
+    form = None if honorary or (request.method != "POST" and (
+        (death_correction and not death_event) or (selected == "resign_correct" and not resignation)
+    )) else LifecycleForm(
         request.POST if request.method == "POST" else None, can_reactivate=can_reactivate,
         initial={"expected": lifecycle.revision(member), "kind": "death_correct" if death_correction else selected,
                  "effective_date": today, "notice_date": today},
@@ -201,6 +208,7 @@ def lifecycle_change(request, key):
         "member": member, "form": form, "actions": actions, "selected": selected,
         "current": current, "honorary": honorary, "snapshot": snapshot, "today": today,
         "death_correction": death_correction, "death_event": death_event,
+        "resignation": resignation,
     }, status=400 if request.method == "POST" else 200)
 
 

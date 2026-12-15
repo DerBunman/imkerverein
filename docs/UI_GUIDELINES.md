@@ -95,3 +95,6 @@ Mit dem jeweiligen Modul ergänzen: EPIC-05 Völkermeldung (Meldejahr, letzte g�
 
 
 #39 Eigene Login-Adresse unter „Passwort und Sicherheit“ mit separater E-Mail-Änderung; gebundene Adresse im administrativen Stammdatenformular schreibgeschützt mit Erklärung. Bestätigungslink und Passwort/MFA vor Übernahme, verständliche Rückmeldung (Mailauftrag gespeichert, nicht Zustellung), erneute Anmeldung nach Übernahme. Keine Bearbeitung fremder Login-Adressen durch Stammdatenrechte.
+
+
+#39 Bei vorgemerkter korrigierbarer Kündigung Status und Wirksamkeitsdatum im Mitgliedschaftsverlauf sowie berechtigter Button „Kündigungseintrag korrigieren“; kontextbezogene Bestätigung und Nachweis. Historie kennzeichnet den Originaleintrag als korrigiert. Keine rechtliche Rücknahme oder automatische Reaktivierung von Zugriffen.

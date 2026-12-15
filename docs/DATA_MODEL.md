@@ -90,3 +90,6 @@ BUSINESS_RULES.md ist maßgeblich: natürliche und juristische Personen abbilden
 
 
 #39 members 0016: MemberEmailChange bindet Verifikationsnachweis an Mitglied/User, neue normalisierte Adresse, Einmaltoken-Digest, Credential-/Altadress-HMAC, Zeitfenster und Abschluss/Widerruf; maximal eine offene Anfrage je Konto. Letzter abgeschlossener Nachweis ersetzt die ursprüngliche Einladung als aktuelle E-Mail-Verifikation, ursprüngliche Aktivierung bleibt erhalten. Keine alten Adresswerte im Audit; Aufbewahrung/Bereinigung der Nachweise vor Produktivfreigabe festlegen.
+
+
+#39 members 0017: MemberLifecycleEvent.kind resign_correct mit verpflichtender Referenz auf den irrtümlichen resign-Vorgang (maximal eine Korrektur je Original); korrigierter künftiger Endstatus bleibt als superseded Nullintervall erhalten. processed_at des Originals bedeutet in diesem Fall durch verknüpfte Korrektur erledigt, nicht Zugriffsbereinigung. Keine Bestandsumschreibung.

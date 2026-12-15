@@ -39,6 +39,9 @@ class LifecycleForm(forms.Form):
         today = timezone.localdate()
         if kind != "death_correct" or not can_reactivate:
             del self.fields["reactivate_account"]
+        if kind == "resign_correct":
+            self.fields["reference"].label = "Grund / Nachweis der Korrektur"
+            self.fields["confirm"].label = "Ich bestätige, dass die Kündigung irrtümlich erfasst wurde."
         if kind == "death_correct":
             self.fields["reference"].label = "Grund / Nachweis der Korrektur"
             self.fields["confirm"].label = "Ich bestätige, dass der Todesfall irrtümlich erfasst wurde."

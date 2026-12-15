@@ -201,6 +201,51 @@ def correct_death(request, member, actor, reference, data, control):
     })
 
 
+def correctable_resignation(member):
+    """Only an unprocessed, future, latest resignation can be corrected here."""
+    event = member.lifecycle_events.order_by("-pk").first()
+    if (member.archived_at or event is None or event.kind != "resign" or event.processed_at
+            or event.effective_date <= timezone.localdate()):
+        return None
+    return event
+
+
+def correct_resignation(member, actor, reference):
+    event = correctable_resignation(member)
+    if event is None:
+        raise ValidationError("Keine eindeutig korrigierbare vorgemerkte Kündigung vorhanden.")
+    day = event.effective_date
+    audit = member.changes.filter(action="lifecycle", details__event=event.pk).first()
+    details = audit.details if audit else {}
+    if not all(key in details for key in ("closed_membership", "closed_status",
+                                          "prior_membership_end", "prior_status_end")):
+        raise ValidationError("Die ursprünglichen Zuordnungen sind nicht vollständig dokumentiert.")
+    ended = member.status_periods.filter(status="ended", valid_from=day, valid_until__isnull=True,
+                                         superseded=False).first()
+    if (ended is None or member.memberships.filter(valid_from__gte=day, superseded=False).exists()
+            or member.status_periods.filter(valid_from__gte=day, superseded=False).exclude(pk=ended.pk).exists()):
+        raise ValidationError("Spätere oder abweichende Zuordnungen zuerst klären.")
+    previous_type = correction_predecessor(member.memberships.all(), event, details, "closed_membership")
+    previous_status = correction_predecessor(
+        member.status_periods.filter(status__in=["active", "suspended"]), event, details, "closed_status",
+    )
+    current = membership_snapshot(member, timezone.localdate())
+    if (current["membership"] != previous_type or current["status"] != previous_status
+            or member.changes.filter(action="lifecycle_access_revoked", details__event=event.pk).exists()):
+        raise ValidationError("Die ursprüngliche laufende Mitgliedschaft ist nicht mehr eindeutig.")
+    # Mark the erroneous future period as historical, not effective. No grants,
+    # account state or session epochs have been changed by the pending event.
+    close_period(ended, day)
+    restore_period(previous_type, details["prior_membership_end"])
+    restore_period(previous_status, details["prior_status_end"])
+    event.processed_at = timezone.now()  # handled by correction, not by end_access
+    event.save(update_fields=["processed_at"])
+    return record(member, actor, "resign_correct", day, reference, related=event, details={
+        "corrected_event": event.pk, "restored_membership": previous_type.pk,
+        "restored_status": previous_status.pk, "superseded_status": ended.pk,
+    })
+
+
 @transaction.atomic
 def apply(request, key, data):
     control = role_admin.lock_control()
@@ -219,6 +264,8 @@ def apply(request, key, data):
     protect_administrative_target(request, member, disabling=kind in {"death", "dissolve"})
     if kind == "death_correct":
         return correct_death(request, member, actor, reference, data, control)
+    if kind == "resign_correct":
+        return correct_resignation(member, actor, reference)
     today = timezone.localdate()
     day = data.get("effective_date")
     notice = data.get("notice_date")

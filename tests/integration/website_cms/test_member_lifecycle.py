@@ -384,3 +384,56 @@ def test_death_correction_refuses_unlock_of_previously_disabled_account(local_cm
     assert manager.post(path, payload(member, kind="death_correct")).status_code == 302
     user.refresh_from_db()
     assert not user.is_active
+
+
+def test_pending_erroneous_resignation_correction_keeps_access_and_history(local_cms):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("resign-correction-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("resign-correction-target@example.invalid", password="Synthetic correction 93!")
+    member = create_member(actor, user=user)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    original_type = member.memberships.get()
+    original_status = member.status_periods.get()
+    today = timezone.localdate()
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="resign", notice_date=today.isoformat())).status_code == 302
+    event = member.lifecycle_events.get(kind="resign")
+    assert event.processed_at is None and event.effective_date > today
+    page = manager.get(path, {"vorgang": "resign_correct"})
+    assert page.status_code == 200 and b"Korrektur" in page.content
+    assert b'name="notice_date"' not in page.content
+    _, reader = account("resign-correction-reader", PermissionCode.MEMBERS_READ)
+    data = payload(member, kind="resign_correct")
+    assert reader.post(path, data).status_code == 403
+    assert manager.post(path, {**data, "confirm": ""}).status_code == 400
+    assert manager.post(path, data).status_code == 302
+    event.refresh_from_db()
+    assert event.processed_at is not None
+    correction = member.lifecycle_events.get(kind="resign_correct")
+    assert correction.related_event_id == event.pk
+    snapshot = membership_snapshot(member, event.effective_date)
+    assert snapshot["membership"].pk == original_type.pk
+    assert snapshot["status"].pk == original_status.pk
+    assert member.status_periods.get(status="ended").superseded
+    assert not member.changes.filter(action="lifecycle_access_revoked").exists()
+    assert lifecycle.process_due() == 0
+    assert manager.post(path, data).status_code == 400
+    user.refresh_from_db()
+    grant.refresh_from_db()
+    assert user.mfa_epoch == 0 and user.is_active and grant.revoked_at is None
+    assert manager.post(path, payload(member, kind="resign", notice_date=today.isoformat())).status_code == 302
+
+
+def test_effective_resignation_is_not_correctable_by_pending_workflow(local_cms):
+    actor, manager = account("resign-effective-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    notice = date(timezone.localdate().year - 1, 9, 30)
+    member.memberships.update(valid_from=notice - timedelta(days=1))
+    member.status_periods.update(valid_from=notice - timedelta(days=1))
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="resign", notice_date=notice.isoformat())).status_code == 302
+    assert manager.post(path, payload(member, kind="resign_correct")).status_code == 400
+    assert member.lifecycle_events.count() == 1
