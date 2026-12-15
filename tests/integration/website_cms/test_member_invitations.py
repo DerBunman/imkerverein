@@ -73,7 +73,10 @@ def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
 def test_member_invite_denied_scope_address_and_status(local_cms):
     actor, manager = account("invite-manager-two", PermissionCode.MEMBERS_MANAGE)
     obj = member(actor, "real@example.com")
-    assert manager.post(send_url(obj)).status_code == 302
+    response = manager.post(send_url(obj), follow=True)
+    assert response.status_code == 200
+    assert b"Kein Versand m" in response.content
+    assert b'data-tone="error"' in response.content
     assert not Invitation.objects.exists()
     obj.contact_email = "member@example.invalid"
     obj.save(update_fields=["contact_email"])

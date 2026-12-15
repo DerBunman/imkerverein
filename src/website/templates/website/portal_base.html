@@ -28,6 +28,19 @@
     </form>
   </aside>
   <main class="portal-main" id="main-content" tabindex="-1">
+    {% if messages %}<section class="card" aria-label="Rückmeldungen">
+      {% for message in messages %}
+        {% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}
+          <p role="alert">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=message only %}</p>
+        {% elif message.level == DEFAULT_MESSAGE_LEVELS.SUCCESS %}
+          <p role="status">{% include "website/components/status_inline.html" with tone="success" icon="check-circle" label=message only %}</p>
+        {% elif message.level == DEFAULT_MESSAGE_LEVELS.WARNING %}
+          <p role="alert">{% include "website/components/status_inline.html" with tone="warning" icon="alert-circle" label=message only %}</p>
+        {% else %}
+          <p role="status">{{ message }}</p>
+        {% endif %}
+      {% endfor %}
+    </section>{% endif %}
     {% block content %}{% endblock %}
   </main>
 </div>
