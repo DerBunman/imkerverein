@@ -201,3 +201,28 @@ def test_retroactive_change_cannot_overwrite_later_type(local_cms):
                                      effective_date=(change - timedelta(days=1)).isoformat())).status_code == 400
     assert member.lifecycle_events.count() == 1
     assert member.status_periods.get().status == "active"
+
+
+def test_backdated_resignation_uses_original_notice_date(local_cms):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("retro-resign-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("retro-resign-member@example.invalid", password="Synthetic life test 45!")
+    member = create_member(actor, user=user)
+    boundary = date(timezone.localdate().year, 1, 1)
+    notice = date(boundary.year - 1, 9, 30)
+    member.memberships.update(valid_from=notice - timedelta(days=30))
+    member.status_periods.update(valid_from=notice - timedelta(days=30))
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(path, payload(member, kind="resign", notice_date=notice.isoformat())).status_code == 302
+    event = member.lifecycle_events.get(kind="resign")
+    assert event.notice_date == notice and event.effective_date == boundary
+    assert event.processed_at is not None
+    assert membership_snapshot(member, boundary - timedelta(days=1))["status"].status == "active"
+    assert membership_snapshot(member, boundary)["membership"] is None
+    assert membership_snapshot(member, boundary)["status"].status == "ended"
+    grant.refresh_from_db()
+    user.refresh_from_db()
+    assert grant.revoked_at is not None and user.is_active
