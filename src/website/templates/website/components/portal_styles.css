@@ -63,3 +63,17 @@
   .portal-main { max-width:none; padding:0; }
   .portal-main .card { break-inside:avoid; }
 }
+
+/* Exact color preview; the hex field is always the submitted form value. */
+.theme-color-control { display:flex; align-items:stretch; gap:.4rem; min-width:0; }
+.theme-color-control input[data-theme-color] { flex:1; min-width:0; }
+.theme-color-control input[data-theme-color].color-preview {
+  background:var(--preview-color); color:var(--preview-ink);
+  border-color:var(--line); font-variant-numeric:tabular-nums;
+}
+.theme-color-control input.color-preview::placeholder { color:var(--preview-ink); opacity:1; }
+.theme-color-control input[type="color"] {
+  flex:0 0 44px; width:44px; min-height:44px; padding:4px;
+  cursor:pointer;
+}
+.theme-color-control input[hidden] { display:none !important; }

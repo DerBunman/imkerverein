@@ -1,4 +1,5 @@
 {% extends "website/portal_base.html" %}
+{% load static %}
 {% block title %}{{ heading }} – Webseitenverwaltung{% endblock %}
 {% block content %}
 {% if is_news %}<p><a href="{% url 'website:news_admin' %}">← Nachrichten verwalten</a></p>{% elif key != "theme" %}<p><a href="{% url 'website:cms' %}">← Seiteninhalte</a></p>{% endif %}
@@ -20,8 +21,17 @@
   <h2>Vereinsidentität und Designvorlage</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:":3" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endfor %}</div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
-  <h2>Farben</h2><p class="muted">Hex-Farbwerte, z. B. #294638. Leere Felder folgen der ausgewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
+  <h2>Farben</h2><p class="muted">Farbknopf anklicken oder Hex-Farbwert direkt eingeben, z. B. #294638. Ein leeres Feld übernimmt automatisch die Farbe der gewählten Vorlage. Kontrastarme Werte werden abgelehnt.</p>
+  <div class="cms-fields">{% for field in form.visible_fields|slice:"4:14" %}
+    <div class="cms-field">
+      {{ field.label_tag }}
+      <div class="theme-color-control">
+        {{ field }}
+        <input type="color" class="theme-color-picker" value="{{ field.field.widget.attrs.placeholder }}" aria-label="{{ field.label }} – Farbe auswählen" hidden>
+      </div>
+      {{ field.errors }}
+    </div>
+  {% endfor %}</div>
   <h2>Schriften, Formen und Medienplatzhalter</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
   <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
@@ -54,4 +64,4 @@
 {% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>{{ entry.get_action_display }} · Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}{% if entry.effective_at %} · Wirksam ab {{ entry.effective_at }}{% endif %}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
 </section>
 {% endblock %}
-{% block scripts %}{% if can_edit and key != "theme" %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endblock %}
+{% block scripts %}{% if can_edit %}{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}

@@ -901,3 +901,43 @@ def test_portal_navigation_adapter_and_dashboard_use_authorized_data(local_cms):
         assert "Synthetisches Modul" in allowed
         assert "Synthetischer Eintrag" in allowed
         assert allowed.index("Synthetischer Handlungsbedarf") < allowed.index("Öffentliche Nachrichten")
+
+
+def test_theme_color_controls_preserve_inherited_values_and_validation(local_cms):
+    from html.parser import HTMLParser
+
+    from website.theme import COLOR_FIELDS, PRESETS
+
+    class ColorInputs(HTMLParser):
+        def __init__(self):
+            super().__init__()
+            self.inputs = []
+
+        def handle_starttag(self, tag, attrs):
+            if tag == "input":
+                self.inputs.append(dict(attrs))
+
+    _, editor = account("color-picker", EDIT_THEME)
+    response = editor.get(path("edit"))
+    assert response.status_code == 200
+    assert b"/website/theme-colors.js" in response.content
+    parser = ColorInputs()
+    parser.feed(response.content.decode())
+    fields = {attrs["name"]: attrs for attrs in parser.inputs if "data-theme-color" in attrs}
+    pickers = [attrs for attrs in parser.inputs if attrs.get("type") == "color"]
+    assert set(fields) == set(COLOR_FIELDS)
+    assert len(pickers) == len(COLOR_FIELDS)
+    assert all("name" not in picker and "aria-label" in picker for picker in pickers)
+    for name, attrs in fields.items():
+        assert attrs.get("value", "") == ""
+        for key, preset in PRESETS.items():
+            assert attrs[f"data-preset-{key}"] == getattr(preset, name)
+
+    first = draft_theme(editor, "b", focus=PRESETS["b"].focus)
+    assert first.payload["overrides"] == {"focus": PRESETS["b"].focus}
+    second = draft_theme(editor, "c", first.pk, focus="")
+    assert second.payload["overrides"] == {}
+    invalid = editor.post(path("edit"), theme_data("c", second.pk, ink="#ffffff"))
+    assert invalid.status_code == 200 and invalid.context["form"].errors
+    assert Document.objects.get(pk="theme").draft_id == second.pk
+    assert invalid.context["form"]["paper"].field.widget.attrs["placeholder"] == PRESETS["c"].paper

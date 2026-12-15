@@ -47,11 +47,19 @@ class ThemeForm(RevisionForm):
         })
         overrides = payload["overrides"]
         self.legacy_portal_nav = overrides.get("portal_nav")
+        selected_preset = self.data.get("preset") if self.is_bound else theme.preset
+        fallback = PRESETS.get(selected_preset, PRESETS[theme.preset])
         for name in COLOR_FIELDS:
             self.fields[name] = forms.CharField(
                 label=COLOR_LABELS[name], required=False, max_length=7,
                 help_text="Leer = Farbe der gewählten Vorlage.",
-                widget=forms.TextInput(attrs={"placeholder": getattr(theme, name), "spellcheck": "false"}),
+                widget=forms.TextInput(attrs={
+                    "placeholder": getattr(fallback, name),
+                    "spellcheck": "false",
+                    "autocomplete": "off",
+                    "data-theme-color": "",
+                    **{f"data-preset-{key}": getattr(preset, name) for key, preset in PRESETS.items()},
+                }),
             )
             self.initial[name] = overrides.get(name, "")
         for name, label, options in (
