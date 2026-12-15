@@ -246,6 +246,8 @@ class ApplicationDecision(models.Model):
                                   related_name="admission_decision")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     outcome = models.CharField(max_length=12, choices=[("approved", "Aufgenommen"), ("rejected", "Abgelehnt")])
+    decision_date = models.DateField(null=True, blank=True)
+    resolution_reference = models.CharField(max_length=200, blank=True, default="")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

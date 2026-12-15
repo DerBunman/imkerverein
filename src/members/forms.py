@@ -33,8 +33,8 @@ class PolicyDraftForm(forms.Form):
         super().__init__(*args, **kwargs)
         for key, label in FLAGS:
             self.fields[key] = forms.TypedChoiceField(
-                label=label, choices=[("yes", "Ja"), ("no", "Nein")],
-                coerce=yes_no, initial="no",
+                label=label, choices=[("", "Bitte auswählen"), ("yes", "Ja"), ("no", "Nein")],
+                coerce=yes_no,
             )
 
     def clean(self):

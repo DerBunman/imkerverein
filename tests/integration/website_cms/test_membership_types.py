@@ -151,9 +151,9 @@ def test_binary_flags_and_existing_incomplete_draft(ordinary):
     response = client.get(detail(ordinary))
     form = response.context["draft"]
     for field, _ in type_admin.FLAGS:
-        assert list(form.fields[field].choices) == [("yes", "Ja"), ("no", "Nein")]
+        assert list(form.fields[field].choices) == [("", "Bitte auswählen"), ("yes", "Ja"), ("no", "Nein")]
     assert form.initial["local_fee_exempt"] == "yes"
-    assert form.initial["voting_eligible"] == "no"
+    assert form.initial["voting_eligible"] == "yes"
     assert form.initial["valid_from"] == timezone.localdate()
     html = response.content.decode()
     assert "Ungeklärt" not in html and "Testbetrieb" not in html and "Testfreigabe" not in html

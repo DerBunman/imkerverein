@@ -137,6 +137,10 @@ def decide(request, key, data):
     member = None
     if not data.get("confirm"):
         raise ValidationError("Bitte die Vorstandsentscheidung bestätigen.")
+    decision_date = data.get("decision_date")
+    reference = (data.get("resolution_reference") or "").strip()
+    if not decision_date or decision_date > timezone.localdate() or not reference or len(reference) > 200:
+        raise ValidationError("Beschlussdatum und Beschlussnachweis des Vorstands angeben.")
     outcome = data["outcome"]
     if outcome == "approved":
         kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, key__in=("ORDINARY", "PASSIVE")).first()
@@ -162,4 +166,5 @@ def decide(request, key, data):
                                     details={"type": kind.pk, "date": day.isoformat()})
     elif outcome != "rejected":
         raise ValidationError("Ungültige Entscheidung.")
-    return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome)
+    return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome,
+                                              decision_date=decision_date, resolution_reference=reference)

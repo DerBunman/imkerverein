@@ -24,6 +24,9 @@ class DecisionForm(forms.Form):
                                              queryset=MembershipType.objects.none())
     entry_date = forms.DateField(label="Eintrittsdatum", required=False, initial=timezone.localdate,
                                  widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    decision_date = forms.DateField(label="Beschlussdatum", initial=timezone.localdate,
+                                    widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    resolution_reference = forms.CharField(label="Beschlussnachweis (z. B. Protokollreferenz)", max_length=200)
     confirm = forms.BooleanField(label="Ich bestätige die Entscheidung des Vorstands.")
 
     def __init__(self, *args, **kwargs):
@@ -33,6 +36,8 @@ class DecisionForm(forms.Form):
 
     def clean(self):
         data = super().clean()
+        if data.get("decision_date") and data["decision_date"] > timezone.localdate():
+            self.add_error("decision_date", "Beschlussdatum darf nicht in der Zukunft liegen.")
         if data.get("outcome") == "approved":
             if not data.get("membership_type"):
                 self.add_error("membership_type", "Bitte auswählen.")

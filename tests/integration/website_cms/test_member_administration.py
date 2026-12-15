@@ -62,7 +62,8 @@ def test_admission_once_and_rejection(local_cms):
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     kind = MembershipType.objects.get(key="ORDINARY")
     data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
-            "confirm": "on"}
+            "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     assert review.post(path, data).status_code == 403
     assert board.post(path, data).status_code == 302
     assert board.post(path, data).status_code == 302
@@ -74,7 +75,8 @@ def test_admission_once_and_rejection(local_cms):
     assert MemberChange.objects.filter(member=member, action="admission").count() == 1
     other = application("reject@example.invalid")
     reject = reverse("member_application_admin:decide", kwargs={"key": other.pk})
-    assert board.post(reject, {"outcome": "rejected", "confirm": "on"}).status_code == 302
+    assert board.post(reject, {"outcome": "rejected", "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Synthetischer Vorstandsbeschluss"}).status_code == 302
     assert ApplicationDecision.objects.get(application=other).member_id is None
     assert Member.objects.count() == 1
     unverified = application("unverified@example.invalid", verified=False)
@@ -88,7 +90,8 @@ def test_admission_duplicate_and_mfa(local_cms):
     url = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     kind = MembershipType.objects.get(key="ORDINARY")
     data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
-            "confirm": "on"}
+            "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     _, no_mfa = account("admission-no-mfa", PermissionCode.MEMBERS_MANAGE,
                         PermissionCode.MEMBERS_APPLICATIONS, verified=False)
     assert no_mfa.post(url, data).status_code == 403
@@ -102,7 +105,19 @@ def test_honorary_admission_rejected(local_cms):
     app = application("honorary@example.invalid")
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     data = {"outcome": "approved", "membership_type": MembershipType.objects.get(key="HONORARY").pk,
-            "entry_date": timezone.localdate().isoformat(), "confirm": "on"}
+            "entry_date": timezone.localdate().isoformat(), "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "resolution_reference": "Synthetischer Vorstandsbeschluss"}
+    assert board.post(path, data).status_code == 400
+    assert not ApplicationDecision.objects.exists()
+    assert not Member.objects.exists()
+
+def test_missing_resolution_rejected(local_cms):
+    _, board = account("missing-resolution", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("resolution@example.invalid")
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    data = {"outcome": "approved", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "entry_date": timezone.localdate().isoformat(), "confirm": "on",
+            "decision_date": timezone.localdate().isoformat(), "resolution_reference": ""}
     assert board.post(path, data).status_code == 400
     assert not ApplicationDecision.objects.exists()
     assert not Member.objects.exists()

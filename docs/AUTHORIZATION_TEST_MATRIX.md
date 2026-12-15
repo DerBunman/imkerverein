@@ -29,3 +29,5 @@ Historische 20-Rechte-Abnahme oben bleibt erhalten; aktueller Katalog enthält 2
 #37: 26 Permission-Codes nach `members.import` (privilegiert, keine Objekt-Scopes). Unabhängige Matrix plus Endpunkttests für anonym, andere Rechte, scoped Grant, MFA, CSRF, Produktionsguard. Aktuelle Laufzeitausführung offen.
 
 #45: 27 Rechte nach `website.manage_contact` (privilegiert, global), unabhängige Matrix und negative Endpunkttests. Keine implizite Freigabe durch Content-Bearbeitungsrecht. Laufzeitabnahme offen.
+
+#39: Katalog 30 Rechte nach members.accounts.read / members.invitations.send, beide privilegiert/objektbezogen. Unabhängige Matrix erweitert; Negativtests für getrennte Kontometadaten/Versand, kein Grant aus members.manage. Laufzeitausführung und vollständiger Lifecycle-Review offen.
