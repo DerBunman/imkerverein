@@ -12,6 +12,7 @@
     {% if limited %}<p role="alert" class="notice">Zu viele Anfragen. Bitte versuche es in einigen Minuten erneut.</p>{% endif %}
     <form method="post" class="admin-form" action="{% url 'website:contact_form' %}">
       {% csrf_token %}
+      {{ form.submission_id }}{{ form.submission_id.errors }}
       {{ form.non_field_errors }}
       <p>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</p>
       <p>{{ form.email.label_tag }}{{ form.email }}{{ form.email.errors }}</p>

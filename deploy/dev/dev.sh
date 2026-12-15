@@ -123,6 +123,8 @@ case "$action" in
             fi
         done
         ;;
+    mail-run) dc exec -T app python src/manage.py mail_outbox ;;
+    mail-status) dc exec -T app python src/manage.py mail_outbox --status ;;
     payment-mock) dc run --rm --no-deps -T app python devtools/payment_mock.py --reference demo-order --amount-cents 1200 ;;
     *) die "Unknown local command." ;;
 esac
