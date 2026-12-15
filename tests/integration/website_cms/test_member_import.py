@@ -148,8 +148,10 @@ def test_mapping_domain_and_conflicts(local_cms):
     assert person.user_id is None
     conflict = submit(client, data.replace("Aktiv", "Ausgetreten"), **mapping)
     assert conflict.context["preview"].blocked
+    assert not conflict.context["form"].initial.get("token")
+    assert 'name="preview_payload"' not in conflict.content.decode()
     assert submit(client, data.replace("Aktiv", "Ausgetreten"), action="apply",
-                  token=token(conflict), **mapping).status_code == 400
+                  token="", **mapping).status_code == 400
     person.refresh_from_db()
     assert person.status_periods.get().status == "active"
 
@@ -198,6 +200,7 @@ def test_confirmation_is_separate_page_without_second_upload(local_cms):
     assert 'type="file"' not in html
     assert 'name="confirm"' not in html
     assert 'name="preview_payload"' in html
+    assert 'href="#import-confirmation"' in html
     assert "no-store" in response["Cache-Control"]
     assert submit(client, action="apply", token=proof, preview_payload="!").status_code == 400
     assert submit(client, CSV.replace("Änne", "Andere"), action="apply", token=proof).status_code == 400

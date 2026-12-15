@@ -74,6 +74,7 @@ def index(request):
                 else:
                     raise ValidationError("Ungültige Aktion.")
             except ValidationError as error:
+                preview = None
                 form.add_error(None, error)
             except IntegrityError:
                 # The whole transaction rolls back; never expose database errors or row data.
