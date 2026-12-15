@@ -179,7 +179,8 @@
       "release": "v0.2.0",
       "scope": "core",
       "depends": [
-        "33"
+        "33",
+        "166"
       ],
       "issue": 31
     },
