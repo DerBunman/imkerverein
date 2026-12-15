@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import cms_views, media_views, views
+from . import cms_views, contact, media_views, views
 
 app_name = "website"
 urlpatterns = [
     path("", views.home, name="home"),
+    path("kontakt/", contact.contact_form, name="contact_form"),
     path("design/vorschau/", views.preview, name="preview"),
     path("favicon.svg", views.favicon, name="favicon"),
     path("verein/<str:key>/", views.page, name="page"),

@@ -7,5 +7,6 @@
   {% if news_article %}{% include "website/components/news_header.html" with show_image=True detail=True %}
   {% else %}<div class="content-edit-heading"><h1>{{ page.title }}</h1>{% content_edit_link content_key "Seite bearbeiten" %}</div>{% render_cover page %}{% endif %}
   <div class="rich-content{% if news_article %} news-body{% endif %}">{% render_content page %}</div>
+  {% if content_key == 'contact' and contact_form_available and not draft_preview %}<div class="actions"><a class="button" href="{% url 'website:contact_form' %}">Nachricht schreiben</a></div>{% endif %}
 </article></div></section>
 {% endblock %}
