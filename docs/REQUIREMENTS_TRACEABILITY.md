@@ -1,6 +1,6 @@
 # Anforderungsnachweis
 
-Maschinenlesbarer Plan: [roadmap.json](roadmap.json). Issues sind Fortschrittsnachweis; der Graph definiert Umsetzungsvoraussetzungen, Teilmeilensteine und Release-Scope. Teilmeilensteine (z.B. 31-core, 127-core) sind explizite Abnahmepunkte innerhalb eines bestehenden Issues, keine neuen Tickets. G0/147-choice sind bereits dokumentierte Entscheidungen; B01–B09 und G1–G5 bleiben offen. `board-demo` ist ein synthetischer Vorführmeilenstein, `board-integration` die anschließende Umsetzung/Qualifikation bestätigter Entscheidungen. Historische abgeschlossene Tasks #32, #108, #116, #152, #155 und optionale Experimente sind kein neuer Go-live-Blocker.
+Maschinenlesbarer Plan: [roadmap.json](roadmap.json). Issues sind Fortschrittsnachweis; der Graph definiert Umsetzungsvoraussetzungen, Teilmeilensteine und Release-Scope. Teilmeilensteine (z.B. 31-core, 127-core) sind explizite Abnahmepunkte innerhalb eines bestehenden Issues, keine neuen Tickets. G0/147-choice sind bereits dokumentierte Entscheidungen; Restfragen B01–B09 und G1–G5 bleiben offen; bereits belegte Regeln siehe BUSINESS_RULES.md (Satzung 17.03.2019, Auftraggeberfestlegungen). `board-demo` ist ein synthetischer Vorführmeilenstein, `board-integration` die anschließende Umsetzung/Qualifikation bestätigter Entscheidungen. Historische abgeschlossene Tasks #32, #108, #116, #152, #155 und optionale Experimente sind kein neuer Go-live-Blocker.
 
 | Anforderung | Issues | Mindestnachweis |
 |---|---|---|

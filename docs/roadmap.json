@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. B01–B09 follow synthetic board-demo; board-integration before G1–G4. No gate approval inferred.",
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred.",
   "tasks": [
     {
       "id": "16",
