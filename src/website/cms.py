@@ -321,20 +321,20 @@ def text(value, maximum, *, required=False):
     return value.strip()
 
 
-def validate(key, payload, *, enforce_link_limit=False):
-    if not isinstance(payload, dict) or (key not in KEYS and not (is_news(key) or is_custom_page(key))):
-        raise ValidationError("Ungültiges Dokument.")
-    if key == "theme":
-        required = {"preset", "overrides", "name", "tagline"}
-        if set(payload) not in (required, required | {"media"}):
-            raise ValidationError("Unbekannte Gestaltungseinstellung.")
-        design = validate_theme_design(design_values(payload))
-        return {
-            **design,
-            "name": text(payload["name"], 100, required=True),
-            "tagline": text(payload["tagline"], 140),
-            **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
-        }
+def _validate_theme_payload(payload):
+    required = {"preset", "overrides", "name", "tagline"}
+    if set(payload) not in (required, required | {"media"}):
+        raise ValidationError("Unbekannte Gestaltungseinstellung.")
+    design = validate_theme_design(design_values(payload))
+    return {
+        **design,
+        "name": text(payload["name"], 100, required=True),
+        "tagline": text(payload["tagline"], 140),
+        **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
+    }
+
+
+def _validate_page_fields(key, payload):
     required = {"title", "body", "description"}
     if is_news(key):
         required.add("audience")
@@ -347,6 +347,10 @@ def validate(key, payload, *, enforce_link_limit=False):
         optional.add("show_in_menu")
     if not required <= set(payload) <= required | optional:
         raise ValidationError("Ungültige Seitenfelder.")
+
+
+def _validate_page_payload(key, payload, enforce_link_limit):
+    _validate_page_fields(key, payload)
     result = {
         "title": text(payload["title"], 120, required=True),
         "body": text(payload["body"], 20000),
@@ -372,6 +376,14 @@ def validate(key, payload, *, enforce_link_limit=False):
     elif key == INTERNAL_DOWNLOADS:
         result["audience"] = "internal"
     return result
+
+
+def validate(key, payload, *, enforce_link_limit=False):
+    if not isinstance(payload, dict) or (key not in KEYS and not (is_news(key) or is_custom_page(key))):
+        raise ValidationError("Ungültiges Dokument.")
+    if key == "theme":
+        return _validate_theme_payload(payload)
+    return _validate_page_payload(key, payload, enforce_link_limit)
 
 
 def default_payload(key):
@@ -555,9 +567,8 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
             Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
                                        action="cancel_schedule", effective_at=now)
     publication = draft
-    if is_news(key):
-        if not news_projection.stamp_validated(draft):
-            raise ValidationError("Die Revision wurde inzwischen geändert.")
+    if is_news(key) and not news_projection.stamp_validated(draft):
+        raise ValidationError("Die Revision wurde inzwischen geändert.")
     if key == "theme" and identity_values(draft_theme) != identity_values(payload):
         publication = create_theme_revision(doc, actor, payload)
     Publication.objects.create(revision=publication, actor=actor, effective_at=publish_at or now)

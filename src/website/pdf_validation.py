@@ -112,9 +112,8 @@ def inspect_structure(report):
             # qpdf JSON v2 omits /Length for stream dictionaries. Check the
             # actual stream wrapper, not the presence of /Length.
             stream = item.get("stream")
-            if isinstance(stream, dict) and isinstance(stream.get("dict"), dict):
-                if "/F" in stream["dict"]:
-                    raise ValidationError("PDF enthält externe Datenströme.")
+            if isinstance(stream, dict) and isinstance(stream.get("dict"), dict) and "/F" in stream["dict"]:
+                raise ValidationError("PDF enthält externe Datenströme.")
             if "/F" in item and "/Length" in item:
                 raise ValidationError("PDF enthält externe Datenströme.")
             for key, child in item.items():

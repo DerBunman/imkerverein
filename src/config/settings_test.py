@@ -12,7 +12,7 @@ ALLOWED_HOSTS = ["testserver", "localhost"]
 test_db = os.environ.get("TEST_POSTGRES_DB", "imkerverein_test")
 test_runner_db = os.environ.get("TEST_POSTGRES_DATABASE_NAME", "test_imkerverein")
 if (
-    not (test_db.endswith("_test") or test_db.endswith("_ci"))
+    not test_db.endswith(("_test", "_ci"))
     or not test_runner_db.startswith("test_")
     or test_db == test_runner_db
 ):

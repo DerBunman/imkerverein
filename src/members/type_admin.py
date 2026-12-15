@@ -153,7 +153,7 @@ def save_metadata(request, key, data):
     before = snapshot(kind)
     category = data.get("statutory_class") or kind.statutory_class
     if category not in MembershipType.StatutoryClass.values or (
-        kind.statutory_class != "unclassified" and category != kind.statutory_class
+        kind.statutory_class not in ("unclassified", category)
     ):
         raise ValidationError("Satzungszuordnung ist nach Festlegung unveränderlich. Neuen Typ anlegen.")
     kind.statutory_class = category

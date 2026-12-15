@@ -7,7 +7,7 @@ from functools import cache
 from pathlib import Path
 
 
-def validate(plan):
+def _index_tasks(plan):
     if plan.get("version") != 1:
         raise ValueError("Unsupported schema")
     nodes = {}
@@ -24,7 +24,10 @@ def validate(plan):
         if not isinstance(task["depends"], list) or len(set(task["depends"])) != len(task["depends"]):
             raise ValueError(f"Invalid dependencies: {key}")
         nodes[key] = task
+    return nodes
 
+
+def _validate_graph(nodes):
     def version(key):
         return tuple(map(int, nodes[key]["release"][1:].split(".")))
 
@@ -49,12 +52,20 @@ def validate(plan):
 
     for key in nodes:
         visit(key)
+
+
+def _validate_requirements(plan, nodes):
     expected = {f"L-{n:02}" for n in range(1, 16)} | {"ORG-01", "ORG-02", "ORG-03"}
     if set(plan["requirements"]) != expected:
         raise ValueError("Requirement coverage mismatch")
     for req, keys in plan["requirements"].items():
         if not keys or len(set(keys)) != len(keys) or any(k not in nodes or nodes[k]["scope"] != "core" for k in keys):
             raise ValueError(f"Invalid requirement mapping: {req}")
+
+
+def _validate_dependencies(nodes):
+    def version(key):
+        return tuple(map(int, nodes[key]["release"][1:].split(".")))
 
     @cache
     def ancestors(key):
@@ -86,11 +97,22 @@ def validate(plan):
     for key in nodes:
         if version(key) < version("board-demo") and ancestors(key) & decisions:
             raise ValueError(f"Development blocked by board decision: {key}")
+
+
+def _validate_historical_issues(plan, nodes):
     historical = plan["historical_issue_ids"]
     if len(set(historical)) != len(historical) or any(type(n) is not int or n <= 0 for n in historical):
         raise ValueError("Invalid historical issue IDs")
     if set(historical) & {t["issue"] for t in nodes.values() if "issue" in t}:
         raise ValueError("Historical issue is tracked as work")
+
+
+def validate(plan):
+    nodes = _index_tasks(plan)
+    _validate_graph(nodes)
+    _validate_requirements(plan, nodes)
+    _validate_dependencies(nodes)
+    _validate_historical_issues(plan, nodes)
     return len(nodes)
 
 

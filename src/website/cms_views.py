@@ -1,3 +1,4 @@
+from contextlib import suppress
 from pathlib import Path
 
 from django.contrib import messages
@@ -271,10 +272,8 @@ def overview(request):
         doc = docs.get(entry["key"])
         entry["document"] = doc
         if cms.is_custom_page(entry["key"]) and doc and doc.draft_id:
-            try:
+            with suppress(ValidationError):
                 entry["label"] = cms.validate(doc.pk, cms.checked_revision(doc, doc.draft).payload)["title"]
-            except ValidationError:
-                pass
     return render(request, "website/cms_overview.html", {
         "entries": page.object_list, "paging": page, "show_archive": show_archive,
         "archived_count": len(archived_keys), "can_create": cms.can_create_page(request),
