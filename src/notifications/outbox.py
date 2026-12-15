@@ -178,6 +178,38 @@ def enqueue_member_mail(member, *, kind, invitation=None, token=None):
 
 
 @sensitive_variables()
+@transaction.atomic
+def enqueue_email_change(change, *, token=None, old_email=None):
+    """One verification or old-address notice, atomically with the domain change."""
+    from members import email_changes
+
+    kind = "email_change_notice" if old_email is not None else "email_change"
+    path = reverse("accounts:login") if old_email is not None else reverse(
+        "accounts:email_change_link", kwargs={"token": token},
+    )
+    event = uuid4()
+    payload = {
+        "event": str(event), "kind": kind, "change_id": change.pk,
+        "recipients": [old_email if old_email is not None else change.new_email],
+        "context": {"path": path}, "reply_to": [],
+    }
+    if not email_changes.delivery_allowed(payload):
+        raise ValidationError("E-Mail-Änderung nicht mehr verfügbar.")
+    mail.message_for(kind, payload["recipients"], payload["context"])
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=digest(str(change.pk), kind + ".event"),
+        payload_digest=digest(str(change.pk), kind + ".contents"), kind=kind,
+        encrypted_payload=encode(payload), available_at=now,
+        expires_at=now + LIFETIME if old_email is not None else change.expires_at,
+    )
+
+
+@sensitive_variables()
 def delivery_allowed(job, payload):
     if job.kind == "contact":
         config = contact_settings.current()
@@ -189,6 +221,10 @@ def delivery_allowed(job, payload):
         from members import applications
 
         return applications.delivery_allowed(payload)
+    if job.kind in {"email_change", "email_change_notice"}:
+        from members import email_changes
+
+        return email_changes.delivery_allowed(payload)
     if job.kind in {"invitation", "reminder"}:
         from members import member_invites
 
@@ -279,7 +315,8 @@ def process(job):
         payload = decode(job)
         if not delivery_allowed(job, payload):
             code = "configuration_changed" if job.kind == "contact" else (
-                "application_unavailable" if job.kind == "application" else "invitation_unavailable"
+                "application_unavailable" if job.kind == "application" else
+                ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
             )
             return finish(job, "cancelled", code)
         message = mail.message_for(
@@ -306,7 +343,8 @@ def process(job):
             return "uncertain"
         if not delivery_allowed(job, payload):
             code = "configuration_changed" if job.kind == "contact" else (
-                "application_unavailable" if job.kind == "application" else "invitation_unavailable"
+                "application_unavailable" if job.kind == "application" else
+                ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
             )
             return finish(job, "cancelled", code)
         try:

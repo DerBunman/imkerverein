@@ -137,7 +137,10 @@ def home(request, section="dashboard"):
         portal_redirect.remember_destination(request, request.get_full_path())
         return redirect("accounts:mfa_challenge" if enabled else "accounts:mfa_setup")
     if section == "security":
-        return render(request, "accounts/security.html", {"mfa_enabled": enabled})
+        from members import email_changes
+
+        return render(request, "accounts/security.html", {"mfa_enabled": enabled,
+                      "can_change_email": email_changes.eligible_member(user) is not None})
     if section == "profile":
         return render(request, "accounts/profile.html", {"account": user})
 

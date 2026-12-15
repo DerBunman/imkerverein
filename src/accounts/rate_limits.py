@@ -24,6 +24,8 @@ LIMITS = {
     "confirm": Limit(900, 120, 20),
     "mfa": Limit(300, 120, 25, 10),
     "invite": Limit(900, 60, 10),
+    "email_change": Limit(900, 60, 15, 5),
+    "email_confirm": Limit(900, 60, 15, 5),
     "contact": Limit(900, 20, 5),
     "application": Limit(900, 20, 5, 2),
     "app_confirm": Limit(900, 60, 10),

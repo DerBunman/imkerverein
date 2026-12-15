@@ -121,6 +121,14 @@ def accept(digest, password):
 
 def has_verified_email(user):
     """Evidence is tied to the exact email to which the accepted link was sent."""
-    return bool(user.pk and Invitation.objects.filter(
+    if not user.pk:
+        return False
+    from members.models import MemberEmailChange
+
+    latest = MemberEmailChange.objects.filter(user_id=user.pk, completed_at__isnull=False,
+                                              member__user_id=user.pk).order_by("-completed_at", "-pk").first()
+    if latest is not None:
+        return latest.new_email == user.email
+    return Invitation.objects.filter(
         accepted_user_id=user.pk, email=user.email, accepted_at__isnull=False,
-    ).exists())
+    ).exists()

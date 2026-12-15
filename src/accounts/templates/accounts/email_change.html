@@ -1,0 +1,6 @@
+{% extends "website/portal_base.html" %}
+{% block title %}E-Mail ändern{% endblock %}
+{% block content %}
+<p><a href="{% url 'accounts:security' %}">← Passwort und Sicherheit</a></p>
+<h1>E-Mail-Adresse ändern</h1><section class="card"><p>Aktuelle Adresse: {{ request.user.email }}</p><p>Wir senden einen 24 Stunden gültigen Bestätigungslink an die neue Adresse. Deine bisherige Anmeldung bleibt bis zur Bestätigung unverändert. Eine neue Anforderung ersetzt den vorherigen Link.</p><form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Bestätigungslink anfordern</button></form></section>
+{% endblock %}

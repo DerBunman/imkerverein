@@ -87,7 +87,7 @@ def detail(request, key):
     audit = member.changes.order_by("-created_at")
     if not member_admin.allowed(request, member, member_admin.ACCOUNT_READ):
         audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation",
-                                          "account_locked", "account_unlocked"))
+                                          "account_locked", "account_unlocked", "email_changed"))
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
         "can_classify_person": member_admin.can_classify(request, member),

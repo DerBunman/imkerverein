@@ -1,0 +1,3 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestätigungslink angefordert{% endblock %}
+{% block content %}<h1>Bestätigungslink angefordert</h1><section class="card"><p>Der Mailauftrag wurde gespeichert. Öffne den Link in der neuen Mailbox und bestätige mit deinem aktuellen Passwort. Bis dahin gilt deine bisherige Login-Adresse.</p><a class="button secondary" href="{% url 'accounts:security' %}">Zurück zu Passwort und Sicherheit</a></section>{% endblock %}

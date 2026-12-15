@@ -1,7 +1,7 @@
 from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDoneView
 from django.urls import path
 
-from . import invitation_views, mfa_views, role_admin_views
+from . import email_change_views, invitation_views, mfa_views, role_admin_views
 from .views import (
     ClubLoginView,
     ClubLogoutView,
@@ -31,6 +31,10 @@ urlpatterns = [
     path("einladung/annehmen/", invitation_views.accept, name="invitation_accept"),
     path("einladung/konto-wechseln/", invitation_views.switch_account, name="invitation_switch"),
     path("einladung/abgeschlossen/", invitation_views.complete, name="invitation_complete"),
+    path("email-aendern/", email_change_views.start, name="email_change"),
+    path("email-aendern/link/<str:token>/", email_change_views.open_link, name="email_change_link"),
+    path("email-aendern/bestaetigen/", email_change_views.confirm, name="email_change_confirm"),
+    path("email-aendern/fertig/", email_change_views.complete, name="email_change_complete"),
     path("mfa/pruefen/", mfa_views.challenge, name="mfa_challenge"),
     path("mfa/einrichten/", mfa_views.setup, name="mfa_setup"),
     path("mfa/bestaetigen/", mfa_views.confirm, name="mfa_confirm"),

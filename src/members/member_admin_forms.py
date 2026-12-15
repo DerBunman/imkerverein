@@ -16,6 +16,9 @@ class ContactForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["birth_date"].widget.attrs["max"] = timezone.localdate().isoformat()
+        if self.instance.user_id:
+            self.fields["contact_email"].widget.attrs["readonly"] = True
+            self.fields["contact_email"].help_text = "Gebundenes Onlinekonto: Änderung nur durch das Mitglied unter Passwort und Sicherheit."
         if self.instance.person_kind == "legal":
             self.fields.pop("birth_date")
             self.fields["given_names"].disabled = True

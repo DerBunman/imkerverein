@@ -6,6 +6,7 @@ from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
 from django.db import models
 from django.db.models.functions import ExtractYear, Lower
+from django.utils import timezone
 
 
 PERSON_KINDS = (
@@ -376,4 +377,30 @@ class MemberLifecycleEvent(models.Model):
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["processed_at", "effective_date"], name="members_lifecycle_due"),
+        ]
+
+
+class MemberEmailChange(models.Model):
+    """Single-use verification of a new login address for an existing account."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="email_changes")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    new_email = models.EmailField()
+    old_email_digest = models.CharField(max_length=64)
+    credential_digest = models.CharField(max_length=64)
+    token_digest = models.CharField(max_length=64, unique=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()
+    completed_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["user"], condition=models.Q(completed_at__isnull=True, revoked_at__isnull=True),
+                                    name="members_email_one_pending"),
+            models.CheckConstraint(condition=models.Q(expires_at__gt=models.F("created_at")),
+                                   name="members_email_interval"),
+            models.CheckConstraint(condition=models.Q(completed_at__isnull=True) | models.Q(
+                revoked_at__isnull=True, completed_at__gte=models.F("created_at"), completed_at__lt=models.F("expires_at")),
+                name="members_email_completed_valid"),
         ]

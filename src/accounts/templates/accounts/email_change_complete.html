@@ -1,0 +1,3 @@
+{% extends "accounts/base.html" %}
+{% block title %}E-Mail-Änderung{% endblock %}
+{% block content %}<h1>E-Mail-Änderung</h1><p>Wenn du die Änderung gerade bestätigt hast, melde dich mit deiner neuen E-Mail-Adresse an. Vorherige Sitzungen sind ungültig.</p><a class="button" href="{% url 'accounts:login' %}">Zur Anmeldung</a>{% endblock %}

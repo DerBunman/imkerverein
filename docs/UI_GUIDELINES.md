@@ -92,3 +92,6 @@ Mit dem jeweiligen Modul ergänzen: EPIC-05 Völkermeldung (Meldejahr, letzte g�
 
 
 #39 Bestandsdaten: bei ungeklärter Personenart berechtigter kontextbezogener Button „Personenart zuordnen“, gesondertes Formular mit Nachweis/Bestätigung, keine freie Änderung bekannter Identitäten. Vertretung bei gebundenem Onlinekonto bleibt gesperrt bis zur gesonderten Freigabe.
+
+
+#39 Eigene Login-Adresse unter „Passwort und Sicherheit“ mit separater E-Mail-Änderung; gebundene Adresse im administrativen Stammdatenformular schreibgeschützt mit Erklärung. Bestätigungslink und Passwort/MFA vor Übernahme, verständliche Rückmeldung (Mailauftrag gespeichert, nicht Zustellung), erneute Anmeldung nach Übernahme. Keine Bearbeitung fremder Login-Adressen durch Stammdatenrechte.
