@@ -39,10 +39,20 @@ def index(request):
     rows = list(page.object_list)
     page.object_list = rows
     snapshots = membership_snapshots(rows, timezone.localdate())
+    # Read-only projection for this list; detail and write endpoints recheck each object.
+    account_read = member_admin.scopes(request, member_admin.ACCOUNT_READ)
+    invite = member_admin.scopes(request, member_admin.INVITE)
+    read = member_admin.scopes(request, member_admin.READ)
+    manage = member_admin.scopes(request, member_admin.MANAGE)
     for member in rows:
         member.snapshot = snapshots[member.pk]
-        member.can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
-        member.can_invite = member.can_read_account and member_admin.can_invite(request, member)
+        key = str(member.pk)
+        member.can_read_account = account_read is None or key in account_read
+        member.can_invite = (
+            member.can_read_account
+            and (invite is None or key in invite)
+            and (read is None or manage is None or key in read or key in manage)
+        )
     states = member_invites.list_states([member for member in rows if member.can_read_account], snapshots)
     for member in rows:
         member.account_state = states.get(member.pk)

@@ -32,10 +32,7 @@ def actor_for(request, *, lock=False):
     if actor is None:
         return None
     # Existing unbound synthetic administration accounts remain usable locally.
-    day = timezone.localdate()
-    membership_allowed = (bound_account_allows(actor, day) if lock
-                          else policy.membership_allowed(request, actor, day))
-    if not membership_allowed:
+    if not bound_account_allows(actor, timezone.localdate()):
         return None
     return actor
 

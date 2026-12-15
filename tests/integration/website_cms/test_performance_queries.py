@@ -7,8 +7,9 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
-from members import member_invites
+from members import member_admin, member_invites
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from members.selectors import membership_snapshot, membership_snapshots
 
@@ -68,3 +69,37 @@ def test_batch_account_state_matches_fresh_state(local_cms):
         assert snapshots[member.pk] == membership_snapshot(member, day)
     states = member_invites.list_states(members, snapshots)
     assert states == {member.pk: member_invites.state(member) for member in members}
+
+
+def test_member_list_account_projection_preserves_object_scopes(local_cms):
+    actor, client = account("query-scoped-admin", PermissionCode.MEMBERS_READ)
+    first, second, third = add_members(actor, 0, 3)
+    grant = DirectPermissionGrant.objects.create(
+        user=actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ,
+        scope_resource="members", scope_id=str(first.pk),
+    )
+    DirectPermissionGrant.objects.create(
+        user=actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ,
+        scope_resource="members", scope_id=str(second.pk),
+    )
+    for member in (first, third):
+        DirectPermissionGrant.objects.create(
+            user=actor, permission=PermissionCode.MEMBER_INVITATIONS_SEND,
+            scope_resource="members", scope_id=str(member.pk),
+        )
+    url = reverse("member_admin:index")
+    response = client.get(url, {"q": "QUERY-"})
+    assert response.status_code == 200
+    rows = {row.pk: row for row in response.context["page_obj"]}
+    assert (rows[first.pk].can_read_account, rows[first.pk].can_invite) == (True, True)
+    assert (rows[second.pk].can_read_account, rows[second.pk].can_invite) == (True, False)
+    assert (rows[third.pk].can_read_account, rows[third.pk].can_invite) == (False, False)
+    assert rows[third.pk].account_state is None
+    for row in rows.values():
+        assert row.can_read_account == member_admin.allowed(response.wsgi_request, row, member_admin.ACCOUNT_READ)
+        assert row.can_invite == member_admin.can_invite(response.wsgi_request, row)
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    response = client.get(url, {"q": "QUERY-"})
+    row = next(row for row in response.context["page_obj"] if row.pk == first.pk)
+    assert not row.can_read_account and not row.can_invite and row.account_state is None
