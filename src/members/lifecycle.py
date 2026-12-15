@@ -36,9 +36,9 @@ def revision(member):
         "archive": member.archived_at,
         "user": member.user_id,
         "memberships": list(member.memberships.order_by("pk").values_list("pk", "membership_type_id",
-                                                                          "valid_from", "valid_until")),
+                                                                          "valid_from", "valid_until", "superseded")),
         "statuses": list(member.status_periods.order_by("pk").values_list("pk", "status",
-                                                                         "valid_from", "valid_until")),
+                                                                         "valid_from", "valid_until", "superseded")),
         "event": member.lifecycle_events.order_by("-pk").values_list("pk", flat=True).first(),
     })
 
@@ -91,19 +91,22 @@ def end_access(member, event):
 
 
 def close_period(period, day):
-    if day <= period.valid_from or (period.valid_until and day > period.valid_until):
-        raise ValidationError("Das Wirksamkeitsdatum liegt außerhalb des änderbaren Zeitraums.")
+    if day < period.valid_from or (period.valid_until and day > period.valid_until):
+        raise ValidationError("Das Datum liegt vor dem Beginn der aktuellen Zuordnung. Spätere Vorgänge zuerst klären.")
+    # Keep a superseded daily assignment as a zero-length, non-effective interval.
+    # This preserves the recorded row without inventing a day of membership.
     period.valid_until = day
-    period.save(update_fields=["valid_until"])
+    period.superseded = day == period.valid_from
+    period.save(update_fields=["valid_until", "superseded"])
 
 
-def record(member, actor, kind, day, reference, *, notice=None, related=None, processed=True):
+def record(member, actor, kind, day, reference, *, notice=None, related=None, processed=True, details=None):
     event = MemberLifecycleEvent.objects.create(
         member=member, actor=actor, kind=kind, effective_date=day, notice_date=notice,
         reference=reference, related_event=related, processed_at=timezone.now() if processed else None,
     )
     MemberChange.objects.create(member=member, actor=actor, action="lifecycle",
-                                details={"event": event.pk, "kind": kind, "date": day.isoformat()})
+                                details={"event": event.pk, "kind": kind, "date": day.isoformat(), **(details or {})})
     return event
 
 
@@ -128,12 +131,14 @@ def apply(request, key, data):
     notice = data.get("notice_date")
     snapshot = membership_snapshot(member, today)
     membership, status = snapshot["membership"], snapshot["status"]
+    memberships = member.memberships.filter(superseded=False)
+    statuses = member.status_periods.filter(superseded=False)
 
     if kind == "appeal":
         if not day or day > today:
             raise ValidationError("Gültiges Eingangsdatum der Berufung angeben.")
         excluded = member.lifecycle_events.filter(kind="exclude").order_by("-effective_date", "-pk").first()
-        if excluded is None or day < excluded.created_at.date():
+        if excluded is None or day < excluded.effective_date:
             raise ValidationError("Kein nachvollziehbarer Ausschluss für diese Berufung vorhanden.")
         if excluded.related_events.filter(kind="appeal").exists():
             raise ValidationError("Eine Berufung wurde bereits dokumentiert.")
@@ -151,16 +156,16 @@ def apply(request, key, data):
             day = resignation_boundary(notice)
         elif not day or day > today:
             raise ValidationError("Bestätigtes Wirksamkeitsdatum bis heute angeben.")
-        if member.memberships.filter(valid_from__gte=day).exclude(pk=membership.pk).exists() or (
-            member.status_periods.filter(valid_from__gte=day).exclude(pk=status.pk).exists()
+        if memberships.filter(valid_from__gte=day).exclude(pk=membership.pk).exists() or (
+            statuses.filter(valid_from__gte=day).exclude(pk=status.pk).exists()
         ):
-            raise ValidationError("Künftige Zuordnungen oder Statusänderungen zuerst klären.")
+            raise ValidationError("Nach diesem Datum bestehen weitere Zuordnungen oder Statusänderungen. Diese müssen zuerst geklärt werden.")
         close_period(membership, day)
         close_period(status, day)
         MembershipStatusPeriod.objects.create(member=member, status=END_STATES[kind],
                                                valid_from=day, recorded_by=actor)
         event = record(member, actor, kind, day, reference, notice=notice if kind == "resign" else None,
-                       processed=False)
+                       processed=False, details={"closed_membership": membership.pk, "closed_status": status.pk})
         if day <= today:
             end_access(member, event)
         return event
@@ -184,10 +189,14 @@ def apply(request, key, data):
     ).first()
     if new_type is None:
         raise ValidationError("Ordentlichen oder fördernden Mitgliedschaftstyp wählen.")
-    if kind == "type_change" and membership and day <= membership.valid_from:
-        raise ValidationError("Der neue Typ muss nach dem Beginn der aktuellen Typzuordnung wirksam werden.")
-    if member.memberships.filter(valid_from__gte=day).exists():
-        raise ValidationError("Datum überschneidet eine vorhandene oder zukünftige Typzuordnung.")
+    if kind == "type_change" and membership and day < membership.valid_from:
+        raise ValidationError("Datum liegt vor der aktuellen Typzuordnung. Spätere Typwechsel zuerst klären.")
+    later_types = memberships.filter(valid_from__gte=day)
+    if kind == "type_change" and membership:
+        later_types = later_types.exclude(pk=membership.pk)
+    if later_types.exists():
+        raise ValidationError("Nach diesem Datum besteht eine weitere Typzuordnung. Diese zuerst klären.")
+    details = {}
     if kind == "type_change":
         if not membership or not status or status.status != "active" or member.archived_at:
             raise ValidationError("Aktive Mitgliedschaft erforderlich.")
@@ -195,14 +204,19 @@ def apply(request, key, data):
             raise ValidationError("Ehrenstatus erst gemäß bestätigter B01-Regel ändern.")
         if membership.membership_type_id == new_type.pk:
             raise ValidationError("Der Mitgliedschaftstyp ist bereits zugeordnet.")
+        if day < status.valid_from or statuses.filter(valid_from__gt=day).exists():
+            raise ValidationError("Spätere Statusänderungen zuerst klären.")
+        details = {"old_type_id": membership.membership_type_id, "old_type_name": membership.membership_type.name,
+                   "new_type_id": new_type.pk, "new_type_name": new_type.name, "closed_membership": membership.pk}
         close_period(membership, day)
     else:
         if membership or not status or status.status not in {"ended", "excluded"}:
             raise ValidationError("Nur beendete, wiederaufnahmefähige Mitgliedschaft wählen.")
-        if member.memberships.filter(valid_until__gt=day).exists():
+        if memberships.filter(valid_until__gt=day).exists():
             raise ValidationError("Datum überschneidet eine frühere Typzuordnung.")
-        if member.status_periods.filter(valid_from__gte=day).exists():
+        if statuses.filter(valid_from__gte=day).exclude(pk=status.pk).exists():
             raise ValidationError("Datum überschneidet eine vorhandene Statuszuordnung.")
+        details = {"closed_status": status.pk, "new_type_id": new_type.pk, "new_type_name": new_type.name}
         close_period(status, day)
         MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day,
                                                recorded_by=actor)
@@ -210,7 +224,7 @@ def apply(request, key, data):
             member.archived_at = None
             member.save(update_fields=["archived_at"])
     Membership.objects.create(member=member, membership_type=new_type, valid_from=day, recorded_by=actor)
-    event = record(member, actor, kind, day, reference)
+    event = record(member, actor, kind, day, reference, details=details)
     if kind == "rejoin":
         member_base_role.assign_member(member, actor, control=control)
     return event

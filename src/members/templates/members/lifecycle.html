@@ -17,7 +17,7 @@
 {% else %}
 <p>{{ current.description }}</p>
 {% if selected == "type_change" and snapshot.membership %}
-<p class="muted">Der neue Typ darf frühestens am Tag nach Beginn der bisherigen Typzuordnung ({{ snapshot.membership.valid_from|date:"d.m.Y" }}) wirksam werden. Künftige Typwechsel sind derzeit nicht vorgesehen.</p>
+<p class="muted">Der neue Typ kann ab Beginn der aktuellen Typzuordnung ({{ snapshot.membership.valid_from|date:"d.m.Y" }}) bis einschließlich heute wirksam werden. Auch am selben Tag ist ein Wechsel möglich; frühere Zuordnungen bleiben im Verlauf erhalten.</p>
 {% elif selected == "resign" %}
 <p class="muted">Kündigungen bis einschließlich 30. September wirken zum Jahresende; spätere Kündigungen zum Ende des nächsten Jahres. Der Zugang bleibt bis zum Wirksamkeitsdatum bestehen.</p>
 {% elif selected == "appeal" %}
@@ -27,6 +27,7 @@
 {% elif selected == "death" or selected == "dissolve" %}
 <p class="notice">Das Onlinekonto wird deaktiviert. Bestehende technische Verwaltungsautorität muss zuvor separat geklärt sein.</p>
 {% endif %}
+{% if selected != "archive" %}<p class="muted">Auch rückwirkende Angaben sind möglich. Bereits erfasste spätere, widersprechende Vorgänge müssen zuerst geklärt werden.</p>{% endif %}
 <form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}
 <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Änderung speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}">Abbrechen</a></div></form>
 {% endif %}

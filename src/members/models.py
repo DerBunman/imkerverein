@@ -120,12 +120,16 @@ class Membership(models.Model):
     membership_type = models.ForeignKey("MembershipType", on_delete=models.PROTECT, related_name="memberships")
     valid_from = models.DateField()
     valid_until = models.DateField(null=True, blank=True)
+    superseded = models.BooleanField(default=False, editable=False)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.CheckConstraint(name="members_membership_interval", condition=(models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))),
+            models.CheckConstraint(name="members_membership_interval", condition=(
+                models.Q(superseded=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))
+                | models.Q(superseded=True, valid_until__isnull=False, valid_until=models.F("valid_from"))
+            )),
             ExclusionConstraint(name="members_membership_no_overlap", expressions=[
                 ("member", RangeOperators.EQUAL),
                 (models.Func("valid_from", "valid_until", models.Value("[)"),
@@ -141,12 +145,16 @@ class MembershipStatusPeriod(models.Model):
     status = models.CharField(max_length=16, choices=[("pending", "Offen"), ("active", "Aktiv"), ("suspended", "Gesperrt"), ("ended", "Ausgetreten"), ("deceased", "Verstorben"), ("excluded", "Ausgeschlossen"), ("dissolved", "Aufgelöst")])
     valid_from = models.DateField()
     valid_until = models.DateField(null=True, blank=True)
+    superseded = models.BooleanField(default=False, editable=False)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.CheckConstraint(name="members_status_interval", condition=(models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))),
+            models.CheckConstraint(name="members_status_interval", condition=(
+                models.Q(superseded=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))
+                | models.Q(superseded=True, valid_until__isnull=False, valid_until=models.F("valid_from"))
+            )),
             models.CheckConstraint(name="members_status_valid", condition=models.Q(status__in=["pending", "active", "suspended", "ended", "deceased", "excluded", "dissolved"])),
             ExclusionConstraint(name="members_status_no_overlap", expressions=[
                 ("member", RangeOperators.EQUAL),

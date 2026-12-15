@@ -58,3 +58,5 @@ Rollen und Rechte: Vorlagen und Grundrollenkonfiguration zentral, Zuordnungen pr
 #39: Bei nicht aktiver Mitgliedschaft erhält ein weiterhin anmeldbares Konto eine verständliche eigene Statusansicht mit Konto-/Sicherheitsaktionen statt leerem Vereinsdashboard. Keine nicht freigegebenen Finanz- oder Vereinsfunktionen anzeigen. Unabhängige technische Administration bleibt gesondert berechtigt.
 
 #39 Mitgliedschaftsvorgänge: Auswahl über beschriftete Vorgangslinks (ohne JavaScript), aktuelle Typ-/Statusinformation, nur je Vorgang relevante Eingabefelder, heutiges Datum vorausgewählt, Datumsgrenze im Browser und serverseitig. Ehrenmitgliedschaft erklärt zuständiges Organ und offene B01-Regel ohne Schreibaktion. Einstieg im Mitgliedsprofil direkt an der aktuellen Mitgliedschaft.
+
+#39: Gleiches und rückwirkendes Wirksamkeitsdatum zulassen; Wirksamkeitsdatum und Erfassung getrennt anzeigen. Ersetzte leere Tagesintervalle im Verlauf als reine Historie markieren, keine künstlichen Daten. Konflikte mit späteren Vorgängen ausdrücklich erklären.

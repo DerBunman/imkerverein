@@ -147,3 +147,57 @@ def test_lifecycle_shows_only_relevant_fields_and_explains_honorary(local_cms):
                                          membership_type=MembershipType.objects.get(key="PASSIVE").pk))
     assert response.status_code == 302
     assert member.memberships.order_by("-valid_from").first().membership_type.key == "PASSIVE"
+
+
+@pytest.mark.parametrize("days_ago", [0, 10])
+@pytest.mark.parametrize("kind", ["type_change", "death", "exclude", "dissolve"])
+def test_lifecycle_same_effective_day_preserves_history(local_cms, kind, days_ago):
+    from members.selectors import membership_snapshot
+
+    actor, manager = account("same-day-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user = User.objects.create_user("same-day-member@example.invalid", password="Synthetic life test 44!")
+    member = create_member(actor, user=user)
+    day = timezone.localdate() - timedelta(days=days_ago)
+    member.memberships.update(valid_from=day)
+    member.status_periods.update(valid_from=day)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    data = {"kind": kind, "effective_date": day.isoformat()}
+    if kind == "type_change":
+        data["membership_type"] = MembershipType.objects.get(key="PASSIVE").pk
+    assert manager.post(path, payload(member, **data)).status_code == 302
+    original = member.memberships.get(superseded=True)
+    assert original.valid_from == original.valid_until == day
+    snapshot = membership_snapshot(member, day)
+    user.refresh_from_db()
+    if kind == "type_change":
+        assert snapshot["membership"].membership_type.key == "PASSIVE"
+        assert snapshot["status"].status == "active"
+        assert user.is_active
+        assert member.changes.get(action="lifecycle").details["old_type_id"] == original.membership_type_id
+    else:
+        assert snapshot["membership"] is None
+        assert snapshot["status"].status == lifecycle.END_STATES[kind]
+        assert member.status_periods.get(superseded=True).valid_until == day
+        assert user.is_active == (kind == "exclude")
+        if kind == "exclude":
+            assert manager.post(path, payload(member, kind="appeal", effective_date=day.isoformat())).status_code == 302
+            assert manager.post(path, payload(member, kind="rejoin", effective_date=day.isoformat(),
+                                             membership_type=MembershipType.objects.get(key="ORDINARY").pk)).status_code == 302
+            assert membership_snapshot(member, day)["status"].status == "active"
+            assert member.status_periods.filter(superseded=True).count() == 2
+
+
+def test_retroactive_change_cannot_overwrite_later_type(local_cms):
+    actor, manager = account("retro-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    member = create_member(actor)
+    path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    today = timezone.localdate()
+    change = today - timedelta(days=5)
+    assert manager.post(path, payload(member, kind="type_change", effective_date=change.isoformat(),
+                                     membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
+    assert manager.post(path, payload(member, kind="death",
+                                     effective_date=(change - timedelta(days=1)).isoformat())).status_code == 400
+    assert member.lifecycle_events.count() == 1
+    assert member.status_periods.get().status == "active"
