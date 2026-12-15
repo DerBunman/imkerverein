@@ -109,6 +109,7 @@ def editor_context(request, key, *, form=None, message=None):
             field = form[f"media_{name}"]
             theme_image_fields.append({
                 "field": field, "selected": images_by_id.get(field.value()),
+                "slot": name, "label": label,
             })
         published = cms.published_payload("theme") or {}
         for asset in assets:

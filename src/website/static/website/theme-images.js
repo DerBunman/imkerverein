@@ -26,3 +26,19 @@
     });
   }
 }
+
+// Separate uploads save only their own slot; warn before a reload loses other edits.
+{
+  const editor = document.querySelector(".cms-editor");
+  if (editor) {
+    const snapshot = () => JSON.stringify(Array.from(new FormData(editor).entries()));
+    const initial = snapshot();
+    for (const upload of document.querySelectorAll(".theme-slot-form")) {
+      upload.addEventListener("submit", event => {
+        if (snapshot() !== initial && !window.confirm(
+          "Andere Designänderungen sind noch nicht gespeichert. Upload trotzdem durchführen und diese Änderungen verwerfen?"
+        )) event.preventDefault();
+      });
+    }
+  }
+}

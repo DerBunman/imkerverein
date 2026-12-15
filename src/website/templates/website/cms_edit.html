@@ -36,13 +36,26 @@
   <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
   <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
   <h2>Navigation</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"26:30" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
-  <h2>Eigene Vereinsbilder</h2><p class="muted">Bilder <a href="#vereinsbilder">unten hochladen</a>, danach hier auswählen. Entwurf und Veröffentlichung bleiben getrennt.</p>
+  <h2 id="eigene-vereinsbilder">Eigene Vereinsbilder</h2>
+  {% for notice in messages %}<p role="status" class="notice">{{ notice }}</p>{% endfor %}
+  <p class="muted">Pro Bereich ein Bild hochladen oder ein vorhandenes Bild auswählen. Ein Upload speichert nur die jeweilige Bildzuordnung im Entwurf. Andere Änderungen bitte vorher speichern. Die Veröffentlichung erfolgt separat.</p>
   <div class="cms-fields">
     {% for item in theme_image_fields %}
     <div class="cms-field theme-image-choice">
       {{ item.field.label_tag }}{{ item.field }}{{ item.field.errors }}
       <img class="theme-selected-image" {% if item.selected %}src="{% url 'website:media_editor' 'theme' item.selected.pk %}" alt="{{ item.selected.alt|default:'Ausgewähltes Vereinsbild' }}"{% else %}alt="" hidden{% endif %}>
       <small class="theme-image-empty"{% if item.selected %} hidden{% endif %}>Kein eigenes Bild ausgewählt.</small>
+      <details class="theme-slot-upload">
+        <summary>{{ item.label }} hochladen</summary>
+        <label for="theme-image-{{ item.slot }}">JPEG oder PNG</label>
+        <input id="theme-image-{{ item.slot }}" form="upload-{{ item.slot }}" name="image" type="file" accept="image/jpeg,image/png" required>
+        <small>Max. 4 MiB, 4 Megapixel.</small>
+        <label for="theme-alt-{{ item.slot }}">Alternativtext / Bezeichnung (optional)</label>
+        <input id="theme-alt-{{ item.slot }}" form="upload-{{ item.slot }}" name="alt" maxlength="240">
+        <label for="theme-caption-{{ item.slot }}">Bildunterschrift (optional)</label>
+        <input id="theme-caption-{{ item.slot }}" form="upload-{{ item.slot }}" name="caption" maxlength="240">
+        <button type="submit" form="upload-{{ item.slot }}">{{ item.label }} hochladen</button>
+      </details>
     </div>
     {% endfor %}
   </div>
@@ -51,10 +64,17 @@
 </form>
 {% endif %}
 {% if can_edit and key == "theme" %}
+{% for item in theme_image_fields %}
+<form id="upload-{{ item.slot }}" class="theme-slot-form" method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' key %}">
+  {% csrf_token %}
+  <input type="hidden" name="audience" value="public">
+  <input type="hidden" name="theme_slot" value="{{ item.slot }}">
+  <input type="hidden" name="expected_revision" value="{{ expected }}">
+</form>
+{% endfor %}
 <section class="card" id="vereinsbilder">
-  <h2>Vereinsbilder</h2>
-  {% for notice in messages %}<p role="status" class="notice">{{ notice }}</p>{% endfor %}
-  <h3>Hochgeladene Bilder</h3>
+  <h2>Bildbibliothek</h2>
+  <p class="muted">Vorhandene Bilder können in allen drei Bildbereichen wiederverwendet werden.</p>
   <div class="theme-image-library">
     {% for item in theme_images %}
     <figure class="theme-image-card" data-asset="{{ item.asset.pk }}">
@@ -69,15 +89,6 @@
     </figure>
     {% empty %}<p class="muted">Noch keine Vereinsbilder hochgeladen.</p>{% endfor %}
   </div>
-  <h3>Vereinsbild hochladen</h3>
-  <p class="muted">Speichere vorher ungesicherte Designänderungen. Nach dem Hochladen erscheint das Bild in der Übersicht und kann oben ausgewählt werden.</p>
-  <form method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' key %}">
-    {% csrf_token %}<input type="hidden" name="audience" value="public">
-    <p><label for="theme-image">JPEG oder PNG (max. 4 MiB, 4 Megapixel)</label><input id="theme-image" name="image" type="file" accept="image/jpeg,image/png" required></p>
-    <p><label for="theme-image-alt">Alternativtext / Bezeichnung (optional)</label><input id="theme-image-alt" name="alt" maxlength="240"></p>
-    <p><label for="theme-image-caption">Bildunterschrift (optional)</label><input id="theme-image-caption" name="caption" maxlength="240"></p>
-    <button type="submit">Bild hochladen</button>
-  </form>
 </section>
 {% endif %}
 {% if can_publish and draft and not restricted %}

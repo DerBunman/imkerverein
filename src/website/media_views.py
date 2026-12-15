@@ -14,11 +14,16 @@ from . import cms, media, news
 from .models import MediaAsset, Revision
 
 
+THEME_SLOT_LABELS = {"logo": "Logo", "favicon": "Favicon", "hero": "Titelbild"}
+
+
 class UploadForm(forms.Form):
     image = forms.FileField()
     alt = forms.CharField(max_length=240, required=False)
     caption = forms.CharField(max_length=240, required=False)
     audience = forms.ChoiceField(choices=list(cms.AUDIENCES.items()))
+    theme_slot = forms.ChoiceField(choices=list(THEME_SLOT_LABELS.items()), required=False)
+    expected_revision = forms.IntegerField(min_value=0, required=False)
 
 
 def asset_for(key, asset_id):
@@ -37,10 +42,12 @@ def upload(request, key):
         raise PermissionDenied
     form = UploadForm(request.POST, request.FILES)
     if form.is_valid() and len(request.FILES) == 1 and len(request.FILES.getlist("image")) == 1:
+        slot = form.cleaned_data["theme_slot"] or None
         try:
             asset = media.create(request, key, form.cleaned_data["image"],
                 alt=form.cleaned_data["alt"], caption=form.cleaned_data["caption"],
-                audience=form.cleaned_data["audience"])
+                audience=form.cleaned_data["audience"], theme_slot=slot,
+                expected_revision=form.cleaned_data["expected_revision"])
         except ValidationError as error:
             message = " ".join(error.messages)
         except OSError:
@@ -49,6 +56,9 @@ def upload(request, key):
             if request.headers.get("Accept") == "application/json":
                 return JsonResponse({"id": str(asset.pk), "alt": asset.alt, "caption": asset.caption}, status=201)
             if key == "theme":
+                if slot:
+                    messages.success(request, f"{THEME_SLOT_LABELS[slot]} erfolgreich hochgeladen und im Entwurf gespeichert.")
+                    return redirect(reverse("website:cms_edit", kwargs={"key": key}) + "#eigene-vereinsbilder")
                 messages.success(request, "Bild erfolgreich hochgeladen. Du kannst es jetzt als Logo, Favicon oder Titelbild auswählen.")
                 return redirect(reverse("website:cms_edit", kwargs={"key": key}) + "#vereinsbilder")
             return redirect("website:cms_edit", key=key)

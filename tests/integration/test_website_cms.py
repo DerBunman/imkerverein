@@ -970,3 +970,63 @@ def test_theme_upload_before_first_draft_and_visible_library(local_cms, tmp_path
         assert f'class="theme-selected-image" src="{private_url}"' in page
         assert publish(editor, "theme", draft).status_code == 302
         assert "Veröffentlicht: Logo" in editor.get(path("edit")).content.decode()
+
+
+def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("slot-editor", EDIT_THEME, PUBLISH_THEME)
+        first = draft_theme(editor, "b", name="Unveränderter Vereinsname")
+        assert publish(editor, "theme", first).status_code == 302
+        url = reverse("website:media_upload", kwargs={"key": "theme"})
+        expected = first.pk
+        assigned = {}
+        for slot in ("logo", "favicon", "hero"):
+            response = editor.post(url, {
+                "image": image_upload(), "audience": "public", "alt": slot,
+                "theme_slot": slot, "expected_revision": expected,
+            }, follow=True)
+            assert response.status_code == 200
+            assert "im Entwurf gespeichert" in response.content.decode()
+            doc = Document.objects.get(pk="theme")
+            assigned[slot] = str(MediaAsset.objects.get(document=doc, alt=slot).pk)
+            assert doc.draft.payload["media"] == assigned
+            assert doc.draft.payload["name"] == "Unveränderter Vereinsname"
+            assert doc.draft.payload["preset"] == "b"
+            assert doc.draft.payload["overrides"] == first.payload["overrides"]
+            assert doc.published_id == first.pk
+            expected = doc.draft_id
+            assert Client().get(reverse("website:media_public", kwargs={
+                "key": "theme", "asset_id": assigned[slot],
+            })).status_code == 404
+
+        # A stale tab must not upload a file or change a newer draft.
+        before = set(tmp_path.rglob("*.png"))
+        assert editor.post(url, {
+            "image": image_upload(), "audience": "public", "theme_slot": "logo",
+            "expected_revision": first.pk,
+        }).status_code == 400
+        assert set(tmp_path.rglob("*.png")) == before
+        assert MediaAsset.objects.filter(document_id="theme").count() == 3
+        assert Document.objects.get(pk="theme").draft_id == expected
+        # A failed draft save rolls back both the database asset and its file.
+        with patch("website.cms.save_draft", side_effect=ValueError("test rollback")):
+            with pytest.raises(ValueError):
+                editor.post(url, {
+                    "image": image_upload(), "audience": "public", "theme_slot": "logo",
+                    "expected_revision": expected,
+                })
+        assert set(tmp_path.rglob("*.png")) == before
+        assert MediaAsset.objects.filter(document_id="theme").count() == 3
+        assert Document.objects.get(pk="theme").draft_id == expected
+        assert Client().post(url, {
+            "image": image_upload(), "audience": "public", "theme_slot": "logo",
+            "expected_revision": expected,
+        }).status_code == 403
+        assert editor.post(url, {
+            "image": image_upload(), "audience": "public", "theme_slot": "invalid",
+            "expected_revision": expected,
+        }).status_code == 400
+        page = editor.get(path("edit")).content.decode()
+        for slot in assigned:
+            assert f'form="upload-{slot}" name="image"' in page
+            assert f'id="upload-{slot}"' in page

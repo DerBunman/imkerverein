@@ -204,12 +204,16 @@ def copy_for_audience(request, document, actor, payload, created_files):
         visit(payload["rich"])
 
 
-def create(request, key, upload, *, alt, caption, audience):
+def create(request, key, upload, *, alt, caption, audience, theme_slot=None, expected_revision=None):
     from . import cms
 
     cms.require_access(request, key, write=True)
     if key == "news" or not cms.known_key(key) or audience not in cms.AUDIENCES:
         raise PermissionDenied
+    if theme_slot is not None and (
+        key != "theme" or theme_slot not in THEME_FIELDS or expected_revision is None
+    ):
+        raise ValidationError("Ungültige Bildzuordnung oder fehlende Entwurfsversion.")
     if not cms.is_news(key) and audience != "public":
         raise ValidationError("Seitenbilder müssen ausdrücklich öffentlich vorgesehen sein.")
     if cms.is_news(key):
@@ -234,6 +238,8 @@ def create(request, key, upload, *, alt, caption, audience):
             if key in cms.KEYS:
                 Document.objects.get_or_create(key=key)
             doc = Document.objects.select_for_update().get(pk=key)
+            if theme_slot is not None:
+                cms.check_expected(doc, expected_revision)
             check_quota(key, additional=len(data))
             asset = MediaAsset(
                 document=doc, author=actor, audience=audience, suffix=suffix,
@@ -244,6 +250,11 @@ def create(request, key, upload, *, alt, caption, audience):
             if name != expected:
                 raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
             asset.save(force_insert=True)
+            if theme_slot is not None:
+                base = cms.checked_revision(doc, doc.draft)
+                payload = dict(base.payload if base else cms.default_payload(key))
+                payload["media"] = {**payload.get("media", {}), theme_slot: str(asset.pk)}
+                cms.save_draft(request, key, payload, expected_revision)
             return asset
     except Exception:
         if name is not None:

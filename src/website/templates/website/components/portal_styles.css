@@ -84,3 +84,10 @@
 .theme-image-card figcaption { display:grid; gap:.2rem; margin-top:.4rem; overflow-wrap:anywhere; }
 .theme-image-card small,.theme-image-empty { color:var(--muted); }
 .theme-image-choice [hidden] { display:none !important; }
+
+.theme-image-choice { border:1px solid var(--line); border-radius:var(--radius); padding:.75rem; }
+.theme-slot-upload { border-top:1px solid var(--line); margin-top:.5rem; padding-top:.5rem; }
+.theme-slot-upload summary { cursor:pointer; font-weight:650; padding:.5rem 0; min-height:44px; }
+.theme-slot-upload[open] { display:grid; gap:.4rem; }
+.theme-slot-upload button { margin-top:.4rem; justify-self:start; }
+.theme-slot-form { display:none; }
