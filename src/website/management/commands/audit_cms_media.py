@@ -4,7 +4,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.http import Http404
 
 from website import cms, media
-from website.models import MediaAsset, Revision
+from website.models import Document, MediaAsset, Revision
 
 
 class Command(BaseCommand):
@@ -37,10 +37,15 @@ class Command(BaseCommand):
                 damaged += 1
 
         referenced = set()
+        theme = Document.objects.filter(pk="theme").first()
+        active_theme_revisions = {theme.published_id, theme.draft_id} if theme else set()
         for revision in Revision.objects.iterator(chunk_size=20):
             try:
                 payload = cms.validate(revision.document_id, revision.payload)
-                ids = media.reference_ids(payload)
+                # Historical theme previews and restores use the live identity.
+                # Historical image IDs are audit metadata, not required files.
+                ids = (set() if revision.document_id == "theme" and revision.pk not in active_theme_revisions
+                       else media.reference_ids(payload))
             except (ValidationError, TypeError, KeyError):
                 invalid += 1
                 continue

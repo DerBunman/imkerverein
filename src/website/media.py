@@ -278,18 +278,6 @@ def create(request, key, upload, *, alt, caption, audience, theme_slot=None, exp
         raise
 
 
-def referenced_theme_ids():
-    """All historic references, including drafts that were never published."""
-    return {
-        asset_id
-        for row in Revision.objects.filter(document_id="theme").values_list(
-            "payload__media__logo", "payload__media__favicon", "payload__media__hero",
-        ).iterator(chunk_size=200)
-        for asset_id in row
-        if isinstance(asset_id, str)
-    }
-
-
 @transaction.atomic
 def delete_unused_theme_asset(request, asset_id):
     from . import cms
@@ -302,8 +290,27 @@ def delete_unused_theme_asset(request, asset_id):
     ).select_for_update().first()
     if asset is None:
         raise Http404
-    if str(asset.pk) in referenced_theme_ids():
-        raise ValidationError("Dieses Bild ist in einer aktuellen oder früheren Version hinterlegt und kann nicht gelöscht werden.")
+    live = cms.checked_revision(doc, doc.published)
+    live_payload = cms.validate("theme", live.payload) if live else cms.DEFAULT_THEME
+    active_media = live_payload.get("media", {})
+    if str(asset.pk) in active_media.values():
+        raise ValidationError("Dieses Bild wird aktuell verwendet. Bitte zuerst die Bildzuordnung ändern.")
+
+    # Historic combined drafts may still contain an obsolete identity selection.
+    # Preserve the design and other identity values in a new revision; never mutate history.
+    draft = cms.checked_revision(doc, doc.draft)
+    if draft and str(asset.pk) in draft.payload.get("media", {}).values():
+        selected = dict(draft.payload["media"])
+        for slot, selected_id in tuple(selected.items()):
+            if selected_id == str(asset.pk):
+                if slot in active_media:
+                    selected[slot] = active_media[slot]
+                else:
+                    del selected[slot]
+        payload = cms.validate("theme", {**draft.payload, "media": selected})
+        validate_references("theme", payload)
+        doc.draft = Revision.objects.create(document=doc, author=actor, payload=payload)
+        doc.save(update_fields=["draft"])
 
     name = storage_name(asset)
     backend = storage()
@@ -313,7 +320,7 @@ def delete_unused_theme_asset(request, asset_id):
     def cleanup():
         # Never remove the file before the database transaction has committed.
         # An I/O error leaves an orphan, not a broken revision.
-        logger.info("Unused theme asset deleted: asset=%s actor=%s", asset_id, actor_id)
+        logger.info("Inactive theme asset deleted: asset=%s actor=%s", asset_id, actor_id)
         try:
             backend.delete(name)
         except OSError:

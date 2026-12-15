@@ -58,15 +58,13 @@
         <small>{{ item.asset.width }} × {{ item.asset.height }} px · {{ item.asset.created_at|date:"d.m.Y H:i" }}</small>
         {% if item.draft_roles %}<small>Auswahl: {{ item.draft_roles|join:", " }}</small>{% endif %}
         {% if item.published_roles %}<small>Veröffentlicht: {{ item.published_roles|join:", " }}</small>{% endif %}
-        {% if not item.draft_roles and not item.published_roles %}
-          {% if item.can_delete %}<small>Noch nicht zugeordnet</small>{% else %}<small>In früheren Versionen verwendet</small>{% endif %}
-        {% endif %}
+        {% if not item.published_roles %}<small>Aktuell nicht verwendet</small>{% endif %}
         {% if item.can_delete %}
         <details class="theme-image-delete">
           <summary>Bild löschen</summary>
           <form method="post" class="theme-delete-form" action="{% url 'website:theme_asset_delete' item.asset.pk %}">
             {% csrf_token %}<input type="hidden" name="confirm" value="on">
-            <small>Dieses Bild endgültig aus der Bibliothek entfernen?</small>
+            <small>Dieses Bild endgültig aus der Bibliothek entfernen?{% if item.draft_roles %} Eine alte, noch nicht übernommene Bildauswahl wird dabei entfernt oder auf das aktuelle Bild zurückgesetzt.{% endif %}</small>
             <button type="submit" class="button secondary theme-delete-button">Endgültig löschen</button>
           </form>
         </details>

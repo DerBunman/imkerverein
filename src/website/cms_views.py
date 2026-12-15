@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import mfa, role_admin
 
-from . import cms, media, news, richtext
+from . import cms, news, richtext
 from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, MediaAsset, Publication, Revision
@@ -144,13 +144,13 @@ def identity_images(form, current):
             "slot": name, "label": label,
         })
     published = cms.published_payload("theme") or {}
-    referenced = media.referenced_theme_ids()
+    active_ids = set(published.get("media", {}).values())
     for asset in assets:
         asset_id = str(asset.pk)
         roles = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
         theme_images.append({
             "asset": asset,
-            "can_delete": asset_id not in referenced,
+            "can_delete": asset_id not in active_ids,
             "draft_roles": [label for name, label in roles if current.get("media", {}).get(name) == asset_id],
             "published_roles": [label for name, label in roles if published.get("media", {}).get(name) == asset_id],
         })
@@ -302,6 +302,7 @@ def preview(request, key, revision_id, layout="public"):
     if key == "theme":
         if layout not in ("public", "portal"):
             raise Http404
+        payload = cms.theme_with_identity(payload, cms.published_payload("theme") or cms.DEFAULT_THEME)
         context = {
             **theme_context(payload, preview_id=revision.pk), "local_theme_preview": False, "draft_preview": True,
             "preview_revision": revision,

@@ -1163,7 +1163,7 @@ def test_theme_publication_action_is_above_editor(local_cms):
     assert "<h2>Veröffentlichung</h2>" not in edit_only.get(path("edit")).content.decode()
 
 
-def test_delete_unused_theme_images_preserves_all_revisions(local_cms, tmp_path, django_capture_on_commit_callbacks):
+def test_delete_inactive_theme_images_preserves_design_history(local_cms, tmp_path, django_capture_on_commit_callbacks):
     from website import media
 
     with override_settings(MEDIA_ROOT=tmp_path):
@@ -1178,20 +1178,22 @@ def test_delete_unused_theme_images_preserves_all_revisions(local_cms, tmp_path,
 
         assert editor.post(identity_url, identity_data(media_logo=str(used.pk))).status_code == 302
         revision = Document.objects.get(pk="theme").published
-        assert editor.post(identity_url, identity_data(media_logo="")).status_code == 302
+        active = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
+        assert editor.post(identity_url, identity_data(media_logo=str(active.pk), name="Aktueller Verein")).status_code == 302
         doc = Document.objects.get(pk="theme")
         draft_id, published_id, version = doc.draft_id, doc.published_id, doc.publication_version
 
-        # Also protect an image referenced solely by a historic, never-public draft.
+        # A historic, never-public draft no longer protects its image.
         old_draft_asset = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
         Revision.objects.create(document=doc, author=revision.author, payload={
             **revision.payload, "media": {"hero": str(old_draft_asset.pk)},
         })
         page = editor.get(identity_url).content.decode()
         assert delete_url(unused) in page
-        assert delete_url(used) not in page
-        assert delete_url(old_draft_asset) not in page
-        assert "In früheren Versionen verwendet" in page
+        assert delete_url(used) in page
+        assert delete_url(old_draft_asset) in page
+        assert delete_url(active) not in page
+        assert "Aktuell nicht verwendet" in page
         assert editor.get(delete_url(unused)).status_code == 405
         assert editor.post(delete_url(unused)).status_code == 403
         for client in (Client(), account("delete-edit-only", EDIT_THEME)[1],
@@ -1202,9 +1204,8 @@ def test_delete_unused_theme_images_preserves_all_revisions(local_cms, tmp_path,
         strict.cookies = editor.cookies
         assert strict.post(delete_url(unused), {"confirm": "on"}).status_code == 403
         assert editor.post(delete_url(foreign), {"confirm": "on"}).status_code == 404
-        for protected in (used, old_draft_asset):
-            assert editor.post(delete_url(protected), {"confirm": "on"}).status_code == 409
-            assert media.storage().exists(media.storage_name(protected))
+        assert editor.post(delete_url(active), {"confirm": "on"}).status_code == 409
+        assert media.storage().exists(media.storage_name(active))
         filename = media.storage_name(unused)
         assert media.storage().exists(filename)
         with django_capture_on_commit_callbacks(execute=True) as callbacks:
@@ -1219,11 +1220,57 @@ def test_delete_unused_theme_images_preserves_all_revisions(local_cms, tmp_path,
         doc.refresh_from_db()
         assert (doc.draft_id, doc.published_id, doc.publication_version) == (draft_id, published_id, version)
         assert Revision.objects.filter(pk=revision.pk).exists()
-        preview = editor.get(reverse("website:media_preview", kwargs={
-            "key": "theme", "revision_id": revision.pk, "asset_id": used.pk,
-        }))
+        for inactive in (used, old_draft_asset):
+            with django_capture_on_commit_callbacks(execute=True):
+                assert editor.post(delete_url(inactive), {"confirm": "on"}).status_code == 302
+            assert not MediaAsset.objects.filter(pk=inactive.pk).exists()
+            assert not media.storage().exists(media.storage_name(inactive))
+        assert Revision.objects.get(pk=revision.pk).payload["media"]["logo"] == str(used.pk)
+        preview = editor.get(path("preview", revision_id=revision.pk, layout="public"))
         assert preview.status_code == 200
-        assert b"".join(preview.streaming_content)
+        assert preview.context["site_name"] == "Aktueller Verein"
+        active_url = reverse("website:media_preview", kwargs={
+            "key": "theme", "revision_id": revision.pk, "asset_id": active.pk,
+        })
+        assert preview.context["theme_media"]["logo"]["url"] == active_url
+        assert editor.get(reverse("website:media_preview", kwargs={
+            "key": "theme", "revision_id": revision.pk, "asset_id": used.pk,
+        })).status_code == 404
+        image = editor.get(active_url)
+        assert image.status_code == 200
+        assert b"".join(image.streaming_content)
+        call_command("audit_cms_media", check=True)
+        assert editor.post(path("restore"), {"expected": draft_id, "revision": revision.pk}).status_code == 302
+        restored = Document.objects.get(pk="theme").draft
+        assert restored.payload["media"]["logo"] == str(active.pk)
+        assert publish(editor, "theme", restored).status_code == 302
+
+
+def test_delete_legacy_pending_identity_image_preserves_other_draft_values(local_cms, tmp_path, django_capture_on_commit_callbacks):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("legacy-delete", EDIT_THEME, PUBLISH_THEME)
+        active = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
+        obsolete = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
+        assert editor.post(reverse("website:identity"), identity_data(media_logo=str(active.pk))).status_code == 302
+        doc = Document.objects.get(pk="theme")
+        live_id = doc.published_id
+        pending = draft_theme(editor, "b", doc.draft_id)
+        legacy = Revision.objects.create(document=doc, author=pending.author, payload={
+            **pending.payload, "name": "Alter Vereinsname", "media": {"logo": str(obsolete.pk)},
+        })
+        Document.objects.filter(pk="theme").update(draft=legacy)
+        with django_capture_on_commit_callbacks(execute=True):
+            assert editor.post(reverse("website:theme_asset_delete", args=[obsolete.pk]), {"confirm": "on"}).status_code == 302
+        doc.refresh_from_db()
+        assert doc.published_id == live_id
+        assert doc.draft_id != legacy.pk
+        assert doc.draft.payload["preset"] == "b"
+        assert doc.draft.payload["name"] == "Alter Vereinsname"
+        assert doc.draft.payload["media"]["logo"] == str(active.pk)
+        assert Revision.objects.get(pk=legacy.pk).payload["media"]["logo"] == str(obsolete.pk)
+        assert editor.post(reverse("website:identity"), identity_data(expected=legacy.pk)).context["form"].errors
+        call_command("audit_cms_media", check=True)
+
 
 
 def test_news_status_badges_distinguish_live_scheduled_and_draft(local_cms):

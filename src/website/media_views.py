@@ -114,6 +114,8 @@ def preview(request, key, revision_id, asset_id):
         raise Http404
     try:
         payload = cms.validate(key, revision.payload)
+        if key == "theme":
+            payload = cms.theme_with_identity(payload, cms.published_payload("theme") or cms.DEFAULT_THEME)
     except ValidationError as error:
         raise Http404 from error
     return referenced_asset(key, asset_id, payload)
