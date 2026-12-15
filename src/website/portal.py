@@ -208,6 +208,11 @@ register_navigation(NavigationAdapter(
     icon="news",
 ))
 register_navigation(NavigationAdapter(
+    "identity", "administration", "website:identity", "Vereinsidentität",
+    cms.can_manage_identity, route_matches("website", "identity"),
+    icon="website",
+))
+register_navigation(NavigationAdapter(
     "theme", "administration", "website:cms_edit", "Erscheinungsbild",
     can_manage_theme, lambda match: content_route(match, "theme"), (("key", "theme"),),
     icon="palette",

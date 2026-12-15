@@ -1,0 +1,68 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Vereinsidentität{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1>Vereinsidentität</h1><p class="muted">Vereinsname, Untertitel und Bilder. Gespeicherte Änderungen sind sofort öffentlich sichtbar.</p></div></header>
+{% for notice in messages %}<p role="status" class="notice">{{ notice }}</p>{% endfor %}
+{% if pending_identity %}<p class="notice">Aus einem früheren Designentwurf liegen noch nicht veröffentlichte Angaben vor. Sie sind hier vorausgewählt und werden erst mit „Speichern und direkt übernehmen“ wirksam. Einzelne Uploads ändern nur das gewählte Bild.</p>{% endif %}
+<form class="card cms-editor" method="post">
+  {% csrf_token %}
+  {{ form.expected }}{{ form.expected.errors }}{{ form.publication_version }}{{ form.publication_version.errors }}
+  {{ form.non_field_errors }}
+  <h2>Vereinsname und Untertitel</h2>
+  <div class="cms-fields"><div class="cms-field">{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}</div><div class="cms-field">{{ form.tagline.label_tag }}{{ form.tagline }}{{ form.tagline.errors }}</div></div>
+  <h2 id="eigene-vereinsbilder">Eigene Vereinsbilder</h2>
+  <p class="muted">Pro Bereich ein Bild hochladen oder ein vorhandenes Bild auswählen. Ein Upload übernimmt sofort nur das betreffende Bild auf die öffentliche Webseite. Andere Änderungen bitte vorher speichern.</p>
+  <div class="cms-fields">
+    {% for item in theme_image_fields %}
+    <div class="cms-field theme-image-choice">
+      {{ item.field.label_tag }}{{ item.field }}{{ item.field.errors }}
+      <img class="theme-selected-image" {% if item.selected %}src="{% url 'website:media_editor' 'theme' item.selected.pk %}" alt="{{ item.selected.alt|default:'Ausgewähltes Vereinsbild' }}"{% else %}alt="" hidden{% endif %}>
+      <small class="theme-image-empty"{% if item.selected %} hidden{% endif %}>Kein eigenes Bild ausgewählt.</small>
+      <details class="theme-slot-upload">
+        <summary>{{ item.label }} hochladen</summary>
+        <label for="theme-image-{{ item.slot }}">JPEG oder PNG</label>
+        <input id="theme-image-{{ item.slot }}" form="upload-{{ item.slot }}" name="image" type="file" accept="image/jpeg,image/png" required>
+        <small>JPEG/PNG bis 20 MiB. Größere Bilder werden bei Bedarf automatisch im Browser verkleinert (max. 1.600 Pixel Kantenlänge). Ohne JavaScript gelten 4 MiB und 4 Megapixel.</small>
+        <p class="theme-upload-status" role="status" aria-live="polite" id="theme-upload-status-{{ item.slot }}" hidden></p>
+        <label for="theme-alt-{{ item.slot }}">Alternativtext / Bezeichnung (optional)</label>
+        <input id="theme-alt-{{ item.slot }}" form="upload-{{ item.slot }}" name="alt" maxlength="240">
+        <label for="theme-caption-{{ item.slot }}">Bildunterschrift (optional)</label>
+        <input id="theme-caption-{{ item.slot }}" form="upload-{{ item.slot }}" name="caption" maxlength="240">
+        <button type="submit" form="upload-{{ item.slot }}">{{ item.label }} hochladen</button>
+      </details>
+    </div>
+    {% endfor %}
+  </div>
+  <div class="admin-actions"><button type="submit">Speichern und direkt übernehmen</button></div>
+</form>
+{% for item in theme_image_fields %}
+<form id="upload-{{ item.slot }}" class="theme-slot-form" method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' 'theme' %}">
+  {% csrf_token %}
+  <input type="hidden" name="audience" value="public">
+  <input type="hidden" name="theme_slot" value="{{ item.slot }}">
+  <input type="hidden" name="expected_revision" value="{{ expected }}">
+  <input type="hidden" name="browser_optimized" value="">
+  <input type="hidden" name="publication_version" value="{{ publication_version }}">
+</form>
+{% endfor %}
+<section class="card" id="vereinsbilder">
+  <h2>Bildbibliothek</h2>
+  <p class="muted">Vorhandene Bilder können in allen drei Bildbereichen wiederverwendet werden.</p>
+  <div class="theme-image-library">
+    {% for item in theme_images %}
+    <figure class="theme-image-card" data-asset="{{ item.asset.pk }}">
+      <img src="{% url 'website:media_editor' 'theme' item.asset.pk %}" alt="{{ item.asset.alt|default:'Vereinsbild' }}" loading="lazy" decoding="async">
+      <figcaption>
+        <strong>{{ item.asset.alt|default:item.asset.caption|default:"Vereinsbild" }}</strong>
+        <small>{{ item.asset.width }} × {{ item.asset.height }} px · {{ item.asset.created_at|date:"d.m.Y H:i" }}</small>
+        {% if item.draft_roles %}<small>Auswahl: {{ item.draft_roles|join:", " }}</small>{% endif %}
+        {% if item.published_roles %}<small>Veröffentlicht: {{ item.published_roles|join:", " }}</small>{% endif %}
+        {% if not item.draft_roles and not item.published_roles %}<small>Noch nicht zugeordnet</small>{% endif %}
+      </figcaption>
+    </figure>
+    {% empty %}<p class="muted">Noch keine Vereinsbilder hochgeladen.</p>{% endfor %}
+  </div>
+</section>
+{% endblock %}
+{% block scripts %}<script src="{% static 'website/theme-images.js' %}" defer></script>{% endblock %}

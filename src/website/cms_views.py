@@ -1,5 +1,7 @@
 from pathlib import Path
 
+from django.contrib import messages
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import F
 from django.http import FileResponse, Http404, JsonResponse
@@ -13,7 +15,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from accounts import mfa, role_admin
 
 from . import cms, news, richtext
-from .cms_forms import NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
+from .cms_forms import IdentityForm, NewsForm, PageForm, PublishForm, RestoreForm, ThemeForm
 from .context import PREVIEW_KEY, theme_context
 from .models import Document, MediaAsset, Publication, Revision
 
@@ -98,28 +100,6 @@ def editor_context(request, key, *, form=None, message=None):
             # Never silently change a private default to public.
             form.initial["audience"] = ""
     targets = list_editor_targets(request, current) if edit and key != "theme" else []
-    theme_images = []
-    theme_image_fields = []
-    if key == "theme" and edit:
-        assets = list(MediaAsset.objects.filter(
-            document_id="theme", audience="public", suffix__in=("jpg", "png"),
-        ).order_by("-created_at", "-pk")[:40])
-        images_by_id = {str(asset.pk): asset for asset in assets}
-        for name, label in (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild")):
-            field = form[f"media_{name}"]
-            theme_image_fields.append({
-                "field": field, "selected": images_by_id.get(field.value()),
-                "slot": name, "label": label,
-            })
-        published = cms.published_payload("theme") or {}
-        for asset in assets:
-            asset_id = str(asset.pk)
-            roles = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
-            theme_images.append({
-                "asset": asset,
-                "draft_roles": [label for name, label in roles if current.get("media", {}).get(name) == asset_id],
-                "published_roles": [label for name, label in roles if published.get("media", {}).get(name) == asset_id],
-            })
     return {
         "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
         "draft": draft, "expected": expected, "history": history, "publications": publications,
@@ -131,8 +111,67 @@ def editor_context(request, key, *, form=None, message=None):
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_initial": initial_rich,
-        "theme_images": theme_images, "theme_image_fields": theme_image_fields,
+        "theme_pending": cms.theme_draft_pending(doc) if key == "theme" else False,
     }
+
+
+def identity_images(form, current):
+    theme_images = []
+    theme_image_fields = []
+    assets = list(MediaAsset.objects.filter(
+        document_id="theme", audience="public", suffix__in=("jpg", "png"),
+    ).order_by("-created_at", "-pk")[:40])
+    images_by_id = {str(asset.pk): asset for asset in assets}
+    for name, label in (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild")):
+        field = form[f"media_{name}"]
+        theme_image_fields.append({
+            "field": field, "selected": images_by_id.get(field.value()),
+            "slot": name, "label": label,
+        })
+    published = cms.published_payload("theme") or {}
+    for asset in assets:
+        asset_id = str(asset.pk)
+        roles = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
+        theme_images.append({
+            "asset": asset,
+            "draft_roles": [label for name, label in roles if current.get("media", {}).get(name) == asset_id],
+            "published_roles": [label for name, label in roles if published.get("media", {}).get(name) == asset_id],
+        })
+    return {"theme_images": theme_images, "theme_image_fields": theme_image_fields}
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def identity(request):
+    if not cms.can_manage_identity(request, write=request.method == "POST"):
+        raise PermissionDenied
+    doc = current_document("theme")
+    draft = cms.checked_revision(doc, doc.draft) if doc else None
+    published = cms.checked_revision(doc, doc.published) if doc else None
+    live = published.payload if published else cms.DEFAULT_THEME
+    current = draft.payload if draft else live
+    expected = draft.pk if draft else 0
+    version = doc.publication_version if doc else 0
+    form = IdentityForm(
+        request.POST if request.method == "POST" else None,
+        payload=current, expected=expected, publication_version=version,
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            cms.save_identity(request, expected=form.cleaned_data["expected"],
+                              publication_version=form.cleaned_data["publication_version"],
+                              values=form.cleaned_data["identity"])
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Vereinsidentität gespeichert. Die Änderungen sind direkt auf der öffentlichen Webseite sichtbar.")
+            return redirect("website:identity")
+    return render(request, "website/identity.html", {
+        "form": form, "expected": expected, "publication_version": version,
+        "pending_identity": cms.identity_values(current) != cms.identity_values(live),
+        **identity_images(form, current),
+    })
 
 
 @never_cache

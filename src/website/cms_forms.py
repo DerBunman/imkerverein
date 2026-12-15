@@ -45,6 +45,8 @@ class ThemeForm(RevisionForm):
             "expected": expected, "preset": theme.preset,
             "name": payload["name"], "tagline": payload["tagline"],
         })
+        self.fields["name"].disabled = self.fields["tagline"].disabled = True
+        self.identity = cms.identity_values(payload)
         overrides = payload["overrides"]
         self.legacy_portal_nav = overrides.get("portal_nav")
         selected_preset = self.data.get("preset") if self.is_bound else theme.preset
@@ -98,7 +100,7 @@ class ThemeForm(RevisionForm):
         assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
         choices = [("", "Standard / kein eigenes Bild")] + [(str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}") for asset in assets]
         for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
-            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False, disabled=True)
             self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
 
     def clean(self):
@@ -117,9 +119,38 @@ class ThemeForm(RevisionForm):
                     overrides[name] = sequence
         data["payload"] = cms.validate("theme", {
             "preset": data["preset"], "overrides": overrides,
-            "name": data["name"], "tagline": data["tagline"],
-            "media": {name: data[f"media_{name}"] for name in ("logo", "favicon", "hero") if not data["reset"] and data[f"media_{name}"]},
+            **self.identity,
         })
+        return data
+
+
+class IdentityForm(RevisionForm):
+    publication_version = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    name = forms.CharField(label="Vereinsname", max_length=100)
+    tagline = forms.CharField(label="Untertitel", max_length=140, required=False)
+
+    def __init__(self, *args, payload, expected, publication_version, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.initial.update({
+            "expected": expected, "publication_version": publication_version,
+            "name": payload["name"], "tagline": payload["tagline"],
+        })
+        assets = MediaAsset.objects.filter(document_id="theme", audience="public").order_by("-created_at")[:40]
+        choices = [("", "Standard / kein eigenes Bild")] + [
+            (str(asset.pk), asset.alt or asset.caption or f"Bild {str(asset.pk)[:8]}")
+            for asset in assets
+        ]
+        for name, label in (("logo", "Eigenes Logo"), ("favicon", "Eigenes Favicon"), ("hero", "Eigenes Titelbild")):
+            self.fields[f"media_{name}"] = forms.ChoiceField(label=label, choices=choices, required=False)
+            self.initial[f"media_{name}"] = payload.get("media", {}).get(name, "")
+
+    def clean(self):
+        data = super().clean()
+        if not self.errors:
+            data["identity"] = {
+                "name": data["name"], "tagline": data["tagline"],
+                "media": {name: data[f"media_{name}"] for name in ("logo", "favicon", "hero") if data[f"media_{name}"]},
+            }
         return data
 
 

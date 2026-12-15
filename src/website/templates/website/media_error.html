@@ -1,3 +1,3 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Bild konnte nicht hochgeladen werden{% endblock %}
-{% block content %}<h1>Bild konnte nicht hochgeladen werden</h1><p role="alert">{{ message }}</p><a class="button" href="{% url 'website:cms_edit' key %}">Zur Bearbeitung</a>{% endblock %}
+{% block content %}<h1>Bild konnte nicht hochgeladen werden</h1><p role="alert">{{ message }}</p><a class="button" href="{% if key == 'theme' %}{% url 'website:identity' %}{% else %}{% url 'website:cms_edit' key %}{% endif %}">Zur Bearbeitung</a>{% endblock %}

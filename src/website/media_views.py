@@ -25,6 +25,7 @@ class UploadForm(forms.Form):
     theme_slot = forms.ChoiceField(choices=list(THEME_SLOT_LABELS.items()), required=False)
     expected_revision = forms.IntegerField(min_value=0, required=False)
     browser_optimized = forms.BooleanField(required=False)
+    publication_version = forms.IntegerField(min_value=0, required=False)
 
 
 def asset_for(key, asset_id):
@@ -48,7 +49,8 @@ def upload(request, key):
             asset = media.create(request, key, form.cleaned_data["image"],
                 alt=form.cleaned_data["alt"], caption=form.cleaned_data["caption"],
                 audience=form.cleaned_data["audience"], theme_slot=slot,
-                expected_revision=form.cleaned_data["expected_revision"])
+                expected_revision=form.cleaned_data["expected_revision"],
+                publication_version=form.cleaned_data["publication_version"])
         except ValidationError as error:
             message = " ".join(error.messages)
         except OSError:
@@ -58,13 +60,13 @@ def upload(request, key):
                 return JsonResponse({"id": str(asset.pk), "alt": asset.alt, "caption": asset.caption}, status=201)
             if key == "theme":
                 if slot:
-                    messages.success(request, f"{THEME_SLOT_LABELS[slot]} erfolgreich hochgeladen und im Entwurf gespeichert.")
+                    messages.success(request, f"{THEME_SLOT_LABELS[slot]} erfolgreich hochgeladen und direkt auf der öffentlichen Webseite übernommen.")
                     # Browser flag is informational only; never used for validation or access.
                     if form.cleaned_data["browser_optimized"]:
                         messages.info(request, f"Das Bild wurde im Browser automatisch verkleinert bzw. komprimiert. Gespeichert: {asset.width} × {asset.height} Pixel, {asset.size / 1024:.0f} KiB.")
-                    return redirect(reverse("website:cms_edit", kwargs={"key": key}) + "#eigene-vereinsbilder")
+                    return redirect(reverse("website:identity") + "#eigene-vereinsbilder")
                 messages.success(request, "Bild erfolgreich hochgeladen. Du kannst es jetzt als Logo, Favicon oder Titelbild auswählen.")
-                return redirect(reverse("website:cms_edit", kwargs={"key": key}) + "#vereinsbilder")
+                return redirect(reverse("website:identity") + "#vereinsbilder" if cms.can_manage_identity(request) else reverse("website:cms_edit", kwargs={"key": key}))
             return redirect("website:cms_edit", key=key)
     else:
         message = "Bitte genau ein JPEG/PNG und die Sichtbarkeit angeben."

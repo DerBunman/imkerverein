@@ -18,33 +18,9 @@
   {{ form.expected }}{{ form.expected.errors }}
   {{ form.non_field_errors }}
   {% if key == "theme" %}
-  <h2>Vereinsidentität und Designvorlage</h2>
-  <div class="cms-fields">{% for field in form.visible_fields|slice:":3" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<small>{{ field.help_text }}</small>{% endif %}</div>{% endfor %}</div>
+  <h2>Designvorlage</h2>
+  <div class="cms-fields"><div class="cms-field">{{ form.preset.label_tag }}{{ form.preset }}{{ form.preset.errors }}</div></div>
   <p>{{ form.reset }} {{ form.reset.label_tag }}{{ form.reset.errors }}<small>{{ form.reset.help_text }}</small></p>
-  <h3 id="eigene-vereinsbilder">Eigene Vereinsbilder</h3>
-  {% for notice in messages %}<p role="status" class="notice">{{ notice }}</p>{% endfor %}
-  <p class="muted">Pro Bereich ein Bild hochladen oder ein vorhandenes Bild auswählen. Ein Upload speichert nur die jeweilige Bildzuordnung im Entwurf. Andere Änderungen bitte vorher speichern. Die Veröffentlichung erfolgt separat.</p>
-  <div class="cms-fields">
-    {% for item in theme_image_fields %}
-    <div class="cms-field theme-image-choice">
-      {{ item.field.label_tag }}{{ item.field }}{{ item.field.errors }}
-      <img class="theme-selected-image" {% if item.selected %}src="{% url 'website:media_editor' 'theme' item.selected.pk %}" alt="{{ item.selected.alt|default:'Ausgewähltes Vereinsbild' }}"{% else %}alt="" hidden{% endif %}>
-      <small class="theme-image-empty"{% if item.selected %} hidden{% endif %}>Kein eigenes Bild ausgewählt.</small>
-      <details class="theme-slot-upload">
-        <summary>{{ item.label }} hochladen</summary>
-        <label for="theme-image-{{ item.slot }}">JPEG oder PNG</label>
-        <input id="theme-image-{{ item.slot }}" form="upload-{{ item.slot }}" name="image" type="file" accept="image/jpeg,image/png" required>
-        <small>JPEG/PNG bis 20 MiB. Größere Bilder werden bei Bedarf automatisch im Browser verkleinert (max. 1.600 Pixel Kantenlänge). Ohne JavaScript gelten 4 MiB und 4 Megapixel.</small>
-        <p class="theme-upload-status" role="status" aria-live="polite" id="theme-upload-status-{{ item.slot }}" hidden></p>
-        <label for="theme-alt-{{ item.slot }}">Alternativtext / Bezeichnung (optional)</label>
-        <input id="theme-alt-{{ item.slot }}" form="upload-{{ item.slot }}" name="alt" maxlength="240">
-        <label for="theme-caption-{{ item.slot }}">Bildunterschrift (optional)</label>
-        <input id="theme-caption-{{ item.slot }}" form="upload-{{ item.slot }}" name="caption" maxlength="240">
-        <button type="submit" form="upload-{{ item.slot }}">{{ item.label }} hochladen</button>
-      </details>
-    </div>
-    {% endfor %}
-  </div>
   <h2>Schriften, Formen und Medienplatzhalter</h2>
   <div class="cms-fields">{% for field in form.visible_fields|slice:"14:21" %}{% if field.name == "portal_nav" %}{{ field.as_hidden }}{% else %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endif %}{% endfor %}</div>
   <h2>Reihenfolge der Startseite</h2><div class="cms-fields">{% for field in form.visible_fields|slice:"21:26" %}<div class="cms-field">{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}</div>
@@ -64,37 +40,8 @@
   <div class="admin-actions"><button type="submit">Entwurf speichern</button>{% if key != "theme" %}<a class="button secondary" href="{% if is_news %}{% url 'website:news_admin' %}{% else %}{% url 'website:cms' %}{% endif %}">Zur Übersicht</a>{% endif %}</div>
 </form>
 {% endif %}
-{% if can_edit and key == "theme" %}
-{% for item in theme_image_fields %}
-<form id="upload-{{ item.slot }}" class="theme-slot-form" method="post" enctype="multipart/form-data" action="{% url 'website:media_upload' key %}">
-  {% csrf_token %}
-  <input type="hidden" name="audience" value="public">
-  <input type="hidden" name="theme_slot" value="{{ item.slot }}">
-  <input type="hidden" name="expected_revision" value="{{ expected }}">
-  <input type="hidden" name="browser_optimized" value="">
-</form>
-{% endfor %}
-<section class="card" id="vereinsbilder">
-  <h2>Bildbibliothek</h2>
-  <p class="muted">Vorhandene Bilder können in allen drei Bildbereichen wiederverwendet werden.</p>
-  <div class="theme-image-library">
-    {% for item in theme_images %}
-    <figure class="theme-image-card" data-asset="{{ item.asset.pk }}">
-      <img src="{% url 'website:media_editor' 'theme' item.asset.pk %}" alt="{{ item.asset.alt|default:'Vereinsbild' }}" loading="lazy" decoding="async">
-      <figcaption>
-        <strong>{{ item.asset.alt|default:item.asset.caption|default:"Vereinsbild" }}</strong>
-        <small>{{ item.asset.width }} × {{ item.asset.height }} px · {{ item.asset.created_at|date:"d.m.Y H:i" }}</small>
-        {% if item.draft_roles %}<small>Entwurf: {{ item.draft_roles|join:", " }}</small>{% endif %}
-        {% if item.published_roles %}<small>Veröffentlicht: {{ item.published_roles|join:", " }}</small>{% endif %}
-        {% if not item.draft_roles and not item.published_roles %}<small>Noch nicht zugeordnet</small>{% endif %}
-      </figcaption>
-    </figure>
-    {% empty %}<p class="muted">Noch keine Vereinsbilder hochgeladen.</p>{% endfor %}
-  </div>
-</section>
-{% endif %}
 {% if can_publish and draft and not restricted %}
-{% if document.archived_at or document.published_id != draft.pk and document.scheduled_id != draft.pk %}
+{% if theme_pending or key != "theme" and document.archived_at or key != "theme" and document.published_id != draft.pk and document.scheduled_id != draft.pk %}
 <section class="card"><h2>Veröffentlichung</h2>
 <form method="post" action="{% url 'website:cms_publish' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}">
 {% if is_news %}<p><label for="publish-at">Geplante Veröffentlichung (optional, Ortszeit)</label><input id="publish-at" type="datetime-local" name="publish_at"></p>{% endif %}
@@ -104,7 +51,7 @@
 {% if is_news and not document.archived_at %}{% if document.published_id or document.scheduled_id %}<section class="card"><h2>Archivieren</h2><form method="post" action="{% url 'website:news_archive' key %}">{% csrf_token %}<input type="hidden" name="expected" value="{{ expected }}"><input type="hidden" name="publication_version" value="{{ publication_version }}"><p><label><input type="checkbox" name="confirm" required> Veröffentlichung und geplanten Termin zurücknehmen</label></p><button class="button secondary" type="submit">Archivieren</button></form></section>{% endif %}{% endif %}
 {% endif %}
 {% if can_discard %}<section class="card"><h2>Leeren Entwurf verwerfen</h2><form method="post" action="{% url 'website:news_discard' key %}">{% csrf_token %}<label><input type="checkbox" name="confirm" required> Leeren Entwurf ausdrücklich verwerfen</label><button class="button secondary" type="submit">Verwerfen</button></form></section>{% endif %}
-<section class="card"><h2>Versionshistorie</h2><p class="muted">Letzte 50 gespeicherte Versionen. Wiederherstellen erzeugt einen neuen Entwurf.</p>
+<section class="card"><h2>Versionshistorie</h2><p class="muted">Letzte 50 gespeicherte Versionen. Wiederherstellen erzeugt einen neuen Entwurf.{% if key == "theme" %} Dabei bleiben die aktuellen Angaben der Vereinsidentität erhalten.{% endif %}</p>
 {% for revision in history %}
 <div class="admin-row"><div class="row-copy"><strong>Version {{ revision.pk }}</strong><p>{{ revision.created_at }} · {{ revision.author.email }}</p>{% if revision.restored_from_id %}<small>Wiederhergestellt aus Version {{ revision.restored_from_id }}</small>{% endif %}</div>
 <div class="admin-actions"><a class="button secondary" href="{% url 'website:cms_preview' key revision.pk 'public' %}">Vorschau</a>
@@ -115,4 +62,4 @@
 {% for entry in publications %}<div class="admin-row"><div class="row-copy"><strong>{{ entry.get_action_display }} · Version {{ entry.revision_id }}</strong><p>{{ entry.actor.email }} · {{ entry.created_at }}{% if entry.effective_at %} · Wirksam ab {{ entry.effective_at }}{% endif %}</p></div></div>{% empty %}<p>Noch keine Veröffentlichungen.</p>{% endfor %}
 </section>
 {% endblock %}
-{% block scripts %}{% if can_edit %}{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script><script src="{% static 'website/theme-images.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}
+{% block scripts %}{% if can_edit %}{% if key == "theme" %}<script src="{% static 'website/theme-colors.js' %}" defer></script>{% else %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endif %}{% endif %}{% endblock %}

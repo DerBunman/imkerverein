@@ -72,7 +72,7 @@ async function prepareThemeImage(file) {
   }
 }
 
-// Separate uploads save only their own slot; warn before a reload loses other edits.
+// Separate uploads apply only their own slot; warn before a reload loses other edits.
 {
   const editor = document.querySelector(".cms-editor");
   if (editor) {
@@ -84,7 +84,7 @@ async function prepareThemeImage(file) {
         event.preventDefault();
         if (uploading) return;
         if (snapshot() !== initial && !window.confirm(
-          "Andere Designänderungen sind noch nicht gespeichert. Upload trotzdem durchführen und diese Änderungen verwerfen?"
+          "Andere Änderungen an der Vereinsidentität sind noch nicht gespeichert. Upload trotzdem durchführen und diese Änderungen verwerfen?"
         )) return;
         const input = upload.elements.namedItem("image");
         const original = input?.files[0];

@@ -143,6 +143,31 @@ def require_access(request, key, *, publish=False, write=False):
         raise PermissionDenied
 
 
+def can_manage_identity(request, *, write=False):
+    return authorized(request, "theme", write=write) and authorized(
+        request, "theme", publish=True, write=write,
+    )
+
+
+def identity_values(payload):
+    return {"name": payload["name"], "tagline": payload["tagline"],
+            "media": dict(payload.get("media", {}))}
+
+
+def design_values(payload):
+    return {"preset": payload["preset"], "overrides": payload["overrides"]}
+
+
+def theme_with_identity(design, identity):
+    return {**design_values(design), **identity_values(identity)}
+
+
+def theme_draft_pending(doc):
+    return bool(doc and doc.draft_id and (
+        not doc.published_id or design_values(doc.draft.payload) != design_values(doc.published.payload)
+    ))
+
+
 def text(value, maximum, *, required=False):
     if not isinstance(value, str) or len(value) > maximum or (required and not value.strip()):
         raise ValidationError("Ungültiger Text oder maximale Länge überschritten.")
@@ -248,6 +273,10 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
                 if restored is None:
                     raise PermissionDenied
                 payload = restored.payload
+            if key == "theme":
+                # Restoring or editing design must not restore or edit the identity.
+                current = checked_revision(doc, doc.draft or doc.published)
+                payload = theme_with_identity(payload, current.payload if current else DEFAULT_THEME)
             payload = validate(key, payload, enforce_link_limit=restore_id is None)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)
@@ -272,6 +301,45 @@ def check_publication_version(document, version):
 
 
 @transaction.atomic
+def save_identity(request, *, expected, publication_version, values=None, slot=None, asset_id=None):
+    """Apply only identity changes to the live revision and the pending design."""
+    doc, actor = locked_document(request, "theme", publish=True)
+    require_access(request, "theme", write=True)
+    check_expected(doc, expected)
+    check_publication_version(doc, publication_version)
+    live = checked_revision(doc, doc.published)
+    pending = checked_revision(doc, doc.draft)
+    live_payload = live.payload if live else DEFAULT_THEME
+    draft_payload = pending.payload if pending else live_payload
+    if slot is not None:
+        if slot not in media.THEME_FIELDS or values is not None:
+            raise ValidationError("Ungültige Bildzuordnung.")
+        def updated(payload):
+            identity = identity_values(payload)
+            identity["media"][slot] = media.valid_id(asset_id)
+            return identity
+        live_identity, draft_identity = updated(live_payload), updated(draft_payload)
+    else:
+        if values is None:
+            raise ValidationError("Vereinsidentität fehlt.")
+        live_identity = draft_identity = identity_values(values)
+    new_live = validate("theme", theme_with_identity(live_payload, live_identity))
+    new_draft = validate("theme", theme_with_identity(draft_payload, draft_identity))
+    media.validate_references("theme", new_live)
+    media.validate_references("theme", new_draft)
+    published = Revision.objects.create(document=doc, author=actor, payload=new_live)
+    draft = published if new_draft == new_live else Revision.objects.create(
+        document=doc, author=actor, payload=new_draft,
+    )
+    Publication.objects.create(revision=published, actor=actor, effective_at=timezone.now())
+    doc.published = published
+    doc.draft = draft
+    doc.publication_version += 1
+    doc.save(update_fields=["published", "draft", "publication_version"])
+    return published
+
+
+@transaction.atomic
 def publish_revision(request, key, expected, *, publication_version, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
     check_expected(doc, expected)
@@ -281,7 +349,14 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    media.validate_references(key, validate(key, draft.payload, enforce_link_limit=True))
+    payload = draft.payload
+    if key == "theme":
+        # Old combined revisions may contain identity changes. Publishing design
+        # only ever uses the already-live identity, never those pending values.
+        live = checked_revision(doc, doc.published)
+        payload = theme_with_identity(payload, live.payload if live else DEFAULT_THEME)
+    payload = validate(key, payload, enforce_link_limit=True)
+    media.validate_references(key, payload)
     now = timezone.now()
     if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
         raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
@@ -297,9 +372,12 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
         else:
             Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
                                        action="cancel_schedule", effective_at=now)
-    Publication.objects.create(revision=draft, actor=actor, effective_at=publish_at or now)
+    publication = draft
+    if key == "theme" and identity_values(draft.payload) != identity_values(payload):
+        publication = Revision.objects.create(document=doc, author=actor, payload=payload)
+    Publication.objects.create(revision=publication, actor=actor, effective_at=publish_at or now)
     if publish_at is None:
-        doc.published = draft
+        doc.published = publication
         doc.scheduled = None
         doc.scheduled_for = None
     else:
