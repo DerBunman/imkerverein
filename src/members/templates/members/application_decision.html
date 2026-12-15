@@ -1,0 +1,7 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliedsantrag entscheiden{% endblock %}
+{% block content %}
+<p><a href="{% url 'member_application_admin:index' %}">← Mitgliedsanträge</a></p>
+<header class="admin-heading"><div><h1>Mitgliedsantrag entscheiden</h1><p>{{ application.given_names }} {{ application.family_name }} · {{ application.email }}</p></div></header>
+<section class="card"><h2>Vorstandsentscheidung</h2><p>Eine Aufnahme legt einen Mitgliedsdatensatz ohne Onlinekonto an. Bei einer Ablehnung wird kein Mitglied angelegt. Mitgliedschaftstyp und Eintrittsdatum sind nur für eine Aufnahme erforderlich.</p><form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Entscheidung speichern</button><a class="button secondary" href="{% url 'member_application_admin:index' %}">Abbrechen</a></div></form></section>
+{% endblock %}

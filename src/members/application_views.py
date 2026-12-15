@@ -13,7 +13,7 @@ from accounts import invitations, rate_limits
 from notifications import outbox
 from notifications.models import OutboxMessage
 
-from . import applications
+from . import applications, member_admin
 from .application_forms import ApplicationForm
 from .models import MembershipApplication
 
@@ -115,7 +115,7 @@ def confirmed(request):
 @require_safe
 def review(request):
     applications.require_review(request)
-    all_requests = MembershipApplication.objects.all()
+    all_requests = MembershipApplication.objects.select_related("decision")
     now = timezone.now()
     page_obj = Paginator(all_requests.order_by("-created_at", "pk"), 25).get_page(request.GET.get("page"))
     rows = list(page_obj.object_list)
@@ -140,6 +140,7 @@ def review(request):
     page_obj.object_list = rows
     return render(request, "members/application_admin.html", {
         "page_obj": page_obj,
+        "can_decide": member_admin.can_decide(request),
         "verified": all_requests.filter(verified_at__isnull=False).count(),
         "waiting": all_requests.filter(verified_at__isnull=True, expires_at__gt=now).count(),
         "expired": all_requests.filter(verified_at__isnull=True, expires_at__lte=now).count(),

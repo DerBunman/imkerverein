@@ -1,0 +1,75 @@
+from datetime import timedelta
+
+import pytest
+from django.test import Client
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.permissions import PermissionCode
+from members import member_admin
+from members.models import ApplicationDecision, Member, MemberChange, MembershipApplication, MembershipType
+
+from .helpers import account
+
+pytestmark = pytest.mark.django_db
+
+
+def create_member(number, name):
+    return Member.objects.create(member_number=number, given_names=name, family_name="Biene")
+
+
+def test_member_scope_and_contact(local_cms):
+    first = create_member("IV-1", "Erste")
+    second = create_member("IV-2", "Zweite")
+    _, manager = account("member-scoped", PermissionCode.MEMBERS_MANAGE, scope=("members", str(first.pk)))
+    index = reverse("member_admin:index")
+    detail = reverse("member_admin:detail", kwargs={"key": first.pk})
+    assert b"Erste" in manager.get(index).content
+    assert b"Zweite" not in manager.get(index).content
+    assert manager.get(reverse("member_admin:detail", kwargs={"key": second.pk})).status_code == 404
+    assert Client().get(index).status_code == 403
+    _, reader = account("member-reader", PermissionCode.MEMBERS_READ)
+    assert reader.get(detail).status_code == 200
+    assert reader.post(detail, {}).status_code == 403
+    data = {"expected": member_admin.revision(first), "given_names": "Neu", "family_name": "Biene"}
+    assert manager.post(detail, data).status_code == 302
+    first.refresh_from_db()
+    assert first.given_names == "Neu"
+    assert MemberChange.objects.filter(member=first, action="contact").count() == 1
+    assert manager.post(detail, data).status_code == 400
+    assert MemberChange.objects.filter(member=first).count() == 1
+
+
+def application(email, *, verified=True):
+    now = timezone.now()
+    return MembershipApplication.objects.create(
+        given_names="Demo", family_name="Antrag", email=email, notice_version="local-v2",
+        created_at=now - timedelta(minutes=5), expires_at=now + timedelta(hours=1),
+        verified_at=now if verified else None, token_digest=None if verified else "a" * 64,
+    )
+
+
+def test_admission_once_and_rejection(local_cms):
+    _, board = account("admission-board", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    _, review = account("admission-review", PermissionCode.MEMBERS_APPLICATIONS)
+    app = application("admit@example.invalid")
+    path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
+    kind = MembershipType.objects.filter(is_active=True).first()
+    data = {"outcome": "approved", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
+            "confirm": "on"}
+    assert review.post(path, data).status_code == 403
+    assert board.post(path, data).status_code == 302
+    assert board.post(path, data).status_code == 302
+    member = Member.objects.get()
+    assert member.user_id is None and member.contact_email == app.email
+    assert member.memberships.get().membership_type == kind
+    assert member.status_periods.get().status == "active"
+    assert ApplicationDecision.objects.get(application=app).member == member
+    assert MemberChange.objects.filter(member=member, action="admission").count() == 1
+    other = application("reject@example.invalid")
+    reject = reverse("member_application_admin:decide", kwargs={"key": other.pk})
+    assert board.post(reject, {"outcome": "rejected", "confirm": "on"}).status_code == 302
+    assert ApplicationDecision.objects.get(application=other).member_id is None
+    assert Member.objects.count() == 1
+    unverified = application("unverified@example.invalid", verified=False)
+    assert board.post(reverse("member_application_admin:decide", kwargs={"key": unverified.pk}), data).status_code == 404

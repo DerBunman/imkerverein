@@ -1,0 +1,86 @@
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
+from django.db.models import Q
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods, require_safe
+
+from . import member_admin as admin
+from .member_admin_forms import ContactForm, DecisionForm
+from .models import MembershipApplication
+from .selectors import membership_snapshot
+
+
+@never_cache
+@require_safe
+def index(request):
+    if not admin.can_list(request):
+        raise PermissionDenied
+    query = request.GET.get("q", "").strip()[:150]
+    members = admin.visible(request).select_related("user")
+    if query:
+        members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
+                                 | Q(member_number__icontains=query) | Q(contact_email__icontains=query))
+    page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
+    for member in page.object_list:
+        member.snapshot = membership_snapshot(member, timezone.localdate())
+    return render(request, "members/member_admin.html", {"page_obj": page, "query": query})
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def detail(request, key):
+    member = get_object_or_404(admin.visible(request).select_related("user"), pk=key)
+    editable = admin.allowed(request, member, admin.MANAGE)
+    if not editable and not admin.allowed(request, member, admin.READ):
+        raise PermissionDenied
+    if request.method == "POST" and not editable:
+        raise PermissionDenied
+    form = ContactForm(request.POST if request.method == "POST" else None, instance=member,
+                       initial={"expected": admin.revision(member)})
+    if request.method == "POST" and form.is_valid():
+        try:
+            admin.update_contact(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Stammdaten gespeichert.")
+            return redirect("member_admin:detail", key=key)
+    return render(request, "members/member_detail.html", {
+        "member": member, "form": form, "editable": editable,
+        "snapshot": membership_snapshot(member, timezone.localdate()),
+        "types": member.memberships.select_related("membership_type").order_by("-valid_from")[:50],
+        "statuses": member.status_periods.order_by("-valid_from")[:50],
+        "audit": member.changes.order_by("-created_at")[:20],
+    }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def decide(request, key):
+    if not admin.can_decide(request):
+        raise PermissionDenied
+    application = get_object_or_404(MembershipApplication, pk=key, verified_at__isnull=False)
+    if hasattr(application, "decision"):
+        return redirect("member_application_admin:index")
+    form = DecisionForm(request.POST if request.method == "POST" else None)
+    if request.method == "POST" and form.is_valid():
+        try:
+            decision = admin.decide(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, decision.get_outcome_display())
+            if decision.member_id:
+                return redirect("member_admin:detail", key=decision.member_id)
+            return redirect("member_application_admin:index")
+    return render(request, "members/application_decision.html", {"application": application, "form": form},
+                  status=400 if request.method == "POST" else 200)

@@ -226,3 +226,32 @@ class MembershipApplication(models.Model):
             models.Index(fields=["email", "expires_at"], name="members_app_email_expiry"),
             models.Index(fields=["verified_at", "created_at"], name="members_app_verified_created"),
         ]
+
+
+class MemberChange(models.Model):
+    """Minimal audit, without duplicating personal contact values."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="changes")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=32)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ApplicationDecision(models.Model):
+    """One immutable decision per verified application; admission is atomic."""
+
+    application = models.OneToOneField(MembershipApplication, on_delete=models.PROTECT, related_name="decision")
+    member = models.OneToOneField(Member, on_delete=models.PROTECT, null=True, blank=True,
+                                  related_name="admission_decision")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    outcome = models.CharField(max_length=12, choices=[("approved", "Aufgenommen"), ("rejected", "Abgelehnt")])
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_application_decision_pair", condition=(
+                models.Q(outcome="approved", member__isnull=False)
+                | models.Q(outcome="rejected", member__isnull=True)
+            )),
+        ]
