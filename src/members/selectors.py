@@ -2,7 +2,13 @@
 from django.db.models import Prefetch, Q, prefetch_related_objects
 from django.utils import timezone
 
-from .models import HonoraryAward, Membership, MembershipPolicyVersion, MembershipStatusPeriod, MembershipTypeVersion
+from .models import (
+    HonoraryAward,
+    Membership,
+    MembershipPolicyVersion,
+    MembershipStatusPeriod,
+    MembershipTypeVersion,
+)
 
 
 def effective_periods(queryset, day):
@@ -58,6 +64,7 @@ def approved_type_version(membership_type, day):
 def honorary_policy(day):
     policy = effective_period(MembershipPolicyVersion.objects.filter(approved_at__isnull=False), day)
     return policy.mode if policy else "unconfirmed"
+
 
 def active_member(member, day):
     """Both independently recorded effective periods are required."""

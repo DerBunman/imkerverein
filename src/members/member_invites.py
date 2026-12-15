@@ -77,39 +77,47 @@ def reminder_allowed(member):
     return invitations.has_verified_email(member.user)
 
 
-def action_for(member):
-    if not active(member) or not unique_address(member) or not mail.transport_ready():
-        return ""
+def eligibility(member, *, is_active, is_unique, is_claimed, is_verified, transport_ready):
+    """One decision and reason for both fresh checks and read-only list facts."""
+    if not is_active():
+        return "", "Mitgliedschaft nicht aktiv"
+    if member.person_kind in {"minor", "legal"}:
+        return "", "Onlinevertretung noch nicht freigegeben"
+    if not member.contact_email:
+        return "", "Keine E-Mail hinterlegt"
+    if not mail.synthetic_address(User.objects.normalize_email(member.contact_email)):
+        return "", "Testbetrieb: nur @example.invalid"
+    if not is_unique():
+        return "", "E-Mail nicht eindeutig"
     if member.user_id:
-        return "reminder" if reminder_allowed(member) else ""
-    if User.objects.filter(email__iexact=member.contact_email).exists():
-        return ""
-    return "invitation"
+        if not member.user.is_active:
+            return "", "Konto gesperrt"
+        if member.user.completed_login_at is not None:
+            return "", ""
+        if not reminder_eligible(member, True) or not is_verified():
+            return "", "Kontobindung oder E-Mail nicht verifiziert"
+    elif is_claimed():
+        return "", "E-Mail bereits einem Konto zugeordnet"
+    if not transport_ready():
+        return "", "Mailtransport nicht verfügbar"
+    return ("reminder" if member.user_id else "invitation"), ""
+
+
+def fresh_eligibility(member):
+    return eligibility(
+        member, is_active=lambda: active(member), is_unique=lambda: unique_address(member),
+        is_claimed=lambda: User.objects.filter(email__iexact=member.contact_email).exists(),
+        is_verified=lambda: invitations.has_verified_email(member.user),
+        transport_ready=mail.transport_ready,
+    )
+
+
+def action_for(member):
+    return fresh_eligibility(member)[0]
 
 
 def blocked_reason(member):
-    if not active(member):
-        return "Mitgliedschaft nicht aktiv"
-    if member.person_kind in {"minor", "legal"}:
-        return "Onlinevertretung noch nicht freigegeben"
-    if not member.contact_email:
-        return "Keine E-Mail hinterlegt"
-    if not mail.synthetic_address(member.contact_email.strip().lower()):
-        return "Testbetrieb: nur @example.invalid"
-    if not unique_address(member):
-        return "E-Mail nicht eindeutig"
-    if member.user_id:
-        if not member.user.is_active:
-            return "Konto gesperrt"
-        if member.user.completed_login_at is not None:
-            return ""
-        if not reminder_allowed(member):
-            return "Kontobindung oder E-Mail nicht verifiziert"
-    elif User.objects.filter(email__iexact=member.contact_email).exists():
-        return "E-Mail bereits einem Konto zugeordnet"
-    if not mail.transport_ready():
-        return "Mailtransport nicht verfügbar"
-    return ""
+    return fresh_eligibility(member)[1]
 
 
 def state(member):
@@ -118,12 +126,12 @@ def state(member):
     job = None
     if invite:
         job = OutboxMessage.objects.filter(dedup_key=outbox.digest(str(invite.pk), "invitation.event")).first()
-    action = action_for(member)
+    action, reason = fresh_eligibility(member)
     from .selectors import account_login_allowed
 
     enabled = bool(member.user_id and member.user.is_active and account_login_allowed(member.user))
     return present_state(member, invite, job, enabled, action,
-                         "" if action else blocked_reason(member), timezone.now())
+                         reason, timezone.now())
 
 
 def present_state(member, invite, job, enabled, action, reason, now):
@@ -152,30 +160,16 @@ def present_state(member, invite, job, enabled, action, reason, now):
 
 def list_eligibility(member, snapshot, facts, ready):
     status = snapshot["status"]
-    if member.archived_at or not snapshot["membership"] or not status or status.status != "active":
-        return "", "Mitgliedschaft nicht aktiv"
-    if member.person_kind in {"minor", "legal"}:
-        return "", "Onlinevertretung noch nicht freigegeben"
-    if not member.contact_email:
-        return "", "Keine E-Mail hinterlegt"
-    if not mail.synthetic_address(User.objects.normalize_email(member.contact_email)):
-        return "", "Testbetrieb: nur @example.invalid"
-    if facts["duplicate_address"]:
-        return "", "E-Mail nicht eindeutig"
-    if member.user_id:
-        if not member.user.is_active:
-            return "", "Konto gesperrt"
-        if member.user.completed_login_at is not None:
-            return "", ""
-        verified = (facts["latest_email"] == member.user.email if facts["latest_email"] is not None
-                    else facts["accepted_email"])
-        if not reminder_eligible(member, verified):
-            return "", "Kontobindung oder E-Mail nicht verifiziert"
-    elif facts["claimed_address"]:
-        return "", "E-Mail bereits einem Konto zugeordnet"
-    if not ready:
-        return "", "Mailtransport nicht verfügbar"
-    return ("reminder" if member.user_id else "invitation"), ""
+    return eligibility(
+        member,
+        is_active=lambda: bool(not member.archived_at and snapshot["membership"] and status
+                               and status.status == "active"),
+        is_unique=lambda: not facts["duplicate_address"],
+        is_claimed=lambda: facts["claimed_address"],
+        is_verified=lambda: (facts["latest_email"] == member.user.email
+                             if facts["latest_email"] is not None else facts["accepted_email"]),
+        transport_ready=lambda: ready,
+    )
 
 
 def list_states(members, snapshots):

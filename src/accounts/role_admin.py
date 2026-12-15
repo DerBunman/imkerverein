@@ -3,13 +3,12 @@
 Every mutation is serialized via RoleControl. Business membership/object
 authorization is not simulated in production: the HTTP entry point fails closed.
 """
-import os
-
-from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+
+from config.environment import isolated_local_development
 
 from . import mfa
 from .models import (
@@ -29,15 +28,7 @@ BUSINESS_CODES = frozenset(CATALOG) - ADMIN_CODES
 
 
 def local_enabled():
-    db = settings.DATABASES["default"]
-    return (
-        settings.SETTINGS_MODULE == "config.settings_dev"
-        and os.environ.get("IMKERVEREIN_LOCAL_DEVELOPMENT") == "1"
-        and settings.DEBUG
-        and db["HOST"] == "db"
-        and db["NAME"] == "imkerverein_dev"
-        and db["USER"] == "imkerverein_dev"
-    )
+    return isolated_local_development()
 
 
 def eligible_account(user):
