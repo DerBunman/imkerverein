@@ -237,7 +237,7 @@ def copy_for_audience(request, document, actor, payload, created_files):
         if asset.audience == audience:
             continue
         if asset.audience not in cms.AUDIENCES:
-            raise ValidationError("Ungültige Bildsichtbarkeit.")
+            raise ValidationError("Ungültige Mediensichtbarkeit.")
         cms.require_audience(request, document.pk, asset.audience, write=True)
         cms.require_audience(request, document.pk, audience, write=True)
         check_quota(document.pk, additional=asset.size)
@@ -248,9 +248,9 @@ def copy_for_audience(request, document, actor, payload, created_files):
             with backend.open(storage_name(asset), "rb") as stream:
                 data = stream.read(maximum + 1)
         except OSError as error:
-            raise ValidationError("Bilddatei konnte nicht gelesen werden.") from error
+            raise ValidationError("Mediendatei konnte nicht gelesen werden.") from error
         if len(data) != asset.size:
-            raise ValidationError("Bilddatei fehlt oder ist beschädigt.")
+            raise ValidationError("Mediendatei fehlt oder ist beschädigt.")
         clone = MediaAsset(document=document, author=actor, audience=audience,
                            suffix=asset.suffix, size=asset.size, width=asset.width, height=asset.height,
                            alt=asset.alt, caption=asset.caption)
@@ -258,7 +258,7 @@ def copy_for_audience(request, document, actor, payload, created_files):
         name = backend.save(expected, ContentFile(data))
         created_files.append(name)
         if name != expected:
-            raise ValidationError("Bild konnte nicht eindeutig gespeichert werden.")
+            raise ValidationError("Medium konnte nicht eindeutig gespeichert werden.")
         clone.save(force_insert=True)
         mapping[str(asset.pk)] = str(clone.pk)
 

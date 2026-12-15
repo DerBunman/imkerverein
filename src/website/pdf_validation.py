@@ -76,7 +76,8 @@ def validate_pdf(upload):
         source = Path(directory) / "input.pdf"
         output = Path(directory) / "report"
         source.write_bytes(raw)
-        run_validator(source, output, "--check")
+        # Reject external references and active structures before asking the
+        # validator to inspect stream data.
         run_validator(source, output, "--json", "--json-stream-data=none",
                       "--json-key=qpdf", "--json-key=pages", "--json-key=encrypt")
         try:
@@ -86,4 +87,5 @@ def validate_pdf(upload):
         except (ValueError, RecursionError, OSError) as error:
             raise ValidationError("PDF-Struktur konnte nicht geprüft werden.") from error
         inspect_structure(report)
+        run_validator(source, output, "--check")
     return raw
