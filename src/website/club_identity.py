@@ -1,8 +1,8 @@
 """Club identity application service.
 
-The current persistence adapter uses the existing theme document and immutable
-revisions. Keep identity writes and legacy-selection repair paths here so a
-later schema migration does not have to change views or the media pipeline.
+Identity snapshots have their own physical storage. The existing document
+pointers provide atomic publication, optimistic locking and a shared audit
+history without duplicating identity values in new design payloads.
 """
 from dataclasses import dataclass
 
@@ -11,7 +11,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from . import cms, media
-from .models import Document, Publication, Revision
+from .models import Document, Publication
 
 
 @dataclass(frozen=True)
@@ -28,13 +28,13 @@ class IdentityState:
 
 def read_state():
     """Read the identity editor state, including any pre-split selection."""
-    doc = Document.objects.filter(pk="theme").select_related("draft", "published").first()
+    doc = Document.objects.filter(pk="theme").select_related("draft__identity_snapshot", "published__identity_snapshot").first()
     draft = cms.checked_revision(doc, doc.draft) if doc else None
     published = cms.checked_revision(doc, doc.published) if doc else None
-    live = published.payload if published else cms.DEFAULT_THEME
+    live = cms.theme_revision_payload(published) if published else cms.DEFAULT_THEME
     return IdentityState(
         live=cms.identity_values(live),
-        selected=cms.identity_values(draft.payload if draft else live),
+        selected=cms.identity_values(cms.theme_revision_payload(draft) if draft else live),
         expected=draft.pk if draft else 0,
         publication_version=doc.publication_version if doc else 0,
     )
@@ -54,8 +54,8 @@ def save(request, *, expected, publication_version, values=None, slot=None, asse
     cms.check_publication_version(doc, publication_version)
     live = cms.checked_revision(doc, doc.published)
     pending = cms.checked_revision(doc, doc.draft)
-    live_payload = live.payload if live else cms.DEFAULT_THEME
-    draft_payload = pending.payload if pending else live_payload
+    live_payload = cms.theme_revision_payload(live) if live else cms.DEFAULT_THEME
+    draft_payload = cms.theme_revision_payload(pending) if pending else live_payload
     if slot is not None:
         if slot not in media.THEME_FIELDS or values is not None:
             raise ValidationError("Ungültige Bildzuordnung.")
@@ -72,10 +72,8 @@ def save(request, *, expected, publication_version, values=None, slot=None, asse
     new_draft = cms.validate("theme", cms.theme_with_identity(draft_payload, draft_identity))
     media.validate_references("theme", new_live)
     media.validate_references("theme", new_draft)
-    published = Revision.objects.create(document=doc, author=actor, payload=new_live)
-    draft = published if new_draft == new_live else Revision.objects.create(
-        document=doc, author=actor, payload=new_draft,
-    )
+    published = cms.create_theme_revision(doc, actor, new_live)
+    draft = published if new_draft == new_live else cms.create_theme_revision(doc, actor, new_draft)
     Publication.objects.create(revision=published, actor=actor, effective_at=timezone.now())
     doc.published = published
     doc.draft = draft
@@ -91,7 +89,7 @@ def prepare_image_removal(doc, actor, asset_id):
     transaction; this function does not remove any files or media rows.
     """
     live = cms.checked_revision(doc, doc.published)
-    live_payload = cms.validate("theme", live.payload) if live else cms.DEFAULT_THEME
+    live_payload = cms.theme_revision_payload(live) if live else cms.DEFAULT_THEME
     active_media = live_payload.get("media", {})
     if asset_id in active_media.values():
         raise ValidationError("Dieses Bild wird aktuell verwendet. Bitte zuerst die Bildzuordnung ändern.")
@@ -99,15 +97,16 @@ def prepare_image_removal(doc, actor, asset_id):
     # Historic combined drafts may still contain an obsolete identity selection.
     # Preserve the design and other identity values in a new revision; never mutate history.
     draft = cms.checked_revision(doc, doc.draft)
-    if draft and asset_id in draft.payload.get("media", {}).values():
-        selected = dict(draft.payload["media"])
+    draft_payload = cms.theme_revision_payload(draft) if draft else None
+    if draft_payload and asset_id in draft_payload.get("media", {}).values():
+        selected = dict(draft_payload["media"])
         for slot, selected_id in tuple(selected.items()):
             if selected_id == asset_id:
                 if slot in active_media:
                     selected[slot] = active_media[slot]
                 else:
                     del selected[slot]
-        payload = cms.validate("theme", {**draft.payload, "media": selected})
+        payload = cms.validate("theme", {**draft_payload, "media": selected})
         media.validate_references("theme", payload)
-        doc.draft = Revision.objects.create(document=doc, author=actor, payload=payload)
+        doc.draft = cms.create_theme_revision(doc, actor, payload)
         doc.save(update_fields=["draft"])

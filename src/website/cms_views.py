@@ -273,7 +273,7 @@ def preview(request, key, revision_id, layout="public"):
     revision = Revision.objects.filter(document_id=key, pk=revision_id).first()
     if revision is None:
         raise Http404
-    payload = cms.validate(key, revision.payload)
+    payload = cms.theme_revision_payload(revision) if key == "theme" else cms.validate(key, revision.payload)
     if key == "theme":
         if layout not in ("public", "portal"):
             raise Http404

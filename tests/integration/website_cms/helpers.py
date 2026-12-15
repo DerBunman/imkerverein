@@ -62,7 +62,7 @@ def draft_theme(client, preset="a", expected=0, **changes):
 def identity_data(**changes):
     doc = Document.objects.filter(pk="theme").select_related("draft", "published").first()
     revision = (doc.draft or doc.published) if doc else None
-    payload = revision.payload if revision else cms.DEFAULT_THEME
+    payload = cms.theme_revision_payload(revision) if revision else cms.DEFAULT_THEME
     return {
         "expected": (doc.draft_id or 0) if doc else 0,
         "publication_version": doc.publication_version if doc else 0,

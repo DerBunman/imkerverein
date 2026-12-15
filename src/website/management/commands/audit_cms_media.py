@@ -39,9 +39,10 @@ class Command(BaseCommand):
         referenced = set()
         theme = Document.objects.filter(pk="theme").first()
         active_theme_revisions = {theme.published_id, theme.draft_id} if theme else set()
-        for revision in Revision.objects.iterator(chunk_size=20):
+        for revision in Revision.objects.select_related("identity_snapshot").iterator(chunk_size=20):
             try:
-                payload = cms.validate(revision.document_id, revision.payload)
+                payload = (cms.theme_revision_payload(revision) if revision.document_id == "theme"
+                           else cms.validate(revision.document_id, revision.payload))
                 # Historical theme previews and restores use the live identity.
                 # Historical image IDs are audit metadata, not required files.
                 ids = (set() if revision.document_id == "theme" and revision.pk not in active_theme_revisions

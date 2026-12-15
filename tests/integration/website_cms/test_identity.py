@@ -103,8 +103,9 @@ def test_separate_theme_uploads_assign_only_requested_slot(local_cms, tmp_path):
             assert "direkt auf der öffentlichen Webseite übernommen" in response.content.decode()
             doc.refresh_from_db()
             assigned[slot] = str(MediaAsset.objects.get(document=doc, alt=slot).pk)
-            assert doc.draft.payload["media"] == assigned == doc.published.payload["media"]
-            assert doc.draft.payload["name"] == "Unveränderter Vereinsname"
+            assert cms.theme_revision_payload(doc.draft)["media"] == assigned == cms.theme_revision_payload(doc.published)["media"]
+            assert cms.theme_revision_payload(doc.draft)["name"] == "Unveränderter Vereinsname"
+            assert set(doc.draft.payload) == set(doc.published.payload) == {"preset", "overrides"}
             assert doc.draft.payload["preset"] == "b"
             assert doc.draft.payload["overrides"] == pending.payload["overrides"]
             assert doc.published.payload["preset"] == "a"
@@ -193,7 +194,7 @@ def test_identity_direct_save_preserves_pending_design_and_legacy_draft(local_cm
     pending = draft_theme(editor, "c")
     # Simulate a historic combined draft from before the UI split.
     legacy = Revision.objects.create(document=pending.document, author=pending.author, payload={
-        **pending.payload, "name": "Alter Entwurf",
+        **cms.theme_revision_payload(pending), "name": "Alter Entwurf",
     })
     Document.objects.filter(pk="theme").update(draft=legacy)
     assert editor.get(url).context["pending_identity"]
@@ -209,7 +210,7 @@ def test_identity_direct_save_preserves_pending_design_and_legacy_draft(local_cm
     assert Client().get("/").context["site_name"] == "Aktueller Verein"
     assert Client().get("/").context["site_theme"].preset == "c"
     assert doc.draft.payload["preset"] == "b"
-    assert doc.published.payload["name"] == doc.draft.payload["name"] == "Aktueller Verein"
+    assert cms.theme_revision_payload(doc.published)["name"] == cms.theme_revision_payload(doc.draft)["name"] == "Aktueller Verein"
     assert editor.post(url, stale).context["form"].errors
     assert publish(editor, "theme", doc.draft).status_code == 302
     assert Client().get("/").context["site_name"] == "Aktueller Verein"
@@ -257,7 +258,7 @@ def test_delete_inactive_theme_images_preserves_design_history(local_cms, tmp_pa
         # A historic, never-public draft no longer protects its image.
         old_draft_asset = MediaAsset.objects.get(pk=upload_image(editor, "theme").json()["id"])
         Revision.objects.create(document=doc, author=revision.author, payload={
-            **revision.payload, "media": {"hero": str(old_draft_asset.pk)},
+            **cms.theme_revision_payload(revision), "media": {"hero": str(old_draft_asset.pk)},
         })
         page = editor.get(identity_url).content.decode()
         assert delete_url(unused) in page
@@ -296,7 +297,7 @@ def test_delete_inactive_theme_images_preserves_design_history(local_cms, tmp_pa
                 assert editor.post(delete_url(inactive), {"confirm": "on"}).status_code == 302
             assert not MediaAsset.objects.filter(pk=inactive.pk).exists()
             assert not media.storage().exists(media.storage_name(inactive))
-        assert Revision.objects.get(pk=revision.pk).payload["media"]["logo"] == str(used.pk)
+        assert cms.theme_revision_payload(Revision.objects.get(pk=revision.pk))["media"]["logo"] == str(used.pk)
         preview = editor.get(path("preview", revision_id=revision.pk, layout="public"))
         assert preview.status_code == 200
         assert preview.context["site_name"] == "Aktueller Verein"
@@ -313,7 +314,7 @@ def test_delete_inactive_theme_images_preserves_design_history(local_cms, tmp_pa
         call_command("audit_cms_media", check=True)
         assert editor.post(path("restore"), {"expected": draft_id, "revision": revision.pk}).status_code == 302
         restored = Document.objects.get(pk="theme").draft
-        assert restored.payload["media"]["logo"] == str(active.pk)
+        assert cms.theme_revision_payload(restored)["media"]["logo"] == str(active.pk)
         # Only the historical identity differed; there is no design change to publish.
         assert publish(editor, "theme", restored).status_code == 409
 
@@ -328,7 +329,7 @@ def test_delete_legacy_pending_identity_image_preserves_other_draft_values(local
         live_id = doc.published_id
         pending = draft_theme(editor, "b", doc.draft_id)
         legacy = Revision.objects.create(document=doc, author=pending.author, payload={
-            **pending.payload, "name": "Alter Vereinsname", "media": {"logo": str(obsolete.pk)},
+            **cms.theme_revision_payload(pending), "name": "Alter Vereinsname", "media": {"logo": str(obsolete.pk)},
         })
         Document.objects.filter(pk="theme").update(draft=legacy)
         with django_capture_on_commit_callbacks(execute=True):
@@ -337,8 +338,8 @@ def test_delete_legacy_pending_identity_image_preserves_other_draft_values(local
         assert doc.published_id == live_id
         assert doc.draft_id != legacy.pk
         assert doc.draft.payload["preset"] == "b"
-        assert doc.draft.payload["name"] == "Alter Vereinsname"
-        assert doc.draft.payload["media"]["logo"] == str(active.pk)
+        assert cms.theme_revision_payload(doc.draft)["name"] == "Alter Vereinsname"
+        assert cms.theme_revision_payload(doc.draft)["media"]["logo"] == str(active.pk)
         assert Revision.objects.get(pk=legacy.pk).payload["media"]["logo"] == str(obsolete.pk)
         assert editor.post(reverse("website:identity"), identity_data(expected=legacy.pk)).context["form"].errors
         call_command("audit_cms_media", check=True)
@@ -354,7 +355,7 @@ def test_identity_service_reads_empty_and_legacy_state(local_cms):
     _, editor = account("identity-service-state", EDIT_THEME, PUBLISH_THEME)
     original = draft_theme(editor, "b")
     legacy = Revision.objects.create(document=original.document, author=original.author, payload={
-        **original.payload, "name": "Alter Vereinsname",
+        **cms.theme_revision_payload(original), "name": "Alter Vereinsname",
     })
     Document.objects.filter(pk="theme").update(draft=legacy)
     state = club_identity.read_state()

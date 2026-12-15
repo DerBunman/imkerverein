@@ -41,7 +41,6 @@ class ThemeForm(RevisionForm):
         self.initial.update({
             "expected": expected, "preset": theme.preset,
         })
-        self.identity = cms.identity_values(payload)
         overrides = payload["overrides"]
         self.legacy_portal_nav = overrides.get("portal_nav")
         selected_preset = self.data.get("preset") if self.is_bound else theme.preset
@@ -123,10 +122,7 @@ class ThemeForm(RevisionForm):
                 sequence = [data[f"{prefix}_{index}"] for index in range(size) if data[f"{prefix}_{index}"]]
                 if tuple(sequence) != getattr(PRESETS[data["preset"]], name):
                     overrides[name] = sequence
-        data["payload"] = cms.validate("theme", {
-            "preset": data["preset"], "overrides": overrides,
-            **self.identity,
-        })
+        data["payload"] = cms.validate_theme_design({"preset": data["preset"], "overrides": overrides})
         return data
 
 

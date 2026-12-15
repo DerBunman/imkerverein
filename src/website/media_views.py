@@ -112,7 +112,7 @@ def preview(request, key, revision_id, asset_id):
     if revision is None:
         raise Http404
     try:
-        payload = cms.validate(key, revision.payload)
+        payload = cms.theme_revision_payload(revision) if key == "theme" else cms.validate(key, revision.payload)
         if key == "theme":
             payload = club_identity.with_current_identity(payload)
     except ValidationError as error:

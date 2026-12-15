@@ -52,6 +52,8 @@ def test_theme_draft_preview_publish_restore_and_session_switch(local_cms):
     assert publish(editor, "theme", reset).status_code == 302
     assert public.get("/").context["site_theme"].preset == "a"
     assert Revision.objects.filter(document_id="theme").count() == 4
+    assert all(set(revision.payload) == {"preset", "overrides"} and revision.identity_snapshot.name == cms.DEFAULT_IDENTITY["name"]
+               for revision in Revision.objects.filter(document_id="theme").select_related("identity_snapshot"))
     assert Publication.objects.filter(revision__document_id="theme").count() == 4
     public.post(reverse("website:preview"), {"preset": "c", "return_to": "public"})
     assert public.get("/").context["site_theme"].preset == "c"
@@ -183,7 +185,7 @@ def test_theme_publication_rejects_identity_only_draft(local_cms):
     assert publish(editor, "theme", initial).status_code == 302
     doc = Document.objects.get(pk="theme")
     doc.draft = Revision.objects.create(document=doc, author=initial.author, payload={
-        **initial.payload, "name": "Alter Identitätsentwurf",
+        **cms.theme_revision_payload(initial), "name": "Alter Identitätsentwurf",
     })
     doc.save(update_fields=["draft"])
     version = doc.publication_version
