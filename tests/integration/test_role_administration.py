@@ -461,3 +461,42 @@ def test_recovery_can_manage_explicit_business_rights_of_admin_accounts(root):
     plain = Client()
     plain.force_login(actor)
     assert plain.post(url("role_grant"), {"user": actor.pk, "permissions": [READ]}).status_code == 403
+
+
+def test_member_profile_role_assignment_and_grouped_people(root):
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    actor, client = root
+    DirectPermissionGrant.objects.create(user=actor, permission=READ)
+    target = account("named-role-target")
+    member = Member.objects.create(member_number="IV-role-test", given_names="Erika",
+                                   family_name="Testbiene", user=target, contact_email=target.email)
+    kind = MembershipType.objects.filter(is_active=True).first()
+    Membership.objects.create(member=member, membership_type=kind, valid_from=timezone.localdate(), recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=timezone.localdate(), recorded_by=actor)
+    roles = [Role.objects.create(name=name) for name in ("Test Kasse", "Test Geräte")]
+    for role in roles:
+        RolePermission.objects.create(role=role, permission=READ)
+    detail = reverse("member_admin:detail", kwargs={"key": member.pk})
+    action = reverse("member_admin:rights", kwargs={"key": member.pk})
+    assert b"Rollen und Rechte" in client.get(detail).content
+    assert client.post(action, {"action": "assign", "expected_user": target.pk,
+                                "roles": [role.pk for role in roles]}).url == detail + "#member-rights"
+    assert RoleAssignment.objects.filter(user=target).count() == 2
+    response = client.get(url("role_admin"), {"q": "Testbiene"})
+    assert len(response.context["account_rows"]) == 1
+    assert b"Erika Testbiene" in response.content
+    assert b"Test Kasse" in response.content
+    grant = RoleAssignment.objects.filter(user=target).first()
+    other = RoleAssignment.objects.create(user=actor, role=roles[0])
+    assert client.post(action, {"action": "revoke", "expected_user": target.pk,
+                                "kind": "role", "grant": other.pk}).status_code == 403
+    assert client.post(action, {"action": "revoke", "expected_user": target.pk,
+                                "kind": "role", "grant": grant.pk}).status_code == 302
+    grant.refresh_from_db()
+    assert grant.revoked_at is not None
+    assert Client().post(action, {"action": "assign", "expected_user": target.pk,
+                                  "roles": [roles[0].pk]}).status_code == 403
+    plain = verified_client(target)
+    assert plain.post(action, {"action": "assign", "expected_user": target.pk,
+                               "roles": [roles[0].pk]}).status_code == 403

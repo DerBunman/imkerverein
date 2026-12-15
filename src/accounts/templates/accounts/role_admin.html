@@ -11,12 +11,12 @@
 <p class="muted">Die MFA-bestätigte Anmeldung genügt für normale Rollenänderungen. {% if authority.recovery %}Als Recovery-Administrator kannst du auch deine eigenen fachlichen Rechte und die anderer Verwaltungskonten verwalten. Die Verwaltungsdelegation bleibt getrennt.{% else %}Eigene Rechte und Rollen von Verwaltungskonten sind vor Änderungen geschützt.{% endif %}</p>
 <nav class="admin-jump" aria-label="Bereiche der Rollenverwaltung">
   <a href="#roles">Rollen <span>{{ roles|length }}</span></a>
-  <a href="#assignments">Zuordnungen <span>{{ role_grants.paginator.count|add:permission_grants.paginator.count }}</span></a>
+  <a href="#assignments">Personen <span>{{ people.paginator.count }}</span></a>
   {% if authority.recovery %}<a href="#delegation">Verwaltungsdelegation</a><a href="#audit">Änderungsprotokoll</a>{% endif %}
 </nav>
 {% if authority.recovery %}<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Automatische Grundrolle</h2><p>{% if base_role %}{{ base_role.name }}{% else %}Nicht eingerichtet{% endif %}</p><p class="muted">Neue, berechtigte Mitgliedskonten erhalten die ausgewählte Rolle automatisch. Nur normale Mitgliedsrechte; keine Verwaltungsrechte. Bestehende Konten können ausdrücklich einbezogen werden. Beim Wechsel oder Deaktivieren werden ausschließlich automatische Zuordnungen entzogen.</p><a class="button secondary icon-label" href="{% url 'accounts:role_base' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Grundrolle konfigurieren</a></section>{% endif %}
 <section id="roles" class="admin-section" aria-labelledby="roles-heading">
-  <div class="section-heading"><div><h2 id="roles-heading">Rollen</h2><p class="muted">Berechtigungen zu Rollen zusammenfassen und verwalten.</p></div></div>
+  <div class="section-heading"><div><h2 id="roles-heading">Rollenvorlagen</h2><p class="muted">Hier legst du fest, welche Rechte eine Rolle enthält. Die Zuweisung erfolgt bei der Person.</p></div></div>
   <div class="role-grid">
   {% for role in roles %}
     <article class="card role-card">
@@ -29,7 +29,7 @@
       {% else %}<p class="muted">Keine Berechtigungen</p>{% endif %}
       {% if authority.recovery or authority.can_manage %}
       <div class="role-actions">
-        <a class="button secondary" href="{% url 'accounts:role_edit' role.pk %}" aria-label="Rolle {{ role.name }} bearbeiten">Bearbeiten</a>
+        <a class="button secondary" href="{% url 'accounts:role_edit' role.pk %}" aria-label="Rolle {{ role.name }} bearbeiten">{% include "website/components/portal_icon.html" with icon="edit" only %} Bearbeiten</a>
         {% if not role.has_live_assignments and role.pk != base_role.pk %}
         <details class="archive-action"><summary>Archivieren</summary>
           <p>Rolle aus der Verwaltung entfernen? Die Historie bleibt erhalten.</p>
@@ -43,32 +43,28 @@
   </div>
 </section>
 <section id="assignments" class="admin-section" aria-labelledby="assignments-heading">
-  <div class="section-heading"><div><h2 id="assignments-heading">Zuordnungen</h2><p class="muted">Aktuelle oder zukünftige Rechte im eigenen Vergaberahmen.</p></div>{% if authority.recovery or authority.can_assign %}<a class="button secondary" href="{% url 'accounts:role_grant' %}">Rechte zuweisen</a>{% endif %}</div>
-  <div class="admin-columns">
-    <article class="card list-card"><h3>Rollenzuordnungen <span class="count">{{ role_grants.paginator.count }}</span></h3>
-      {% for grant in role_grants %}
-      <div class="admin-row"><div class="row-copy"><strong>{{ grant.user.email }}</strong><p>{{ grant.role.name }}{% if grant.automatic_member_role %} · Automatische Grundrolle{% endif %}</p><small>{% if grant.valid_until %}Bis {{ grant.valid_until }}{% else %}Unbefristet{% endif %}</small></div>
-      {% if authority.recovery or authority.can_assign %}<form method="post" action="{% url 'accounts:role_revoke' 'role' grant.pk %}">{% csrf_token %}<button class="button secondary" type="submit" aria-label="{{ grant.role.name }} für {{ grant.user.email }} entziehen">Entziehen</button></form>{% endif %}</div>
-      {% empty %}<p class="empty-state">Keine Rollenzuordnungen.</p>{% endfor %}
-      {% if role_grants.paginator.num_pages > 1 %}
-      <nav class="pagination" aria-label="Rollenzuordnungen">
-        {% if role_grants.has_previous %}<a href="?roles={{ role_grants.previous_page_number }}&amp;permissions={{ permission_grants.number }}#assignments">Zurück</a>{% endif %}
-        Seite {{ role_grants.number }} von {{ role_grants.paginator.num_pages }}
-        {% if role_grants.has_next %}<a href="?roles={{ role_grants.next_page_number }}&amp;permissions={{ permission_grants.number }}#assignments">Weiter</a>{% endif %}
-      </nav>{% endif %}
-    </article>
-    <article class="card list-card"><h3>Einzelrechte <span class="count">{{ permission_grants.paginator.count }}</span></h3>
-      {% for grant in permission_grants %}
-      <div class="admin-row"><div class="row-copy"><strong>{{ grant.user.email }}</strong><p>{{ grant.get_permission_display }}</p><small>{% if grant.valid_until %}Bis {{ grant.valid_until }}{% else %}Unbefristet{% endif %}</small></div>
-      {% if authority.recovery or authority.can_assign %}<form method="post" action="{% url 'accounts:role_revoke' 'permission' grant.pk %}">{% csrf_token %}<button class="button secondary" type="submit" aria-label="{{ grant.get_permission_display }} für {{ grant.user.email }} entziehen">Entziehen</button></form>{% endif %}</div>
-      {% empty %}<p class="empty-state">Keine Einzelrechte.</p>{% endfor %}
-      {% if permission_grants.paginator.num_pages > 1 %}
-      <nav class="pagination" aria-label="Einzelrechte">
-        {% if permission_grants.has_previous %}<a href="?permissions={{ permission_grants.previous_page_number }}&amp;roles={{ role_grants.number }}#assignments">Zurück</a>{% endif %}
-        Seite {{ permission_grants.number }} von {{ permission_grants.paginator.num_pages }}
-        {% if permission_grants.has_next %}<a href="?permissions={{ permission_grants.next_page_number }}&amp;roles={{ role_grants.number }}#assignments">Weiter</a>{% endif %}
-      </nav>{% endif %}
-    </article>
+  <div class="section-heading"><div><h2 id="assignments-heading">Personen und ihre Rechte</h2><p class="muted">Eine Zeile pro Konto. Rollen und Einzelrechte im eigenen Vergaberahmen. Mitgliedsprofile sind direkt erreichbar, sofern du das Mitglied sehen darfst.</p></div></div>
+  <section class="card">
+    <form method="get" action="{% url 'accounts:role_admin' %}#assignments" class="admin-form">
+      <label for="rights-search">Name oder E-Mail suchen</label>
+      <input id="rights-search" name="q" value="{{ query }}" maxlength="150">
+      <div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'accounts:role_admin' %}#assignments">Zurücksetzen</a></div>
+    </form>
+  </section>
+  <div class="card portal-table-wrap" tabindex="0" aria-label="Personen und ihre Rechte">
+    <table class="portal-table"><thead><tr><th scope="col">Person / Konto</th><th scope="col">Rollen</th><th scope="col">Einzelrechte</th><th scope="col">Aktion</th></tr></thead><tbody>
+    {% for row in account_rows %}<tr>
+      <th scope="row"><strong>{{ row.name }}</strong>{% if row.member %}<br><small>{{ row.email }}</small>{% else %}<br><small>Kein sichtbares Mitgliedsprofil</small>{% endif %}</th>
+      <td>{% for grant in row.roles %}<div>{{ grant.role.name }}{% if grant.automatic_member_role %} <small>· automatisch</small>{% endif %}{% if grant.valid_until %}<br><small>Bis {{ grant.valid_until|date:"d.m.Y H:i" }}</small>{% endif %}</div>{% empty %}<span class="muted">Keine Rollen</span>{% endfor %}</td>
+      <td>{% for grant in row.permissions %}<div>{{ grant.get_permission_display }}{% if grant.valid_until %}<br><small>Bis {{ grant.valid_until|date:"d.m.Y H:i" }}</small>{% endif %}</div>{% empty %}<span class="muted">Keine Einzelrechte</span>{% endfor %}</td>
+      <td><a class="button secondary icon-label" href="{{ row.url }}">{% include "website/components/portal_icon.html" with icon="shield" only %} Rechte verwalten</a></td>
+    </tr>{% empty %}<tr><td colspan="4">Keine passenden Konten.</td></tr>{% endfor %}
+    </tbody></table>
+    {% if people.has_other_pages %}<nav class="pagination" aria-label="Konten">
+      {% if people.has_previous %}<a href="?q={{ query|urlencode }}&amp;people={{ people.previous_page_number }}#assignments">Zurück</a>{% endif %}
+      Seite {{ people.number }} von {{ people.paginator.num_pages }}
+      {% if people.has_next %}<a href="?q={{ query|urlencode }}&amp;people={{ people.next_page_number }}#assignments">Weiter</a>{% endif %}
+    </nav>{% endif %}
   </div>
 </section>
 {% if authority.recovery %}
@@ -77,7 +73,7 @@
   <div class="section-heading"><div><h2 id="delegation-heading">Verwaltungsdelegation</h2><p class="muted">Administratoren und ausdrücklich delegierbare Rechte.</p></div><a class="button secondary" href="{% url 'accounts:role_authority' %}">Verwaltungsrechte festlegen</a></div>
   <div class="card list-card">
   {% for item in administrators %}
-    <div class="admin-row"><div class="row-copy"><strong>{{ item.user.email }}</strong>{% if item.user_id == authority.user_id %} <span class="status-label">Eigenes Konto</span>{% endif %}
+    <div class="admin-row"><div class="row-copy"><strong>{{ item.identity.name }}</strong>{% if item.identity.member %}<br><small>{{ item.user.email }}</small>{% endif %}{% if item.user_id == authority.user_id %} <span class="status-label">Eigenes Konto</span>{% endif %}
       <p>{% if item.recovery %}Recovery-Administration{% else %}{% if item.can_manage %}Rollenpflege {% endif %}{% if item.can_assign %}Rechtevergabe{% endif %}{% endif %}</p>
       {% if not item.recovery %}<details class="permission-details"><summary>Delegierbare Rechte</summary><p>{{ item.delegable_codes|join:", " }}</p></details>{% endif %}</div>
       {% if item.user_id != authority.user_id %}<form method="post" action="{% url 'accounts:role_authority_revoke' item.user_id %}">{% csrf_token %}<button class="button secondary" type="submit" aria-label="Verwaltung für {{ item.user.email }} entziehen">Entziehen</button></form>{% endif %}

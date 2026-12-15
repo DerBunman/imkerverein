@@ -3,11 +3,14 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from accounts import role_admin_views
 
 from . import lifecycle, member_admin, member_invites
 from .lifecycle_forms import LifecycleForm
@@ -62,6 +65,7 @@ def detail(request, key):
         audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation"))
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
+        "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
         "can_invite": member_admin.can_invite(request, member),
         "account_state": (member_invites.state(member)
@@ -147,3 +151,12 @@ def lifecycle_change(request, key):
             return redirect("member_admin:detail", key=key)
     return render(request, "members/lifecycle.html", {"member": member, "form": form},
                   status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+@role_admin_views.explain_denial
+def rights(request, key):
+    role_admin_views.save_account_rights(request, member_key=key)
+    return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-rights")
