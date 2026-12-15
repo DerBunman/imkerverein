@@ -57,15 +57,18 @@ def test_news_cover_thumbnail_and_revision_lifecycle(local_cms, tmp_path):
         assert f'data-image-url="{editor_cover}"' in edit
         assert "image-picker.js" in edit
         preview = editor.get(path("preview", key, revision_id=draft.pk, layout="public")).content.decode()
-        assert "Vorschaubild für Nachrichtenlisten" in preview
+        assert 'class="news-header news-header-with-image"' in preview
         assert media_url("preview", key, cover, revision_id=draft.pk) in preview
         assert Client().get(public_cover).status_code == 404
         assert publish(editor, key, draft).status_code == 302
         assert public_cover.encode() in Client().get(reverse("website:news_list")).content
         assert public_cover.encode() in Client().get("/").content
         detail = Client().get(reverse("website:news_detail", kwargs={"key": key})).content
-        assert public_cover.encode() not in detail
+        assert public_cover.encode() in detail
+        assert detail.count(public_cover.encode()) == 1
+        assert b'class="news-header news-header-with-image"' in detail
         assert media_url("public", key, inline).encode() in detail
+        assert detail.index(public_cover.encode()) < detail.index(b"<h1>") < detail.index(b'class="rich-content news-body"')
         form.update(expected=draft.pk, cover_image="none")
         assert editor.post(path("edit", key), form).status_code == 302
         doc.refresh_from_db()

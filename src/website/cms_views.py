@@ -304,6 +304,14 @@ def preview(request, key, revision_id, layout="public"):
         raise Http404
     context = {"page": payload, "content_key": key, "local_theme_preview": False, "draft_preview": True,
                "preview_revision": revision, "news_article": cms.is_news(key)}
+    if cms.is_news(key):
+        excerpt, candidate = news.teaser(payload)
+        entry = {"page": payload, "key": key, "excerpt": excerpt}
+        if candidate:
+            image = media.cover_asset(key, {**payload, "cover_image": candidate["id"]}, preview_id=revision.pk)
+            if image:
+                entry["image"] = {**image, "alt": candidate.get("alt", image["alt"])}
+        context["entry"] = entry
     if key == "home":
         context["home_page"] = payload
         return render(request, "website/home.html", context)

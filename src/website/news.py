@@ -122,7 +122,8 @@ def add_teaser_images(results, *, internal):
             }
 
 
-def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False, teasers=False, include_total=False):
+def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False,
+            teasers=False, include_total=False, full_first=0):
     if not role_admin.local_enabled() or (key is not None and not cms.is_news(key)):
         return ([], 0) if include_total else []
     if internal and (request is None or not request.user.is_authenticated):
@@ -176,7 +177,7 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
         entry = {"key": doc.pk, "published_at": doc.effective_created}
         if teasers:
             entry["excerpt"], entry["_teaser_image"] = teaser(payload)
-        if summary:
+        if summary and len(results) >= full_first:
             payload = {name: payload[name] for name in ("title", "description", "audience")}
         entry["page"] = payload
         results.append(entry)

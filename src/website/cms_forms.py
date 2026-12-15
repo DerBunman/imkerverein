@@ -223,7 +223,7 @@ class PageForm(RevisionForm):
         ]
         if key and cms.is_news(key):
             self.fields["cover_image"].help_text = (
-                "Vorschaubild für Nachrichtenlisten und Startseite, nicht zusätzlich im Artikel. "
+                "Kleines Bild im Nachrichtenkopf neben Datum und Überschrift. "
                 "Änderungen werden mit dem Entwurf gespeichert."
             )
         self.has_rich = "rich" in payload

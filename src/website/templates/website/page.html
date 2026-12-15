@@ -3,5 +3,9 @@
 {% block title %}{{ page.title }} – {{ site_name }}{% endblock %}
 {% block metadata %}{% if page.description %}<meta name="description" content="{{ page.description }}">{% endif %}{% endblock %}
 {% block content %}
-<section class="section"><div class="wrap">{% if draft_preview and news_article %}{% render_cover page %}{% endif %}<article class="card content-detail"><h1>{{ page.title }}</h1>{% if published_at %}<p class="muted">Veröffentlicht am {{ published_at|date:"d.m.Y" }}</p>{% endif %}{% if not news_article %}{% render_cover page %}{% endif %}<div class="rich-content">{% render_content page %}</div></article></div></section>
+<section class="section"><div class="wrap"><article class="card content-detail{% if news_article %} news-detail{% endif %}">
+  {% if news_article %}{% include "website/components/news_header.html" with show_image=True detail=True %}
+  {% else %}<h1>{{ page.title }}</h1>{% render_cover page %}{% endif %}
+  <div class="rich-content{% if news_article %} news-body{% endif %}">{% render_content page %}</div>
+</article></div></section>
 {% endblock %}
