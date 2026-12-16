@@ -1,6 +1,8 @@
 from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDoneView
 from django.urls import path
 
+from members import colony_views
+
 from . import email_change_views, invitation_views, mfa_views, profile_views, role_admin_views
 from .views import (
     ClubLoginView,
@@ -14,6 +16,7 @@ app_name = "accounts"
 urlpatterns = [
     path("", home, name="home"),
     path("profil/", home, {"section": "profile"}, name="profile"),
+    path("voelker/", colony_views.own, name="colonies"),
     path("profil/kontakt/", profile_views.contact, name="profile_contact"),
     path("profil/aenderungswunsch/", profile_views.change_request, name="profile_change_request"),
     path("profil/aenderungswunsch/<int:key>/zurueckziehen/", profile_views.withdraw_request,

@@ -14,6 +14,7 @@ STATUS_LABELS = dict(MembershipStatusPeriod._meta.get_field("status").choices)
 KIND_LABELS = dict(PERSON_KINDS)
 ACTION_LABELS = {
     "contact": "Stammdaten geändert",
+    "colony_report": "Völkermeldung erfasst",
     "profile_request": "Stammdatenänderung beantragt",
     "profile_request_approved": "Änderungswunsch genehmigt",
     "profile_request_rejected": "Änderungswunsch abgelehnt",
@@ -203,6 +204,14 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _contact_changes(entry, details, editable)
             if details.get("source") == "self_service":
                 _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
+        elif event.action == "colony_report":
+            _note(entry, "Meldejahr", details.get("year"))
+            _note(entry, "Stichtag", details.get("reference_date"))
+            _note(entry, "Revision", details.get("revision"))
+            _delta(entry, "Völkerzahl", details.get("before"), details.get("after"))
+            _note(entry, "Herkunft", "Verwaltung" if details.get("source") == "administration" else "Mitglied")
+            if editable:
+                _note(entry, "Grund", details.get("reason"))
         elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected",
                               "profile_request_withdrawn"}:
             if event.action == "profile_request_approved":

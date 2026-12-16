@@ -14,6 +14,7 @@ from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 from members import (
     applications,
+    colonies,
     import_service,
     member_admin,
     profile,
@@ -241,7 +242,7 @@ def navigation_context(request):
         # requires its own existing explicit authority and MFA checks.
         if restricted and adapter.key not in {"profile", "security", "roles"}:
             continue
-        if adapter.key == "member-admin":
+        if adapter.key in {"member-admin", "colony-admin"}:
             allowed = any(value is None or bool(value) for value in member_render_scopes(request).values())
         else:
             allowed = projected[adapter.key] if adapter.key in projected else adapter.allowed(request)
@@ -266,6 +267,7 @@ def navigation_context(request):
         ],
         "portal_task_total": sum(task_counts[key] for key in visible if key in task_counts),
         "profile_task_count": next((count for key, _, count in tasks if key == "profile-requests"), 0),
+        "colony_task_count": next((count for key, _, count in tasks if key == "colony-own"), 0),
         "portal_active": active,
         "show_role_admin": visible.get("roles", False),
         "show_pages": visible.get("pages", False),
@@ -362,6 +364,10 @@ register_navigation(NavigationAdapter(
     member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access", "export", "profile_requests", "profile_request_decide"), icon="member",
 ))
 register_navigation(NavigationAdapter(
+    "colony-admin", "club", "member_admin:colony_index", "Völkermeldungen",
+    member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member"), icon="calendar",
+))
+register_navigation(NavigationAdapter(
     "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",
     applications.can_review, route_matches("member_application_admin", "index", "decide", "resend"), icon="member",
 ))
@@ -390,13 +396,17 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
-    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw"),
+    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw", "colonies"),
     icon="user",
 ))
 register_navigation(NavigationAdapter(
     "security", "account", "accounts:security", "Passwort und Sicherheit",
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
     icon="lock",
+))
+register_task("colony-own", TaskSource(
+    "profile", "Völkermeldung", "accounts:colonies",
+    colonies.pending_own_count, "Offene erforderliche Jahresmeldungen abgeben.",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",

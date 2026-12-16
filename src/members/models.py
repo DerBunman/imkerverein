@@ -456,3 +456,57 @@ class MemberEmailChange(models.Model):
                 revoked_at__isnull=True, completed_at__gte=models.F("created_at"), completed_at__lt=models.F("expires_at")),
                 name="members_email_completed_valid"),
         ]
+
+
+class ColonyReportingYear(models.Model):
+    """Explicit club configuration; no automatically assumed deadline."""
+
+    year = models.PositiveSmallIntegerField(primary_key=True)
+    reference_date = models.DateField()
+    opens_on = models.DateField()
+    closes_on = models.DateField()
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_colony_year_dates", condition=(
+                models.Q(year__gte=1900, year__lte=9999)
+                & models.Q(reference_date__year=models.F("year"))
+                & models.Q(opens_on__gte=models.F("reference_date"), closes_on__gte=models.F("opens_on"))
+            )),
+        ]
+
+
+class ColonyCount(models.Model):
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="colony_counts")
+    reporting_year = models.ForeignKey(ColonyReportingYear, on_delete=models.PROTECT, related_name="reports")
+    current_revision = models.OneToOneField(
+        "ColonyCountRevision", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "reporting_year"], name="members_colony_one_year"),
+        ]
+
+
+class ColonyCountRevision(models.Model):
+    """Append-only through the colony service; no edit/delete endpoint."""
+
+    report = models.ForeignKey(ColonyCount, on_delete=models.PROTECT, related_name="revisions")
+    number = models.PositiveIntegerField()
+    count = models.PositiveIntegerField()
+    reference_date = models.DateField()
+    reported_at = models.DateTimeField(auto_now_add=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["report", "number"], name="members_colony_revision_unique"),
+            models.CheckConstraint(name="members_colony_revision_number", condition=models.Q(number__gte=1)),
+            models.CheckConstraint(name="members_colony_revision_reason", condition=(
+                models.Q(number=1) | ~models.Q(reason="")
+            )),
+        ]
