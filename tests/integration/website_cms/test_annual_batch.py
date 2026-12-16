@@ -1,7 +1,9 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from threading import Barrier
 
 import pytest
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -197,3 +199,33 @@ def test_batch_preview_requires_grants_mfa_csrf_and_is_query_bounded(annual_setu
         assert len(batch.plan(Member.objects.all(), campaign)) == 13
     assert len(captured) <= baseline
     assert baseline <= 12
+
+
+@pytest.mark.django_db(transaction=True, serialized_rollback=True)
+def test_concurrent_confirmations_create_only_one_assessment(annual_setup):
+    _, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-concurrent", campaign)
+    report(member, own, schedule, campaign, 10)
+    token = token_for(client, campaign)
+    barrier = Barrier(2, timeout=10)
+
+    def attempt():
+        close_old_connections()
+        try:
+            parallel = Client()
+            parallel.cookies = client.cookies.copy()
+            barrier.wait()
+            response = confirm(parallel, campaign, token)
+            assert response.status_code == 200
+            outcome = response.context["outcome"]
+            return outcome["created"], outcome["existing"]
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(attempt)
+        second = pool.submit(attempt)
+        results = sorted([first.result(timeout=30), second.result(timeout=30)])
+    assert results == [(0, 1), (1, 0)]
+    assert AnnualAssessment.objects.filter(member=member, campaign=campaign).count() == 1
+    assert Receivable.objects.filter(member=member, source="annual-fee").count() == 1
