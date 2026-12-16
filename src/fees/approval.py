@@ -10,13 +10,17 @@ from . import catalog, validation
 from .models import FeeAudit, FeeSchedule
 
 
-def approval_errors(schedule):
-    errors = validation.readiness_errors(schedule)
+def approval_issues(schedule):
+    errors = validation.readiness_issues(schedule)
     if FeeSchedule.objects.filter(
         year=schedule.year, version__gt=schedule.version, approved_at__isnull=False,
     ).exists():
-        errors.append("Eine neuere Version dieses Beitragsjahres wurde bereits freigegeben.")
+        errors.append(validation.ReadinessIssue("Eine neuere Version dieses Beitragsjahres wurde bereits freigegeben."))
     return errors
+
+
+def approval_errors(schedule):
+    return [issue.message for issue in approval_issues(schedule)]
 
 
 @transaction.atomic

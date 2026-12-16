@@ -1,0 +1,1 @@
+<ul>{% for error in errors %}<li>{{ error.message }}{% if error.url %} <a href="{{ error.url }}">Typregel öffnen</a>{% elif error.needs_type_permission %} <small class="muted">Für die Typregel ist ein separates Verwaltungs- oder Freigaberecht erforderlich.</small>{% endif %}</li>{% endfor %}</ul>

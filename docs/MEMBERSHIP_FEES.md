@@ -76,3 +76,6 @@ Verbandsmeldestichtag 01.01.2027, Verbandszahlung bis 31.03.2027 bei fristgerech
 
 ## Aktualisierung nach Präzisierung der Ehrenmitgliedschaft
 Die frühere Annahme 'Zusatzoptionen nur ordentlich' und die bisherigen drei Typ-/Tarifwerte sind durch den obigen Vorschlag überholt. Migration members.0031 benennt nur den unveränderten bisherigen Ehren-Seed um und ergänzt den neuen Typ mit ungeprüfter Befreiungsregel. fees.0006 passt unveränderte Entwurfstarife an, erhält individuell gepflegte Werte und freigegebene Tarifversionen. B01 (rechtliche Ausgestaltung der Ehrenmitgliedschaft) bleibt unabhängig offen. Kein produktiver Einsatz vor Bestätigung der Verbandseinstufung; #94 muss einen Nullbetrag ohne unnötige Zahlungsforderung abbilden.
+
+
+#93 Freigabehinweise: Die Ortsvereinsbefreiungsprüfung nennt den betroffenen Mitgliedschaftstyp, den Beitragsstichtag und unterscheidet fehlende wirksame Freigabe, nicht gesetzte Befreiung und Tarifwiderspruch. Bei passendem Typrecht führt ein Direktlink zur Typregel; andernfalls bleibt der Grund sichtbar. Keine Änderung der Freigabebedingungen oder Stammdaten. Lokale Prüfung ausstehend.

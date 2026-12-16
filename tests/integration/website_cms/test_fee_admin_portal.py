@@ -10,7 +10,7 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from fees.models import AssociationFeeGroup, FeeAudit, FeeItem, FeeRecipient, FeeSchedule
-from members.models import MembershipType
+from members.models import MembershipType, MembershipTypeVersion
 from payments.models import Receivable
 from website import portal
 
@@ -300,3 +300,40 @@ def test_preview_offers_optional_insurance_without_automatic_charges(local_cms):
     assert client.post(path, data | {"membership_type": MembershipType.objects.get(key="PASSIVE").pk,
                                      "colony_count": 0, "options": [first.pk]}).status_code == 400
     assert not Receivable.objects.exists()
+
+
+def test_approval_exemption_errors_identify_type_date_and_authorized_links(local_cms):
+    actor, client = account("fee-ui-rule-links", MANAGE, APPROVE, PermissionCode.MEMBERSHIP_TYPES_MANAGE)
+    schedule = complete_schedule(actor)
+    missing = MembershipType.objects.get(key="HONORARY_NO_BEES")
+    unset = MembershipType.objects.get(key="ORDINARY")
+    MembershipTypeVersion.objects.filter(membership_type=missing).update(approved_at=None, approved_by=None)
+    MembershipTypeVersion.objects.filter(membership_type=unset, approved_at__isnull=False).update(local_fee_exempt=None)
+    path = url("detail", schedule)
+    missing_url = reverse("members:type_detail", args=[missing.key])
+    unset_url = reverse("members:type_detail", args=[unset.key])
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.context["error_count"] == 2
+    details = {entry["url"]: entry["message"] for entry in response.context["error_details"]}
+    assert missing.name in details[missing_url] and "Keine freigegebene" in details[missing_url]
+    assert unset.name in details[unset_url] and "legt die Ortsvereinsbefreiung nicht fest" in details[unset_url]
+    assert all("01.01.2027" in message for message in details.values())
+    assert f'href="{missing_url}"' in response.content.decode()
+    assert f'href="{unset_url}"' in response.content.decode()
+    data = {"expected": schedule.generation, "reason": "Test", "confirm": "on"}
+    assert client.post(url("approve", schedule), data).status_code == 400
+    schedule.refresh_from_db()
+    assert schedule.approved_at is None
+
+    limited, limited_client = account("fee-ui-rule-limited", MANAGE)
+    response = limited_client.get(path)
+    assert response.context["error_count"] == 2
+    assert all(not entry["url"] and entry["needs_type_permission"] for entry in response.context["error_details"])
+    DirectPermissionGrant.objects.create(
+        user=limited, permission=PermissionCode.MEMBERSHIP_TYPES_APPROVE,
+        scope_resource="membership_types", scope_id=missing.key,
+    )
+    response = limited_client.get(path)
+    assert {entry["url"] for entry in response.context["error_details"]} == {"", missing_url}
+    assert limited_client.get(unset_url).status_code == 403

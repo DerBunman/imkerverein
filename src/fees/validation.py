@@ -1,4 +1,7 @@
 """Check draft readiness for the separate #93 approval workflow."""
+
+from dataclasses import dataclass
+
 from django.db.models import Q
 
 from members.models import Membership, MembershipType, MembershipTypeVersion
@@ -6,6 +9,12 @@ from members.selectors import effective_periods
 
 from .calculation import known_amounts
 from .models import AssociationFeeGroup, FeeItem, MemberFeeGroup
+
+
+@dataclass(frozen=True)
+class ReadinessIssue:
+    message: str
+    type_key: str | None = None
 
 
 def required_scopes(schedule):
@@ -58,7 +67,7 @@ def validate_rates(items, rates, scopes, *, matrix_mode=False):
     return errors
 
 
-def exemption_errors(schedule, rates, type_ids):
+def exemption_issues(schedule, rates, type_ids):
     if not schedule.reporting_date:
         return []
     versions = effective_periods(MembershipTypeVersion.objects.filter(
@@ -70,14 +79,27 @@ def exemption_errors(schedule, rates, type_ids):
         if not rate.enabled or rate.item.key != "LOCAL_CLUB":
             continue
         flag = flags.get(rate.membership_type_id)
+        kind = rate.membership_type
+        label = f"{rate.label} / {kind.name}" if kind else rate.label
+        day = schedule.reporting_date.strftime("%d.%m.%Y")
         if flag is None:
-            errors.append(f"{rate.label}: Befreiungsregel ungeklärt.")
+            if rate.membership_type_id not in flags:
+                reason = "Keine freigegebene, am Stichtag gültige Typregel vorhanden."
+            else:
+                reason = "Die gültige Typregel legt die Ortsvereinsbefreiung nicht fest."
+            message = f"{label}: Befreiungsregel ungeklärt (Stichtag {day}). {reason}"
         elif flag and rate.annual_cents != 0:
-            errors.append(f"{rate.label}: Tarif widerspricht Ortsvereinsbefreiung.")
+            message = (
+                f"{label}: Tarif widerspricht Ortsvereinsbefreiung (Stichtag {day}). "
+                "Die gültige Typregel verlangt eine Befreiung; in der Beitragsmatrix 0,00 € eintragen."
+            )
+        else:
+            continue
+        errors.append(ReadinessIssue(message, kind.key if kind else None))
     return errors
 
 
-def readiness_errors(schedule):
+def readiness_issues(schedule):
     errors = []
     if not all((schedule.reporting_date, schedule.due_date, schedule.late_report_deadline)):
         errors.append("Stichtag, Fälligkeit und Nachmeldefrist fehlen.")
@@ -88,17 +110,23 @@ def readiness_errors(schedule):
     scopes = required_scopes(schedule)
     items = list(FeeItem.objects.filter(is_active=True).select_related("recipient")[:1001])
     if len(items) > 1000 or (schedule.matrix_mode and len(items) * len(scopes["type"]) > 1000):
-        return [*errors, "Zu viele Tarifpositionen."]
+        return [ReadinessIssue(message) for message in [*errors, "Zu viele Tarifpositionen."]]
     queryset = schedule.rates.all()
     if schedule.matrix_mode:
         queryset = queryset.filter(scope="type", membership_type__isnull=False)
-    rates = list(queryset.select_related("item__recipient").order_by("pk")[:1001])
+    rates = list(queryset.select_related("item__recipient", "membership_type").order_by("pk")[:1001])
     if len(rates) > 1000:
-        return [*errors, "Zu viele Tarifpositionen."]
+        return [ReadinessIssue(message) for message in [*errors, "Zu viele Tarifpositionen."]]
     if schedule.matrix_mode and not scopes["type"]:
         errors.append("Keine Mitgliedschaftstypen verfügbar.")
     if not any(item.key == "LOCAL_CLUB" for item in items):
         errors.append("Ortsvereinsbeitrag fehlt.")
     errors.extend(validate_rates(items, rates, scopes, matrix_mode=schedule.matrix_mode))
-    errors.extend(exemption_errors(schedule, rates, scopes["type"]))
-    return errors
+    return [
+        *(ReadinessIssue(message) for message in errors),
+        *exemption_issues(schedule, rates, scopes["type"]),
+    ]
+
+
+def readiness_errors(schedule):
+    return [issue.message for issue in readiness_issues(schedule)]

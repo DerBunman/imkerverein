@@ -9,7 +9,7 @@
   <dl><dt>Stichtag</dt><dd>{{ schedule.reporting_date|date:"d.m.Y"|default:"Ungeklärt" }}</dd><dt>Fälligkeit</dt><dd>{{ schedule.due_date|date:"d.m.Y"|default:"Ungeklärt" }}</dd><dt>Nachmeldefrist</dt><dd>{{ schedule.late_report_deadline|date:"d.m.Y"|default:"Ungeklärt" }}</dd></dl><details class="fee-evidence"><summary>Quellen und Beschlussgrundlage</summary><div>{{ schedule.source_note|default:"Fehlt"|urlize|linebreaksbr }}</div><p>{{ schedule.decision|default:"Fehlt" }}</p></details>
   {% if not schedule.approved_at %}{% if error_count %}
     <h3>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Freigabe blockiert" only %}</h3>
-    <p>{{ error_count }} offene Prüfpunkte</p><ul>{% for error in errors %}<li>{{ error }}</li>{% endfor %}</ul>{% if error_count > 50 %}<p>Weitere Prüfpunkte vorhanden. Zuerst die angezeigten Fehler beheben.</p>{% endif %}
+    <p>{{ error_count }} offene Prüfpunkte</p>{% include "fees/approval_errors.html" with errors=error_details only %}{% if error_count > 50 %}<p>Weitere Prüfpunkte vorhanden. Zuerst die angezeigten Fehler beheben.</p>{% endif %}
   {% else %}<p>{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Tarifprüfung vollständig" only %}</p>{% endif %}
   {% if can_approve and not error_count %}<form class="admin-form" method="post" action="{% url 'fees:approve' schedule.pk %}">{% csrf_token %}{{ approval_form.as_p }}<button type="submit">Jahrestarif lokal freigeben</button></form>{% elif approval_form.errors %}{{ approval_form.errors }}{% elif not can_approve %}<p class="muted">Für die Freigabe ist ein separates Recht erforderlich.</p>{% endif %}{% endif %}
 </section>

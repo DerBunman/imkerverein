@@ -7,6 +7,8 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
+from members import type_admin
+
 from . import access, approval, catalog, forms, matrix, matrix_forms, presentation
 from .models import FeeAudit, FeeSchedule
 
@@ -77,14 +79,32 @@ def rate_page(request, schedule):
     return {"rate_page": page, "rows": rows, "search": search, "filter_query": filter_query(request)}
 
 
+def approval_error_details(request, issues):
+    details = []
+    scopes = {}
+    if any(issue.type_key for issue in issues):
+        scopes = (type_admin.render_scopes(request) if request.method in {"GET", "HEAD"}
+                  else type_admin.scopes_many(request, type_admin.MANAGE, type_admin.APPROVE))
+    for issue in issues:
+        key = issue.type_key
+        can_open = key and any(scope is None or key in scope for scope in scopes.values())
+        details.append({
+            "message": issue.message,
+            "url": reverse("members:type_detail", args=[key]) if can_open else "",
+            "needs_type_permission": bool(key and not can_open),
+        })
+    return details
+
+
 def schedule_context(request, schedule, granted):
     audit_page, audit = presentation.audit_page(
         request, presentation.schedule_audit(schedule), f"{schedule.year} / Version {schedule.version}",
     )
-    errors = approval.approval_errors(schedule) if schedule.approved_at is None else []
+    issues = approval.approval_issues(schedule) if schedule.approved_at is None else []
     return {
         "schedule": schedule, "can_manage": access.MANAGE in granted,
-        "can_approve": access.APPROVE in granted, "errors": errors[:50], "error_count": len(errors),
+        "can_approve": access.APPROVE in granted, "errors": [issue.message for issue in issues[:50]],
+        "error_details": approval_error_details(request, issues[:50]), "error_count": len(issues),
         "audit_page": audit_page, "audit": audit, "audit_query": filter_query(request, "audit_page"),
         **(rate_page(request, schedule) if not schedule.matrix_mode else {}),
     }
