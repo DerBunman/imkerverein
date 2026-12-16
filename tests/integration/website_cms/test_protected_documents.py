@@ -1,4 +1,6 @@
+from datetime import date, timedelta
 from hashlib import sha256
+from unittest.mock import patch
 
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -10,6 +12,7 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
+from members import lifecycle
 from members.models import (
     Member,
     Membership,
@@ -126,7 +129,7 @@ def test_personal_acl_version_history_and_revocation(local_cms):
 def test_shared_acl_scope_mfa_and_validation(local_cms):
     _, manager = account("doc-shared-manager", MANAGE, APPROVE)
     user, _, client = reader("doc-shared-reader", SHARED)
-    _, _, general = reader("doc-general", PermissionCode.DOWNLOADS_READ_INTERNAL)
+    _, _, general = reader("doc-general", PermissionCode.CONTENT_READ_INTERNAL)
     _, no_mfa = account("doc-unverified", MANAGE, verified=False)
     assert no_mfa.post(route("create"), {"title": "Verboten", "upload": upload()}).status_code == 403
     active = pdf_bytes(catalog_extra=b"/OpenAction << /S /JavaScript /JS (app.alert) >>")
@@ -152,6 +155,37 @@ def test_shared_acl_scope_mfa_and_validation(local_cms):
     strict = Client(enforce_csrf_checks=True)
     strict.cookies = manager.cookies
     assert strict.post(route("detail", doc), approval(doc)).status_code == 403
+
+
+def test_shared_document_denied_at_resignation_before_cleanup(local_cms):
+    actor, manager = account("doc-exit-manager", MANAGE, APPROVE, PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    user, member, client = reader("doc-exit-reader", SHARED)
+    today = timezone.localdate()
+    notice = date(today.year, 9, 30) if today.month >= 10 else today
+    start = notice - timedelta(days=30)
+    member.memberships.update(valid_from=start, recorded_by=actor)
+    member.status_periods.update(valid_from=start, recorded_by=actor)
+    doc = create(manager, "Vereinsprotokoll bei Austritt")
+    publish(manager, doc)
+    url = route("download", doc)
+    assert client.get(url).content == pdf_bytes()
+    grant = DirectPermissionGrant.objects.get(user=user, permission=SHARED)
+    change = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
+    assert manager.post(change, {
+        "kind": "resign", "notice_date": notice.isoformat(),
+        "expected": lifecycle.revision(member), "reference": "Synthetische Kündigung", "confirm": "on",
+    }).status_code == 302
+    assert client.get(url).status_code == 200
+    assert member.lifecycle_events.get(kind="resign").processed_at is None
+    with patch("django.utils.timezone.localdate", return_value=lifecycle.resignation_boundary(notice)):
+        grant.refresh_from_db()
+        assert grant.revoked_at is None
+        assert client.get(url).status_code == 404
+        assert lifecycle.process_due() == 1
+        grant.refresh_from_db()
+        assert grant.revoked_at is not None
+        assert client.get(url).status_code == 404
 
 
 def test_document_list_is_bounded_and_excludes_binary_columns(local_cms):

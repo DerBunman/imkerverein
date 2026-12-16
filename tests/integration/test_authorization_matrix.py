@@ -44,7 +44,6 @@ EXPECTED = {
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
     "content.read_internal": ("content", False, True, False),
-    "downloads.read_internal": ("content", False, True, False),
     "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),
     "content.publish": ("content", True, True, False),
@@ -212,7 +211,7 @@ def test_bound_member_requires_both_current_intervals_for_http_policy():
     from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 
     user = User.objects.create_user("bound-matrix@example.invalid")
-    code = PermissionCode.DOWNLOADS_READ_INTERNAL
+    code = PermissionCode.CONTENT_READ_INTERNAL
     DirectPermissionGrant.objects.create(user=user, permission=code)
     member = Member.objects.create(member_number="BOUND-MATRIX", given_names="Demo",
                                    family_name="Matrix", user=user)

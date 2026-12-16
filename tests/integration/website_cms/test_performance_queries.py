@@ -243,8 +243,7 @@ def test_collection_navigation_matches_registered_policies_and_revocation(local_
 @pytest.mark.parametrize(("code", "scope"), [
     (PermissionCode.CONTENT_EDIT, ("content", "news")),
     (PermissionCode.CONTENT_PUBLISH, ("content", "home")),
-    (PermissionCode.CONTENT_EDIT, ("content", cms.INTERNAL_DOWNLOADS)),
-    (PermissionCode.DOWNLOADS_READ_INTERNAL, ("content", cms.INTERNAL_DOWNLOADS)),
+    (PermissionCode.CONTENT_EDIT, ("content", "internal-downloads")),
     (PermissionCode.CONTENT_READ_INTERNAL, ("content", "home")),
     (PermissionCode.CONTENT_READ_BOARD, ("content", "news-000000000000000000000001")),
 ])
@@ -252,7 +251,7 @@ def test_content_navigation_projection_matches_registered_policies(local_cms, co
     _, client = account("navigation-content", code, scope=scope)
     request = client.get(reverse("accounts:home")).wsgi_request
     projected = cms.content_navigation_permissions(request)
-    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("downloads", "news", "pages")}
+    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("news", "pages")}
 
 
 @pytest.mark.parametrize("verified", [True, False])
@@ -411,29 +410,29 @@ def test_content_navigation_groups_board_reader_scope_without_extra_queries(loca
     assert not portal.NAVIGATION["internal"].allowed(fresh)
 
 
-def test_ordinary_content_scope_batch_matches_fresh_checks(local_cms):
+def test_content_scope_batch_matches_fresh_checks(local_cms):
     read = PermissionCode.CONTENT_READ_INTERNAL
-    download = PermissionCode.DOWNLOADS_READ_INTERNAL
+    board = PermissionCode.CONTENT_READ_BOARD
     actor, client = account("ordinary-content-batch", read)
-    role = Role.objects.create(name="Scoped download")
-    RolePermission.objects.create(role=role, permission=download)
+    role = Role.objects.create(name="Scoped board news")
+    RolePermission.objects.create(role=role, permission=board)
     RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_EDIT)
     assignment = RoleAssignment.objects.create(
-        user=actor, role=role, scope_resource="content", scope_id="internal-downloads",
+        user=actor, role=role, scope_resource="content", scope_id="news-000000000000000000000001",
     )
     request = client.get(reverse("accounts:home")).wsgi_request
     context = policy.AccessContext(
         user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
     )
-    codes = (read, download, PermissionCode.CONTENT_EDIT)
+    codes = (read, board, PermissionCode.CONTENT_EDIT)
     with CaptureQueriesContext(connection) as individual:
         expected = {code: policy.object_scopes_request(request, code, context=context) for code in codes}
     with CaptureQueriesContext(connection) as batch:
         actual = policy.object_scopes_batch_request(request, codes, context=context)
     assert actual == expected
     assert actual[read] is None
-    assert actual[download] == frozenset({"internal-downloads"})
+    assert actual[board] == frozenset({"news-000000000000000000000001"})
     assert len(batch) < len(individual)
     assignment.revoked_at = timezone.now()
     assignment.save(update_fields=["revoked_at"])
-    assert policy.object_scopes_batch_request(request, codes, context=context)[download] == frozenset()
+    assert policy.object_scopes_batch_request(request, codes, context=context)[board] == frozenset()

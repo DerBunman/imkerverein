@@ -91,7 +91,6 @@
   {% csrf_token %}
   {{ form.expected }}{{ form.expected.errors }}
   {{ form.non_field_errors }}
-  {% if key == "internal-downloads" %}<input type="hidden" name="audience" value="internal"><p class="notice">Sichtbarkeit: ausschließlich Mitglieder mit internem Leserecht. Diese Seite kann nicht öffentlich veröffentlicht werden.</p>{% endif %}
   {% if key == "theme" %}
   <h2>Designvorlage</h2>
   <div class="cms-fields"><div class="cms-field">{{ form.preset.label_tag }}{{ form.preset }}{{ form.preset.errors }}</div></div>

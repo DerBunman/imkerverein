@@ -39,7 +39,7 @@ def test_lifecycle_end_and_rejoin(local_cms):
                              PermissionCode.MEMBER_LIFECYCLE_MANAGE)
     user = User.objects.create_user("ended-member@example.invalid", password="Synthetic life test 42!")
     member = create_member(actor, user=user)
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
     _, reader = account("lifecycle-reader", PermissionCode.MEMBERS_READ)
     today = timezone.localdate()
@@ -211,7 +211,7 @@ def test_backdated_resignation_uses_original_notice_date(local_cms):
     notice = date(boundary.year - 1, 9, 30)
     member.memberships.update(valid_from=notice - timedelta(days=30))
     member.status_periods.update(valid_from=notice - timedelta(days=30))
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
     assert manager.post(path, payload(member, kind="resign", notice_date=notice.isoformat())).status_code == 302
     event = member.lifecycle_events.get(kind="resign")
@@ -291,7 +291,7 @@ def test_erroneous_death_correction_restores_original_periods(local_cms, days_ag
     member.status_periods.update(valid_from=day)
     original_type = member.memberships.get()
     original_status = member.status_periods.get()
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
     assert manager.post(path, payload(member, kind="death", effective_date=day.isoformat())).status_code == 302
     death = member.lifecycle_events.get(kind="death")
@@ -390,7 +390,7 @@ def test_pending_erroneous_resignation_correction_keeps_access_and_history(local
                              PermissionCode.MEMBER_LIFECYCLE_MANAGE)
     user = User.objects.create_user("resign-correction-target@example.invalid", password="Synthetic correction 93!")
     member = create_member(actor, user=user)
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     original_type = member.memberships.get()
     original_status = member.status_periods.get()
     today = timezone.localdate()
@@ -456,7 +456,7 @@ def test_correct_effective_event_preserves_history_and_no_grant_resurrection(loc
         data["membership_type"] = MembershipType.objects.get(key="PASSIVE").pk
     original = member.memberships.get()
     original_status = member.status_periods.get()
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
     assert manager.post(path, payload(member, **data)).status_code == 302
     event = member.lifecycle_events.get(kind=kind)
@@ -496,7 +496,7 @@ def test_correction_of_archive_rejoin_and_appeal_can_unwind_in_order(local_cms):
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
                                      membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
     member.refresh_from_db()
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL,
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL,
                                                  valid_from=timezone.now() + timedelta(days=1))
     assert manager.post(path, payload(member, kind="event_correct")).status_code == 302
     member.refresh_from_db()
@@ -586,7 +586,7 @@ def test_rejoin_correction_protects_technical_authority(local_cms):
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
                                      membership_type=MembershipType.objects.get(key="ORDINARY").pk)).status_code == 302
     authority = RoleAdministration.objects.create(user=user, recovery=True, can_manage=True, can_assign=True)
-    future = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL,
+    future = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL,
                                                   valid_from=timezone.now() + timedelta(days=1))
     assert manager.post(path, payload(member, kind="event_correct")).status_code == 403
     authority.refresh_from_db()
@@ -615,7 +615,7 @@ def test_termination_correction_recovery_unlock(local_cms, kind, previously_lock
         user.is_active = False
         user.save(update_fields=["is_active"])
     reset = token_generator.make_token(user)
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     path = reverse("member_admin:lifecycle", kwargs={"key": member.pk})
     data = {"kind": kind, "effective_date": timezone.localdate().isoformat()}
     if kind == "resign":
@@ -680,7 +680,7 @@ def test_termination_rolls_back_periods_account_grants_and_audit(local_cms, monk
                              PermissionCode.MEMBER_LIFECYCLE_MANAGE)
     user = User.objects.create_user("rollback-target@example.invalid", password="Synthetic life test 44!")
     member = create_member(actor, user=user)
-    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
     before = lifecycle.revision(member)
     before_audit = set(MemberChange.objects.filter(member=member).values_list("pk", flat=True))
     before_roles = set(RoleAuditEvent.objects.filter(target_user=user).values_list("pk", flat=True))

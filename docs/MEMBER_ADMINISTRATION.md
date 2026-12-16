@@ -47,7 +47,7 @@ Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälli
 
 #39 UI-/IAM-Nacharbeit: getrennte Kontorechte sichtbar erläutert; keine stille Rechteerweiterung. Manuelle Rollen-/Einzelrechtsänderungen an Mitgliedskonten zusätzlich mit members.manage am Zielobjekt abgesichert. Grundrollendialog zeigt konkrete Ausschlussgründe.
 
-#39 IAM-Nachprüfung: zentrale Grant-Vergabe verlangt aktive Mitgliedsbindung ebenso wie die Mitgliedsprofil-UI. Regressionstest prüft interne Downloadseite und direkte PDF-Datei-URL am Wirksamkeitstag einer Kündigung vor Schedulerbereinigung, danach Grant-/Sessionwiderruf und erneuten Login ohne Dateizugriff. Keine Produktivfreigabe.
+#39 IAM-Nachprüfung: zentrale Grant-Vergabe verlangt aktive Mitgliedsbindung ebenso wie die Mitgliedsprofil-UI. Regressionstest prüft Vereinsdokumente und direkte geschützte PDF-Datei-URL am Wirksamkeitstag einer Kündigung vor Schedulerbereinigung, danach Grant-/Sessionwiderruf und erneuten Login ohne Dateizugriff. Keine Produktivfreigabe.
 
 ## Eingeschränkte Kontoansicht nach Mitgliedschaftsende (Owner 15.12.2026)
 Regulärer Austritt/Ausschluss lässt ein ansonsten aktives Authentifizierungskonto bestehen; bestehender Sitzungswiderruf und MFA bleiben wirksam. Dashboard zeigt bei fehlender aktiver Mitgliedschaft Status und bei Ende/Ausschluss Wirksamkeitsdatum statt Vereinsmodulen. Navigation beschränkt auf Konto, öffentliche Website und gegebenenfalls unabhängig erteilte technische Rollenverwaltungsautorität. Keine neue Belegfreigabe, keine Konto-/Profiländerung; Altbelegzugriff weiterhin fachlich/datenschutzrechtlich offen. Wiederaufnahme führt zurück zum normalen Dashboard, alte Grants bleiben widerrufen. Tod/Auflösung deaktiviert Konto gemäß bestehendem Recovery-Schutz.

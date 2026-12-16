@@ -377,7 +377,7 @@ def _check_upload_theme_slot(request, key, theme_slot, expected_revision, public
 def _check_upload_audience(request, key, audience):
     from . import cms
 
-    if not cms.is_news(key) and audience != ("internal" if key == cms.INTERNAL_DOWNLOADS else "public"):
+    if not cms.is_news(key) and audience != "public":
         raise ValidationError("Ungültige Mediensichtbarkeit für diese Seite.")
     if cms.is_news(key):
         cms.require_audience(request, key, audience, write=True)

@@ -23,11 +23,10 @@ from . import media, news_projection, richtext
 from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
-INTERNAL_DOWNLOADS = "internal-downloads"
 PAGES = MappingProxyType({
     "home": "Startseite", "about": "Unser Verein", "history": "Geschichte", "goals": "Ziele",
     "board": "Vorstand", "join": "Mitglied werden", "contact": "Kontakt",
-    "downloads": "Downloads", INTERNAL_DOWNLOADS: "Interne Downloads", "imprint": "Impressum", "privacy": "Datenschutz",
+    "downloads": "Downloads", "imprint": "Impressum", "privacy": "Datenschutz",
 })
 NEWS_KEY = re.compile(r"news-[0-9a-f]{24}")
 AUDIENCES = MappingProxyType({"public": "Öffentlich", "internal": "Mitglieder (intern)", "board": "Vorstand"})
@@ -84,8 +83,6 @@ def authorized(request, key, *, publish=False, write=False):
         return False
     if not has_permission(request, key, permission(key, publish=publish), write=write):
         return False
-    if key == INTERNAL_DOWNLOADS and not can_read_downloads(request):
-        return False
     if is_news(key):
         # The editor exposes all revisions and its media library. Require access
         # to every protected audience ever present, not merely the current draft.
@@ -138,9 +135,7 @@ def editable_page_keys(request):
         ))
     projection = permission_scopes_many(request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
     edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
-    static = tuple(key for key in PAGES
-                   if (edit is None or publish is None or key in edit or key in publish)
-                   and (key != INTERNAL_DOWNLOADS or can_read_downloads(request)))
+    static = tuple(key for key in PAGES if edit is None or publish is None or key in edit or key in publish)
     return static + tuple(custom_editor_documents(request).values_list("pk", flat=True))
 
 
@@ -199,11 +194,6 @@ def has_permission(request, key, code, *, write=False):
     return allows_request(request, code, context=ctx)
 
 
-def can_read_downloads(request):
-    return (has_permission(request, INTERNAL_DOWNLOADS, PermissionCode.DOWNLOADS_READ_INTERNAL)
-            or has_permission(request, INTERNAL_DOWNLOADS, PermissionCode.CONTENT_READ_INTERNAL))
-
-
 def require_access(request, key, *, publish=False, write=False):
     if not authorized(request, key, publish=publish, write=write):
         raise PermissionDenied
@@ -211,22 +201,18 @@ def require_access(request, key, *, publish=False, write=False):
 
 def content_navigation_permissions(request):
     """Menu visibility only, using the existing GET/HEAD content-scope projection."""
-    download_codes = (PermissionCode.DOWNLOADS_READ_INTERNAL, PermissionCode.CONTENT_READ_INTERNAL)
     # The internal-news menu also needs the board audience. Group it here
     # rather than resolving the same principal again in the next adapter.
     scopes = permission_scopes_many(
-        request, *download_codes, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH,
+        request, PermissionCode.CONTENT_READ_INTERNAL, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH,
         PermissionCode.CONTENT_READ_BOARD,
     )
-    downloads = any(scopes[code] is None or INTERNAL_DOWNLOADS in scopes[code] for code in download_codes)
     edit, publish = scopes[PermissionCode.CONTENT_EDIT], scopes[PermissionCode.CONTENT_PUBLISH]
     news = any(value is None or "news" in value for value in (edit, publish))
     pages = any(
-        (edit is None or publish is None or key in edit or key in publish)
-        and (key != INTERNAL_DOWNLOADS or downloads) for key in PAGES
+        edit is None or publish is None or key in edit or key in publish for key in PAGES
     )
     return {
-        "downloads": downloads,
         "news": news or editor_documents(request).exists(),
         "pages": pages or custom_editor_documents(request).exists(),
     }
@@ -338,10 +324,6 @@ def _validate_page_fields(key, payload):
     required = {"title", "body", "description"}
     if is_news(key):
         required.add("audience")
-    if key == INTERNAL_DOWNLOADS:
-        required.add("audience")
-        if payload.get("audience") != "internal":
-            raise ValidationError("Interne Downloads dürfen nicht öffentlich sein.")
     optional = {"rich", "cover_image", "attachments"}
     if is_custom_page(key):
         optional.add("show_in_menu")
@@ -373,8 +355,6 @@ def _validate_page_payload(key, payload, enforce_link_limit):
         if not isinstance(payload["audience"], str) or payload["audience"] not in AUDIENCES:
             raise ValidationError("Ungültige Sichtbarkeit.")
         result["audience"] = payload["audience"]
-    elif key == INTERNAL_DOWNLOADS:
-        result["audience"] = "internal"
     return result
 
 
@@ -393,8 +373,7 @@ def default_payload(key):
         return {"title": "", "body": "", "description": "", "audience": "internal"}
     if is_custom_page(key):
         return {"title": key[5:].replace("-", " "), "body": "", "description": "", "show_in_menu": False}
-    return {"title": PAGES[key], "body": "", "description": "",
-            **({"audience": "internal"} if key == INTERNAL_DOWNLOADS else {})}
+    return {"title": PAGES[key], "body": "", "description": ""}
 
 
 def checked_revision(document, revision):
@@ -406,16 +385,7 @@ def checked_revision(document, revision):
 
 
 def published_payload(key, *, request=None):
-    if key == INTERNAL_DOWNLOADS:
-        return None
     return read_cached(request, ("published-payload", key), lambda: _published_payload(key))
-
-
-def internal_downloads_payload(request):
-    if not can_read_downloads(request):
-        return None
-    return read_cached(request, ("published-payload", INTERNAL_DOWNLOADS),
-                       lambda: _published_payload(INTERNAL_DOWNLOADS))
 
 
 def _published_payload(key):
@@ -492,8 +462,6 @@ def _draft_payload(doc, key, payload, restore_id):
         # Restoring or editing design must not restore or edit the identity.
         current = checked_revision(doc, doc.draft or doc.published)
         payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
-    if key == INTERNAL_DOWNLOADS and restore_id is None and isinstance(payload, dict):
-        payload = {"audience": "internal", **payload}
     payload = validate(key, payload, enforce_link_limit=restore_id is None)
     return payload, restored
 

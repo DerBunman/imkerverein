@@ -110,9 +110,7 @@ def editor_link_check(request, key):
     if key in {"theme", "news"}:
         raise PermissionDenied
     audience = request.POST.get("audience", "public")
-    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != (
-        "internal" if key == cms.INTERNAL_DOWNLOADS else "public"
-    )):
+    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != "public"):
         return JsonResponse({"error": "Ungültige Sichtbarkeit."}, status=400)
     cms.require_audience(request, key, audience, write=True)
     try:
@@ -456,9 +454,6 @@ def preview(request, key, revision_id, layout="public"):
             if image:
                 entry["image"] = {**image, "alt": candidate.get("alt", image["alt"])}
         context["entry"] = entry
-    if key == cms.INTERNAL_DOWNLOADS:
-        context["internal_content"] = True
-        return render(request, "website/internal_downloads.html", context)
     if key in {"home", "about"}:
         context.update({
             "home_page": payload if key == "home" else cms.published_payload("home", request=request),

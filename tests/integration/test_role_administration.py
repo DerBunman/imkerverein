@@ -121,14 +121,14 @@ def test_member_role_template_preserves_configuration_and_has_no_implicit_rights
     member.name = "Eigene Mitgliederrolle"
     member.description = "Nicht überschreiben"
     member.save()
-    RolePermission.objects.create(role=member, permission=PermissionCode.DOWNLOADS_READ_INTERNAL)
+    RolePermission.objects.create(role=member, permission=PermissionCode.CONTENT_READ_INTERNAL)
     user = account("ordinary-member")
     RoleAssignment.objects.create(role=member, user=user)
     migration.seed_member_template(apps, editor)
     member.refresh_from_db()
     assert member.name == "Eigene Mitgliederrolle"
     assert member.description == "Nicht überschreiben"
-    assert member.permissions.get().permission == PermissionCode.DOWNLOADS_READ_INTERNAL
+    assert member.permissions.get().permission == PermissionCode.CONTENT_READ_INTERNAL
     assert member.assignments.get().user == user
     assert not mfa.requires_mfa(user)
 

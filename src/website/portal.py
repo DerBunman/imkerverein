@@ -391,10 +391,6 @@ register_navigation(NavigationAdapter(
     icon="news",
 ))
 register_navigation(NavigationAdapter(
-    "downloads", "member", "website:internal_downloads", "Downloads",
-    cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
-))
-register_navigation(NavigationAdapter(
     "protected-docs", "member", "protected_docs:own", "Meine Dokumente",
     protected_documents.can_read_own, route_matches("protected_docs", "own"), icon="lock",
 ))
