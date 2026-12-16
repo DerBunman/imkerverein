@@ -163,8 +163,8 @@ def test_export_post_requires_csrf(local_cms):
     assert not MemberExportRun.objects.exists()
 
 
-@pytest.mark.parametrize("file_format", ["xlsx", "print"])
-def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_format):
+@pytest.mark.parametrize("file_format", ["xlsx", "pdf"])
+def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_format, monkeypatch):
     first = create_member(
         "IV-xlsx", "Änne & <Biene>", postal_code="01234", mobile="+49 1234", street="=1+1",
     )
@@ -172,6 +172,15 @@ def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_
     actor, client = account("format-reader", PermissionCode.MEMBERS_READ, scope=("members", str(first.pk)))
     DirectPermissionGrant.objects.create(user=actor, permission=PermissionCode.MEMBERS_EXPORT)
     path = reverse("member_admin:export")
+    captured = []
+    if file_format == "pdf":
+        original = member_export.export_pdf.document
+
+        def capture(columns, headers, rows, *args):
+            captured.extend(rows)
+            return original(columns, headers, rows, *args)
+
+        monkeypatch.setattr(member_export.export_pdf, "document", capture)
     response = client.post(path, export_data(file_format=file_format, selection="all"))
     assert response.status_code == 200
     assert "no-store" in response["Cache-Control"]
@@ -186,11 +195,13 @@ def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_
         assert all(value in sheet for value in ("Änne &amp; &lt;Biene&gt;", "01234", "+49 1234", "=1+1"))
         assert "<Biene>" not in sheet
     else:
-        html = response.content.decode()
-        assert "IV-hidden" not in html
-        assert all(value in html for value in ("Änne &amp; &lt;Biene&gt;", "01234", "+49 1234", "=1+1"))
-        assert "<Biene>" not in html
-        assert "Stichtag" in html
+        assert response["Content-Type"] == "application/pdf"
+        assert response["Content-Disposition"] == 'attachment; filename="mitglieder.pdf"'
+        assert response.content.startswith(b"%PDF-")
+        assert response.content.rstrip().endswith(b"%%EOF")
+        assert len(captured) == 1
+        assert all(value in captured[0] for value in ("Änne & <Biene>", "01234", "+49 1234", "=1+1"))
+        assert "IV-hidden" not in captured[0]
     run = MemberExportRun.objects.get()
     assert run.file_format == file_format
     assert run.row_count == 1

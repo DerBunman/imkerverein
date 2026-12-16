@@ -8,7 +8,7 @@ from django.utils import timezone
 from accounts import policy
 from accounts.permissions import PermissionCode
 
-from . import export_xlsx, import_csv, member_admin, member_list
+from . import export_pdf, export_xlsx, import_csv, member_admin, member_list
 from .models import MemberExportRun
 from .selectors import membership_snapshots
 
@@ -77,6 +77,19 @@ def _csv_content(columns, rows):
     return content
 
 
+def _pdf_content(request, columns, headers, rows, day, filters, kind_label, status_label):
+    from website import cms
+
+    payload = cms.published_payload("theme", request=request) or cms.DEFAULT_THEME
+    labels = [
+        f"Suche: {filters['q']}" if filters["q"] else "",
+        f"Typ: {kind_label}" if filters["kind"] else "",
+        f"Status: {status_label}" if filters["status"] else "",
+    ]
+    filter_label = "  |  ".join(label for label in labels if label) or "Alle berechtigten Mitglieder"
+    return export_pdf.document(columns, headers, rows, payload["name"], day, filter_label)
+
+
 def export_members(request, data):
     actor = authorized_actor(request)
     members = authorized_members(request)
@@ -86,7 +99,7 @@ def export_members(request, data):
         raise ValidationError("Bitte mindestens eine Spalte auswählen.")
     day = data["as_of"]
     file_format = data["file_format"]
-    if file_format not in {"csv", "xlsx", "print"}:
+    if file_format not in {"csv", "xlsx", "pdf"}:
         raise ValidationError("Unbekanntes Exportformat.")
     if {"membership_type", "status"}.intersection(columns) and "effective_from" not in columns:
         columns.append("effective_from")
@@ -105,12 +118,7 @@ def export_members(request, data):
     else:
         kind_label = dict(member_list.type_choices()).get(filters["kind"], filters["kind"])
         status_label = dict(member_list.STATUS_CHOICES).get(filters["status"], filters["status"])
-        result = {
-            "headers": headers, "rows": rows, "as_of": day, "query": filters["q"],
-            "kind_label": kind_label if filters["kind"] else "",
-            "status_label": status_label if filters["status"] else "",
-            "filter_query": member_list.query_string(filters),
-        }
+        result = _pdf_content(request, columns, headers, rows, day, filters, kind_label, status_label)
     MemberExportRun.objects.create(
         actor=actor, file_format=file_format, row_count=len(rows), columns=columns,
         as_of=day, filtered=any(filters.values()),

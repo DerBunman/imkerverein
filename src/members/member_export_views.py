@@ -18,7 +18,7 @@ class MemberExportForm(forms.Form):
         label="Dateiformat", choices=(
             ("csv", "CSV – für den Wiederimport"),
             ("xlsx", "Excel (XLSX)"),
-            ("print", "Druckansicht / als PDF speichern"),
+            ("pdf", "PDF – druckfertige Mitgliederliste"),
         ),
         initial="csv",
     )
@@ -65,12 +65,11 @@ def index(request):
             form.add_error(None, error)
         else:
             file_format = form.cleaned_data["file_format"]
-            if file_format == "print":
-                return render(request, "members/member_export_print.html", content)
-            mime = (
-                "text/csv; charset=utf-8" if file_format == "csv"
-                else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            )
+            mime = {
+                "csv": "text/csv; charset=utf-8",
+                "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                "pdf": "application/pdf",
+            }[file_format]
             response = HttpResponse(content, content_type=mime)
             response["Content-Disposition"] = f'attachment; filename="mitglieder.{file_format}"'
             response["X-Content-Type-Options"] = "nosniff"

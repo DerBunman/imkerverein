@@ -12,6 +12,7 @@ dependencies = [
     "cryptography>=51,<52",
     "pillow>=13,<14",
     "whitenoise>=6.12,<7",
+    "reportlab>=5.1.3,<6",
 ]
 
 [dependency-groups]
