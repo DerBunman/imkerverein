@@ -1,0 +1,3 @@
+<dl class="portal-review-lines">
+{% for line in lines %}<div><dt><strong>{{ line.label }}</strong><small class="muted">{{ line.recipient }}</small><small class="muted">{{ line.calculation }}</small></dt><dd>{{ line.amount }}</dd></div>{% empty %}<div><dt class="muted">{{ empty_label }}</dt><dd>—</dd></div>{% endfor %}
+</dl><div class="portal-review-total"><span>Zwischensumme</span><strong>{{ subtotal }}</strong></div>

@@ -1,0 +1,5 @@
+<section class="card portal-metric{% if tone == 'primary' %} portal-metric-primary{% endif %}">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon=icon only %} {{ label }}</h2>
+  <strong class="portal-metric-value">{{ value|default_if_none:"—" }}</strong>
+  {% if hint %}<small class="muted">{{ hint }}</small>{% endif %}
+</section>

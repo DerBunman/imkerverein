@@ -1,0 +1,4 @@
+<div class="portal-empty-state">
+  <span class="portal-empty-icon">{% include "website/components/portal_icon.html" with icon=icon|default:"info" only %}</span>
+  <div><strong>{{ title }}</strong>{% if description %}<p class="muted">{{ description }}</p>{% endif %}</div>
+</div>

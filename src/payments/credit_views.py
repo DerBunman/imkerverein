@@ -18,7 +18,7 @@ from members import member_admin
 from members.models import Member
 
 from . import access, credit
-from .models import Allocation
+from .models import Allocation, Payment, Receivable
 from .views import money
 
 SALT = "payments.credit.confirm.v1"
@@ -33,8 +33,15 @@ def preview(request):
     if len(members) > credit.MAX_MEMBERS:
         raise ValidationError("Mehr als 250 betroffene Mitglieder. Bitte Bestand einzeln prüfen.")
     plans = credit.plans([member.pk for member in members])
-    rows = [{"member": member, "amount": money(sum(item[2] for item in plans[member.pk]))}
-            for member in members if member.pk in plans]
+    payment_ids = {item[0] for entries in plans.values() for item in entries}
+    receivable_ids = {item[1] for entries in plans.values() for item in entries}
+    payments = Payment.objects.in_bulk(payment_ids)
+    receivables = Receivable.objects.in_bulk(receivable_ids)
+    rows = [{
+        "member": member, "amount": money(sum(item[2] for item in plans[member.pk])),
+        "positions": [{"payment": payments[payment_id], "receivable": receivables[receivable_id],
+                       "amount": money(cents)} for payment_id, receivable_id, cents in plans[member.pk]],
+    } for member in members if member.pk in plans]
     token = signing.dumps({
         "actor": str(request.user.pk), "operation": uuid4().hex,
         "plans": {str(key): digest(entries) for key, entries in plans.items()},

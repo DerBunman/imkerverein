@@ -31,6 +31,7 @@ def index(request):
     for item in page:
         item.total_label = presentation.money(item.amount_cents + item.adjustment_total)
         item.open_label = presentation.money(item.open_cents)
+        item.assigned_label = presentation.money(item.assignment_total - item.release_total)
     totals = {key: presentation.money(value) for key, value in balances.member_totals(member).items()}
     years = AnnualAssessment.objects.filter(member=member).order_by("-campaign_id").values_list("campaign_id", flat=True)
     return render(request, "fees/own_account.html", {"page": page, "totals": totals, "years": years[:100]})
@@ -48,9 +49,14 @@ def detail(request, year):
     for entry in history:
         entry.delta_label = presentation.money(entry.delta_cents)
         entry.total_label = presentation.money(entry.amount_cents)
+    required = [presentation.assessment_line(line) for line in current.lines if line["required"]]
+    optional = [presentation.assessment_line(line) for line in current.lines if not line["required"]]
     return render(request, "fees/own_assessment.html", {
         "assessment": assessment, "current": current, "history": history,
         "lines": [presentation.assessment_line(line) for line in current.lines],
+        "required_lines": required, "optional_lines": optional,
+        "required_total": presentation.money(sum(line["amount_cents"] for line in required)),
+        "optional_total": presentation.money(sum(line["amount_cents"] for line in optional)),
         "total": presentation.money(current.amount_cents),
         "open": presentation.money(balances.outstanding(current.receivable) if current.receivable_id else 0),
         "original": presentation.money(assessment.amount_cents),
