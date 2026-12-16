@@ -13,6 +13,7 @@ from fees import calculation, catalog, validation
 from fees.models import (
     AssociationFeeGroup,
     FeeAudit,
+    FeeItem,
     FeeRecipient,
     FeeRate,
     FeeSchedule,
@@ -51,7 +52,9 @@ def test_seed_is_draft_and_preserves_unknowns_and_reference_amounts():
     assert schedule.reporting_date is schedule.due_date is schedule.late_report_deadline is None
     assert not FeeSchedule.objects.filter(year=2020).exists()
     assert not MemberFeeGroup.objects.exists()
-    assert schedule.rates.count() == 46
+    assert schedule.rates.count() == 56
+    assert schedule.rates.filter(scope="type").count() == 18
+    assert FeeItem.objects.filter(is_active=True).count() == 6
     assert schedule.rates.filter(association_group__key="SUPPORTER", annual_cents=None,
                                  per_colony_cents=None).count() == 5
     assert not schedule.rates.filter(item__key="KIV_EXTRA", enabled=True).exists()
@@ -59,16 +62,19 @@ def test_seed_is_draft_and_preserves_unknowns_and_reference_amounts():
     lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False)
     assert sum(value for _, value in lines) == 6288
     assert schedule.rates.get(item__key="LOCAL_CLUB", membership_type__key="HONORARY").annual_cents == 0
-    assert not schedule.rates.filter(scope="type", membership_type__key="HONORARY").exclude(
-        item__key="LOCAL_CLUB",
-    ).exists()
+    honorary = calculation.preview(demo_rates(schedule), **choices("HONORARY"),
+                                    colony_count=10, local_fee_exempt=True)
+    assert sum(value for _, value in honorary) == 4510
+    passive = calculation.preview(demo_rates(schedule), **choices("PASSIVE"),
+                                   colony_count=0, local_fee_exempt=False)
+    assert sum(value for _, value in passive) == 3750
     with pytest.raises(ValidationError):
         calculation.preview(demo_rates(schedule), **choices(), colony_count=None, local_fee_exempt=False)
     zero = calculation.preview(demo_rates(schedule), **choices(), colony_count=0, local_fee_exempt=False)
     assert sum(value for _, value in zero) == 4528
     errors = validation.readiness_errors(schedule)
     assert any("Stichtag" in error for error in errors)
-    assert any("Pflichtposition fehlt" in error for error in errors)
+    assert not any("Pflichtposition fehlt" in error for error in errors)
     assert "project owner" not in schedule.source_note
 
 

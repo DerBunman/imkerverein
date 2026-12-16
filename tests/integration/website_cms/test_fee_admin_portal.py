@@ -194,13 +194,17 @@ def test_preview_is_pure_and_unknowns_are_not_zero(local_cms):
     honorary = client.post(path, data | {
         "membership_type": MembershipType.objects.get(key="HONORARY").pk, "assumption": "yes",
     })
-    assert honorary.status_code == 400 and honorary.context["result"] is None
+    assert honorary.status_code == 200 and honorary.context["result"]["total"] == "45,10 €"
+    passive = client.post(path, data | {
+        "membership_type": MembershipType.objects.get(key="PASSIVE").pk, "colony_count": 0,
+    })
+    assert passive.status_code == 200 and passive.context["result"]["total"] == "37,50 €"
     assert "association_group" not in response.context["form"].fields
     injected = client.post(path, data | {"association_group": AssociationFeeGroup.objects.get(key="SUPPORTER").pk})
     assert injected.context["result"]["total"] == "62,88 €"
     for change in (
         {"colony_count": ""}, {"assumption": ""},
-        {"membership_type": MembershipType.objects.get(key="PASSIVE").pk},
+        {"membership_type": MembershipType.objects.get(key="PASSIVE").pk, "colony_count": ""},
     ):
         rejected = client.post(path, data | change)
         assert rejected.status_code == 400
@@ -261,3 +265,15 @@ def test_fee_lists_and_audit_have_bounded_query_growth(local_cms):
     assert len(response.context["audit"]) == 25
     assert len(response.context["matrix"]["rows"]) == FeeItem.objects.filter(is_active=True).count()
     assert after <= before + 1 and after <= 120, (before, after)
+
+
+def test_catalog_shows_only_current_six_items_by_default(local_cms):
+    _, client = account("fee-six-items", MANAGE)
+    path = reverse("fees:catalog", args=["item"])
+    response = client.get(path)
+    assert response.status_code == 200
+    assert len(response.context["page"]) == 6
+    archived = client.get(path, {"inactive": "1"})
+    assert len(archived.context["page"]) > 6
+    detail = client.get(url("detail", seeded()))
+    assert len(detail.context["matrix"]["rows"]) == 6

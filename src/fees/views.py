@@ -207,9 +207,11 @@ def catalog_list(request, kind):
     granted = access.require_permissions(request, *access.READ_CODES)
     catalog_model(kind)
     search = request.GET.get("q", "")[:120].strip()
-    page = paginate(request, presentation.catalog_rows(kind, search))
+    include_inactive = request.GET.get("inactive") == "1"
+    page = paginate(request, presentation.catalog_rows(kind, search, include_inactive=include_inactive))
     return render(request, "fees/catalog.html", {
         "kind": kind, "labels": presentation.CATALOG_LABELS, "page": page,
+        "include_inactive": include_inactive,
         "title": presentation.CATALOG_LABELS[kind], "search": search, "filter_query": filter_query(request),
         "can_manage": access.MANAGE in granted,
     })

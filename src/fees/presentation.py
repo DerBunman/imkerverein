@@ -75,9 +75,11 @@ def schedule_audit(schedule):
     )
 
 
-def catalog_rows(kind, search):
+def catalog_rows(kind, search, *, include_inactive=False):
     model, _ = catalog.CATALOG_MODELS[kind]
     rows = model.objects.order_by("-is_active", "name", "pk")
+    if not include_inactive:
+        rows = rows.filter(is_active=True)
     if kind == "item":
         rows = rows.select_related("recipient")
     return rows.filter(name__icontains=search) if search else rows

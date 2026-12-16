@@ -4,14 +4,20 @@ Entwurf, MVP. Keine automatische Aktivierung.
 ## Beitragskatalog
 Berechtigte Benutzer können beliebig viele Beitragsposten anlegen und deaktivieren; Name, Empfänger, Zweck, jährlicher Fixbetrag und/oder Betrag je Bienenvolk, Beitragsgruppe, Pflicht/Option, Gültigkeit, Quelle/Beschluss. Betrag exakt in Cent. Tarifänderungen für ein neues Beitragsjahr als Entwurf aus Vorjahr kopieren. Historische Versionen unveränderlich. Keine Hartcodierung von Beträgen oder Empfängern im Berechnungsalgorithmus.
 
-## Standardtarife
-Maschinenlesbarer Entwurf: data/fee-defaults-2027.json. Ortsvereinsbeitrag aktuell **12 EUR/Jahr** laut Projektauftraggeber am 14.12.2026 (5 EUR gemäß historischer Ordnung ab 2020; Erhöhungsdatum unbekannt). 12 EUR als Entwurf für ordentlich/passiv; Ehrenmitglieder sind laut Projektauftraggeber vom Ortsvereinsbeitrag befreit (0 EUR, nicht unbekannt). Aktuelle Beschlussgrundlage und passiven Tarif bestätigen. Keine rückwirkende Fortschreibung. Quelle historische Ordnung: https://drive.google.com/file/d/1II5z9dWY_-blXtvYv1uLO4GZfFaRJMPg/view.
+## Standardtarife – Mitteilung des Vorsitzenden vom 16.12.2026
 
-IVR-Tarife aus offizieller 2026-Ordnung, für 2027 laut Eschweiler Bienenfreunde unverändert; aktuelle offizielle 2027-Fassung und Stichtage vor Freigabe verifizieren.
-- https://www.bzv-siegburg.de/wp-content/uploads/2025/10/Richtlinien-fuer-Beitraege-und-Beitragsordnung-2026_IVR2304.pdf
-- https://eschweiler-bienenfreunde.de/jahresbeitrag-2025-26-27.html
+Maßgeblich für den 2027-Entwurf: Mitteilung von Michael Fuchs über den Projektauftraggeber. Keine weiteren Standardbeiträge.
 
-Vollmitglied: IVR 27,50 EUR, DIB 3,58 EUR, Rechtsschutz 2,20 EUR, IGV 1,50 EUR je Volk, DIB-Werbung 0,26 EUR je Volk. Enthaltene Kreisrückvergütung 2,10 EUR nicht nochmals belasten. Separater Kreisbeitrag nur bei tatsächlichem Beschluss, Standard deaktiviert/unbekannt. Optionale IGV-Zusätze und Ergänzungsversicherungen als auswählbare Tarife, keine automatische Buchung. Verbandsgruppen und örtliche Mitgliedschaft unabhängig; Voraussetzungen, Anträge und Nachweise konfigurierbar. Fördermitgliedschaft nicht mit passiver IVR-Mitgliedschaft verwechseln.
+| Beitragsart | Basis | Ordentlich | Passiv | Ehrenmitglied |
+|---|---|---:|---:|---:|
+| Ortsverein | jährlich | 12,00 EUR | 12,00 EUR | 0,00 EUR |
+| IVR | jährlich | 27,50 EUR | 25,50 EUR | 27,50 EUR |
+| DIB | jährlich | 3,58 EUR | 0,00 EUR | 0,00 EUR |
+| Imker-Rechtsschutz | jährlich | 2,20 EUR | 0,00 EUR | 0,00 EUR |
+| Imker-Globalversicherung | je Volk | 1,50 EUR | 1,50 EUR | 1,50 EUR |
+| DIB-Werbebeitrag | je Volk | 0,26 EUR | 0,26 EUR | 0,26 EUR |
+
+Auslegung: IVR-Regelsatz auch für Ehrenmitglieder, Völkerabgaben je tatsächlich vorhandenem Volk. Passiv ohne Völker: 37,50 EUR; keine Pflichtmeldung gemäß #43, für die spätere Abrechnung jedoch bestätigte Völkerfreiheit bzw. explizite Null statt automatischer Null aus fehlender Meldung. Ehrenmitglied mit zehn Völkern: 45,10 EUR; ordentlich mit zehn Völkern: 62,88 EUR. Keine weiteren Standardtarife oder Zusatzversicherungen. Katalog bleibt konfigurierbar. Maschine: data/fee-defaults-2027.json (Schema 2). Historische Schema-1-Quellen und Gruppenwerte bleiben Referenz, nicht Abrechnungsgrundlage. Beschlussdatum, Wirksamkeit, Fristen und formale Freigabe bleiben offen.
 
 ## Jahresprozess
 1. Beitragsjahr öffnen, Vorjahr kopieren, Tarife und Stichtag/Fälligkeit/Nachmeldefrist prüfen und freigeben. Pflichtbetrag unbekannt blockiert Freigabe. Freigabe mit Beschluss/Quelle/Autor.
@@ -26,7 +32,7 @@ Vollmitglied: IVR 27,50 EUR, DIB 3,58 EUR, Rechtsschutz 2,20 EUR, IGV 1,50 EUR j
 fees.catalog.manage, fees.schedule.approve, fees.assessments.generate, fees.assessments.adjust, fees.read_all, fees.export, fees.remittances.manage; bestehende payments.* für Zahlungen. Eigene Abrechnung für Mitglied. Rechte einzeln oder über frei pflegbare Rollen; Vorstandstitel allein verleiht keine Rechte. Protokollierung sämtlicher Freigaben und Korrekturen. Kritische Änderungen optional Vier-Augen-Freigabe nach Vereinsentscheidung.
 
 ## Offene Fachfragen
-Datum/Beschluss der 12-EUR-Erhöhung, weitere Regeln für Ehrenmitglieder und ggf. Sondertarife, exakte Verbandsgruppen und 2027-Ordnung, separate Kreisabgabe, unterjähriger Eintritt, Nachmelde- und Fälligkeitsfristen, Zahlungs-/Buchführungsprozess. Historische 2020-Ordnung nennt vollen Jahresbeitrag bei unterjährigem Ein-/Austritt und 30 Tage nach Aufnahme für Neumitglieder; Aktualität prüfen.
+Datum/Beschluss der 12-EUR-Erhöhung, formale Freigabe der mitgeteilten sechs Tarife, Ehrenstatus und Völkerfreiheit passiver Mitglieder, unterjähriger Eintritt, Nachmelde- und Fälligkeitsfristen, Zahlungs-/Buchführungsprozess. Historische 2020-Ordnung nennt vollen Jahresbeitrag bei unterjährigem Ein-/Austritt und 30 Tage nach Aufnahme für Neumitglieder; Aktualität prüfen.
 
 ## Typbasierte Beitragsregeln
 Mitgliedschaftstypen sind administrierbar und versioniert; local_fee_exempt für Ehrenmitglieder initial true, für ordentlich/passiv false. Die Befreiung gilt ausschließlich für LOCAL_CLUB; IVR, DIB, Versicherungen und andere Abgaben werden unabhängig nach bestätigter Verbandsgruppe und Tarif berechnet. Bei Befreiung explizite 0-Cent-Position mit Grund und Typversion ausweisen. Typregeln und Jahrestarife müssen konsistent sein; widersprüchliche Konfiguration blockiert Freigabe. Neue Typen können mit eigenen Tarifen und Flags konfiguriert werden. Unbekannte Pflichtregeln blockieren betroffene Abrechnung. Historie bleibt unverändert; keine pauschale DIB-/IVR-Befreiung aus Ortsvereins-Ehrenstatus.
@@ -46,3 +52,5 @@ Satzung 17.03.2019 (§1, §3, §6, §7): Geschäftsjahr Kalenderjahr, Ortsbeitra
 
 ## Auftraggeberentscheidung 16.12.2026 – Beitragsmatrix statt Verbandsgruppenverwaltung
 Für neue und noch nicht freigegebene Jahrestarife sind ausschließlich die vorhandenen konfigurierbaren Mitgliedschaftstypen die operative Beitragsdimension. Beitragsarten als Zeilen, Typen als Spalten, Jahres-/Völkerbetrag direkt editierbar, optionale Beiträge je Typ aktivierbar; keine zweite Stammdatenverwaltung. Bestehende Verbandsgruppen und zugehörige Positionen bleiben als historische Referenz erhalten, werden nicht in neue Berechnungen einbezogen und sind nicht mehr administrierbar im Portal. Bereits freigegebene Versionen behalten ihre bisherige Semantik. Die bisherige FULL-Vorlage wird ausschließlich für den unveränderten 2027-Seed als ausdrücklich vorläufiger Vorschlag für ordentlich übernommen; passive und Ehren-Verbandsbeträge bleiben offen. Bestehende Typwerte und individuell gepflegte Quellen bleiben erhalten. Abweichende externe Sondertarife sind mit dem Vorstand zu klären, nicht automatisch aus dem Ortsvereinstyp ableiten. #94 muss die neue Typmatrix verwenden, keine implizite Verbandsgruppenzuordnung. Migration 0003 ist wegen Bestandserhalt vorwärtsgerichtet; kein destruktiver Downgrade.
+
+#93 Aktualisierung nach Vorsitzendenmitteilung: fees.0004 ergänzt fehlende Standard-Typbeträge im initialen 2027-Entwurf, erhält bestehende Beträge und genehmigte Versionen. Unveränderte ungenutzte Zusatzbeitragsarten deaktiviert, nicht gelöscht; individuelle Katalogänderungen und aktiv verwendete Positionen bleiben zur Prüfung erhalten. Die Standardmatrix enthält sechs Zeilen. Der Quellenvermerk der unveränderten Vorlage wird ersetzt; eigene Hinweise bleiben bestehen. Historische Implementierungsabschnitte oben sind keine aktuellen Tarifanweisungen.
