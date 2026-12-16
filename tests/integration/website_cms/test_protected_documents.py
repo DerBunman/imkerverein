@@ -104,7 +104,7 @@ def test_personal_acl_version_history_and_revocation(local_cms):
     assert editor.post(route("detail", doc), approval(doc, expected=0)).status_code == 400
     assert reviewer.get(route("preview", doc, revision=old)).content == pdf_bytes()
     assert doc.revisions.count() == 2
-    event = ProtectedDocumentEvent.objects.get(document=doc, action="revision_personal")
+    event = ProtectedDocumentEvent.objects.get(document=doc, action="personal_update")
     assert event.actor_id == actor.pk and event.reason == "Korrektur"
     assert event.before["draft"] == 1 and event.after["draft"] == 2
     assert event.before["published"] == 1 and event.after["published"] == 2

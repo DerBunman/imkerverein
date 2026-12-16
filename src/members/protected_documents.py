@@ -262,7 +262,7 @@ def append_validated(request, key, expected, raw, reason):
     doc, actor = locked_document(request, key, MANAGE, expected)
     before = snapshot(doc)
     append_revision(doc, actor, raw)
-    audit(doc, actor, "revision_personal" if doc.owner_id else "revision", before, reason)
+    audit(doc, actor, "personal_update" if doc.owner_id else "revision", before, reason)
     return doc
 
 

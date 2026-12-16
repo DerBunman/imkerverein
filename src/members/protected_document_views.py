@@ -89,7 +89,7 @@ def audit_entries(request, doc, events):
     titles = {"create": "Dokument angelegt", "revision": "Neue Version hochgeladen",
               "publish": "Version freigegeben", "withdraw": "Freigabe zurückgenommen",
               "create_personal": "Persönliches Dokument bereitgestellt",
-              "revision_personal": "Neue persönliche Version bereitgestellt",
+              "personal_update": "Neue persönliche Version bereitgestellt",
               "recall_personal": "Persönliches Dokument zurückgezogen",
               "publish_personal": "Persönliches Dokument bereitgestellt"}
     events = list(events)
