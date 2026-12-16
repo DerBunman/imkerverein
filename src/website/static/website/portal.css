@@ -173,6 +173,16 @@
   grid-template-columns:repeat(auto-fit,minmax(min(100%,max(23rem,calc((100% - 1rem) / 2))),1fr));
 }
 .portal-detail-grid > .card { min-width:0; overflow-wrap:anywhere; }
+/* Shared action cards align controls without reserving space for hidden actions. */
+.portal-detail-grid--actions {
+  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(16rem,calc((100% - 2rem) / 3))),1fr));
+  align-items:stretch;
+}
+.portal-detail-grid--actions > .card { display:flex; flex-direction:column; gap:.65rem; margin:0; }
+.portal-detail-grid--actions > .card > :is(h2,p) { margin:0; }
+.portal-detail-grid--actions > .card > .admin-actions { margin-top:auto; padding-top:.35rem; }
+.portal-detail-grid--actions .button { max-width:100%; white-space:normal; }
+@media print { .portal-detail-grid.portal-detail-grid--actions { display:none !important; } }
 .portal-detail-grid dl { margin:.75rem 0; }
 .portal-detail-grid dt { color:var(--muted); font-size:.85rem; }
 .portal-detail-grid dd { margin:0 0 .65rem; font-weight:550; }

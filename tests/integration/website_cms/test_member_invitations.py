@@ -224,3 +224,30 @@ def test_member_list_mobile_cards_share_single_invitation_selection(local_cms):
     assert f'action="{send_url(obj)}"' not in denied
     assert 'Keine Leseberechtigung' in denied
     assert 'Für Versand auswählen' not in denied
+
+
+def test_member_action_cards_follow_existing_permissions(local_cms):
+    actor, manager = account(
+        "action-cards", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS,
+        PermissionCode.MEMBERS_EXPORT, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND,
+    )
+    obj = member(actor)
+    index = reverse("member_admin:index")
+    page = manager.get(index, {"q": obj.member_number})
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert 'aria-label="Mitgliederaktionen"' in html
+    assert reverse("member_admin:manual_admission") in html
+    assert f'{reverse("member_admin:export")}?q={obj.member_number}' in html
+    assert 'href="#member-invitations"' in html
+    assert html.count('id="member-invitations"') == 1
+    assert html.count('id="member-batch"') == 1
+    assert html.count(f'value="{obj.pk}:invitation"') == 1
+    _, reader = account("action-cards-reader", PermissionCode.MEMBERS_READ)
+    denied = reader.get(index).content.decode()
+    assert 'aria-label="Mitgliederaktionen"' not in denied
+    assert 'href="#member-invitations"' not in denied
+    assert reverse("member_admin:manual_admission") not in denied
+    assert reverse("member_admin:export") not in denied
+    assert not Invitation.objects.exists()
