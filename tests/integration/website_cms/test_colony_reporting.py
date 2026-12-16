@@ -293,3 +293,81 @@ def test_overview_explains_approved_rule_override(local_cms):
     assert "Meldepflicht prüfen" in response.content.decode()
     assert manager.get(reverse("member_admin:colony_index"),
                        {"jahr": year.pk, "status": "freiwillig"}).context["page_obj"].paginator.count == 1
+
+
+def test_member_and_club_colony_history_keep_gaps_and_scope(local_cms):
+    from members.colony_history import annual_history, club_history
+
+    actor, manager = account("colony-history-manager", MANAGE)
+    _, member, client = create_profile("colony-history-member", READ, EDIT)
+    _, other, _ = create_profile("colony-history-other", READ)
+    today = timezone.localdate()
+    for person in (member, other):
+        for period in (person.memberships, person.status_periods):
+            period.update(valid_from=today.replace(year=today.year - 3, month=1, day=1))
+    url = reverse("member_admin:detail", args=[member.pk])
+    empty = manager.get(url)
+    assert empty.status_code == 200 and empty.context["colony_history"]["latest"] is None
+    years = {
+        offset: campaign(actor, today.replace(year=today.year + offset, month=1, day=1))
+        for offset in (-3, -2, -1, 0)
+    }
+    report_url = reverse("member_admin:colony_member", args=[member.pk])
+    for offset, count in ((-3, 5), (-1, 0), (0, 7)):
+        path = report_url + f"?jahr={years[offset].pk}"
+        assert manager.post(path, data(count, reason="Testmeldung")).status_code == 302
+    current = ColonyCount.objects.get(member=member, reporting_year=years[0])
+    assert manager.post(report_url + f"?jahr={years[0].pk}",
+                        data(9, expected=current.current_revision_id, reason="Korrektur")).status_code == 302
+    other_report = ColonyCount.objects.create(member=other, reporting_year=years[0])
+    other_report.current_revision = ColonyCountRevision.objects.create(
+        report=other_report, number=1, count=11, reference_date=years[0].reference_date, author=actor,
+    )
+    other_report.save(update_fields=["current_revision"])
+    response = manager.get(url)
+    history = response.context["colony_history"]
+    assert [row["count"] for row in history["rows"]] == [5, None, 0, 9]
+    assert history["latest"]["current_revision__count"] == 9
+    assert history["current"]["count"] == 9 and history["change"] == 9
+    assert len(history["chart"]["segments"]) == 1
+    assert history["chart"]["points"][2]["y"] == 132
+    assert "Völkerbestand und Entwicklung" in response.content.decode()
+    with CaptureQueriesContext(connection) as individual_queries:
+        annual_history(member, today)
+    with CaptureQueriesContext(connection) as aggregate_queries:
+        aggregate = club_history(today)
+    assert len(individual_queries) == len(aggregate_queries) == 2
+    assert [row["count"] for row in aggregate["rows"]] == [5, None, 0, 20]
+    assert [row["reporters"] for row in aggregate["rows"]] == [1, 0, 1, 2]
+    index = reverse("member_admin:colony_index")
+    board = manager.get(index, {"jahr": years[0].pk})
+    assert board.context["club_history"]["current"]["count"] == board.context["stats"]["total"] == 20
+    assert not board.context["club_history_scoped"]
+    _, scoped = account("colony-history-scoped", PermissionCode.MEMBERS_READ, scope=("members", str(other.pk)))
+    assert scoped.get(url).status_code == 404
+    scoped_board = scoped.get(index, {"jahr": years[0].pk})
+    assert scoped_board.context["club_history_scoped"]
+    assert scoped_board.context["club_history"]["current"]["count"] == 11
+    home = client.get(reverse("accounts:home"))
+    section = next(item for item in home.context["dashboard_sections"] if item.colony_history is not None)
+    assert section.colony_history["current"]["count"] == 20
+    assert section.colony_history["current"]["reporters"] == 2
+    assert "Völkerbestand des Vereins" in home.content.decode()
+    assert not any(item.colony_history for item in manager.get(reverse("accounts:home")).context["dashboard_sections"])
+
+
+def test_club_history_query_count_and_no_missing_as_zero(local_cms):
+    from members.colony_history import club_history
+
+    actor, _ = account("club-history-query", MANAGE)
+    today = timezone.localdate()
+    with CaptureQueriesContext(connection) as empty:
+        history = club_history(today)
+    assert history["current"]["count"] is None and history["current"]["reporters"] is None
+    for offset in range(10):
+        campaign(actor, today.replace(year=today.year - offset, month=1, day=1))
+    with CaptureQueriesContext(connection) as full:
+        history = club_history(today)
+    assert len(history["rows"]) == 10 and history["chart"] is None
+    assert history["current"]["count"] is None and history["current"]["reporters"] == 0
+    assert len(full) == len(empty) == 2

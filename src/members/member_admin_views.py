@@ -15,6 +15,7 @@ from accounts import role_admin_views
 from . import (
     applications,
     audit_history,
+    colony_history,
     lifecycle,
     member_account_filters,
     member_accounts,
@@ -157,6 +158,7 @@ def detail(request, key):
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
         **personal_document_context(request, member),
+        "colony_history": colony_history.annual_history(member, timezone.localdate()),
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,

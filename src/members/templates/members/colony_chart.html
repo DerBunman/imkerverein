@@ -1,0 +1,23 @@
+{% if chart %}
+<figure class="member-colony-figure">
+  <h3>{{ heading }}</h3>
+  <div class="member-colony-scroll">
+    <svg class="member-colony-chart" viewBox="0 0 640 174" role="img" aria-labelledby="{{ chart_id }}-title {{ chart_id }}-desc">
+      <title id="{{ chart_id }}-title">{{ heading }}</title>
+      <desc id="{{ chart_id }}-desc">Jahreswerte bis zu zehn Kalenderjahre. Fehlende Werte sind Lücken. Exakte Werte in der Tabelle darunter.</desc>
+      <line class="member-colony-axis" x1="72" x2="616" y1="132" y2="132"/>
+      <line class="member-colony-gridline" x1="72" x2="616" y1="34" y2="34"/>
+      <text class="member-colony-axis-label" x="66" y="136" text-anchor="end">0</text>
+      <text class="member-colony-axis-label" x="66" y="38" text-anchor="end">{{ chart.maximum }}</text>
+      {% for segment in chart.segments %}<line class="member-colony-line" x1="{{ segment.x1 }}" y1="{{ segment.y1 }}" x2="{{ segment.x2 }}" y2="{{ segment.y2 }}"/>{% endfor %}
+      {% for point in chart.points %}
+        <text class="member-colony-axis-label" x="{{ point.x }}" y="158" text-anchor="middle">{{ point.year|stringformat:"d" }}</text>
+        {% if point.value is not None %}<circle class="member-colony-point" cx="{{ point.x }}" cy="{{ point.y }}" r="4"><title>{{ point.year|stringformat:"d" }}: {{ point.value }}</title></circle>
+        {% if point.value < 10000 %}<text class="member-colony-value" x="{{ point.x }}" y="{{ point.label_y }}" text-anchor="middle">{{ point.value }}</text>{% endif %}
+        {% else %}<text class="member-colony-axis-label" x="{{ point.x }}" y="149" text-anchor="middle">–</text>{% endif %}
+      {% endfor %}
+    </svg>
+  </div>
+  <figcaption class="muted">Lücken = keine verfügbaren Werte · exakte Werte in der Jahrestabelle</figcaption>
+</figure>
+{% else %}<p class="muted">{{ empty }}</p>{% endif %}

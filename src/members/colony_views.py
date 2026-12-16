@@ -13,7 +13,7 @@ from django.views.decorators.http import require_http_methods
 from accounts import mfa
 from accounts.audit_display import snapshot_changes
 
-from . import audit_history, colonies, member_admin, profile, type_admin
+from . import audit_history, colonies, colony_history, member_admin, profile, type_admin
 
 
 def date_field(label):
@@ -122,6 +122,8 @@ def index(request):
     query.pop("page", None)
     return render(request, "members/colony_index.html", {
         "years": colonies.reporting_years()[:100], "year": year, "stats": stats, "page_obj": page,
+        "club_history": colony_history.club_history(timezone.localdate(), members=members),
+        "club_history_scoped": not (manage is None if overdue else read is None or manage is None),
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
         "today": timezone.localdate(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
         "unconfirmed": unconfirmed, "optional": optional,

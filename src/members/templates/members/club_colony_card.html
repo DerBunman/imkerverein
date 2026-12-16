@@ -1,0 +1,21 @@
+{% if history %}
+<section class="card member-colony-card" id="club-colonies">
+  <header class="section-heading"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} {% if scoped %}Völkerbestand im berechtigten Umfang{% else %}Völkerbestand des Vereins{% endif %}</h2></header>
+  <p class="muted">Gemeldete Jahresbestände einschließlich Offline-Mitgliedern. Noch ausstehende Meldungen können die Summe verändern. Keine Schätzung des tatsächlichen laufenden Bestands.</p>
+  <div class="member-colony-metrics">
+    <div><span class="muted">Völker gemeldet {{ history.current.year|stringformat:"d" }}</span><strong>{{ history.current.count|default_if_none:"—" }}</strong><small>{% if history.current.reference_date %}Stichtag {{ history.current.reference_date|date:"d.m.Y" }} · {% endif %}{{ history.current.status }}</small></div>
+    <div><span class="muted">Eingegangene Meldungen {{ history.current.year|stringformat:"d" }}</span><strong>{{ history.current.reporters|default_if_none:"—" }}</strong><small>Mitglieder mit Jahresmeldung</small></div>
+    <div><span class="muted">Veränderung der Meldesumme</span><strong>{% if history.change is not None %}{% if history.change > 0 %}+{% endif %}{{ history.change }}{% else %}—{% endif %}</strong><small>Gegenüber dem Vorjahr · ggf. vorläufig</small></div>
+  </div>
+  <div class="member-colony-charts">
+    {% include "members/colony_chart.html" with chart=history.chart chart_id="club-colony-trend" heading="Gemeldete Völker je Jahr" empty="Noch keine gemeldeten Völkerzahlen im Zeitraum vorhanden." only %}
+    {% include "members/colony_chart.html" with chart=history.report_chart chart_id="club-report-trend" heading="Eingegangene Meldungen je Jahr" empty="Noch keine Meldejahre im Zeitraum mit erreichtem Stichtag." only %}
+  </div>
+  <details><summary>Jahresstatistik anzeigen</summary>
+    <div class="portal-table-wrap"><table class="portal-table">
+      <thead><tr><th scope="col">Meldejahr</th><th scope="col">Stichtag</th><th scope="col">Gemeldete Völker</th><th scope="col">Meldungen</th></tr></thead>
+      <tbody>{% for row in history.rows reversed %}<tr><th scope="row">{{ row.year|stringformat:"d" }}</th><td>{{ row.reference_date|date:"d.m.Y"|default:"—" }}</td><td>{{ row.count|default_if_none:"—" }}</td><td>{{ row.reporters|default_if_none:"—" }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+</section>
+{% endif %}

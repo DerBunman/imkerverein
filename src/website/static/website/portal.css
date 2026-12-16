@@ -402,3 +402,25 @@
 @media(max-width:850px) {
   .portal-brand { padding-right:9rem; }
 }
+
+
+/* Annual colony history: dependency-free SVG with exact values in an accessible table. */
+.member-colony-card { min-width:0; margin-block:1rem; }
+.dashboard-sections .member-colony-card { margin-block:0; }
+.member-colony-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:1rem; margin-block:1rem; }
+.member-colony-metrics > div { min-width:0; border:1px solid var(--line); border-radius:var(--radius); padding:.85rem 1rem; }
+.member-colony-metrics strong { display:block; font-size:1.75rem; line-height:1.4; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.member-colony-metrics small { display:block; color:var(--muted); }
+.member-colony-charts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,28rem),1fr)); gap:1rem; }
+.member-colony-figure { margin:1rem 0; min-width:0; }
+.member-colony-figure h3 { margin:0; font-size:1rem; }
+.member-colony-scroll { overflow-x:auto; }
+.member-colony-chart { display:block; width:100%; min-width:420px; max-width:860px; height:auto; margin-inline:auto; }
+.member-colony-axis,.member-colony-gridline { stroke:var(--line); stroke-width:1; }
+.member-colony-gridline { stroke-dasharray:4 4; }
+.member-colony-line { stroke:currentColor; stroke-width:2.5; fill:none; }
+.member-colony-point { fill:currentColor; }
+.member-colony-axis-label { fill:var(--muted); font-size:11px; }
+.member-colony-value { fill:var(--ink); font-size:12px; font-weight:650; }
+.member-colony-figure figcaption { text-align:center; font-size:.85rem; }
+.member-colony-card details { margin-top:.75rem; }

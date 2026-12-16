@@ -16,6 +16,7 @@ from accounts.request_cache import read_cached
 from members import (
     applications,
     colonies,
+    colony_history,
     import_service,
     member_admin,
     profile,
@@ -70,6 +71,7 @@ class DashboardSection:
     archive_url: str = ""
     archive_label: str = ""
     priority: int = 100
+    colony_history: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -311,6 +313,11 @@ def dashboard_sections(request, *, member=None):
     # projection entirely for unbound accounts. The provider reauthorizes reads.
     if member is not None and (section := profile_feedback_section(request)) is not None:
         sections.append(section)
+    if member is not None:
+        history = colony_history.dashboard_history(member, request.user, timezone.localdate())
+        if history is not None:
+            sections.append(DashboardSection("Völkerbestand des Vereins", (), "", priority=10,
+                                             colony_history=history))
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
     return [
         replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
