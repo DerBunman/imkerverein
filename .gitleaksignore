@@ -1,2 +1,4 @@
 # Historical false positive: unchanged public Go module checksum, verified CI #5/#7.
 9e99b9b97e3bfbe8daa43b8e447bab6ea138798b:deploy/images/caddy-security.patch:generic-api-key:77
+# Historical false positive: public Go module checksum (golang.org/x/sys v0.49.0 go.sum hash) in the Caddy security patch; not a credential.
+a2cf6283934cccc43a641b2796b69e6157cd79c2:deploy/images/caddy-security.patch:generic-api-key:94
