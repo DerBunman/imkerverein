@@ -218,7 +218,9 @@ def update_year(request, *, year, expected, reference_date, opens_on, closes_on,
     if year_revision(campaign) != expected:
         raise ValidationError("Das Meldejahr wurde inzwischen geändert. Bitte neu laden.")
     validate_year_dates(year, reference_date, opens_on, closes_on, reminder_days)
-    if reference_date != campaign.reference_date and campaign.reports.exists():
+    if reference_date != campaign.reference_date and (
+        campaign.reports.exists() or campaign.annualselection_set.exists() or campaign.annualassessment_set.exists()
+    ):
         raise ValidationError("Der Stichtag ist nach der ersten Meldung nicht mehr änderbar.")
     reason = reason.strip()
     if not reason or len(reason) > 300:

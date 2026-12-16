@@ -2,6 +2,7 @@ from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.db.models import OuterRef, Subquery
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +13,10 @@ from django.views.decorators.http import require_http_methods
 
 from accounts import mfa
 from accounts.audit_display import snapshot_changes
+from accounts.permissions import PermissionCode
+from fees import access as fee_access
+from fees import annual, presentation
+from fees.models import AnnualAssessment, AnnualSelection
 
 from . import audit_history, colonies, colony_history, member_admin, profile, type_admin
 
@@ -46,6 +51,17 @@ class ReportForm(forms.Form):
     count = forms.IntegerField(label="Völkerzahl", min_value=0, max_value=colonies.MAX_COUNT)
     reason = forms.CharField(label="Grund / Nachweis", required=False, max_length=300,
                              help_text="Pflicht bei Korrekturen und Erfassung durch die Verwaltung.")
+
+
+class AnnualReportForm(ReportForm):
+    expected_selection = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    schedule_id = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
+    options = forms.TypedMultipleChoiceField(required=False, coerce=int, widget=forms.CheckboxSelectMultiple)
+
+    def __init__(self, state, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["count"].required = state["required"]
+        self.fields["options"].choices = [(item["id"], item["label"]) for item in state["options"]]
 
 
 def _selected_year(request, *, own_member=None):
@@ -117,6 +133,14 @@ def index(request):
         rows = rows.filter(report_required__isnull=True)
     elif optional and year:
         rows = rows.filter(report_required=False)
+    if year:
+        selection = AnnualSelection.objects.filter(member_id=OuterRef("pk"), campaign=year).order_by("-number")
+        rows = rows.annotate(
+            annual_choice=Subquery(selection.values("items")[:1]),
+        )
+        if fee_access.global_permissions(request, codes=(PermissionCode.FEES_ASSESSMENTS_GENERATE,)):
+            assessed = AnnualAssessment.objects.filter(member_id=OuterRef("pk"), campaign=year)
+            rows = rows.annotate(annual_amount=Subquery(assessed.values("amount_cents")[:1]))
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     query = request.GET.copy()
     query.pop("page", None)
@@ -142,7 +166,8 @@ def year_edit(request, year):
     initial = {field: getattr(campaign, field) for field in colonies.YEAR_FIELDS}
     initial["expected"] = colonies.year_revision(campaign)
     form = YearEditForm(request.POST if request.method == "POST" else None, initial=initial)
-    locked = campaign.reports.exists()
+    locked = (campaign.reports.exists() or campaign.annualselection_set.exists()
+              or campaign.annualassessment_set.exists())
     if locked:
         form.fields["reference_date"].disabled = True
         form.fields["reference_date"].help_text = "Nach der ersten Meldung nicht mehr änderbar."
@@ -187,21 +212,67 @@ def _report_page(request, member, *, administrator, editable):
         colonies.required_at(type(member).objects.filter(pk=member.pk), year.reference_date)
         .values_list("report_required", flat=True).get() if year else None
     )
+    state = annual.projection(member, year) if year and member_at_reference else None
+    integrated = bool(state and state.get("schedule"))
+    can_issue = bool(administrator and year and fee_access.global_permissions(
+        request, codes=(PermissionCode.FEES_ASSESSMENTS_GENERATE,),
+    ))
+    if request.method == "POST" and request.POST.get("action") == "issue":
+        if not can_issue or request.POST.get("confirm") != "on":
+            raise PermissionDenied
+        try:
+            annual.issue(request, member, year, confirm_options=request.POST.get("confirm_options") == "on")
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, "Jahresabrechnung erstellt.")
+        return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
     if request.method == "POST" and not allowed:
         raise PermissionDenied
-    form = ReportForm(request.POST if request.method == "POST" else None, initial={
-        "expected": current.pk if current else 0, "count": current.count if current else None,
-    })
-    if request.method == "POST" and form.is_valid():
+    initial = {"expected": current.pk if current else 0, "count": current.count if current else None}
+    bound = request.POST if request.method == "POST" else None
+    if integrated:
+        initial.update(
+            expected_selection=state["selection"].pk if state["selection"] else 0,
+            schedule_id=state["schedule"].pk,
+            options=[item["id"] for item in state["options"] if item["selected"]],
+        )
+        form = AnnualReportForm(state, bound, initial=initial)
+    else:
+        form = ReportForm(bound, initial=initial)
+    preview_only = request.method == "POST" and (
+        request.headers.get("X-Fee-Preview") == "1" or request.POST.get("action") == "preview"
+    )
+    if preview_only:
+        if not integrated:
+            raise PermissionDenied
+        if form.is_valid():
+            state = annual.projection(member, year, proposed=(form.cleaned_data["count"], form.cleaned_data["options"]))
+        if request.headers.get("X-Fee-Preview") == "1":
+            response = render(request, "members/annual_preview.html", {"annual": state, "report_form": form},
+                              status=400 if state["error"] or form.errors else 200)
+            response["X-Fee-Preview"] = "1"
+            return response
+    elif request.method == "POST" and form.is_valid():
         try:
-            colonies.record(request, year=year.pk, member_id=member.pk if administrator else None,
-                            **form.cleaned_data)
+            if integrated:
+                data = form.cleaned_data.copy()
+                items = data.pop("options")
+                annual.record(request, member, year, administrator=administrator, items=items, **data)
+            else:
+                if "schedule_id" in request.POST:
+                    raise ValidationError("Der Jahrestarif ist nicht mehr verfügbar. Bitte neu laden.")
+                colonies.record(request, year=year.pk, member_id=member.pk if administrator else None,
+                                **form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
         else:
-            messages.success(request, "Völkermeldung gespeichert.")
+            messages.success(request, "Jahresmeldung gespeichert." if integrated else "Völkermeldung gespeichert.")
             route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
             return redirect(route + f"?jahr={year.pk}")
+    if integrated and form.is_bound and not preview_only:
+        cleaned = getattr(form, "cleaned_data", {})
+        state = annual.projection(member, year, proposed=(cleaned.get("count"), cleaned.get("options", [])))
     history = report.revisions.select_related("author").order_by("-number") if report else []
     page = Paginator(history, 25).get_page(request.GET.get("page"))
     entries = list(page.object_list)
@@ -215,9 +286,12 @@ def _report_page(request, member, *, administrator, editable):
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed else None,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
+        "annual": state, "integrated": integrated, "can_issue": can_issue,
+        "assessment_amount": presentation.money(state["assessment"].amount_cents)
+        if state and state["assessment"] else None,
         "editable": editable, "today": today,
         "page_obj": page, "filter_query": f"jahr={year.pk}" if year else "",
-    }, status=400 if request.method == "POST" else 200)
+    }, status=400 if request.method == "POST" and not preview_only else 200)
 
 
 @never_cache

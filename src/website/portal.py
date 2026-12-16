@@ -408,7 +408,7 @@ register_navigation(NavigationAdapter(
     icon="file",
 ))
 register_navigation(NavigationAdapter(
-    "colony-own", "member", "accounts:colonies", "Meine Völkermeldungen",
+    "colony-own", "member", "accounts:colonies", "Meine Jahresmeldungen",
     colonies.can_read_own, route_matches("accounts", "colonies"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
@@ -430,7 +430,7 @@ register_navigation(NavigationAdapter(
     member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access", "export", "profile_requests", "profile_request_decide", "first_entry", "person_classification"), icon="member",
 ))
 register_navigation(NavigationAdapter(
-    "colony-admin", "club", "member_admin:colony_index", "Völkermeldungen",
+    "colony-admin", "club", "member_admin:colony_index", "Jahresmeldungen",
     member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member", "colony_year_edit"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(

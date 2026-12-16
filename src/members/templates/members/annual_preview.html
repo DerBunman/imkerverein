@@ -1,0 +1,22 @@
+<section class="fee-preview-summary" aria-label="Voraussichtlicher Beitrag">
+  <div><h2>Voraussichtlicher Jahresbeitrag</h2><p class="muted">Tarif {{ annual.schedule.year }} / Version {{ annual.schedule.version }} · Keine Deckungszusage.</p></div>
+  <strong class="fee-preview-total" data-fee-preview-amount>{{ annual.total|default_if_none:"—" }}</strong>
+</section>
+{% if annual.error %}<p role="alert">{{ annual.error }}</p>{% endif %}
+{{ report_form.options.errors }}
+<div class="fee-preview-grid">
+  <section class="card fee-preview-positions">
+    <h2>Beitragspositionen</h2>
+    {% for line in annual.rows %}<div class="fee-preview-row"><div><strong>{{ line.label }}</strong><small class="muted">{{ line.recipient }}</small></div>{% include "fees/preview_amount.html" with line=line only %}</div>{% empty %}<p>Für die Berechnung bitte vollständige Angaben machen.</p>{% endfor %}
+  </section>
+  <section class="card fee-preview-positions">
+    <h2>Freiwillige Versicherungen</h2>
+    {% for item in annual.options %}
+    <label class="fee-preview-row fee-preview-option" for="annual-option-{{ item.id }}">
+      <span class="fee-preview-option-label"><input type="checkbox" name="options" id="annual-option-{{ item.id }}" value="{{ item.id }}" data-option-group="{{ item.option_group }}"{% if item.selected %} checked{% endif %}><span><strong>{{ item.label }}</strong><small>{{ item.purpose }}</small></span></span>
+      <strong class="fee-preview-price">{{ item.price }}</strong>
+    </label>
+    {% empty %}<p>Keine Zusatzversicherungen verfügbar.</p>{% endfor %}
+    {% if annual.options and not annual.selection_current %}<p class="muted">Bitte Auswahl bestätigen, auch wenn keine Versicherung gewählt wird.</p>{% endif %}
+  </section>
+</div>

@@ -15,10 +15,10 @@ from .models import AnnualAssessment, AnnualSelection, FeeSchedule
 
 
 def schedule_for(campaign):
-    return FeeSchedule.objects.filter(
-        year=campaign.pk, reporting_date=campaign.reference_date,
-        approved_at__isnull=False, matrix_mode=True,
+    schedule = FeeSchedule.objects.filter(
+        year=campaign.pk, approved_at__isnull=False, matrix_mode=True,
     ).order_by("-version").first()
+    return schedule if schedule and schedule.reporting_date == campaign.reference_date else None
 
 
 def latest_selection(member, campaign):
@@ -72,7 +72,7 @@ def matching_selection(selection, terms_data, revision):
                 and selection.colony_revision_id == (revision.pk if revision else None))
 
 
-def projection(member, campaign):
+def projection(member, campaign, *, proposed=None):
     revision, selection = current_data(member, campaign)
     result = {"selection": selection, "options": [], "total": None, "rows": [], "error": "",
               "assessment": AnnualAssessment.objects.filter(member=member, campaign=campaign).first()}
@@ -81,16 +81,19 @@ def projection(member, campaign):
         schedule, _, version, rates, required = data
         current = matching_selection(selection, data, revision)
         selected = selection.items if current else []
+        count = revision.count if revision else None
+        if proposed is not None:
+            count, selected = proposed
         result.update(
             schedule=schedule, type_version=version, selection_current=current,
             options=[{"id": rate.item_id, "label": rate.label, "price": presentation.tariff_price(rate),
-                      "purpose": rate.purpose, "selected": rate.item_id in selected}
+                      "purpose": rate.purpose, "selected": rate.item_id in selected,
+                      "option_group": rate.option_group}
                      for rate in option_rates(rates)],
             required=required,
         )
-        lines = calculate(data, revision.count if revision else None, selected)
-        result["rows"] = [presentation.preview_line(rate, value, revision.count if revision else None)
-                          for rate, value in lines]
+        lines = calculate(data, count, selected)
+        result["rows"] = [presentation.preview_line(rate, value, count) for rate, value in lines]
         result["total"] = presentation.money(sum(value for _, value in lines))
     except ValidationError as error:
         result["error"] = " ".join(error.messages)
@@ -132,7 +135,7 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
         previous.items if previous else []
     ):
         raise ValidationError("Versicherungsänderungen nach Abrechnung müssen gesondert geprüft werden.")
-    if timezone.localdate() > campaign.closes_on and items and not administrator and items != (
+    if timezone.localdate() > campaign.closes_on and not administrator and items != (
         previous.items if previous else []
     ):
         raise ValidationError("Versicherungswahl nach Fristablauf bitte mit dem Vorstand klären.")
@@ -145,8 +148,8 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
                                    member_id=member.pk if administrator else None)
     if matching_selection(previous, data, revision) and previous.items == items:
         return previous
-    if administrator and not reason.strip():
-        raise ValidationError("Bitte Grund der Erfassung angeben.")
+    if (administrator or previous) and not reason.strip():
+        raise ValidationError("Bitte Grund der Erfassung oder Änderung angeben.")
     return AnnualSelection.objects.create(
         member=member, campaign=campaign, schedule=schedule, type_version=version,
         colony_revision=revision, number=previous.number + 1 if previous else 1,

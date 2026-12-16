@@ -10,10 +10,10 @@ APPROVE = PermissionCode.FEES_APPROVE
 READ_CODES = (MANAGE, APPROVE)
 
 
-def global_permissions(request):
+def global_permissions(request, *, codes=READ_CODES):
     if request.method in {"GET", "HEAD"}:
         scopes = policy.local_object_scopes_batch_request(
-            request, READ_CODES, resource="fees", require_mfa=True,
+            request, codes, resource="fees", require_mfa=True,
         )
         return frozenset(code for code in READ_CODES if scopes[code] is None)
     if not role_admin.local_enabled():
@@ -24,7 +24,7 @@ def global_permissions(request):
     context = policy.AccessContext(
         user_id=actor.pk, active_membership=True, resource="fees", object_allowed=True,
     )
-    return frozenset(code for code in READ_CODES
+    return frozenset(code for code in codes
                      if policy.object_scopes_request(request, code, context=context) is None)
 
 

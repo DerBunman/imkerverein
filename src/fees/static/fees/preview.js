@@ -66,6 +66,7 @@ if (form && result && status && window.fetch && window.AbortController) {
 
   function scheduleCalculation(event) {
     const target = event.target;
+    if (form.hasAttribute("data-annual-declaration") && !["count", "options"].includes(target.name)) return;
     if (target.name === "membership_type" || target.name === "association_group") {
       result.setAttribute("data-scope-changing", "");
       for (const option of result.querySelectorAll('input[name="options"]')) {
@@ -93,6 +94,11 @@ if (form && result && status && window.fetch && window.AbortController) {
   form.addEventListener("input", scheduleCalculation);
   form.addEventListener("change", scheduleCalculation);
   form.addEventListener("submit", (event) => {
+    if (form.hasAttribute("data-annual-declaration") && event.submitter?.value !== "preview") {
+      window.clearTimeout(timer);
+      controller?.abort();
+      return;
+    }
     if (nativeFallback) return;
     event.preventDefault();
     calculate(invalidate());
