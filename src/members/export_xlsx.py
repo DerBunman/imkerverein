@@ -69,7 +69,7 @@ def workbook(headers, rows):
             f'Type="{REL_NS}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
         ),
         "xl/workbook.xml": (
-            f'<workbook xmlns="{SHEET_NS}" xmlns:r="{REL_NS}"><sheets>'
+            f'<workbook xmlns="{SHEET_NS}" xmlns:r="{REL_NS}"><bookViews><workbookView/></bookViews><sheets>'
             '<sheet name="Mitglieder" sheetId="1" r:id="rId1"/></sheets></workbook>'
         ),
         "xl/_rels/workbook.xml.rels": (

@@ -3,6 +3,7 @@ import csv
 import io
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.utils import timezone
 
 from accounts import policy
 from accounts.permissions import PermissionCode
@@ -47,6 +48,8 @@ def _value(member, key, snapshot, day, *, machine):
         period = snapshot["membership"]
         return (period.membership_type.key if machine else period.membership_type.name) if period else ""
     if key == "status":
+        if not machine and member.archived_at and timezone.localtime(member.archived_at).date() <= day:
+            return "Archiviert"
         period = snapshot["status"]
         return (period.status if machine else period.get_status_display()) if period else ""
     if key == "effective_from":

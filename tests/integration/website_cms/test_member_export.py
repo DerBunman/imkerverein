@@ -165,7 +165,9 @@ def test_export_post_requires_csrf(local_cms):
 
 @pytest.mark.parametrize("file_format", ["xlsx", "print"])
 def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_format):
-    first = create_member("IV-xlsx", "Änne", postal_code="01234", mobile="+49 1234", street="=1+1")
+    first = create_member(
+        "IV-xlsx", "Änne & <Biene>", postal_code="01234", mobile="+49 1234", street="=1+1",
+    )
     create_member("IV-hidden", "Nicht sichtbar")
     actor, client = account("format-reader", PermissionCode.MEMBERS_READ, scope=("members", str(first.pk)))
     DirectPermissionGrant.objects.create(user=actor, permission=PermissionCode.MEMBERS_EXPORT)
@@ -181,11 +183,13 @@ def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_
         assert 't="inlineStr"' in sheet
         assert "<f>" not in sheet
         assert "IV-hidden" not in sheet
-        assert all(value in sheet for value in ("Änne", "01234", "+49 1234", "=1+1"))
+        assert all(value in sheet for value in ("Änne &amp; &lt;Biene&gt;", "01234", "+49 1234", "=1+1"))
+        assert "<Biene>" not in sheet
     else:
         html = response.content.decode()
         assert "IV-hidden" not in html
-        assert all(value in html for value in ("Änne", "01234", "+49 1234", "=1+1"))
+        assert all(value in html for value in ("Änne &amp; &lt;Biene&gt;", "01234", "+49 1234", "=1+1"))
+        assert "<Biene>" not in html
         assert "Stichtag" in html
     run = MemberExportRun.objects.get()
     assert run.file_format == file_format
