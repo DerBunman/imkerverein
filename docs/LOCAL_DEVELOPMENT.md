@@ -354,3 +354,5 @@ Migration 0028 nach `make update`: sofortige Freigabe zweimal am selben Tag prü
 #93 Überarbeitung auf Wunsch des Auftraggebers: Migration fees.0003 und direkte Typmatrix. Lokale Prüfung erneut ausführen, einschließlich Bestandserhalt, neuer Typ-Spalte, Komma-/Punktbeträgen, leer/0, optionalen Beiträgen, Stale-Form/CSRF, Vorschau, Freigabe und Audit. Keine Mess- oder Testergebnisse in diesem Chat vorhanden.
 
 #93 Migration fees.0004: Vorsitzendentarife in unverändertem 2027-Entwurf, sechs aktive Standardarten, passive/Ehrenvorschau aktualisiert. Bestehende Beträge und freigegebene Versionen erhalten. make update && make check; lokale Tests/CI noch nicht ausgeführt.
+
+#93 fees.0005: offizielle Zusatzversicherungen 2027, freiwillig, keine Vorauswahl. Lokale Tests von Vorschau, Ausschluss gleicher Optionsgruppe und Bestandserhalt erforderlich. make update && make check; keine CI/Testausführung hier.

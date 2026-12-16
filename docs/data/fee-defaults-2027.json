@@ -1,10 +1,10 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "year": 2027,
   "status": "DRAFT",
   "currency": "EUR",
   "notes": [
-    "Beitragsstruktur laut Mitteilung des Vorsitzenden Michael Fuchs vom 16.12.2026. Sechs Beitragsarten; keine weiteren Standardabgaben oder Zusatzversicherungen. IVR für Ehrenmitglieder zum Regelsatz; Völkerabgaben je tatsächlich vorhandenem Volk (Auslegung der Mitteilung, bei Bedarf bestätigen). Stichtag, Fälligkeit, Nachmeldefrist und formale Beschlussgrundlage noch eintragen. Entwurf, keine Freigabe.",
+    "Grundbeiträge laut Vorsitzendenmitteilung vom 16.12.2026; freiwillige Versicherungen laut IVR-Beitragsordnung 2027, S. 1–2 (Richtlinien-fuer-Beitraege-und-Beitragsordnung-2027_IVR2304.pdf). Verbandsmeldestichtag 01.01.2027, Verbandszahlung bis 31.03.2027 bei fristgerechter Meldung, Nachmeldungen bis 30.09.2027. Interne Fristen und formale Freigabe separat festlegen. Passive IVR-Mitglieder ohne Versicherungsschutz. Ehren-IVR-Einstufung und Rechtsschutzabweichung vor Freigabe klären. Keine automatische Versicherungswahl.",
     "Leere Beträge sind unbekannt, 0 Cent bedeutet ausdrücklich beitragsfrei. Keine automatische Null-Völkermeldung. Historische Schema-1-Quellen bleiben in Git und den eingefrorenen Migrationen erhalten."
   ],
   "sources": [
@@ -13,6 +13,15 @@
       "type": "chairman_confirmation_via_project_owner",
       "date": "2026-12-16",
       "name": "Michael Fuchs"
+    },
+    {
+      "id": "ivr_2027_official",
+      "type": "association_contribution_rules",
+      "file": "Richtlinien-fuer-Beitraege-und-Beitragsordnung-2027_IVR2304.pdf",
+      "pages": [
+        1,
+        2
+      ]
     }
   ],
   "items": [
@@ -85,5 +94,118 @@
   ],
   "reporting_date": null,
   "due_date": null,
-  "late_report_deadline": null
+  "late_report_deadline": null,
+  "optional_items": [
+    {
+      "key": "IGV_EXTRA_200",
+      "name": "IGV-Zusatz Option 1",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 200,
+      "option_group": "IGV_EXTRA",
+      "required": false,
+      "purpose": "Je Volk, besetzte Beute und Ernte 150 EUR; je Ableger 50 EUR; Inventar/Vorräte 175 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    },
+    {
+      "key": "IGV_EXTRA_450",
+      "name": "IGV-Zusatz Option 2",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 450,
+      "option_group": "IGV_EXTRA",
+      "required": false,
+      "purpose": "Je Volk, besetzte Beute und Ernte 200 EUR; je Ableger 50 EUR; Inventar/Vorräte 175 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_2000",
+      "name": "Ergänzungsversicherung Stufe I",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 2000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 5.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_3000",
+      "name": "Ergänzungsversicherung Stufe II",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 3000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 10.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_4000",
+      "name": "Ergänzungsversicherung Stufe III",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 4000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 20.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_6000",
+      "name": "Ergänzungsversicherung Stufe IV",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 6000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 30.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_8000",
+      "name": "Ergänzungsversicherung Stufe V",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 8000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 40.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": false
+      }
+    }
+  ],
+  "association_deadlines": {
+    "reporting_date": "2027-01-01",
+    "payment_due": "2027-03-31",
+    "late_report_deadline": "2027-09-30",
+    "payment_due_condition": "Mitgliedermeldung zum 01.01.2027 liegt vor"
+  }
 }

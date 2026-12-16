@@ -267,13 +267,30 @@ def test_fee_lists_and_audit_have_bounded_query_growth(local_cms):
     assert after <= before + 1 and after <= 120, (before, after)
 
 
-def test_catalog_shows_only_current_six_items_by_default(local_cms):
+def test_catalog_separates_six_mandatory_and_seven_optional_items(local_cms):
     _, client = account("fee-six-items", MANAGE)
     path = reverse("fees:catalog", args=["item"])
     response = client.get(path)
     assert response.status_code == 200
-    assert len(response.context["page"]) == 6
+    assert len(response.context["page"]) == 13
     archived = client.get(path, {"inactive": "1"})
-    assert len(archived.context["page"]) > 6
+    assert len(archived.context["page"]) > 13
     detail = client.get(url("detail", seeded()))
-    assert len(detail.context["matrix"]["rows"]) == 6
+    assert len(detail.context["matrix"]["rows"]) == 13
+    assert sum(row["required"] for row in detail.context["matrix"]["rows"]) == 6
+
+
+def test_preview_offers_optional_insurance_without_automatic_charges(local_cms):
+    _, client = account("fee-insurance-preview", APPROVE)
+    schedule = seeded()
+    path = url("preview", schedule)
+    first, second = [FeeItem.objects.get(key=key) for key in ("IGV_EXTRA_200", "IGV_EXTRA_450")]
+    supplement = FeeItem.objects.get(key="VOLUNTARY_SUPPLEMENT_2000")
+    data = {"membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "colony_count": 10, "assumption": "no"}
+    assert client.post(path, data).context["result"]["total"] == "62,88 €"
+    assert client.post(path, data | {"options": [second.pk, supplement.pk]}).context["result"]["total"] == "87,38 €"
+    assert client.post(path, data | {"options": [first.pk, second.pk]}).status_code == 400
+    assert client.post(path, data | {"membership_type": MembershipType.objects.get(key="PASSIVE").pk,
+                                     "colony_count": 0, "options": [first.pk]}).status_code == 400
+    assert not Receivable.objects.exists()

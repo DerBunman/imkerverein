@@ -88,7 +88,7 @@ def project(schedule, page_number=1):
         rows.append({
             "item": item, "label": terms.name if schedule.approved_at is None else terms.label,
             "recipient": item.recipient.name if schedule.approved_at is None else terms.recipient_name,
-            "basis": terms.basis, "required": terms.required,
+            "basis": terms.basis, "required": terms.required, "purpose": terms.purpose,
             "cells": row_cells(item, kinds, active_ids, rates),
         })
     return {

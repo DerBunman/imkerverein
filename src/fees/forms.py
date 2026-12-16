@@ -132,8 +132,10 @@ class PreviewForm(forms.Form):
         help_text="Nur wenn keine bestätigte Typregel am Stichtag vorliegt.",
     )
     options = NamedMultipleChoiceField(
-        label="Optionale Beiträge", queryset=FeeItem.objects.none(), required=False,
-        help_text="Nur zum gewählten Mitgliedschaftstyp passende Optionen auswählen.",
+        label="Freiwillige Versicherungen", queryset=FeeItem.objects.none(), required=False,
+        widget=forms.CheckboxSelectMultiple,
+        help_text="Standardmäßig keine Zusatzversicherung. Je Optionsgruppe höchstens eine Variante; "
+                  "nur für den gewählten Mitgliedschaftstyp freigegebene Angebote.",
     )
 
     def __init__(self, schedule, *args, **kwargs):

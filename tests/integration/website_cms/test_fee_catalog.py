@@ -15,7 +15,6 @@ from fees.models import (
     FeeAudit,
     FeeItem,
     FeeRecipient,
-    FeeRate,
     FeeSchedule,
     MemberFeeGroup,
 )
@@ -52,13 +51,17 @@ def test_seed_is_draft_and_preserves_unknowns_and_reference_amounts():
     assert schedule.reporting_date is schedule.due_date is schedule.late_report_deadline is None
     assert not FeeSchedule.objects.filter(year=2020).exists()
     assert not MemberFeeGroup.objects.exists()
-    assert schedule.rates.count() == 56
-    assert schedule.rates.filter(scope="type").count() == 18
-    assert FeeItem.objects.filter(is_active=True).count() == 6
+    assert schedule.rates.count() == 70
+    assert schedule.rates.filter(scope="type").count() == 32
+    assert FeeItem.objects.filter(is_active=True, required=True).count() == 6
+    assert FeeItem.objects.filter(is_active=True, required=False).count() == 7
     assert schedule.rates.filter(association_group__key="SUPPORTER", annual_cents=None,
                                  per_colony_cents=None).count() == 5
     assert not schedule.rates.filter(item__key="KIV_EXTRA", enabled=True).exists()
-    assert not schedule.rates.filter(item__option_group__gt="", enabled=True).exists()
+    assert schedule.rates.filter(scope="type", item__option_group__gt="", enabled=True).count() == 7
+    assert not schedule.rates.filter(scope="type", item__option_group__gt="", enabled=True).exclude(
+        membership_type__key="ORDINARY",
+    ).exists()
     lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False)
     assert sum(value for _, value in lines) == 6288
     assert schedule.rates.get(item__key="LOCAL_CLUB", membership_type__key="HONORARY").annual_cents == 0
@@ -80,25 +83,25 @@ def test_seed_is_draft_and_preserves_unknowns_and_reference_amounts():
 
 def test_optional_insurance_variants_are_exclusive():
     schedule = seeded()
-    kind = MembershipType.objects.get(key="ORDINARY")
-    templates = list(schedule.rates.filter(item__option_group="IGV_EXTRA").order_by("pk"))
-    options = []
-    for template in templates:
-        template.pk = None
-        template.membership_type = kind
-        template.scope = "type"
-        template.enabled = True
-        options.append(template)
-    FeeRate.objects.bulk_create(options)
+    options = list(schedule.rates.filter(
+        membership_type__key="ORDINARY", option_group="IGV_EXTRA", enabled=True,
+    ).order_by("annual_cents"))
+    supplement = schedule.rates.get(
+        membership_type__key="ORDINARY", item__key="VOLUNTARY_SUPPLEMENT_2000",
+    )
     lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10,
                                 local_fee_exempt=False, selected_items=[options[0].item_id])
     assert sum(value for _, value in lines) == 6488
+    lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10,
+                                local_fee_exempt=False, selected_items=[options[1].item_id, supplement.item_id])
+    assert sum(value for _, value in lines) == 8738
     with pytest.raises(ValidationError):
         calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False,
                             selected_items=[rate.item_id for rate in options])
-    with pytest.raises(ValidationError):
-        calculation.preview(demo_rates(schedule), **choices("PASSIVE"), colony_count=10,
-                            local_fee_exempt=False, selected_items=[options[0].item_id])
+    for key, exempt in (("PASSIVE", False), ("HONORARY", True)):
+        with pytest.raises(ValidationError):
+            calculation.preview(demo_rates(schedule), **choices(key), colony_count=0,
+                                local_fee_exempt=exempt, selected_items=[options[0].item_id])
 
 
 def test_catalog_writes_require_global_permission_mfa_and_fresh_grant(local_cms):

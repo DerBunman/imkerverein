@@ -196,3 +196,5 @@ Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die ein
 #93 Owner-Korrektur 16.12.2026: Beitragsmatrix je vorhandenem Mitgliedschaftstyp statt separater Verbandsgruppenverwaltung, direkte Betragseingabe und optionale Checkboxen, kompakte Rahmendaten und verständliche Quellen. Alt-Gruppenpositionen nur Referenz; #94 nutzt Typmatrix, unbekannte passive/Ehren-Verbandsbeträge bleiben B02/B03. Keine Änderung der Graph-Abhängigkeiten; lokale Abnahme erneut erforderlich.
 
 #93 16.12.2026: Vorsitzender nennt sechs Standardbeiträge. fees.0004 und Beitragsmatrix aktualisiert, historische Zusatzbeiträge deaktiviert. B02/B04: formale Freigabe/Fristen bleiben offen; #94 passive Völkerfreiheit ohne künstliche Nullmeldung behandeln. Ehren-IVR und Völkerabgaben siehe MEMBERSHIP_FEES.md. Keine Änderung der Graph-Gates.
+
+#93 IVR 2027: sechs Pflichtbeiträge plus sieben freiwillige Zusatzangebote in zwei exklusiven Gruppen, Standard keine Wahl; #94 Mitgliederwahl, Offline-Erfassung, Nachweis/Änderungen; #95/#96 Verbandsmeldung/Abführung. B01/B02 Ehrenstatus/Rechtsschutz, B04 interne vs. externe Fristen. Keine Graphänderung.
