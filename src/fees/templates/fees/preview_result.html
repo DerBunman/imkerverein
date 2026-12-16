@@ -1,5 +1,5 @@
 <section class="card fee-preview-summary" aria-label="Gesamtbeitrag">
-  <div><h2>Jahresbeitrag gesamt</h2>{% if rule_label %}<p class="muted">{{ rule_label }} · Typregel am Tarifstichtag</p>{% endif %}</div>
+  <div><h2>Jahresbeitrag gesamt</h2>{% if rule_label %}<p class="muted" data-fee-preview-scope>{{ rule_label }} · Typregel am Tarifstichtag</p>{% elif result %}<p class="muted" data-fee-preview-scope>{{ result.evidence }}</p>{% endif %}</div>
   <strong class="fee-preview-total" data-fee-preview-amount>{% if result %}{{ result.total }}{% else %}—{% endif %}</strong>
 </section>
 {% if show_assumption %}

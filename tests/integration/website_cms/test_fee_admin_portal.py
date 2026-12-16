@@ -345,6 +345,7 @@ def test_approval_exemption_errors_identify_type_date_and_authorized_links(local
     assert {entry["url"] for entry in response.context["error_details"]} == {"", missing_url}
     assert limited_client.get(unset_url).status_code == 403
 
+
 def test_live_preview_matches_normal_post_and_explains_colony_rates(local_cms):
     _, client = account("fee-ui-live-preview", APPROVE)
     schedule = seeded()
@@ -394,3 +395,68 @@ def test_live_preview_requires_permissions_mfa_and_csrf(local_cms):
     token = strict.cookies["csrftoken"].value
     assert strict.post(path, data | {"csrfmiddlewaretoken": token},
                        headers={"X-Fee-Preview": "1"}).status_code == 200
+
+
+def test_preview_integrates_fixed_fees_and_only_eligible_priced_options(local_cms):
+    actor, client = account("fee-ui-integrated-preview", APPROVE)
+    schedule = complete_schedule(actor)
+    path = url("preview", schedule)
+    header = {"X-Fee-Preview": "1"}
+    ordinary = MembershipType.objects.get(key="ORDINARY")
+    honorary = MembershipType.objects.get(key="HONORARY")
+    passive = MembershipType.objects.get(key="PASSIVE")
+    initial = client.get(path)
+    assert 'name="assumption"' not in initial.content.decode()
+    data = {"membership_type": ordinary.pk, "colony_count": 14}
+    response = client.post(path, data, headers=header)
+    assert response.status_code == 200
+    assert response.context["result"]["total"] == "69,92 €"
+    assert not response.context["show_assumption"]
+    assert len(response.context["required_rows"]) == 6
+    assert len(response.context["optional_rows"]) == 7
+    html = response.content.decode()
+    assert html.index("Jahresbeitrag gesamt") < html.index("Pflichtbeiträge")
+    assert html.index("Pflichtbeiträge") < html.index("Freiwillige Versicherungen")
+    assert 'name="assumption"' not in html
+    assert html.count('name="options"') == 7
+    assert "Ergänzungsversicherung Stufe I" in html and "20,00 €" in html
+    assert "IGV-Zusatz Option 2" in html and "4,50 €" in html
+    assert "14 × 1,50 € = " in html
+    assert not any(row["selected"] for row in response.context["optional_rows"])
+    assert "Ortsvereinsbeitrag regulär" in html
+    option = FeeItem.objects.get(key="IGV_EXTRA_450")
+    selected = client.post(path, data | {"options": [option.pk]}, headers=header)
+    assert selected.context["result"]["total"] == "74,42 €"
+    assert [row["item_id"] for row in selected.context["optional_rows"] if row["selected"]] == [option.pk]
+    assert " checked" in selected.content.decode()
+    exempt = client.post(path, data | {"membership_type": honorary.pk, "colony_count": 12}, headers=header)
+    assert exempt.status_code == 200
+    assert exempt.context["result"]["total"] == "54,40 €"
+    assert "Vom Ortsvereinsbeitrag befreit" in exempt.content.decode()
+    assert 'name="assumption"' not in exempt.content.decode()
+    no_options = client.post(path, data | {"membership_type": passive.pk, "colony_count": 0}, headers=header)
+    assert no_options.status_code == 200
+    assert no_options.context["optional_rows"] == []
+    assert 'name="options"' not in no_options.content.decode()
+    assert no_options.context["result"]["total"] == "37,50 €"
+    forged = client.post(path, data | {"assumption": "yes"}, headers=header)
+    assert forged.status_code == 400
+    assert forged.context["result"] is None
+    assert 'name="assumption"' not in forged.content.decode()
+    assert not FeeAudit.objects.exists() and not Receivable.objects.exists()
+
+
+def test_preview_only_offers_assumption_when_type_rule_is_unknown(local_cms):
+    _, client = account("fee-ui-unknown-exemption", APPROVE)
+    path = url("preview", seeded())
+    data = {"membership_type": MembershipType.objects.get(key="ORDINARY").pk, "colony_count": 14}
+    response = client.post(path, data, headers={"X-Fee-Preview": "1"})
+    assert response.status_code == 400
+    assert response.context["show_assumption"]
+    assert 'name="assumption"' in response.content.decode()
+    assert len(response.context["optional_rows"]) == 7
+    assert response.context["result"] is None
+    assumed = client.post(path, data | {"assumption": "no"})
+    assert assumed.status_code == 200
+    assert assumed.context["result"]["total"] == "69,92 €"
+    assert "Manuelle Simulationsannahme" in assumed.content.decode()

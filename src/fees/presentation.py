@@ -187,7 +187,7 @@ def preview_row(rate, data, exemption, calculated):
             line = preview_line(rate, amount, data.get("colony_count"))
     return {
         **line, "item_id": rate.item_id, "option_group": rate.option_group,
-        "price": tariff_price(rate), "purpose": rate.purpose,
+        "price": tariff_price(rate), "basis": rate.basis, "purpose": rate.purpose,
     }
 
 

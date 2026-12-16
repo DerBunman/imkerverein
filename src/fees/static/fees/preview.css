@@ -18,6 +18,8 @@
 .fee-preview-option-label input { flex-shrink:0; margin-top:.22rem; }
 .fee-preview-errors p { margin:.25rem 0; }
 [data-fee-preview-result][data-stale] [data-fee-preview-amount] { visibility:hidden; }
+[data-fee-preview-result][data-stale] .fee-preview-errors,
+[data-fee-preview-result][data-scope-changing] [data-fee-preview-scope],
 [data-fee-preview-result][data-scope-changing] .fee-preview-grid,
 [data-fee-preview-result][data-scope-changing] .fee-preview-assumption { visibility:hidden; }
 @media(max-width:420px) {
