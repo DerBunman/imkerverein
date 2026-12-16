@@ -1,0 +1,10 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Finanzen · Zahlungsbeleg</p><h1>{{ title }}</h1><p class="muted">{{ payment.member.display_name }} · verfügbares Guthaben {{ credit }}</p></div><a class="button secondary icon-label" href="{% url 'payments:detail' payment.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zum Zahlungsbeleg</a></header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if form %}<form method="post" class="card admin-form">{% csrf_token %}{{ form.token }}{{ form.token.errors }}{{ form.non_field_errors }}
+{% for field in form.visible_fields %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}</div>{% endfor %}
+<p class="muted">Die Änderung erzeugt nachvollziehbare Gegen- bzw. Zuordnungsbuchungen. Es wird kein Geld ausgezahlt, kein Zahlungseingang gelöscht und kein Spendenanteil verbraucht.</p>
+<div class="admin-actions"><button type="submit">Verbindlich buchen</button><a class="button secondary" href="{% url 'payments:detail' payment.pk %}">Abbrechen</a></div></form>{% endif %}
+{% endblock %}

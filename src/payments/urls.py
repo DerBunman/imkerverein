@@ -2,7 +2,7 @@ from django.urls import path
 
 from fees import account_views, association_views
 
-from . import credit_views, views
+from . import allocation_views, credit_views, views
 
 app_name = "payments"
 urlpatterns = [
@@ -16,4 +16,5 @@ urlpatterns = [
     path("erfassen/spende/", views.create, name="donation"),
     path("erfassen/<uuid:member_id>/", views.create, name="create"),
     path("<int:payment_id>/", views.detail, name="detail"),
+    path("<int:payment_id>/zuordnung/<str:action>/", allocation_views.edit, name="allocation_edit"),
 ]

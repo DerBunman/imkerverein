@@ -217,3 +217,58 @@ def test_payment_detail_shows_net_amounts_and_preserves_history(local_cms):
     assert denied.get(path).status_code == 403
     assert client.post(path).status_code == 405
     assert Allocation.objects.filter(payment=payment).count() == 1
+
+
+def test_explicit_allocation_changes_are_atomic_and_replay_safe(local_cms):
+    actor, client = account("allocation-editor", MANAGE)
+    _, reader = account("allocation-reader", READ)
+    member = Member.objects.create(member_number="ALLOC-1", given_names="Demo", family_name="Biene")
+    other = Member.objects.create(member_number="ALLOC-2", given_names="Andere", family_name="Biene")
+    claims = [
+        ledger.issue_receivable(member=person, source="allocation-test", reference=str(index),
+                                amount_cents=amount, description=f"Forderung {index}",
+                                due_on=timezone.localdate(), actor=actor)
+        for index, (person, amount) in enumerate(((member, 1000), (member, 700), (other, 1000)))
+    ]
+    payment = ledger.record_manual_payment(
+        member=member, source="allocation-test", reference="receipt", amount_cents=1500,
+        method="cash", reason="Test", actor=actor, donation_cents=500,
+    )
+
+    def action(name, **changes):
+        path = reverse("payments:allocation_edit", args=[payment.pk, name])
+        form = client.get(path).context["form"]
+        return path, {"token": form.initial["token"], "amount": "5.00", "reason": "Test", "confirm": "on"} | changes
+
+    path, data = action("allocate", target=claims[0].pk)
+    assert reader.get(path).status_code == 403
+    assert reader.post(path, data).status_code == 403
+    assert client.post(path, data | {"target": claims[2].pk}).status_code == 400
+    assert client.post(path, data).status_code == 302
+    assert client.post(path, data).status_code == 302
+    allocation = payment.allocations.get()
+    assert balances.credit(payment) == 500
+    assert balances.outstanding(claims[0]) == 500
+
+    path, data = action("move", allocation=allocation.pk, target=claims[1].pk)
+    assert client.post(path, data | {"amount": "6.00"}).status_code == 400
+    assert balances.releasable(allocation) == 500
+    assert client.post(path, data).status_code == 302
+    assert client.post(path, data).status_code == 302
+    assert balances.outstanding(claims[0]) == 1000
+    assert balances.outstanding(claims[1]) == 200
+    assert balances.credit(payment) == 500
+    assert payment.allocations.count() == 2
+
+    current = payment.allocations.get(receivable=claims[1])
+    path, data = action("release", allocation=current.pk, amount="2.00")
+    assert client.post(path, data).status_code == 302
+    assert client.post(path, data).status_code == 302
+    assert balances.credit(payment) == 700
+    assert balances.donation(payment) == 500
+    assert balances.outstanding(claims[1]) == 400
+    assert current.releases.count() == 1
+    assert client.post(path, data | {"amount": "3.00"}).status_code == 400
+
+    DirectPermissionGrant.objects.filter(user=actor, permission=MANAGE).update(revoked_at=timezone.now())
+    assert client.post(path, data).status_code == 403

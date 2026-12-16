@@ -84,7 +84,7 @@ def create(request, member_id=None):
 @never_cache
 @require_safe
 def detail(request, payment_id):
-    access.require(request)
+    granted = access.require(request)
     payment = get_object_or_404(balances.payment_rows(Payment.objects.select_related("member", "actor")), pk=payment_id)
     rows = payment.allocations.select_related("receivable", "actor").annotate(
         released_total=balances.sum_for_key(AllocationRelease, "allocation_id"),
@@ -104,6 +104,8 @@ def detail(request, payment_id):
         item.donation_label = money(item.donation_cents)
     return render(request, "payments/detail.html", {
         "payment": payment, "amount": money(payment.amount_cents),
+        "can_edit_allocations": access.MANAGE in granted and payment.member_id is not None
+        and payment.method in {"bank", "cash"},
         "credit": money(payment.credit_cents),
         "assigned": money(payment.assignment_total - payment.release_total),
         "refunded": money(payment.refund_total),
