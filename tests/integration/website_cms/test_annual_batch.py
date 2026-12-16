@@ -13,13 +13,14 @@ from django.utils import timezone
 from accounts import invitations
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
-from fees import association_views, batch, change_requests, manual_delivery, notices, statement_pdf
+from fees import association_views, batch, change_requests, mail_retry, manual_delivery, notices, statement_pdf
 from fees.models import (
     AnnualAssessment,
     AnnualChangeRequest,
     AnnualCorrection,
     AnnualSelection,
     AssessmentDocument,
+    FeeAudit,
     FeeItem,
     FeeRate,
     FeeRecipient,
@@ -830,3 +831,78 @@ def test_pdf_generation_failure_rolls_back_assessment(annual_setup, monkeypatch)
     assert not AnnualAssessment.objects.filter(member=member).exists()
     assert not Receivable.objects.filter(member=member).exists()
     assert not AssessmentDocument.objects.filter(notice__assessment__member=member).exists()
+
+
+
+def test_safe_mail_retry_is_scoped_audited_and_idempotent(annual_setup, settings, mailoutbox):
+    _, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("annual-safe-retry", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    notice = AnnualAssessment.objects.get(member=member).notices.get()
+    _, token = invitations.issue("annual-retry@example.invalid")
+    verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+    member.user = verified
+    member.contact_email = verified.email
+    member.save(update_fields=["user", "contact_email"])
+    assert notices.schedule_one(notice.pk)
+    notice.refresh_from_db()
+    job = OutboxMessage.objects.get(pk=notice.mail_event)
+    base = reverse("member_admin:colony_batch") + f"?zustellung=1&beleg={notice.pk}"
+    _, reader = account("retry-reader", READ, GENERATE)
+    data = {"action": "retry", "event": str(job.pk), "reason": "Verbindung geprüft", "confirm": "on"}
+
+    assert reviewer.post(base, data).status_code == 400
+    assert reader.post(base, data).status_code == 403
+    OutboxMessage.objects.filter(pk=job.pk).update(state="dead", error_code="connect", attempts=4)
+    assert reviewer.get(base).context["retry_allowed"]
+    assert reviewer.post(base, data | {"confirm": ""}).status_code == 400
+    assert reviewer.post(base, data | {"event": "00000000-0000-0000-0000-000000000001"}).status_code == 400
+    member.contact_email = "changed@example.invalid"
+    member.save(update_fields=["contact_email"])
+    assert reviewer.post(base, data).status_code == 400
+    member.contact_email = verified.email
+    member.save(update_fields=["contact_email"])
+    assert reviewer.post(base, data).status_code == 302
+    assert reviewer.post(base, data).status_code == 302
+    assert reviewer.post(base, data | {"reason": "Andere Begründung"}).status_code == 400
+    job.refresh_from_db()
+    assert job.state == "pending"
+    assert job.attempts == 0
+    assert job.manual_retries == 1
+    assert FeeAudit.objects.filter(target_kind="assessment-mail", target_id=notice.pk,
+                                   action="mail-retry").count() == 1
+    assert not reviewer.get(base).context["retry_allowed"]
+    assert outbox.run_batch() == {"sent": 1}
+    assert len(mailoutbox) == 1
+    assert reviewer.post(base, data).status_code == 302
+    assert outbox.run_batch() == {}
+    assert len(mailoutbox) == 1
+    assert len(mail_retry.audit_rows(notice, "assessment")) == 1
+
+
+@pytest.mark.parametrize("state,code", [
+    ("uncertain", "send_unknown"), ("sent", ""), ("cancelled", "assessment_unavailable"),
+    ("expired", "expired"), ("dead", "invalid_payload"),
+])
+def test_mail_retry_rejects_non_connection_terminal_states(annual_setup, settings, state, code):
+    _, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("annual-unsafe-retry", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    notice = AnnualAssessment.objects.get(member=member).notices.get()
+    _, token = invitations.issue("annual-unsafe@example.invalid")
+    verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+    member.user = verified
+    member.contact_email = verified.email
+    member.save(update_fields=["user", "contact_email"])
+    assert notices.schedule_one(notice.pk)
+    notice.refresh_from_db()
+    OutboxMessage.objects.filter(pk=notice.mail_event).update(state=state, error_code=code, encrypted_payload="")
+    base = reverse("member_admin:colony_batch") + f"?zustellung=1&beleg={notice.pk}"
+    assert not reviewer.get(base).context["retry_allowed"]
+    assert reviewer.post(base, {"action": "retry", "event": str(notice.mail_event),
+                                "reason": "Test", "confirm": "on"}).status_code == 400
+    assert not mail_retry.audit_rows(notice, "assessment").exists()
