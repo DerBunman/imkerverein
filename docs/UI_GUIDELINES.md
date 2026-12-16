@@ -16,6 +16,31 @@ Diese Standards gelten dauerhaft für alle Entwickler und Agenten sowie alle neu
 | UI-Q08 | **Alle Zustände gestalten:** Aussagekräftige Leerzustände mit passendem Piktogramm und sinnvoller nächster Aktion, soweit vorhanden und erlaubt; konsistente Lade-, Fehler-, Erfolgs-, gesperrte und nicht verfügbare Zustände. Keine erfundenen Daten, keine stummen Leerräume, keine irreführenden Aktionen. |
 | UI-Q09 | **Responsive und zugänglich:** Desktop, Tablet, 360px Mobilbreite und Zoom berücksichtigen. Keine abgeschnittenen Inhalte oder überlappenden Bedienelemente; breite Datentabellen dürfen in ihrem vorgesehenen Container horizontal scrollen. Tastatur/Fokus, deutsche zugängliche Namen, ausreichender Kontrast und bestehendes WCAG-2.2-AA-Ziel beachten. |
 | UI-Q10 | **Wiederverwendung und Grenzen:** Gemeinsame Styles, Tokens, Icons, Navigation, Status, Tabellen, Formulare und Komponenten vor neuen Varianten verwenden. Nur fachlich begründete modulbezogene Ergänzungen, keine neue Designbibliothek, kein externes CDN, kein globaler Umbau neben dem Auftrag. Optik darf Datenschutz, Autorisierung, Audit, Datenintegrität, Performance und Ressourcenlimits nicht verschlechtern. |
+| UI-Q11 | **Interaktive und flüssige Bedienung:** Native Bedienelemente, lokales JavaScript und asynchrone Fetch-/AJAX-Anfragen gezielt einsetzen, wenn sie Klicks, Seitenwechsel, Eingabewiederholungen oder Wartezeit vermeiden. Sinnvolle Interaktionen gehören zur Implementierung und Abnahme, nicht in eine unverbindliche spätere Ausbaustufe. Kein JavaScript-Selbstzweck; siehe nachfolgende Regeln. |
+
+### Progressive Interaktion und AJAX (verbindlich, Auftraggeber 16.12.2026)
+
+Vor jeder neuen oder wesentlich geänderten Oberfläche prüfen, welche Interaktionen den tatsächlichen Arbeitsablauf verbessern. Wo sinnvoll, ist deren Umsetzung verpflichtend. Bevorzugte Muster:
+
+| Anwendungsfall | Erwartetes Verhalten |
+|---|---|
+| Suche, Filter, abhängige Auswahlfelder | Live-Treffer bzw. kontextabhängige Auswahl mit kurzer Entprellung, aktueller Trefferzahl, Zurücksetzen und gegebenenfalls URL-/Verlaufszustand. Einfache Filter dürfen native GET-Formulare bleiben, wenn dadurch kein relevanter Bediennachteil entsteht. |
+| Listen, Drilldowns, Historien | Auf- und zuklappbare Details direkt im Kontext, geschützte Inhalte erst bei Bedarf laden, Pagination im geöffneten Bereich ohne unnötigen Seitenwechsel. |
+| Beiträge, Bestellungen, Mengen und Preise | Automatische serverseitige Neuberechnung einer Vorschau bei relevanten Eingabeänderungen; keine doppelten Berechnungsregeln in JavaScript, keine veralteten Beträge als gültige Vorschau. |
+| Formulare und Bearbeitung | Bedingte Felder, sinnvolle Vorbelegung, lokale Eingabehilfen, verständliche Validierung und gezielte Aktualisierung betroffener Bereiche. Serverseitige Feldprüfung und fachliche Bestätigung bleiben verbindlich. |
+| Aktionen und Rückmeldungen | Bei geeigneten Aktionen aktualisierte Zeile/Status/Summen und betroffene Aufgabenanzeige unmittelbar zeigen; eindeutige Rückmeldung und Schutz vor Doppelklicks. Eigenständige komplexe Abläufe dürfen reguläre Seitenwechsel behalten. |
+| Kopieren, Auswahl, Vorschau | Zugängliche lokale Komfortfunktionen, gemeinsame Komponenten und native Alternativen verwenden. |
+
+Technische und fachliche Grenzen:
+
+- Progressive Enhancement: bestehende Django-Templates, HTML-Fragmente und bei Bedarf kleine JSON-Antworten; lokale externe JavaScript-Dateien und vorhandene gemeinsame Helfer. Native HTML-Funktionen (z. B. details/summary) bevorzugen, wenn sie ausreichen. Kernabläufe möglichst mit regulären Links und GET-/POST-Formularen auch ohne JavaScript nutzbar halten; begründete Ausnahmen dokumentieren. Keine separate SPA, neue JS-Frameworks, externen CDNs oder zusätzlichen Dienste ohne den bestehenden ADR-/Freigabeprozess.
+- Derselbe serverseitige Fachpfad für reguläre und asynchrone Requests; keine duplizierte Preis-, Berechtigungs- oder Validierungslogik. Jeder Endpoint und jedes Fragment prüft aktuelle Rechte, Objektumfang, MFA und Validierung selbst; schreibende Requests zusätzlich CSRF, Audit, Transaktionen und Idempotenz gemäß Fachvertrag. GET bleibt lesend. Header, JavaScript und ausgeblendete Elemente sind keine Autorisierung.
+- Häufige Eingaben normalerweise 300–400 ms entprellen; überholte Leseanfragen abbrechen und verspätete Antworten sicher verwerfen. Keine unnötigen Einzelanfragen je Tabellenzeile, ungebremsten Requests oder Hintergrund-Polling. Inhalte, Datenbankabfragen, Antwortgrößen und DOM begrenzen; geschützte Daten weder in gemeinsamem Cache noch dauerhaft im Browserspeicher ablegen.
+- Ladezustand, verständlichen Fehler und Wiederholungsmöglichkeit für Lesevorgänge anzeigen. Bei Fehlern oder geänderten Eingaben veraltete Vorschauen nicht als aktuell darstellen. Bei Schreibvorgängen Doppelsubmit verhindern, tatsächliches Serverergebnis abwarten, keine automatische Wiederholung nach unklarem Ergebnis oder MFA-Weiterleitung. Keine optimistische Erfolgsmeldung bei finanziellen oder anderen verbindlichen Aktionen.
+- Nur erwartete Antworten desselben Origins verarbeiten, keine ungeprüften HTML-/Script-Inhalte aus Fremdquellen oder Nutzereingaben einfügen. Bestehende CSP und Sicherheitsmaßnahmen erhalten. Abgelaufene Sitzungen, verweigerte Rechte und fehlerhafte Fragmente nicht als normale Inhalte in die Seite einsetzen.
+- Tastatur, sichtbarer Fokus, zugängliche Zustands-/Lademeldungen, mobile Bedienung und nachvollziehbare Navigation erhalten. Beim gezielten Aktualisieren Eingaben, Auswahl und Filter möglichst erhalten; betroffene Summen, Status und Aufgabenanzeige konsistent aktualisieren. Keine unnötige Bewegung oder Fokusverluste.
+
+Abnahme: sinnvolle Interaktionen und begründete Entscheidungen gegen AJAX im Arbeitsumfang benennen. Im lokalen Browser nicht nur das statische Layout, sondern auch die Interaktion prüfen: schnelle Eingabe, verspätete/fehlerhafte Antwort, wiederholte Aktion, Auf-/Zuklappen, Pagination, Rechteentzug/Sitzungsablauf, Tastatur, mobile Ansicht und nativer Fallback, soweit jeweils anwendbar. Automatisierte Endpoint-, Autorisierungs-, Idempotenz- und Query-Wachstumstests ergänzen; Request-Anzahl und Antwortumfang prüfen. Fehlende Browserprüfung ausdrücklich offenlassen. Keine zusätzliche CI-Stufe.
 
 ### Visuelle Definition of Done
 
