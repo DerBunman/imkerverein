@@ -415,3 +415,25 @@ def test_wrong_member_correction_preserves_cash_and_reopens_claim(local_cms):
     assert balances.member_totals(old)["credit"] == 0
     assert balances.member_totals(new)["credit"] == 1500
     assert payment.member_corrections.count() == 1
+
+
+def test_finance_filters_totals_and_live_list_permission(local_cms):
+    actor, client = account("finance-filter-reader", READ)
+    member = Member.objects.create(member_number="FIN-FILTER", given_names="Demo", family_name="Biene")
+    payment = ledger.record_manual_payment(
+        member=member, source="test", reference="filter-bank", amount_cents=2000,
+        method="bank", reason="Filtertest", actor=actor,
+    )
+    ledger.record_manual_payment(
+        member=member, source="test", reference="filter-cash", amount_cents=500,
+        method="cash", reason="Filtertest", actor=actor,
+    )
+    url = reverse("payments:index")
+    response = client.get(url, {"q": "Demo Biene", "method": "bank", "status": "credit"})
+    assert response.status_code == 200
+    assert list(response.context["page"]) == [payment]
+    assert response.context["received_total"] == "20,00 €"
+    assert b'data-live-list="payments"' in response.content
+    assert client.get(url, {"from": "2027-01-02", "to": "2027-01-01"}).context["error"]
+    assert client.get(url, {"status": "refunded"}).context["page"].paginator.count == 0
+    assert Client().get(url, headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403

@@ -1,9 +1,11 @@
 from decimal import Decimal
+from urllib.parse import urlencode
 
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Q
+from django.db.models import F, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.dateparse import parse_date
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
@@ -19,16 +21,72 @@ def money(cents):
     return f"{Decimal(cents) / 100:.2f}".replace(".", ",") + " €"
 
 
+PAYMENT_METHODS = (("bank", "Überweisung"), ("cash", "Bar"), ("capture", "Provider"))
+PAYMENT_STATES = (("credit", "Freies Guthaben"), ("assigned", "Verrechnet"),
+                  ("refunded", "Rückgebucht"), ("donation", "Spendenanteil"))
+
+
+def payment_filters(request):
+    filters = {name: request.GET.get(name, "")[:limit].strip()
+               for name, limit in (("q", 120), ("method", 12), ("status", 12), ("from", 10), ("to", 10))}
+    if filters["method"] not in dict(PAYMENT_METHODS):
+        filters["method"] = ""
+    if filters["status"] not in dict(PAYMENT_STATES):
+        filters["status"] = ""
+    return filters
+
+
 @never_cache
 @require_safe
 def index(request):
     granted = access.require(request)
-    payments = Payment.objects.select_related("member", "actor").order_by("-created_at", "-pk")
-    page = Paginator(payments, 25).get_page(request.GET.get("page"))
+    filters = payment_filters(request)
+    payments = Payment.objects.select_related("member", "actor")
+    for term in filters["q"].split():
+        payments = payments.filter(
+            Q(member__member_number__icontains=term) | Q(member__given_names__icontains=term)
+            | Q(member__family_name__icontains=term) | Q(member__organization_name__icontains=term)
+            | Q(donor_name__icontains=term) | Q(external_reference__icontains=term),
+        )
+    if filters["method"]:
+        payments = payments.filter(method=filters["method"])
+    error = ""
+    try:
+        first = parse_date(filters["from"]) if filters["from"] else None
+        last = parse_date(filters["to"]) if filters["to"] else None
+        if ((filters["from"] and first is None) or (filters["to"] and last is None)
+                or (first and last and first > last)):
+            raise ValueError
+        if first:
+            payments = payments.filter(received_on__gte=first)
+        if last:
+            payments = payments.filter(received_on__lte=last)
+    except ValueError:
+        error = "Bitte einen gültigen Zahlungszeitraum angeben."
+        payments = payments.none()
+    payments = balances.payment_rows(payments)
+    if filters["status"] == "credit":
+        payments = payments.filter(credit_cents__gt=0)
+    elif filters["status"] == "assigned":
+        payments = payments.filter(assignment_total__gt=F("release_total"))
+    elif filters["status"] == "refunded":
+        payments = payments.filter(refund_total__gt=0)
+    elif filters["status"] == "donation":
+        payments = payments.filter(donation_cents__gt=F("donation_refund_total"))
+    totals = payments.aggregate(received=Sum("amount_cents", default=0), original_donation=Sum("donation_cents", default=0))
+    page = Paginator(payments.order_by("-created_at", "-pk"), 25).get_page(request.GET.get("page"))
     for payment in page:
         payment.amount_label = money(payment.amount_cents)
         payment.donation_label = money(payment.donation_cents)
-    return render(request, "payments/index.html", {"page": page, "can_manage": access.MANAGE in granted})
+        payment.credit_label = money(payment.credit_cents)
+        payment.assigned_label = money(payment.assignment_total - payment.release_total)
+        payment.refund_label = money(payment.refund_total)
+    return render(request, "payments/index.html", {
+        "page": page, "can_manage": access.MANAGE in granted, "filters": filters,
+        "methods": PAYMENT_METHODS, "states": PAYMENT_STATES, "error": error,
+        "filter_query": urlencode({key: value for key, value in filters.items() if value}),
+        "received_total": money(totals["received"]), "donation_total": money(totals["original_donation"]),
+    })
 
 
 @never_cache

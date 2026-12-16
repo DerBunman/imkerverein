@@ -506,3 +506,8 @@
 .portal-live-status { margin:.4rem 0; font-size:.85rem; }
 [data-live-fallback][hidden] { display:none !important; }
 [data-live-form] .portal-filter-field.is-filtered { border-color:var(--primary); }
+
+.portal-main .batch-select-form { max-width:none; }
+[data-batch-tools][hidden],[data-batch-row][hidden] { display:none !important; }
+[data-batch-tools] [role=status] { font-size:.85rem; color:var(--muted); }
+.portal-filter-field input[type=date] { min-width:0; max-width:100%; }
