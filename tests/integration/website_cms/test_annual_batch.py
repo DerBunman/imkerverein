@@ -215,9 +215,10 @@ def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_se
     lower = report(member, own, schedule, campaign, 5, reviewer=client)
     assert client.get(detail).context["correction"]["error"]
     assert client.post(detail, payload | {"expected_revision": lower.pk,
-                                         "expected_previous": latest.pk}).status_code == 302
+                                         "expected_previous": latest.pk}).status_code == 403
     assert AnnualCorrection.objects.count() == 2
     assert balances.outstanding(assessment.receivable) == 1232
+    assert balances.credit(receipt) == 0
     DirectPermissionGrant.objects.create(user=actor, permission=PermissionCode.PAYMENTS_MANAGE)
     page = client.get(detail)
     token = page.context["correction"]["release_token"]
@@ -1050,7 +1051,7 @@ def test_reminders_are_disabled_by_default_and_cancel_if_paid_before_send(annual
     report(member, own, schedule, campaign, 10)
     assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
     receipt = AnnualAssessment.objects.get(member=member).receivable
-    _, token = invitations.issue("payment-reminder-paid@example.invalid")
+    _, token = invitations.issue("verified-payment-reminder@example.invalid")
     verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
     member.user = verified
     member.contact_email = verified.email
