@@ -220,3 +220,37 @@ The owner requested one combined local acceptance run rather than intermediate r
 ### Local acceptance and SQLite CLI review (2026-12-16)
 
 At `7e9bb234c4695fcb2c5dec808909bec7fab33ec5`, local `make check-all` passed the 137-node roadmap self-test, 24 CI-policy tests, blocking Ruff, lockfile, migrations and Django checks; pytest: 538 passed, 3 optional benchmarks skipped, 157.99 s. Bandit identified no findings, pip-audit and npm audit reported no known vulnerabilities, Gitleaks scanned 395 commits without leaks, and all three production images built. The refreshed Trivy database introduced one unresolved HIGH CVE (CVE-2026-119586 in libsqlite3-0 3.46.1-7+deb13u2) in both app and PostgreSQL; neither image was release-ready. The owner approved the narrow non-reachability review on 2026-12-16, based on the upstream CLI-only scope and mandatory CLI/package absence assertions in the new production builds. This is not a fix or blanket SQLite exemption. First guarded build, new gate regression and repeated image scan remain to be verified locally. The previous application test evidence covers the unchanged application source; quality comparison against ef334a9 and both benchmarks still need results on the candidate. No CI triggered.
+
+
+### Lokaler Abnahmenachweis vor CI (16.12.2026)
+
+Integrationspaket #172–#180, Branch `feature/180-performance-quality`, main-Basis `c9bc20270b428eb1641bd6e422e3c7ce2c34bc0b`. Lokal geprüfter Kandidat `46c0ff56f2e6bb7646cf123d1ba32d027bf13252`; Anwendungscode seit `7e9bb234c4695fcb2c5dec808909bec7fab33ec5` unverändert. Die folgenden Nachweise stammen aus dem vom Owner bereitgestellten lokalen Konsolenprotokoll vom 16.12.2026. Dieser Abschlusscommit ergänzt ausschließlich diese Dokumentation.
+
+| Prüfung | Ergebnis |
+|---|---|
+| make check-all am 7e9bb23 | 137 Roadmap-Knoten, 24 CI-Policy-Tests, Ruff, Lockfile, Migrationen und Django erfolgreich; 538 pytest bestanden, 3 optionale Benchmarks übersprungen (157,99 s); Bandit, pip-audit, npm audit und Gitleaks ohne neue Befunde (395 Commits). Initiales Image-Gate wegen CVE-2026-119586 fehlgeschlagen. |
+| python3 -m unittest discover -s deploy/ci -p 'test_*.py' am 46c0ff5 | 25 Tests bestanden, einschließlich neuer enger CVE-Einstufung. |
+| make check-images am 46c0ff5 | Alle drei Produktionsimages gebaut; neue SQLite-CLI-Abwesenheitsprüfungen in App und PostgreSQL tatsächlich ausgeführt und bestanden. App 212 report/0 accepted_risk, PostgreSQL 427/6, Caddy 8/1; alle review=0, block=0, RELEASE READY true. Sieben bedingte Restrisiken bleiben bestehen; CVE-2026-119586 ist nicht behoben, sondern im geprüften Kontext nicht erreichbar. Die älteren Hinweise auf einen noch ausstehenden ersten Build in den Review-Texten sind durch diesen Nachweis überholt. |
+| make quality-check QUALITY_BASE=ef334a95d35d4c83ba53b4a49cdb892591a804dd | 1208 -> 1135, 0 hinzugefügt, 73 entfernt; feste Baseline unverändert. |
+| make benchmark | 3 bestanden (13,23 s), PostgreSQL-Fix­tures mit 5/25/100 Mitgliedern und 50/250/1000 News, 7 Samples pro Route; Query-Anzahl konstant. |
+| make benchmark-runtime | Alle drei Modi erfolgreich, je 100 öffentliche HTTP-Anfragen bei Parallelität 1/4/20. |
+| make quality-report | 1135 verbleibende optionale Findings, Exit 1 erwartungsgemäß; kein Fehler des verpflichtenden Ratchets. |
+
+| Route | SQL vorher | SQL aktuell | p95 aktuell bei 100 Mitgliedern / 1000 News (ms) |
+|---|---:|---:|---:|
+| Startseite | 13 | 13 | 39,20 |
+| News | 7 | 7 | 34,11 |
+| Dashboard | 208 | 60 | 61,44 |
+| Redaktion | 211 | 60 | 59,34 |
+| Mitgliederliste | 301 | 68 | 92,78 |
+| Mitgliederdetail | 342 | 98 | 84,10 |
+
+Interne Routen zusammen 1062 -> 286 Queries (-73,1 %). Query-Budgets und Sicherheitsgrenzen bleiben unverändert. Erweiterter Ruff-Report insgesamt 1216 -> 1135; C901 35 -> 10, PLR0912 20 -> 2, PLR0915 15 -> 6, B007/B023 null. Numerische Test-Sollwerte nicht mechanisch umschreiben. Restbefunde bleiben sichtbar und sind kein pauschal akzeptiertes Risiko.
+
+| Gunicorn / DB-Modus | Summe Container-Memory (MiB) | p95 bei Parallelität 20 (ms) |
+|---|---:|---:|
+| sync | 110,73 | 280,52 |
+| gthread | 118,71 | 290,96 |
+| gthread persistent | 118,34 | 283,78 |
+
+Sync mit einem Worker bleibt unverändert. Die Messung betrifft öffentliche HTTP-Anfragen und Speicher-Momentaufnahmen von App, PostgreSQL und Caddy auf der lokalen Testmaschine; kein Nachweis der maximalen Last oder des vollständigen pico-Produktionsspeicherbedarfs. Offen: dokumentierte Desktop-/Mobil-/Tastatur-/Browser-Abnahme inkl. Cold/Warm-Wasserfall, LCP/CLS und Medienvergleich, Altbestand/WebP-Qualifikation, repräsentative authentifizierte Mischlast inkl. Mailworker/OS und Ressourcenlimits sowie unabhängiger Review. Diese Nachweise sind nicht durch die bestandenen automatisierten Tests ersetzt. Keine Produktionsfreigabe, keine Schließung der Issues mit offenen Kriterien. Owner hat den abschließenden regulären PR-CI-Lauf freigegeben; Full-CI wird über den PR ausgelöst, kein zusätzlicher manueller Dispatch. Merge erst nach aktuellem CI-Ergebnis und menschlicher Freigabe.
