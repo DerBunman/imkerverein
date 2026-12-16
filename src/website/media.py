@@ -68,6 +68,8 @@ class UploadLimitMiddleware:
                 else:
                     limit = 32 * 1024 if request.path_info in {"/kontakt/", "/mitglied-werden/", "/mitglied-werden/bestaetigen/"} else (MAX_INPUT + 65536 if upload else 2560 * 1024)
                 if int(raw) > limit:
+                    if request.path_info == "/konto/profil/oeffentlich/":
+                        return HttpResponse(render_to_string("members/profile_upload_limit.html"), status=413)
                     if upload:
                         message = ("Die PDF-Datei überschreitet die Upload-Grenze von 4 MiB."
                                    if request.path_info.endswith("/anhaenge/hochladen/") else
@@ -174,7 +176,24 @@ def validate_references(key, payload):
         raise ValidationError("Mediendatei konnte nicht geprüft werden.") from error
 
 
-def encode_image(upload):
+def encode_clean_image(clean, suffix, max_output):
+    """Bound retries; downsample again if a sanitized profile image exceeds its quota."""
+    for attempt in range(8):
+        buffer = BytesIO()
+        if suffix == "png":
+            clean.save(buffer, format="PNG")
+        else:
+            clean.save(buffer, format="JPEG", quality=max(70, 86 - attempt * 4))
+        data = buffer.getvalue()
+        if data and len(data) <= max_output:
+            return suffix, clean.width, clean.height, data
+        if max_output == MAX_OUTPUT:
+            break
+        clean.thumbnail((max(1, int(clean.width * .75)), max(1, int(clean.height * .75))))
+    raise ValidationError("Das Bild konnte nicht ausreichend verkleinert werden.")
+
+
+def encode_image(upload, *, max_output=MAX_OUTPUT):
     if upload.size > MAX_INPUT or upload.content_type not in INPUT_IMAGE_MIMES.values():
         raise ValidationError("Nur JPEG, PNG oder WebP bis 4 MiB sind zulässig.")
     raw = upload.read(MAX_INPUT + 1)
@@ -197,16 +216,7 @@ def encode_image(upload):
                 mode = "RGBA" if alpha else "RGB"
                 with source.convert(mode) as converted, Image.new(mode, converted.size) as clean:
                     clean.paste(converted)
-                    buffer = BytesIO()
-                    suffix = "png" if alpha else "jpg"
-                    if alpha:
-                        clean.save(buffer, format="PNG")
-                    else:
-                        clean.save(buffer, format="JPEG", quality=86)
-                    data = buffer.getvalue()
-                    if not data or len(data) > MAX_OUTPUT:
-                        raise ValidationError("Aufbereitetes Bild ist zu groß.")
-                    return suffix, clean.width, clean.height, data
+                    return encode_clean_image(clean, "png" if alpha else "jpg", max_output)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
         raise ValidationError("Ungültige oder beschädigte Bilddatei.") from error
 

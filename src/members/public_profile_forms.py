@@ -23,6 +23,7 @@ class PublicProfileForm(forms.Form):
     website = forms.URLField(label="Website (HTTP/HTTPS)", max_length=250, required=False, assume_scheme="https")
     share_image = forms.BooleanField(label="Profilbild freigeben", required=False)
     upload = forms.FileField(label="Eigenes Profilbild (JPEG/PNG/WebP)", required=False,
+                             help_text="Große Bilder werden vor dem Upload automatisch verkleinert (bis 20 MiB und 40 Megapixel).",
                              widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}))
     remove_image = forms.BooleanField(label="Gespeichertes Bild entfernen", required=False)
     confirm = forms.BooleanField(label="Ich stimme der Veröffentlichung der ausgewählten Angaben im Internet ausdrücklich zu.",

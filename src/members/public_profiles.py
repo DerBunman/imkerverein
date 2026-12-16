@@ -122,7 +122,7 @@ def image_values(data, existing, encoded):
 
 def save(request, data):
     own_member(request)
-    encoded = media.encode_image(data["upload"]) if data.get("upload") else None
+    encoded = media.encode_image(data["upload"], max_output=MAX_IMAGE) if data.get("upload") else None
     return save_validated(request, data, encoded)
 
 

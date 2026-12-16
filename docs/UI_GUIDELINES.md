@@ -162,3 +162,5 @@ Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt 
 #86: Persönliche Daten → Öffentliches Profil; getrennte globale und feldbezogene Freigaben, gespeicherte private Vorschau, jederzeitiger Widerruf, öffentliche Mitgliederübersicht mit Pagination. Name/Ort/Völkerzahl als ausdrücklich gespeicherter Snapshot, Kontakt/Funktion/Angebot/Text/Website separat. Persönlicher einzelner Bild-Upload nutzt vorhandene JPEG/PNG-Aufbereitung; keine CMS-Bibliothek mit fremden Bildern. Kein externer Dienst oder automatische Veröffentlichung. Keine neue Aufgabe, da freiwillig.
 
 #86: Profilbild-Upload akzeptiert JPEG, PNG und statisches WebP, serverseitig unverändert bereinigt und als JPEG/PNG gespeichert.
+
+#86: Profilbilder wie CMS-Bilder automatisch vor Upload verkleinern, mit sichtbarer Statusmeldung, blockiertem Doppelsubmit und erklärtem Fehlerpfad. Gemeinsame Bildaufbereitung; keine neue Bibliothek.

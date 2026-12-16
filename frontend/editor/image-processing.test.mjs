@@ -66,3 +66,13 @@ test('no replacement support preserves small image and rejects large file', asyn
   assert.equal(await prepareImage(png,{canReplaceFile:false}), png);
   await assert.rejects(prepareImage({type:'image/png',size:5*mib},{canReplaceFile:false}), /4 MiB/);
 });
+
+test('profile preparation reduces large originals to its target byte size', async () => {
+  const m = image(6000, 4000, [700*1024, 420*1024]);
+  const original = new File([new Uint8Array(8*mib)], 'large.webp', {type:'image/webp'});
+  const out = await prepareImage(original, {maxOriginalEdge:1600, targetBytes:512*1024});
+  assert.equal(out.name, 'bild.webp');
+  assert.equal(out.size, 420*1024);
+  assert.deepEqual(m.calls, [[1600, 1067, 'image/webp'], [1200, 800, 'image/webp']]);
+  assert(m.closed());
+});

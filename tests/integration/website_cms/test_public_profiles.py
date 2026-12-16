@@ -178,3 +178,22 @@ def test_public_profile_accepts_static_webp_and_rejects_animation_and_mime_forge
         assert not result.getexif()
     response = Client().get(public_url("image", item))
     assert response.status_code == 200 and response["Content-Type"] == "image/jpeg"
+
+
+def test_profile_image_server_reduces_dense_image_and_reports_request_limit(local_cms):
+    _, member, owner = create_profile("public-profile-dense", READ, EDIT)
+    stream = BytesIO()
+    with Image.effect_noise((1600, 1600), 100).convert("RGB") as image:
+        image.save(stream, format="PNG")
+    raw = stream.getvalue()
+    assert len(raw) > 512 * 1024
+    upload = SimpleUploadedFile("dense.png", raw, content_type="image/png")
+    assert owner.post(settings_url(), payload(share_image="on", upload=upload)).status_code == 302
+    item = PublicProfilePreference.objects.get(member=member)
+    assert 0 < item.image_size <= 512 * 1024
+    oversized = SimpleUploadedFile("large.png", b"x" * (4 * 1024 * 1024 + 65537), content_type="image/png")
+    response = owner.post(settings_url(), payload(item, upload=oversized))
+    assert response.status_code == 413
+    assert "automatische Bildverkleinerung" in response.content.decode()
+    item.refresh_from_db()
+    assert item.generation == 1
