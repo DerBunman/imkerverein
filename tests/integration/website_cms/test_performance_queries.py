@@ -19,7 +19,8 @@ from website import cms, portal
 from .helpers import account
 from .performance_fixtures import seed_members, seed_news
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 
 def add_members(actor, start, stop):

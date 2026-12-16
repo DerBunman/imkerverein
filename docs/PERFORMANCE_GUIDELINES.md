@@ -62,3 +62,8 @@ Zielsystem netcup VPS pico: 1 vCPU, 1 GiB RAM, 30 GB SSD; Normalbetrieb inkl. Ho
 - Schwere Profile, Browser-/Lasttests lokal oder im bereits genehmigten Qualifikationspfad; normale CI behält deterministische Budgets. Keine neue bezahlte Infrastruktur oder regelmäßigen CI-Benchmarks.
 
 Nachweise mit Base/Head-SHA, Fixture, Rollen, Host/Limit, Messmethode, Rohwerten und verbleibenden Risiken dokumentieren. Freigabe und lokale Befehle siehe CODE_QUALITY, LOCAL_DEVELOPMENT und RELEASE_GATES.
+
+
+### Test-Performance als verbindliches Qualitätsmerkmal
+
+TEST-01–TEST-07 in [TEST_CONCEPT.md](TEST_CONCEPT.md) ergänzen die Anwendungs-Performance-Regeln. Die Laufzeit neuer/geänderter Tests und ihrer Fixtures wird im Review und lokalen Slow-Report bewertet; unnötige Setup-Kosten vermeiden, aber tatsächliche fachliche, Sicherheits-, PostgreSQL-, Query-, Ressourcen- und Parallelitätsnachweise unverändert erhalten. Keine verschlechterten Query-Budgets, reduzierte Fixtures in Skalierungsnachweisen oder abgeschwächte Assertions allein zur Beschleunigung. Unterschiede auf vergleichbarer Hardware und mit identischen Prüfbedingungen messen; kein globaler schneller Passwort-Hasher, keine ungeprüfte Parallelisierung oder stale Security-Caches.

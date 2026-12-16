@@ -14,7 +14,8 @@ from members.selectors import approved_type_version
 from .helpers import account
 from .test_fee_catalog import request_for
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 
 def complete_rates(schedule):

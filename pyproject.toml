@@ -34,6 +34,7 @@ package = false
 DJANGO_SETTINGS_MODULE = "config.settings_test"
 pythonpath = ["src"]
 testpaths = ["tests"]
+addopts = "--durations=25 --durations-min=0.5"
 
 [tool.ruff]
 target-version = "py313"

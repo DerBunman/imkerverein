@@ -20,7 +20,8 @@ from .helpers import (
     theme_data,
 )
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 
 def test_theme_draft_preview_publish_restore_and_session_switch(local_cms):

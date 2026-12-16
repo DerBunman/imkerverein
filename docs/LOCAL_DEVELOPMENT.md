@@ -15,7 +15,8 @@ Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8
 | make up | Stack mit Mailpit starten |
 | make update | Aktuellen Checkout bauen, DB migrieren, fehlende Demo-Konten ergänzen und neu starten; Git pull separat |
 | make seed | Nur fehlende synthetische Konten, keine Änderung vorhandener Werte |
-| make test | Separate PostgreSQL-Testinstanz (tmpfs, eigener Benutzer/Passwort/Netz), pytest, Cleanup |
+| make test | Separate PostgreSQL-Testinstanz (tmpfs, eigener Benutzer/Passwort/Netz), vollständiges pytest, Cleanup |
+| make test-smoke | Dieselbe isolierte Testinstanz und unveränderte gebaute Images; gezielte PostgreSQL-, HTTP-Health- und PDF-/Font-Tests. Kein Ersatz für make test oder make check. |
 | make lint | Ruff im lokalen App-Container (nur Prüfung) |
 | make lint-fix | Sichere Ruff-Autofixes in `src`, `tests`, `devtools`; bestehendes lokales Dev-Image, ohne Netzwerk/DB. Danach `git diff` und `make lint` prüfen. |
 | make logs / down | Logs verfolgen / lokale Container stoppen, persistente Volumes behalten |
@@ -372,3 +373,13 @@ Nur im isolierten Entwicklungsstack mit synthetischen Daten: in der lokalen, nic
 ### Lokale Image-Sicherheitsprüfung – 16.12.2026 (Payment-Hardening)
 
 Der lokale Scan meldete App `release_ready=true`, PostgreSQL `false` (5 Go-Reviews und 4 Kerberos-Paket-Blocker), Caddy `false` (2 x/net-Reviews). CVE-2026-137717 betrifft laut [Debian Security Tracker](https://security-tracker.debian.org/tracker/CVE-2026-137717) den KDC; die Abwesenheit des KDC wird im PostgreSQL-Image zusätzlich beim Build geprüft. Noch keine neue kontextuelle Freigabe: tatsächlicher Build, genaue Finding-Metadaten und Prüfung der Go-Binary-Pfade stehen aus. Caddy bleibt auf v2.11.9, aber der bestehende gelockte Go-Patch aktualisiert x/net auf v0.64.0 für CVE-2026-97044/97047 und die erforderlichen x/*-Abhängigkeiten. `go mod verify`, readonly Build, Lock-Prüfsummen und Binary-Versionsprüfung bleiben verpflichtend. Der Patch wurde gegen die Upstream-Dateien angewandt; tatsächlicher Build und erneute Scans stehen aus. Keine neue CVE-Ausnahme und keine CI-Freigabe.
+
+
+## CI-Deduplizierung (#158)
+
+Baseline CI #49919251635 auf dem vorherigen Integrationskandidaten: Checks 734 bestanden/3 übersprungen (pytest 540,27 s); Infrastructure nochmals 734/3 (579,56 s), zusätzlich nochmals Ruff und Vulnerability-Gate-Unit-Tests. Gesamtlauf ca. 28 min 27 s. Der Checks-Job bleibt Voraussetzung des Infrastructure-Jobs; schnelle Preflight-Prüfungen werden vor Setup und vollständigen Tests ausgeführt. Normale Full-CI nutzt im Clean-clone-Schritt `make test-smoke` (isolierte PostgreSQL-Testdatenbank und unveränderte gebaute Testimages: echte PostgreSQL-Constraints/Migrationsbestand, HTTP-Health, PDF-Erzeugung, Fonts und qpdf). `make test` und `make check-all` behalten alle Tests. Die Release-CI behält ausdrücklich den vollständigen zusätzlichen Container-Testsuite-Lauf; kein Release-/Security-Gate, Scan, SBOM, Restore, Persistenztest, Produktionsimage- oder pico-Prüfschritt entfällt. Ruff und Gate-Unit-Tests werden einmal im vorgeschalteten Checks-Job ausgeführt. Tatsächliche Minutenersparnis erst nach einem genehmigten Full-CI-Lauf messen. Keine neuen CI-Jobs, Cache-Abhängigkeiten oder automatische Auslösung. Init/Update-Builds bleiben zur Überprüfung der unterschiedlichen lokalen Workflows absichtlich erhalten.
+
+
+### Laufzeitmessung (#158)
+
+`make check-all` enthält die vollständige lokale Suite und Sicherheitsprüfung. Die 25 langsamsten Pytest-Abschnitte werden automatisch angezeigt. Für den Vergleich vor/nach der Änderung auf identischer Hardware das vollständige Testergebnis und die Gesamtlaufzeit notieren (nicht nur warme Einzeltests). Schnelle Passwort-Fixtures sind explizite Funktionsscope-Opt-ins in ausgewählten Fachtests; echte Authentifizierungs-/MFA-/Passwort- und Lifecycle-Tests behalten den produktiven Hasher. Kein zusätzlicher CI-Lauf ohne Freigabe. Docker-/Trivy-Cache und Parallelisierung erst nach Messung und sicherer Qualifikation; kein Cache alter apt-Updates oder Sicherheitsdaten.

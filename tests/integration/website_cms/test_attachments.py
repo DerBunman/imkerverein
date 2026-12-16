@@ -26,7 +26,8 @@ from .helpers import (
     upload_image,
 )
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 
 def pdf_bytes(*, catalog_extra=b"", page_extra=b"", extra_objects=()):

@@ -42,6 +42,8 @@ jobs:
           printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: Clean-clone local Make workflow, persistence and recovery
         shell: bash
+        env:
+          PREPARE_ARTIFACTS: ${{ inputs.prepare_artifacts }}
         run: |
           set -euo pipefail
           test ! -e .env
@@ -63,8 +65,13 @@ jobs:
           dc exec -T app python src/manage.py shell -c 'from django.core.mail import send_mail; assert send_mail("Synthetic CI mail", "Local only", "dev@example.invalid", ["demo@example.invalid"]) == 1'
           curl -fsS http://127.0.0.1:8025/api/v1/messages | jq -e '.messages[] | select(.Subject == "Synthetic CI mail")'
           make payment-mock | grep '"provider": "mock"'
-          make test
-          make lint
+          # The checks job already ran full pytest, Ruff and policy tests.
+          # Release qualification preserves the additional full image-based suite.
+          case "$PREPARE_ARTIFACTS" in
+            true) make test ;;
+            false) make test-smoke ;;
+            *) echo "Invalid release qualification flag"; exit 1 ;;
+          esac
           if make reset; then echo "Unconfirmed reset accepted"; exit 1; fi
           make backup
           backup="$(find backups -maxdepth 1 -type d -name 'local-*' -print -quit)"
@@ -161,8 +168,6 @@ jobs:
       - name: Remove disposable resource test stack
         if: always()
         run: docker compose -f deploy/ci/compose.resource.yaml down --volumes --remove-orphans
-      - name: Test contextual vulnerability gate
-        run: python3 -m unittest discover -s deploy/ci -p 'test_vulnerability_gate.py'
       - name: Audit locked editor dependencies without Docker build cache
         shell: bash
         run: |

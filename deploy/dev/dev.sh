@@ -248,11 +248,19 @@ case "$action" in
         tc up -d --wait test-db
         tc run --rm -T -e IMKERVEREIN_BENCHMARK=1 test pytest -p no:cacheprovider -s tests/integration/website_cms/test_performance_baseline.py
         ;;
-    test)
+    test|test-smoke)
         dc build app db
         trap 'tc down --volumes --remove-orphans' EXIT
         tc up -d --wait test-db
-        tc run --rm -T test
+        if [ "$action" = test-smoke ]; then
+            # Verify built-image-specific PostgreSQL, HTTP, qpdf and font behavior.
+            # The full suite remains the default "test" target.
+            tc run --rm -T test pytest -p no:cacheprovider \
+                tests/integration/test_postgresql.py tests/test_health.py \
+                tests/unit/test_member_export_pdf.py
+        else
+            tc run --rm -T test
+        fi
         ;;
     lint) dc run --rm --no-deps -T app ruff check src tests devtools ;;
     lint-fix)

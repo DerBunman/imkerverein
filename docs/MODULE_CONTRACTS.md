@@ -9,7 +9,7 @@ Monolith, PostgreSQL, keine zusätzlichen Dienste. Schnittstellen und Migrations
 | Receivable/Payment/Allocation | payments #61 v0.3 | #94, #54, spätere Provider #58–63, Bank #126, Kasse #66 |
 | Durable job/outbox | notifications #45/#47 v0.3 | Einladungen/Anträge, Erinnerungen, Zahlungen, Jahresablauf |
 | Portal navigation/dashboard adapters | #166/#41/#123 | alle Fachmodule |
-| Rich text, media and typed internal links | website #31-core/#33; UI-Verfeinerung #166 | CMS #31, Rundschreiben #48, spätere Fachziele |
+| Rich text, media and typed internal links | website #31-core/#33; UI-Verfeinerung #166 | CMS #31, Rundschreiben #48 (alle zulässigen Mitglieder oder mehrere zulässige Rollen als deduplizierte Vereinigung; keine fiktiven Konten), spätere Fachziele |
 | Gemeinsame Status-/Publikations-/Form-Komponenten | website #166 | alle Module mit entsprechendem Workflow |
 
 Finanzbasis #61 vor Beitrags- und Bestellmigrationen: stabile source key, Mitglied, Fälligkeit, Währung/EUR, exakte Cent, unveränderliche Forderungspositionen und Korrekturen, eindeutige Zahlung/Allocation/Refund-Identität, atomare Buchung, Sperren, Audit, offene Salden ableiten. Mehrfachzuordnung, Teilzahlung, Überzahlung/unzugeordnetes Guthaben, Rückbuchung, Erstattung und Storno ohne Überschreiben; unklare Fälle zur autorisierten Prüfung, keine automatische Auszahlung/Erlass. Provider-Adapter kennen Ledger, Ledger kennt keinen PayPal-spezifischen Vertrag; Provider-Capture/Events und Integrationstests #59/#60/#63 v0.6. #94 und #54 nutzen dieselbe API, keine zweite Buchungstabelle. Abgaben an Verband getrennt von Mitgliedszahlungen.

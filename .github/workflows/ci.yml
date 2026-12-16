@@ -72,6 +72,56 @@ jobs:
       - name: Test CI scope and vulnerability gate
         run: |
           python3 -m unittest discover -s deploy/ci -p 'test_*.py'
+      - name: Gitleaks history scan
+        if: ${{ !cancelled() }}
+        run: |
+          set -euo pipefail
+          report_dir="$(mktemp -d)"
+          trap 'rm -rf "$report_dir"' EXIT
+          status=0
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/out" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --report-format json --report-path /out/gitleaks.json || status=$?
+          if [ -s "$report_dir/gitleaks.json" ]; then
+            # Print only diagnostic metadata; never print Secret, Match or source lines.
+            jq -e 'type == "array"' "$report_dir/gitleaks.json" >/dev/null
+            jq -c '.[] | {RuleID,File,StartLine,EndLine,Commit,Fingerprint}' "$report_dir/gitleaks.json"
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Gitleaks failed without a diagnostic report"
+          fi
+          exit "$status"
+      - name: Validate Renovate configuration
+        if: ${{ !cancelled() && steps.scope.outputs.mode == 'full' }}
+        run: |
+          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
+      - if: ${{ steps.scope.outputs.mode != 'docs' }}
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked application and security dependencies
+        id: install
+        if: ${{ steps.scope.outputs.mode != 'docs' }}
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked --group security
+      - name: Ruff lint
+        if: ${{ steps.scope.outputs.mode != 'docs' }}
+        run: uv run --locked ruff check .
+      - name: Bandit static analysis
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: uv run --locked --group security bandit -r src
+      - name: Audit locked Python dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
+          uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
+      - name: Install system PDF validator
+        if: ${{ steps.scope.outputs.mode != 'docs' }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qpdf util-linux fonts-dejavu-core
       - name: Start isolated PostgreSQL only for application checks
         id: database
         if: ${{ steps.scope.outputs.mode != 'docs' }}
@@ -101,25 +151,6 @@ jobs:
           done
           echo "::error::PostgreSQL did not become healthy"
           exit 1
-      - if: ${{ steps.scope.outputs.mode != 'docs' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          version: "0.13.9"
-          require-checksums: true
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-      - name: Install locked application and security dependencies
-        id: install
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: |
-          uv python install 3.13
-          uv lock --check
-          uv sync --locked --group security
-      - name: Install system PDF validator
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qpdf util-linux fonts-dejavu-core
       - name: Check and apply migrations to disposable CI database
         if: ${{ steps.scope.outputs.mode != 'docs' }}
         run: |
@@ -130,36 +161,7 @@ jobs:
         if: ${{ steps.scope.outputs.mode != 'docs' }}
         run: |
           uv run --locked python src/manage.py check
-          uv run --locked ruff check .
           uv run --locked pytest
-      - name: Bandit static analysis
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: uv run --locked --group security bandit -r src
-      - name: Audit locked Python dependencies
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: |
-          uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
-          uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
-      - name: Gitleaks history scan
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          report_dir="$(mktemp -d)"
-          trap 'rm -rf "$report_dir"' EXIT
-          status=0
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/out" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --report-format json --report-path /out/gitleaks.json || status=$?
-          if [ -s "$report_dir/gitleaks.json" ]; then
-            # Print only diagnostic metadata; never print Secret, Match or source lines.
-            jq -e 'type == "array"' "$report_dir/gitleaks.json" >/dev/null
-            jq -c '.[] | {RuleID,File,StartLine,EndLine,Commit,Fingerprint}' "$report_dir/gitleaks.json"
-          elif [ "$status" -ne 0 ]; then
-            echo "::error::Gitleaks failed without a diagnostic report"
-          fi
-          exit "$status"
-      - name: Validate Renovate configuration
-        if: ${{ !cancelled() && steps.scope.outputs.mode == 'full' }}
-        run: |
-          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
       - name: Remove disposable PostgreSQL
         if: ${{ always() && steps.database.outcome != 'skipped' && steps.database.outcome != '' }}
         run: |
