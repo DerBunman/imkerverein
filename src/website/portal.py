@@ -11,7 +11,8 @@ from django.utils import timezone
 
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
-from members import applications, import_service, member_admin, type_admin
+from accounts.request_cache import read_cached
+from members import applications, import_service, member_admin, profile_requests, type_admin
 from members.selectors import bound_account_allows
 from notifications import contact_settings
 
@@ -48,6 +49,7 @@ class DashboardItem:
     due_at: date | None = None
     status: str = ""
     priority: int = 100
+    task_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -60,8 +62,76 @@ class DashboardSection:
     priority: int = 100
 
 
+@dataclass(frozen=True)
+class TaskSource:
+    navigation_key: str
+    title: str
+    route: str
+    count: Callable[[HttpRequest], int]
+    description: str = ""
+    query: str = ""
+
+
 NAVIGATION = {}
 DASHBOARD = {}
+TASKS = {}
+
+
+def register_task(key, source):
+    """Register a code-owned, independently authorized actionable count."""
+    if key in TASKS or source.navigation_key not in NAVIGATION:
+        raise ValueError(f"Invalid or duplicate portal task adapter: {key}")
+    TASKS[key] = source
+
+
+def member_render_scopes(request):
+    return read_cached(request, "portal-member-render-scopes", lambda: member_admin.scopes_many(
+        request, member_admin.READ, member_admin.MANAGE,
+    ))
+
+
+def render_navigation_permissions(request):
+    return read_cached(request, "portal-navigation-render-permissions", lambda: navigation_permissions(request))
+
+
+def pending_profile_count(request):
+    scope = member_render_scopes(request)[member_admin.MANAGE]
+    if scope is not None and not scope:
+        return 0
+    members = member_admin.visible_from_scopes(scope, frozenset())
+    return profile_requests.actionable(members, request.user.pk).count()
+
+
+def pending_application_count(request):
+    if member_render_scopes(request)[member_admin.MANAGE] is not None:
+        return 0
+    if request.method in {"GET", "HEAD"}:
+        allowed = render_navigation_permissions(request).get("member-applications", False)
+    else:
+        allowed = member_admin.can_decide(request)
+    return applications.pending_decisions().count() if allowed else 0
+
+
+def pending_tasks(request):
+    """Share only within one read response; never use task projections to authorize writes."""
+    def load():
+        if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
+            return ()
+        return tuple((key, source, count) for key, source in TASKS.items()
+                     if (count := source.count(request)) > 0)
+
+    return read_cached(request, "portal-pending-tasks", load)
+
+
+def task_section(request):
+    items = tuple(
+        DashboardItem(
+            title=source.title, url=reverse(source.route) + source.query,
+            description=source.description, task_count=count,
+        )
+        for _, source, count in pending_tasks(request)
+    )
+    return DashboardSection("Offene Aufgaben", items, "", priority=0) if items else None
 
 
 def register_navigation(adapter):
@@ -154,13 +224,20 @@ def navigation_context(request):
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
     restricted = not bound_account_allows(request.user, timezone.localdate())
-    projected = navigation_permissions(request) if not restricted else {}
+    projected = render_navigation_permissions(request) if not restricted else {}
+    tasks = pending_tasks(request) if not restricted else ()
+    task_counts = {}
+    for _, source, count in tasks:
+        task_counts[source.navigation_key] = task_counts.get(source.navigation_key, 0) + count
     for adapter in NAVIGATION.values():
         # Technical role administration is independent of membership, and still
         # requires its own existing explicit authority and MFA checks.
         if restricted and adapter.key not in {"profile", "security", "roles"}:
             continue
-        allowed = projected[adapter.key] if adapter.key in projected else adapter.allowed(request)
+        if adapter.key == "member-admin":
+            allowed = any(value is None or bool(value) for value in member_render_scopes(request).values())
+        else:
+            allowed = projected[adapter.key] if adapter.key in projected else adapter.allowed(request)
         if not allowed:
             continue
         visible[adapter.key] = True
@@ -172,10 +249,16 @@ def navigation_context(request):
             "icon": adapter.icon,
             "url": reverse(adapter.route, kwargs=dict(adapter.kwargs)),
             "active": selected,
+            "task_count": task_counts.get(adapter.key, 0),
         })
     return {
-        "portal_groups": [{"key": key, "label": label, "items": groups[key]}
-                          for key, label in GROUPS if groups[key]],
+        "portal_groups": [
+            {"key": key, "label": label, "items": groups[key],
+             "task_count": sum(item["task_count"] for item in groups[key])}
+            for key, label in GROUPS if groups[key]
+        ],
+        "portal_task_total": sum(task_counts[key] for key in visible if key in task_counts),
+        "profile_task_count": next((count for key, _, count in tasks if key == "profile-requests"), 0),
         "portal_active": active,
         "show_role_admin": visible.get("roles", False),
         "show_pages": visible.get("pages", False),
@@ -285,5 +368,14 @@ register_navigation(NavigationAdapter(
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
     icon="lock",
 ))
+register_task("profile-requests", TaskSource(
+    "member-admin", "Änderungswünsche", "member_admin:profile_requests",
+    pending_profile_count, "Geschützte Stammdaten prüfen und entscheiden.",
+))
+register_task("membership-applications", TaskSource(
+    "member-applications", "Mitgliedsanträge", "member_application_admin:index",
+    pending_application_count, "Bestätigte Mitgliedsanträge entscheiden.", "?status=offen",
+))
+register_dashboard("tasks", task_section)
 register_dashboard("internal-news", lambda request: news_section(request, internal=True))
 register_dashboard("public-news", lambda request: news_section(request, internal=False))

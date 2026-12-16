@@ -11,7 +11,7 @@
   <a class="button secondary icon-label" href="{% url 'member_admin:export' %}{% if filter_query %}?{{ filter_query }}{% endif %}">{% include "website/components/portal_icon.html" with icon="download" only %} {% if account_filters_active %}Export ohne Kontofilter{% else %}Exportieren{% endif %}</a>
   {% endif %}
   {% if can_review_profile_requests %}
-  <a class="button secondary icon-label" href="{% url 'member_admin:profile_requests' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Änderungswünsche</a>
+  <a class="button secondary icon-label portal-task-action{% if profile_task_count %} has-tasks{% endif %}" href="{% url 'member_admin:profile_requests' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Änderungswünsche {% include "website/components/task_count.html" with count=profile_task_count only %}</a>
   {% endif %}
   {% if can_select %}
   <details class="portal-toolbar-details" id="member-invitations">

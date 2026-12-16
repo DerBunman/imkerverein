@@ -373,3 +373,21 @@
   .member-list-controls .portal-list-search > .admin-actions { flex:1 1 100%; }
   .member-list-controls .portal-list-search > .admin-actions > :is(button,.button) { flex:1 1 auto; }
 }
+
+/* Shared actionable count: positive authorized work, never an unread-message counter. */
+.portal-task-count {
+  display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto;
+  min-width:1.55rem; min-height:1.55rem; padding:0 .32rem; border-radius:999px;
+  background:#b42328; color:#fff; font-size:.78rem; font-weight:750;
+  line-height:1.2; font-variant-numeric:tabular-nums; white-space:nowrap;
+}
+.portal-nav .nav a > .portal-task-count { margin-left:auto; min-width:1.55rem; overflow-wrap:normal; }
+.portal-group > summary > .portal-task-count { margin-left:auto; min-width:1.55rem; overflow-wrap:normal; }
+.portal-group > summary > .portal-task-count + .portal-chevron { margin-left:0; }
+.portal-group[open] > summary > .portal-task-count,
+.portal-menu[open] > summary > .portal-task-count { display:none; }
+.portal-task-action.has-tasks { border-color:#b42328; }
+.dashboard-panel .admin-row > .portal-task-count { align-self:center; }
+@media(max-width:850px) {
+  .portal-brand { padding-right:9rem; }
+}

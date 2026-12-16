@@ -139,7 +139,9 @@ def review(request):
     applications.require_review(request)
     all_requests = MembershipApplication.objects.select_related("decision")
     now = timezone.now()
-    page_obj = Paginator(all_requests.order_by("-created_at", "pk"), 25).get_page(request.GET.get("page"))
+    pending_only = request.GET.get("status") == "offen"
+    visible = applications.pending_decisions().select_related("decision") if pending_only else all_requests
+    page_obj = Paginator(visible.order_by("-created_at", "pk"), 25).get_page(request.GET.get("page"))
     rows = list(page_obj.object_list)
     keys = {item.pk: outbox.digest(str(item.pk), "application.event") for item in rows}
     jobs = {job.dedup_key: job for job in OutboxMessage.objects.filter(
@@ -167,6 +169,8 @@ def review(request):
     page_obj.object_list = rows
     return render(request, "members/application_admin.html", {
         "page_obj": page_obj,
+        "pending_only": pending_only,
+        "filter_query": "status=offen" if pending_only else "",
         "can_decide": member_admin.can_decide(request),
         "verified": all_requests.filter(verified_at__isnull=False).count(),
         "waiting": all_requests.filter(verified_at__isnull=True, expires_at__gt=now).count(),

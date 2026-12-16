@@ -38,6 +38,11 @@ def can_review(request):
     )
 
 
+def pending_decisions():
+    """Only verified applications that still require a decision."""
+    return MembershipApplication.objects.filter(verified_at__isnull=False, decision__isnull=True)
+
+
 def require_review(request):
     if not can_review(request):
         raise PermissionDenied

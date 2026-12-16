@@ -12,6 +12,7 @@
       {% if item.published_at or item.detail %}<small>{{ item.published_at|date:"d.m.Y" }}{% if item.published_at and item.detail %} · {% endif %}{{ item.detail }}</small>{% endif %}
       {% if item.due_at %}<small>Fällig am {{ item.due_at|date:"d.m.Y" }}</small>{% endif %}
       {% if item.description %}<p>{{ item.description }}</p>{% endif %}</div>
+      {% if item.task_count %}{% include "website/components/task_count.html" with count=item.task_count only %}{% endif %}
       {% if item.status %}<span class="status-label">{{ item.status }}</span>{% endif %}
     </article>
     {% empty %}<p class="empty-state">{{ section.empty_message }}</p>{% endfor %}

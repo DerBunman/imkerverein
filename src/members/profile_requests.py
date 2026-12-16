@@ -66,6 +66,11 @@ def submit(request, *, field, new_value, reason, expected):
     return proposal
 
 
+def actionable(members, actor_id):
+    """Own requests are not actionable by their requester."""
+    return ProfileChangeRequest.objects.filter(member__in=members, outcome="pending").exclude(requester_id=actor_id)
+
+
 def manageable(request):
     scope = member_admin.scopes(request, member_admin.MANAGE)
     if scope is not None and not scope:
