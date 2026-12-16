@@ -14,6 +14,9 @@ STATUS_LABELS = dict(MembershipStatusPeriod._meta.get_field("status").choices)
 KIND_LABELS = dict(PERSON_KINDS)
 ACTION_LABELS = {
     "contact": "Stammdaten geändert",
+    "profile_request": "Stammdatenänderung beantragt",
+    "profile_request_approved": "Änderungswunsch genehmigt",
+    "profile_request_rejected": "Änderungswunsch abgelehnt",
     "import_update": "Stammdaten durch CSV-Import geändert",
     "import_create": "Mitglied durch CSV-Import angelegt",
     "admission": "Onlineantrag angenommen",
@@ -199,6 +202,9 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _contact_changes(entry, details, editable)
             if details.get("source") == "self_service":
                 _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
+        elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected"}:
+            _contact_changes(entry, details, editable)
+            _note(entry, "Änderungswunsch", details.get("request"))
         elif event.action in {"admission", "manual_admission", "import_create"}:
             _admission_notes(entry, member, event, editable)
         elif event.action == "person_classified":

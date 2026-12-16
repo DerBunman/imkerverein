@@ -1,0 +1,14 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Änderungswünsche{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederverwaltung</p><h1>Änderungswünsche</h1><p class="muted">Geschützte Stammdaten prüfen. Erst die Genehmigung ändert den Datensatz.</p></div><a class="button secondary" href="{% url 'member_admin:index' %}">Zur Mitgliederliste</a></header>
+<section class="card portal-table-card"><div class="portal-table-wrap"><table class="portal-table">
+<thead><tr><th>Mitglied / Datum</th><th>Feld</th><th>Bisher</th><th>Gewünscht</th><th>Begründung</th><th>Entscheidung</th></tr></thead>
+<tbody>{% for item in page_obj %}<tr><td><a href="{% url 'member_admin:detail' key=item.member_id %}">{{ item.member.display_name }}</a><br><small>{{ item.created_at|date:"d.m.Y H:i" }}</small></td><td>{{ item.get_field_display }}</td><td>{{ item.old_value|default:"Nicht angegeben" }}</td><td>{{ item.new_value|default:"Nicht angegeben" }}</td><td>{{ item.reason }}</td><td>
+<form method="post" action="{% url 'member_admin:profile_request_decide' key=item.pk %}" class="admin-form">{% csrf_token %}
+<label for="reason-{{ item.pk }}">Begründung der Entscheidung</label><input id="reason-{{ item.pk }}" name="reason" maxlength="300" required>
+<div class="admin-actions"><button type="submit" name="outcome" value="approved">Genehmigen</button><button type="submit" name="outcome" value="rejected" class="button secondary">Ablehnen</button></div></form></td></tr>
+{% empty %}<tr><td colspan="6">Keine offenen Änderungswünsche.</td></tr>{% endfor %}</tbody></table></div>
+{% include "website/components/portal_pagination.html" with page=page_obj page_param="page" label="Änderungswünsche" only %}
+</section>
+{% endblock %}

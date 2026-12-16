@@ -1,12 +1,14 @@
 from django.urls import path
 
-from . import member_admin_views, member_export_views
+from . import member_admin_views, member_export_views, profile_request_views
 
 app_name = "member_admin"
 urlpatterns = [
     path("", member_admin_views.index, name="index"),
     path("aufnehmen/", member_admin_views.manual_admission, name="manual_admission"),
     path("export/", member_export_views.index, name="export"),
+    path("aenderungswuensche/", profile_request_views.index, name="profile_requests"),
+    path("aenderungswuensche/<int:key>/", profile_request_views.decide, name="profile_request_decide"),
     path("einladungen/", member_admin_views.invite_selected, name="invite_selected"),
     path("<uuid:key>/", member_admin_views.detail, name="detail"),
     path("<uuid:key>/personenart/", member_admin_views.person_classification, name="person_classification"),

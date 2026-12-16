@@ -83,6 +83,7 @@ def index(request):
                   "kind_choices": member_list.type_choices(), "status_choices": member_list.STATUS_CHOICES,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
                   "can_admit_manually": manage is None and applications.can_review(request),
+                  "can_review_profile_requests": manage is None or bool(manage),
                   "missing_account_read": any(not row.can_read_account for row in page.object_list),
                   "missing_invite": any(not row.can_invite for row in page.object_list)})
 

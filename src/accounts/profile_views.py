@@ -7,7 +7,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from members import member_admin, profile
+from members import member_admin, profile, profile_requests
 
 from . import mfa
 
@@ -21,6 +21,22 @@ class OwnContactForm(forms.Form):
     mobile = forms.CharField(label="Mobiltelefon", max_length=80, required=False)
 
 
+class ChangeRequestForm(forms.Form):
+    expected = forms.CharField(max_length=64, widget=forms.HiddenInput)
+    field = forms.ChoiceField(label="Feld")
+    new_value = forms.CharField(label="Gewünschter Wert", max_length=150, required=False,
+                               help_text="Geburtsdatum als JJJJ-MM-TT; leer nur für optionale Angaben.")
+    reason = forms.CharField(label="Begründung", max_length=300, widget=forms.Textarea(attrs={"rows": 2}))
+
+    def __init__(self, member, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["field"].choices = profile_requests.allowed_fields(member)
+
+
+def _request_form(member, data=None):
+    return ChangeRequestForm(member, data, initial={"expected": member_admin.revision(member)})
+
+
 def _form(member, data=None):
     return OwnContactForm(data, initial={
         "expected": member_admin.revision(member),
@@ -28,11 +44,15 @@ def _form(member, data=None):
     })
 
 
-def _render(request, user, projection, *, form=None, status=200):
+def _render(request, user, projection, *, form=None, request_form=None, status=200):
     if form is None and projection.get("can_edit"):
         form = _form(projection["member"])
+    member = projection.get("member")
+    if member and projection.get("can_edit") and profile_requests.allowed_fields(member) and request_form is None:
+        request_form = _request_form(member)
     return render(request, "accounts/profile.html", {
-        "account": user, **projection, "contact_form": form,
+        "account": user, **projection, "contact_form": form, "request_form": request_form,
+        "change_requests": profile_requests.own_history(member, user) if member else [],
     }, status=status)
 
 
@@ -62,3 +82,25 @@ def contact(request):
     if not projection.get("can_edit"):
         raise PermissionDenied
     return _render(request, user, projection, form=form, status=400)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_POST
+def change_request(request):
+    user = mfa.current_account(request)
+    member = profile.editable_member(request, user)
+    form = _request_form(member, request.POST)
+    if form.is_valid():
+        try:
+            profile_requests.submit(request, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Änderungswunsch eingereicht.")
+            return redirect("accounts:profile")
+    projection = profile.projection(request, user)
+    if not projection.get("can_edit"):
+        raise PermissionDenied
+    return _render(request, user, projection, request_form=form, status=400)

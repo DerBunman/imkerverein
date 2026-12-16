@@ -313,6 +313,40 @@ class MemberChange(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class ProfileChangeRequest(models.Model):
+    """One protected-field proposal, resolved once by member administration."""
+
+    FIELDS = (
+        ("salutation", "Anrede"), ("given_names", "Vorname"),
+        ("family_name", "Nachname"), ("birth_date", "Geburtsdatum"),
+    )
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="profile_requests")
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    field = models.CharField(max_length=16, choices=FIELDS)
+    old_value = models.CharField(max_length=150, blank=True)
+    new_value = models.CharField(max_length=150, blank=True)
+    reason = models.CharField(max_length=300)
+    created_at = models.DateTimeField(auto_now_add=True)
+    outcome = models.CharField(max_length=8, choices=[
+        ("pending", "Offen"), ("approved", "Genehmigt"), ("rejected", "Abgelehnt"),
+    ], default="pending")
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   related_name="+", null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "field"], condition=models.Q(outcome="pending"),
+                                    name="members_profile_pending_field"),
+            models.CheckConstraint(name="members_profile_decision_pair", condition=(
+                models.Q(outcome="pending", decided_by__isnull=True, decided_at__isnull=True, decision_reason="")
+                | (models.Q(outcome__in=["approved", "rejected"], decided_by__isnull=False,
+                            decided_at__isnull=False) & ~models.Q(decision_reason=""))
+            )),
+        ]
+
+
 class ApplicationDecision(models.Model):
     """One immutable decision per verified application; admission is atomic."""
 

@@ -17,7 +17,10 @@
     {% if member.organization_name %}<dt>Organisation</dt><dd>{{ member.organization_name }}</dd>{% endif %}
     <dt>Anrede</dt><dd>{{ member.salutation|default:"Nicht erfasst" }}</dd>
     {% if member.person_kind != "legal" %}<dt>Geburtsdatum</dt><dd>{{ member.birth_date|date:"d.m.Y"|default:"Nicht erfasst" }}</dd>{% endif %}</dl>
-    <p class="muted">Stabile Stammdaten werden durch die Mitgliederverwaltung gepflegt.</p>
+    <p class="muted">Stabile Stammdaten werden durch die Mitgliederverwaltung geprüft.</p>
+    {% if request_form %}<details{% if request_form.errors %} open{% endif %}><summary class="button secondary">Änderung beantragen</summary>
+      <form method="post" action="{% url 'accounts:profile_change_request' %}" class="admin-form">{% csrf_token %}{{ request_form.as_p }}<button type="submit">Änderungswunsch einreichen</button></form>
+    </details>{% endif %}
   </section>
   <section class="card">
     <h2>Kontaktdaten</h2>
@@ -40,6 +43,9 @@
     <a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a>
   </section>
 </div>
+{% if change_requests %}<section class="card portal-table-card"><h2>Meine Änderungswünsche</h2><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th>Datum</th><th>Feld</th><th>Gewünschter Wert</th><th>Status</th><th>Entscheidung</th></tr></thead><tbody>
+{% for item in change_requests %}<tr><td>{{ item.created_at|date:"d.m.Y H:i" }}</td><td>{{ item.get_field_display }}</td><td>{{ item.new_value|default:"Nicht angegeben" }}</td><td>{{ item.get_outcome_display }}</td><td>{{ item.decision_reason|default:"—" }}</td></tr>{% endfor %}
+</tbody></table></div><p class="muted">Die letzten 20 eigenen Änderungswünsche.</p></section>{% endif %}
 {% else %}
 <section class="card"><h2>Benutzerkonto</h2><dl><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></dl><p class="muted">{% if profile_unavailable_reason == "unbound" %}Dieses Onlinekonto ist noch keinem Mitglied zugeordnet.{% elif profile_unavailable_reason == "inactive" %}Für dieses Konto liegt keine aktive Mitgliedschaft vor.{% elif profile_unavailable_reason == "missing_read" %}Das Recht „Eigenes Profil lesen“ fehlt. Bitte wende dich an die Rollenverwaltung des Vereins.{% else %}Die Mitgliedsdaten sind für dieses Konto derzeit nicht verfügbar.{% endif %}</p><a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a></section>
 {% endif %}
