@@ -12,9 +12,12 @@
 <section class="card"><h2>Völker gemeldet</h2><p>{{ stats.total|default_if_none:"Keine Meldung" }}</p></section>
 <section class="card"><h2>Meldungen insgesamt</h2><p>{{ stats.reported }} / {{ stats.member_count }}</p></section>
 <section class="card"><h2>Meldepflichtige Mitglieder</h2><p>{{ stats.required }}</p></section>
-<section class="card"><h2>Eingegangene Pflichtmeldungen</h2><p>{{ stats.reported_required }} / {{ stats.required }}</p></section>
-<section class="card"><h2>Offene Pflichtmeldungen</h2><p>{{ stats.missing_required }}</p></section>
-<section class="card"><h2>Davon überfällig</h2><p>{% if today > year.closes_on %}{{ stats.missing_required }}{% else %}0{% endif %}</p></section>
+<section class="card"><h2>Meldefortschritt</h2>{% if stats.required %}
+  <p>{{ stats.reported_required }} / {{ stats.required }} Pflichtmeldungen · {% widthratio stats.reported_required stats.required 100 %} %</p>
+  <progress class="colony-report-progress" value="{{ stats.reported_required|stringformat:'d' }}" max="{{ stats.required|stringformat:'d' }}" aria-label="Eingegangene Pflichtmeldungen"></progress>
+  {% else %}<p class="muted">Keine bestätigte Meldepflicht im berechtigten Umfang.</p>{% endif %}</section>
+<section class="card"><h2>Offene Pflichtmeldungen</h2><p>{{ stats.missing_required }}</p>{% if stats.missing_required %}<a href="?jahr={{ year.pk|stringformat:'d' }}&amp;status=fehlend">Fehlende Pflichtmeldungen anzeigen</a>{% endif %}</section>
+<section class="card"><h2>Davon überfällig</h2><p>{% if today > year.closes_on %}{{ stats.missing_required }}{% else %}0{% endif %}</p>{% if today > year.closes_on and stats.missing_required and can_manage_reports %}<a href="?jahr={{ year.pk|stringformat:'d' }}&amp;status=ueberfaellig">Bearbeitbare überfällige Meldungen anzeigen</a>{% endif %}</section>
 <section class="card"><h2>Keine Meldepflicht</h2><p>{{ stats.optional }}</p></section>
 <section class="card"><h2>Meldepflicht ungeklärt</h2><p>{{ stats.unconfirmed }}</p></section>
 </div>

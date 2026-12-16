@@ -5,7 +5,8 @@
   <div class="member-colony-metrics">
     <div><span class="muted">Völker gemeldet {{ history.current.year|stringformat:"d" }}</span><strong>{{ history.current.count|default_if_none:"—" }}</strong><small>{% if history.current.reference_date %}Stichtag {{ history.current.reference_date|date:"d.m.Y" }} · {% endif %}{{ history.current.status }}</small></div>
     <div><span class="muted">Eingegangene Meldungen {{ history.current.year|stringformat:"d" }}</span><strong>{{ history.current.reporters|default_if_none:"—" }}</strong><small>Mitglieder mit Jahresmeldung</small></div>
-    <div><span class="muted">Veränderung der Meldesumme</span><strong>{% if history.change is not None %}{% if history.change > 0 %}+{% endif %}{{ history.change }}{% else %}—{% endif %}</strong><small>Gegenüber dem Vorjahr · ggf. vorläufig</small></div>
+    <div><span class="muted">Gemeldete Völker {{ history.current.year|add:"-1"|stringformat:"d" }}</span><strong>{% if history.previous %}{{ history.previous.count|default_if_none:"—" }}{% else %}—{% endif %}</strong><small>{% if history.previous.reference_date %}Stichtag {{ history.previous.reference_date|date:"d.m.Y" }} · {% endif %}Meldesumme Vorjahr</small></div>
+    <div><span class="muted">Veränderung der Meldesumme</span><strong>{% if history.change is not None %}{% if history.change > 0 %}+{% endif %}{{ history.change }}{% else %}—{% endif %}</strong><small>Gegenüber dem Vorjahr{% if history.change_percent is not None %} · {% if history.change_percent > 0 %}+{% endif %}{{ history.change_percent|floatformat:1 }} %{% endif %} · ggf. vorläufig</small></div>
   </div>
   <div class="member-colony-charts">
     {% include "members/colony_chart.html" with chart=history.chart chart_id="club-colony-trend" heading="Gemeldete Völker je Jahr" empty="Noch keine gemeldeten Völkerzahlen im Zeitraum vorhanden." only %}

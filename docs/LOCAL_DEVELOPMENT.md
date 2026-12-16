@@ -326,3 +326,5 @@ Migration 0028 nach `make update`: sofortige Freigabe zweimal am selben Tag prü
 #44: Mitgliederdetailseite mit und ohne Dokumentenrecht prüfen; persönliche Dokumente inklusive zurückgezogener Versionen nur im autorisierten Umfang, fünf Einträge je Seite, keine PDF-Bytes in der Metadatenprojektion. Kein Schemawechsel.
 
 #43/#44: Mitgliederdetail, Völkerverwaltung und Dashboard mit leerem Meldejahr, echter Nullmeldung, Korrektur, Lücke und Vorjahresvergleich prüfen. Aggregate der Verwaltung müssen mit den Summen der Jahresübersicht übereinstimmen, scoped Leser nur ihren Umfang sehen. Aktive gebundene Mitglieder sehen Vereinsaggregate, ungebundene Konten nicht. Beide Historien verwenden je zwei gebündelte SQL-Abfragen; keine neuen Tabellen oder Bibliotheken. Lokale Query-Budgets und Browserabnahme prüfen.
+
+#43/#44 zusätzlich prüfen: aktives Mitglied ohne Einzelrecht sieht Vereinsaggregate, suspendiertes Konto und öffentliche Seite nicht. Null als Vorjahreswert ist keine Prozentbasis. Fortschrittsanzeige bei 1/2 Pflichtmeldungen ergibt 50 %, fehlende Meldungen über Link aufrufbar. Keine zusätzliche Datenbankabfrage für Fortschritt oder Prozentvergleich.

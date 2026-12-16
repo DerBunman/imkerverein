@@ -39,7 +39,7 @@ def annual_history(member, today):
     ).values("year", "reference_date", "count", "eligible")
     rows = annual_rows(campaigns, today, archived_at=member.archived_at)
     return {
-        "latest": latest, "current": rows[-1], "change": year_change(rows),
+        "latest": latest, "current": rows[-1], **year_comparison(rows),
         "rows": rows, "chart": chart_geometry(rows),
     }
 
@@ -80,6 +80,14 @@ def year_change(rows):
     return current - previous if current is not None and previous is not None else None
 
 
+def year_comparison(rows):
+    previous = rows[-2] if len(rows) > 1 else None
+    change = year_change(rows)
+    previous_count = previous["count"] if previous else None
+    percentage = round(100 * change / previous_count, 1) if change is not None and previous_count else None
+    return {"previous": previous, "change": change, "change_percent": percentage}
+
+
 def club_history(today, *, members=None):
     """Two bounded projections, using the same historical eligibility as the board overview."""
     campaigns = list(annual_campaigns(today).values("year", "reference_date"))
@@ -109,7 +117,7 @@ def club_history(today, *, members=None):
         campaign.update(count=total.get("count"), reporters=total.get("reporters", 0))
     rows = annual_rows(campaigns, today)
     return {
-        "current": rows[-1], "change": year_change(rows), "rows": rows,
+        "current": rows[-1], **year_comparison(rows), "rows": rows,
         "chart": chart_geometry(rows), "report_chart": chart_geometry(rows, field="reporters"),
     }
 
@@ -129,7 +137,7 @@ def chart_geometry(rows, *, field="count"):
                        "label_y": y - 10 if y is not None else None})
     segments = [
         {"x1": left["x"], "y1": left["y"], "x2": right["x"], "y2": right["y"]}
-        for left, right in zip(points, points[1:])
+        for left, right in zip(points, points[1:], strict=False)
         if left["y"] is not None and right["y"] is not None
     ]
     return {"points": points, "segments": segments, "maximum": maximum}

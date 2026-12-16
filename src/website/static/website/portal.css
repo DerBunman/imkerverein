@@ -424,3 +424,5 @@
 .member-colony-value { fill:var(--ink); font-size:12px; font-weight:650; }
 .member-colony-figure figcaption { text-align:center; font-size:.85rem; }
 .member-colony-card details { margin-top:.75rem; }
+
+.colony-report-progress { display:block; width:100%; height:.75rem; accent-color:currentColor; }

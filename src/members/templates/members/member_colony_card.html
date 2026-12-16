@@ -10,8 +10,11 @@
     <div><span class="muted">Meldejahr {{ history.current.year|stringformat:"d" }}</span>
       {% if history.current.count is not None %}<strong>{{ history.current.count }}</strong><small>Gemeldete Völker</small>{% else %}<strong>—</strong><small>{{ history.current.status }}</small>{% endif %}
     </div>
+    <div><span class="muted">Vorjahr {{ history.current.year|add:"-1"|stringformat:"d" }}</span>
+      <strong>{% if history.previous %}{{ history.previous.count|default_if_none:"—" }}{% else %}—{% endif %}</strong><small>{% if history.previous %}{{ history.previous.status }}{% else %}Keine Jahresmeldung{% endif %}</small>
+    </div>
     <div><span class="muted">Veränderung zum Vorjahr</span>
-      {% if history.change is not None %}<strong>{% if history.change > 0 %}+{% endif %}{{ history.change }}</strong><small>Völker gegenüber {{ history.current.year|add:"-1"|stringformat:"d" }}</small>{% else %}<strong>—</strong><small>Keine zwei vergleichbaren Jahresmeldungen</small>{% endif %}
+      {% if history.change is not None %}<strong>{% if history.change > 0 %}+{% endif %}{{ history.change }}</strong><small>Völker gegenüber {{ history.current.year|add:"-1"|stringformat:"d" }}{% if history.change_percent is not None %} · {% if history.change_percent > 0 %}+{% endif %}{{ history.change_percent|floatformat:1 }} %{% endif %}</small>{% else %}<strong>—</strong><small>Keine zwei vergleichbaren Jahresmeldungen</small>{% endif %}
     </div>
   </div>
   {% include "members/colony_chart.html" with chart=history.chart chart_id="member-colony-trend" heading="Gemeldete Völker je Meldejahr" empty="Für die letzten zehn Kalenderjahre sind keine Jahresmeldungen vorhanden." only %}

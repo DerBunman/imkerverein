@@ -329,6 +329,7 @@ def test_member_and_club_colony_history_keep_gaps_and_scope(local_cms):
     assert [row["count"] for row in history["rows"]] == [5, None, 0, 9]
     assert history["latest"]["current_revision__count"] == 9
     assert history["current"]["count"] == 9 and history["change"] == 9
+    assert history["previous"]["count"] == 0 and history["change_percent"] is None
     assert len(history["chart"]["segments"]) == 1
     assert history["chart"]["points"][2]["y"] == 132
     assert "Völkerbestand und Entwicklung" in response.content.decode()
@@ -371,3 +372,47 @@ def test_club_history_query_count_and_no_missing_as_zero(local_cms):
     assert len(history["rows"]) == 10 and history["chart"] is None
     assert history["current"]["count"] is None and history["current"]["reporters"] == 0
     assert len(full) == len(empty) == 2
+
+
+def test_colony_dashboard_aggregate_is_for_active_members_not_public(local_cms):
+    actor, manager = account("club-history-visibility-manager", MANAGE)
+    _, member, _ = create_profile("club-history-visibility-reporter", READ)
+    _, ordinary, client = create_profile("club-history-visibility-reader")
+    today = timezone.localdate()
+    previous = today.replace(year=today.year - 1, month=1, day=1)
+    for period in (member.memberships, member.status_periods):
+        period.update(valid_from=previous)
+    old = campaign(actor, previous)
+    current = campaign(actor, today)
+    for year, count in ((old, 4), (current, 6)):
+        path = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}"
+        assert manager.post(path, data(count, reason="Synthetische Jahresmeldung")).status_code == 302
+    home = reverse("accounts:home")
+    page = client.get(home)
+    history = next(section.colony_history for section in page.context["dashboard_sections"] if section.colony_history)
+    assert history["previous"]["count"] == 4 and history["current"]["count"] == 6
+    assert history["change"] == 2 and history["change_percent"] == 50.0
+    assert "Gemeldete Völker je Jahr" in page.content.decode()
+    assert member.member_number.encode() not in page.content
+    assert b'id="club-colonies"' not in Client().get(reverse("website:home")).content
+    ordinary.status_periods.update(status="suspended")
+    assert b'id="club-colonies"' not in client.get(home).content
+
+
+def test_board_reporting_progress_uses_confirmed_required_members(local_cms):
+    actor, manager = account("club-progress-manager", MANAGE)
+    _, first, _ = create_profile("club-progress-first", READ)
+    _, second, _ = create_profile("club-progress-second", READ)
+    today = timezone.localdate()
+    year = campaign(actor, today)
+    require_reports(actor, first, today)
+    path = reverse("member_admin:colony_member", args=[first.pk]) + f"?jahr={year.pk}"
+    assert manager.post(path, data(0, reason="Nullmeldung")).status_code == 302
+    index = reverse("member_admin:colony_index")
+    page = manager.get(index, {"jahr": year.pk})
+    assert page.context["stats"]["reported_required"] == 1
+    assert page.context["stats"]["required"] == 2
+    assert b'<progress class="colony-report-progress" value="1" max="2"' in page.content
+    assert "50 %" in page.content.decode()
+    pending = manager.get(index, {"jahr": year.pk, "status": "fehlend"})
+    assert [member.pk for member in pending.context["page_obj"]] == [second.pk]
