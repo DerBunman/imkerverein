@@ -1,10 +1,10 @@
 {
-  "schema_version": 3,
+  "schema_version": 4,
   "year": 2027,
   "status": "DRAFT",
   "currency": "EUR",
   "notes": [
-    "Grundbeiträge laut Vorsitzendenmitteilung vom 16.12.2026; freiwillige Versicherungen laut IVR-Beitragsordnung 2027, S. 1–2 (Richtlinien-fuer-Beitraege-und-Beitragsordnung-2027_IVR2304.pdf). Verbandsmeldestichtag 01.01.2027, Verbandszahlung bis 31.03.2027 bei fristgerechter Meldung, Nachmeldungen bis 30.09.2027. Interne Fristen und formale Freigabe separat festlegen. Passive IVR-Mitglieder ohne Versicherungsschutz. Ehren-IVR-Einstufung und Rechtsschutzabweichung vor Freigabe klären. Keine automatische Versicherungswahl.",
+    "Entwurf gemäß Vorsitzendenmitteilung und Projektauftraggeber vom 16.12.2026 sowie IVR-Beitragsordnung 2027, S. 1–2. Ehrenmitglieder mit Bienen erhalten vorläufig Vollmitgliedstarife ohne Ortsvereinsbeitrag; ohne Bienen vollständige Befreiung nur bei bestätigter IVR-Anerkennung. DIB-Ehrenstatus gesondert prüfen. Passive IVR-Mitglieder ohne Völker/Versicherungsschutz. Zusatzversicherungen freiwillig für ordentlich und Ehrenmitglied mit Bienen. Verband: Hauptmeldung 01.01.2027, Zahlung bis 31.03.2027 bei fristgerechter Meldung, Nachmeldungen bis 30.09.2027. Interne Fristen und formale Beschlussgrundlage noch festlegen.",
     "Leere Beträge sind unbekannt, 0 Cent bedeutet ausdrücklich beitragsfrei. Keine automatische Null-Völkermeldung. Historische Schema-1-Quellen bleiben in Git und den eingefrorenen Migrationen erhalten."
   ],
   "sources": [
@@ -33,7 +33,8 @@
       "amount_cents": {
         "ORDINARY": 1200,
         "PASSIVE": 1200,
-        "HONORARY": 0
+        "HONORARY": 0,
+        "HONORARY_NO_BEES": 0
       }
     },
     {
@@ -44,7 +45,8 @@
       "amount_cents": {
         "ORDINARY": 2750,
         "PASSIVE": 2550,
-        "HONORARY": 2750
+        "HONORARY": 2750,
+        "HONORARY_NO_BEES": 0
       }
     },
     {
@@ -55,7 +57,8 @@
       "amount_cents": {
         "ORDINARY": 358,
         "PASSIVE": 0,
-        "HONORARY": 0
+        "HONORARY": 358,
+        "HONORARY_NO_BEES": 0
       }
     },
     {
@@ -66,7 +69,8 @@
       "amount_cents": {
         "ORDINARY": 220,
         "PASSIVE": 0,
-        "HONORARY": 0
+        "HONORARY": 220,
+        "HONORARY_NO_BEES": 0
       }
     },
     {
@@ -76,8 +80,9 @@
       "basis": "per_colony",
       "amount_cents": {
         "ORDINARY": 150,
-        "PASSIVE": 150,
-        "HONORARY": 150
+        "PASSIVE": 0,
+        "HONORARY": 150,
+        "HONORARY_NO_BEES": 0
       }
     },
     {
@@ -87,8 +92,9 @@
       "basis": "per_colony",
       "amount_cents": {
         "ORDINARY": 26,
-        "PASSIVE": 26,
-        "HONORARY": 26
+        "PASSIVE": 0,
+        "HONORARY": 26,
+        "HONORARY_NO_BEES": 0
       }
     }
   ],
@@ -108,7 +114,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     },
     {
@@ -123,7 +130,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     },
     {
@@ -138,7 +146,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     },
     {
@@ -153,7 +162,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     },
     {
@@ -168,7 +178,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     },
     {
@@ -183,7 +194,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     },
     {
@@ -198,7 +210,8 @@
       "offered_by_type": {
         "ORDINARY": true,
         "PASSIVE": false,
-        "HONORARY": false
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
       }
     }
   ],
@@ -207,5 +220,28 @@
     "payment_due": "2027-03-31",
     "late_report_deadline": "2027-09-30",
     "payment_due_condition": "Mitgliedermeldung zum 01.01.2027 liegt vor"
-  }
+  },
+  "membership_types": [
+    {
+      "key": "ORDINARY",
+      "name": "Ordentliches Mitglied",
+      "colony_reporting_default": true
+    },
+    {
+      "key": "PASSIVE",
+      "name": "Passives Mitglied",
+      "colony_reporting_default": false
+    },
+    {
+      "key": "HONORARY",
+      "name": "Ehrenmitglied mit Bienen",
+      "colony_reporting_default": true
+    },
+    {
+      "key": "HONORARY_NO_BEES",
+      "name": "Ehrenmitglied ohne Bienen",
+      "colony_reporting_default": false,
+      "condition": "Anerkannte IVR-Beitragsbefreiung und keine eigenen Völker bestätigen"
+    }
+  ]
 }

@@ -218,9 +218,9 @@ def test_colony_navigation_follows_ordinary_role_and_explicit_optional_policy(lo
 
 
 def test_seeded_reporting_defaults_and_late_self_submission(local_cms):
-    assert dict(MembershipType.objects.filter(key__in=["ORDINARY", "PASSIVE", "HONORARY"]).values_list(
+    assert dict(MembershipType.objects.filter(key__in=["ORDINARY", "PASSIVE", "HONORARY", "HONORARY_NO_BEES"]).values_list(
         "key", "colony_reporting_default",
-    )) == {"ORDINARY": True, "PASSIVE": False, "HONORARY": True}
+    )) == {"ORDINARY": True, "PASSIVE": False, "HONORARY": True, "HONORARY_NO_BEES": False}
     actor, member, client = create_profile("colony-overdue", READ, EDIT)
     day = timezone.localdate().replace(month=1, day=1)
     if day == timezone.localdate():

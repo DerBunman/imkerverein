@@ -45,11 +45,11 @@ def complete_schedule(actor):
         version = approved_type_version(kind, day)
         if version is None:
             MembershipTypeVersion.objects.create(
-                membership_type=kind, valid_from=day, local_fee_exempt=kind.key == "HONORARY",
+                membership_type=kind, valid_from=day, local_fee_exempt=kind.statutory_class == "honorary",
                 approved_at=timezone.now(), approved_by=actor,
             )
         else:
-            version.local_fee_exempt = kind.key == "HONORARY"
+            version.local_fee_exempt = kind.statutory_class == "honorary"
             version.save(update_fields=["local_fee_exempt"])
     assert not validation.readiness_errors(schedule)
     return schedule

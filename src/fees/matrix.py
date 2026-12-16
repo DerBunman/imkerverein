@@ -44,8 +44,8 @@ def matrix_types(schedule, rates):
     active_ids = set(validation.required_scopes(schedule)["type"]) if schedule.approved_at is None else set()
     stored_ids = {type_id for _, type_id in rates}
     kinds = list(MembershipType.objects.filter(pk__in=active_ids | stored_ids).order_by("name", "pk"))
-    order = {"ORDINARY": 0, "PASSIVE": 1, "HONORARY": 2}
-    kinds.sort(key=lambda kind: (order.get(kind.key, 3), kind.name.casefold(), kind.pk))
+    order = {"ORDINARY": 0, "PASSIVE": 1, "HONORARY": 2, "HONORARY_NO_BEES": 3}
+    kinds.sort(key=lambda kind: (order.get(kind.key, 4), kind.name.casefold(), kind.pk))
     return kinds, active_ids
 
 

@@ -356,3 +356,5 @@ Migration 0028 nach `make update`: sofortige Freigabe zweimal am selben Tag prü
 #93 Migration fees.0004: Vorsitzendentarife in unverändertem 2027-Entwurf, sechs aktive Standardarten, passive/Ehrenvorschau aktualisiert. Bestehende Beträge und freigegebene Versionen erhalten. make update && make check; lokale Tests/CI noch nicht ausgeführt.
 
 #93 fees.0005: offizielle Zusatzversicherungen 2027, freiwillig, keine Vorauswahl. Lokale Tests von Vorschau, Ausschluss gleicher Optionsgruppe und Bestandserhalt erforderlich. make update && make check; keine CI/Testausführung hier.
+
+#93 members.0031 / fees.0006: vier Typen und Tarifvorschlag. Lokale Migration, Tests, Typ-/Matrixanzeige, Vorschau und Meldepflicht prüfen. Keine CI oder lokale Testausführung hier.

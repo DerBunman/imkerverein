@@ -194,17 +194,23 @@ def test_preview_is_pure_and_unknowns_are_not_zero(local_cms):
     honorary = client.post(path, data | {
         "membership_type": MembershipType.objects.get(key="HONORARY").pk, "assumption": "yes",
     })
-    assert honorary.status_code == 200 and honorary.context["result"]["total"] == "45,10 €"
+    assert honorary.status_code == 200 and honorary.context["result"]["total"] == "50,88 €"
+    without = client.post(path, data | {
+        "membership_type": MembershipType.objects.get(key="HONORARY_NO_BEES").pk,
+        "assumption": "yes", "colony_count": "",
+    })
+    assert without.status_code == 200 and without.context["result"]["total"] == "0,00 €"
     passive = client.post(path, data | {
         "membership_type": MembershipType.objects.get(key="PASSIVE").pk, "colony_count": 0,
     })
     assert passive.status_code == 200 and passive.context["result"]["total"] == "37,50 €"
+    assert client.post(path, data | {"membership_type": MembershipType.objects.get(key="PASSIVE").pk,
+                                     "colony_count": ""}).context["result"]["total"] == "37,50 €"
     assert "association_group" not in response.context["form"].fields
     injected = client.post(path, data | {"association_group": AssociationFeeGroup.objects.get(key="SUPPORTER").pk})
     assert injected.context["result"]["total"] == "62,88 €"
     for change in (
         {"colony_count": ""}, {"assumption": ""},
-        {"membership_type": MembershipType.objects.get(key="PASSIVE").pk, "colony_count": ""},
     ):
         rejected = client.post(path, data | change)
         assert rejected.status_code == 400

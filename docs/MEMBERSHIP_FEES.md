@@ -4,20 +4,20 @@ Entwurf, MVP. Keine automatische Aktivierung.
 ## Beitragskatalog
 Berechtigte Benutzer können beliebig viele Beitragsposten anlegen und deaktivieren; Name, Empfänger, Zweck, jährlicher Fixbetrag und/oder Betrag je Bienenvolk, Beitragsgruppe, Pflicht/Option, Gültigkeit, Quelle/Beschluss. Betrag exakt in Cent. Tarifänderungen für ein neues Beitragsjahr als Entwurf aus Vorjahr kopieren. Historische Versionen unveränderlich. Keine Hartcodierung von Beträgen oder Empfängern im Berechnungsalgorithmus.
 
-## Standardtarife – Mitteilung des Vorsitzenden vom 16.12.2026
+## Standardtarife – Vorschlag nach Auftraggeberpräzisierung 16.12.2026
 
-Maßgeblich für den 2027-Entwurf: Mitteilung von Michael Fuchs über den Projektauftraggeber. Keine weiteren Standardbeiträge.
+Vier konfigurierbare Typen, sechs Grundbeiträge; vorhandene Ehrenmitglieder halten laut Auftraggeber alle Bienen. Der bisherige stabile Schlüssel HONORARY bleibt bestehen, neuer Typ HONORARY_NO_BEES. Keine automatische Änderung von Mitgliedschaftsintervallen oder Ehrenauszeichnungen.
 
-| Beitragsart | Basis | Ordentlich | Passiv | Ehrenmitglied |
-|---|---|---:|---:|---:|
-| Ortsverein | jährlich | 12,00 EUR | 12,00 EUR | 0,00 EUR |
-| IVR | jährlich | 27,50 EUR | 25,50 EUR | 27,50 EUR |
-| DIB | jährlich | 3,58 EUR | 0,00 EUR | 0,00 EUR |
-| Imker-Rechtsschutz | jährlich | 2,20 EUR | 0,00 EUR | 0,00 EUR |
-| Imker-Globalversicherung | je Volk | 1,50 EUR | 1,50 EUR | 1,50 EUR |
-| DIB-Werbebeitrag | je Volk | 0,26 EUR | 0,26 EUR | 0,26 EUR |
+| Beitragsart | Basis | Ordentlich | Passiv | Ehren mit Bienen | Ehren ohne Bienen |
+|---|---|---:|---:|---:|---:|
+| Ortsverein | jährlich | 12,00 | 12,00 | 0,00 | 0,00 |
+| IVR | jährlich | 27,50 | 25,50 | 27,50 | 0,00 |
+| DIB | jährlich | 3,58 | 0,00 | 3,58 | 0,00 |
+| Rechtsschutz | jährlich | 2,20 | 0,00 | 2,20 | 0,00 |
+| Globalversicherung | je Volk | 1,50 | 0,00 | 1,50 | 0,00 |
+| Werbebeitrag | je Volk | 0,26 | 0,00 | 0,26 | 0,00 |
 
-Auslegung: IVR-Regelsatz auch für Ehrenmitglieder, Völkerabgaben je tatsächlich vorhandenem Volk. Passiv ohne Völker: 37,50 EUR; keine Pflichtmeldung gemäß #43, für die spätere Abrechnung jedoch bestätigte Völkerfreiheit bzw. explizite Null statt automatischer Null aus fehlender Meldung. Ehrenmitglied mit zehn Völkern: 45,10 EUR; ordentlich mit zehn Völkern: 62,88 EUR. Keine weiteren Pflichtbeiträge; freiwillige Versicherungen siehe unten. Katalog bleibt konfigurierbar. Maschine: data/fee-defaults-2027.json (Schema 3). Historische Schema-1-Quellen und Gruppenwerte bleiben Referenz, nicht Abrechnungsgrundlage. Beschlussdatum, Wirksamkeit, Fristen und formale Freigabe bleiben offen.
+Alle Werte EUR. Ordentlich und Ehren mit Bienen: Völkermeldepflicht und freiwillige Zusatzangebote. Passiv und Ehren ohne Bienen: keine Völkermeldepflicht und keine Zusatzangebote. Vollständige Befreiung Ehren ohne Bienen nur nach bestätigter IVR-Anerkennung bzw. dokumentierter abweichender Finanzierung. Ehren mit Bienen vorläufig regulärer Verbandstarif (DIB/Rechtsschutz wie ordentlich), sofern beim Verband Vollmitglied. DIB-Ehrenstatus führt ggf. zu abweichenden Sätzen; Vorsitzendenbestätigung bleibt offen. Keine automatische Einstufung allein anhand einer Nullmeldung. #94 muss vor Forderung/Verbandsmeldung tatsächliche Völkerfreiheit und notwendige Anerkennung prüfen; widersprüchliche positive Völkerzahl bei nichtimkerndem Typ ist zu klären. Die persönliche Zuordnung ist kein neuer Verwaltungsbereich. Beispiele: ordentlich mit 10 Völkern 62,88; Ehren mit 10 Völkern 50,88; passiv 37,50; anerkannt Ehren ohne Bienen 0,00. Maschine: data/fee-defaults-2027.json (Schema 4). Kein Ersatz der Freigabe.
 
 ## Jahresprozess
 1. Beitragsjahr öffnen, Vorjahr kopieren, Tarife und Stichtag/Fälligkeit/Nachmeldefrist prüfen und freigeben. Pflichtbetrag unbekannt blockiert Freigabe. Freigabe mit Beschluss/Quelle/Autor.
@@ -73,3 +73,6 @@ IGV-Standard: 120 EUR je Volk, besetzte Beute und Ernte; 50 EUR je Ableger; 175 
 Verbandsmeldestichtag 01.01.2027, Verbandszahlung bis 31.03.2027 bei fristgerechter Meldung, Nachmeldung von Neuaufnahme und Völkererhöhung spätestens 30.09.2027. Interne Meldeschluss-/Zahlungsfristen separat. Vorstandsfunktionen im IVR-Meldeexport berücksichtigen. Keine automatische Übermittlung.
 
 #94: Mitglied wählt pro Beitragsjahr Standard/Option 1/Option 2 sowie keine/Stufe I–V, dynamisch aus genehmigten Tarifen, ohne Vorauswahl. Preise/Leistungen, ausdrückliche Bestätigung, Zeitstempel, Typ-/Tarifversion, wirksames Datum, Status (beantragt/geprüft/gemeldet), Audit und Bestätigung. Kassenwart darf auf dokumentierten Wunsch für Offline-Mitglieder erfassen. Nur tatsächlich berechtigte und bestätigte Optionen abrechnen; keine Deckungszusage durch Portalwahl. Nach Freigabe geprüfte Korrekturposten; IVR-Meldung und Abführung (#95/#96). Keine externen Meldungen/Forderungserzeugung in #93.
+
+## Aktualisierung nach Präzisierung der Ehrenmitgliedschaft
+Die frühere Annahme 'Zusatzoptionen nur ordentlich' und die bisherigen drei Typ-/Tarifwerte sind durch den obigen Vorschlag überholt. Migration members.0031 benennt nur den unveränderten bisherigen Ehren-Seed um und ergänzt den neuen Typ mit ungeprüfter Befreiungsregel. fees.0006 passt unveränderte Entwurfstarife an, erhält individuell gepflegte Werte und freigegebene Tarifversionen. B01 (rechtliche Ausgestaltung der Ehrenmitgliedschaft) bleibt unabhängig offen. Kein produktiver Einsatz vor Bestätigung der Verbandseinstufung; #94 muss einen Nullbetrag ohne unnötige Zahlungsforderung abbilden.
