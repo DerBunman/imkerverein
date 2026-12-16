@@ -11,6 +11,13 @@ on:
         description: Prepare exact validated artifacts for the separate release workflow
         type: boolean
         default: false
+    secrets:
+      DOCKERHUB_USERNAME:
+        description: Docker Hub user for authenticated pulls (optional)
+        required: false
+      DOCKERHUB_TOKEN:
+        description: Read-only Docker Hub token for authenticated pulls (optional)
+        required: false
     outputs:
       release_ready:
         description: Result of the full runtime vulnerability gate
@@ -38,6 +45,18 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Log in to Docker Hub for authenticated pulls
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::notice::Docker Hub credentials unavailable (fork or Dependabot run); pulling anonymously."
+            exit 0
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: Classify exact candidate changes
         id: scope
         env:
@@ -147,9 +166,16 @@ jobs:
           if docker container inspect imkerverein-ci-postgres >/dev/null 2>&1; then
             docker rm --force --volumes imkerverein-ci-postgres
           fi
+      - name: Remove Docker Hub credentials
+        if: ${{ always() }}
+        shell: bash
+        run: docker logout >/dev/null 2>&1 || true
   infrastructure:
     needs: checks
     if: ${{ needs.checks.outputs.mode == 'full' }}
     uses: ./.github/workflows/infrastructure.yml
     with:
       prepare_artifacts: ${{ inputs.release == true }}
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
