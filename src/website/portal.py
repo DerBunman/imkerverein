@@ -16,6 +16,7 @@ from accounts.request_cache import read_cached
 from fees import access as fee_access
 from fees import account_views as fee_account
 from fees import batch as fee_batch
+from fees import change_requests as fee_changes
 from members import (
     applications,
     colonies,
@@ -151,6 +152,16 @@ def pending_annual_count(request):
     except ValidationError:
         return 0
     return sum(bool((generate and row.status == "ready") or (adjust and row.correction_pending)) for row in rows)
+
+
+def pending_annual_change_count(request):
+    if not render_navigation_permissions(request).get("annual-adjust"):
+        return 0
+    scopes = member_render_scopes(request)
+    if all(value is not None and not value for value in scopes.values()):
+        return 0
+    members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
+    return fee_changes.pending(members).count()
 
 
 def pending_application_count(request):
@@ -528,6 +539,10 @@ register_task("colony-admin", TaskSource(
 register_task("annual-assessments", TaskSource(
     "colony-admin", "Jahresabrechnungen und Nachmeldungen", "member_admin:colony_batch",
     pending_annual_count, "Offene abrechnungsbereite Meldungen und Nachmeldungen des jüngsten fälligen Meldejahres prüfen.",
+))
+register_task("annual-changes", TaskSource(
+    "colony-admin", "Änderungsanträge zu Jahresmeldungen", "member_admin:colony_batch",
+    pending_annual_change_count, "Nachträgliche Völker- und Versicherungsänderungen prüfen.", "?aenderungsantraege=1",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",

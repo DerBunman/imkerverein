@@ -7,6 +7,7 @@
 <p><a class="icon-label" href="{% url 'member_admin:colony_index' %}{% if campaign %}?jahr={{ campaign.pk }}{% endif %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Jahresmeldungen</a></p>
 <header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Sammelabrechnung{% if campaign %} {{ campaign.pk }}{% endif %}</h1><p class="muted">Nur Erstabrechnungen. Bestehende Forderungen bleiben unverändert.</p></div></header>
 {% if years %}<div class="admin-actions">{% for year in years %}<a class="button secondary" href="{% url 'member_admin:colony_batch_year' year.pk %}"{% if year.pk == campaign.pk %} aria-current="page"{% endif %}>{{ year.pk }}</a>{% endfor %}</div>{% endif %}
+{% if can_adjust %}<p><a class="button secondary" href="{% url 'member_admin:colony_batch' %}?aenderungsantraege=1">Offene Änderungsanträge aller Meldejahre</a></p>{% endif %}
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if outcome %}<section class="card" role="status"><h2>Ergebnis</h2><p>{{ outcome.created }} neu erstellt · {{ outcome.existing }} bereits vorhanden · {{ outcome.skipped|length }} übersprungen.</p>{% if outcome.skipped %}<ul>{% for reason in outcome.skipped %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}</section>{% endif %}
 {% if campaign %}

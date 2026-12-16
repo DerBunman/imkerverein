@@ -14,6 +14,7 @@ from accounts.permissions import PermissionCode
 from fees import association_views, batch
 from fees.models import (
     AnnualAssessment,
+    AnnualChangeRequest,
     AnnualCorrection,
     AnnualSelection,
     FeeItem,
@@ -71,15 +72,22 @@ def member_for(name, campaign, *, passive=False):
     return member, client
 
 
-def report(member, client, schedule, campaign, count, *, options=()):
+def report(member, client, schedule, campaign, count, *, options=(), reviewer=None):
     current = ColonyCount.objects.filter(member=member, reporting_year=campaign).first()
     selection = AnnualSelection.objects.filter(member=member, campaign=campaign).order_by("-number").first()
     response = client.post(reverse("accounts:colonies") + f"?jahr={campaign.pk}", {
-        "action": "save", "count": count, "expected": current.current_revision_id if current else 0,
+        "action": "request" if reviewer else "save", "count": count, "expected": current.current_revision_id if current else 0,
         "expected_selection": selection.pk if selection else 0, "schedule_id": schedule.pk,
         "reason": "Synthetische Völkermeldung", "options": list(options),
     })
     assert response.status_code == 302, response.context
+    if reviewer:
+        item = AnnualChangeRequest.objects.get(assessment__member=member, status="pending")
+        detail = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={campaign.pk}"
+        assert reviewer.post(detail, {"action": "decide_change", "key": item.pk, "outcome": "approved",
+                                      "reason": "Meldung geprüft", "confirm": "on"}).status_code == 302
+        item.refresh_from_db()
+        assert item.status == "approved"
     return ColonyCount.objects.get(member=member, reporting_year=campaign).current_revision
 
 
@@ -164,7 +172,7 @@ def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_se
     ledger.allocate(payment=receipt, receivable=assessment.receivable, source="synthetic", reference="paid",
                     amount_cents=6288, reason="Test", actor=actor)
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
-    revised = report(member, own, schedule, campaign, 15)
+    revised = report(member, own, schedule, campaign, 15, reviewer=client)
     page = client.get(detail)
     assert page.context["correction"]["change"].delta == 880
     assert client.get(path(campaign)).context["counts"]["corrections"] == 1
@@ -182,7 +190,7 @@ def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_se
     assert client.get(detail).context["correction"]["outstanding"] == "8,80 €"
     assert client.post(detail, payload).status_code == 302
     assert AnnualCorrection.objects.count() == ReceivableAdjustment.objects.count() == 1
-    next_revision = report(member, own, schedule, campaign, 17)
+    next_revision = report(member, own, schedule, campaign, 17, reviewer=client)
     assert client.post(detail, payload | {"expected_revision": next_revision.pk,
                                          "expected_previous": correction.pk}).status_code == 302
     latest = assessment.corrections.order_by("-pk").first()
@@ -190,7 +198,7 @@ def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_se
     assert balances.outstanding(assessment.receivable) == 1232
     assessment.refresh_from_db()
     assert assessment.amount_cents == 6288 and assessment.colony_revision_id == initial.pk
-    lower = report(member, own, schedule, campaign, 5)
+    lower = report(member, own, schedule, campaign, 5, reviewer=client)
     assert client.get(detail).context["correction"]["error"]
     assert client.post(detail, payload | {"expected_revision": lower.pk,
                                          "expected_previous": latest.pk}).status_code == 302
@@ -408,7 +416,7 @@ def test_association_position_drilldown_matches_booked_snapshots(annual_setup):
     assert other.member_number.encode() not in response.content
     assert finance.get(reverse("payments:association_position", args=[campaign.pk, "0" * 64])).status_code == 404
 
-    revision = report(member, own, schedule, campaign, 20, options=[option.pk])
+    revision = report(member, own, schedule, campaign, 20, options=[option.pk], reviewer=client)
     assert finance.get(url).context["page"][0]["count"] == 18
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
     assert client.post(detail, {"action": "adjust", "confirm": "on", "expected_revision": revision.pk,
@@ -435,7 +443,7 @@ def test_annual_assessment_and_correction_settle_existing_credit(annual_setup):
     assert balances.outstanding(assessment.receivable) == 5696
     ledger.record_manual_payment(member=member, source="test", reference="correction-credit",
                                  amount_cents=6500, method="cash", reason="Test", actor=actor)
-    revision = report(member, own, schedule, campaign, 20)
+    revision = report(member, own, schedule, campaign, 20, reviewer=client)
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
     data = {"action": "adjust", "confirm": "on", "expected_revision": revision.pk,
             "expected_previous": 0, "reason": "Nachmeldung geprüft"}
@@ -445,3 +453,40 @@ def test_annual_assessment_and_correction_settle_existing_credit(annual_setup):
     assert balances.member_totals(member)["credit"] == 452
     assert client.post(detail, data).status_code == 302
     assert balances.member_totals(member)["credit"] == 452
+
+
+def test_post_assessment_request_preserves_declaration_until_review(annual_setup):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-change-request", campaign)
+    initial = report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    selection = AnnualSelection.objects.get(member=member)
+    url = reverse("accounts:colonies") + "?jahr=2027"
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    data = {"action": "request", "count": 12, "expected": initial.pk, "expected_selection": selection.pk,
+            "schedule_id": schedule.pk, "reason": "Nachmeldung"}
+    assert own.get(url).context["report_form"] is None
+    assert own.get(url + "&aenderung=1").context["report_form"] is not None
+    assert own.post(url, data | {"action": "save"}).status_code == 400
+    assert own.post(url, data).status_code == 302
+    assert own.post(url, data).status_code == 302
+    item = AnnualChangeRequest.objects.get(assessment=assessment)
+    assert item.status == "pending"
+    assert ColonyCount.objects.get(member=member).current_revision_id == initial.pk
+    assert AnnualSelection.objects.get(member=member).pk == selection.pk
+    assert balances.outstanding(assessment.receivable) == assessment.amount_cents
+    worklist = reverse("member_admin:colony_batch") + "?aenderungsantraege=1"
+    assert reviewer.get(worklist).context["page"].paginator.count == 1
+    assert own.get(worklist).status_code == 403
+    decision = {"action": "decide_change", "key": item.pk, "outcome": "approved",
+                "reason": "Geprüft", "confirm": "on"}
+    assert own.post(url, decision).status_code == 403
+    assert reviewer.post(detail, decision).status_code == 302
+    assert reviewer.post(detail, decision).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "approved"
+    assert ColonyCount.objects.get(member=member).current_revision.count == 12
+    assert not assessment.corrections.exists()
+    assert reviewer.get(worklist).context["page"].paginator.count == 0
+    assert reviewer.get(detail).context["correction"]["pending"]

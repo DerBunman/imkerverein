@@ -255,3 +255,41 @@ class AssociationEvidence(models.Model):
                 | models.Q(kind="remittance", amount_cents__gt=0, amount_cents__isnull=False)
             ), name="fees_association_evidence_amount"),
         ]
+
+
+class AnnualChangeRequest(models.Model):
+    """Proposed post-assessment changes; no declaration or ledger effect until reviewed."""
+
+    assessment = models.ForeignKey(AnnualAssessment, on_delete=models.PROTECT, related_name="change_requests")
+    base_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True,
+                                      on_delete=models.PROTECT, related_name="+")
+    base_selection = models.ForeignKey(AnnualSelection, null=True, blank=True, on_delete=models.PROTECT)
+    proposed_count = models.PositiveIntegerField(null=True, blank=True)
+    proposed_items = models.JSONField(default=list)
+    proposed_cents = models.PositiveBigIntegerField()
+    reason = models.CharField(max_length=300)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    status = models.CharField(max_length=12, default="pending", choices=[
+        ("pending", "In Prüfung"), ("approved", "Meldung freigegeben"), ("rejected", "Abgelehnt"),
+    ])
+    decision_reason = models.CharField(max_length=300, blank=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                   related_name="+")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    approved_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True,
+                                          on_delete=models.PROTECT, related_name="+")
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["assessment"], condition=models.Q(status="pending"),
+                                    name="fees_one_pending_change"),
+            models.CheckConstraint(condition=(
+                models.Q(status="pending", decided_by__isnull=True, decided_at__isnull=True,
+                         decision_reason="", approved_revision__isnull=True)
+                | (models.Q(status="approved", decided_by__isnull=False, decided_at__isnull=False,
+                            approved_revision__isnull=False) & ~models.Q(decision_reason=""))
+                | (models.Q(status="rejected", decided_by__isnull=False, decided_at__isnull=False,
+                            approved_revision__isnull=True) & ~models.Q(decision_reason=""))
+            ), name="fees_change_decision_consistent"),
+        ]

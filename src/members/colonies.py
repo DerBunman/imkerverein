@@ -269,6 +269,16 @@ def record(request, *, year, expected, count, reason, member_id=None):
     campaign = ColonyReportingYear.objects.select_for_update().filter(pk=year).first()
     if campaign is None or not may_report(member, campaign, administrator=administrator):
         raise ValidationError("Für dieses Mitglied oder diesen Zeitraum ist keine Meldung zulässig.")
+    from fees.models import AnnualAssessment
+
+    if AnnualAssessment.objects.filter(member=member, campaign=campaign).exists():
+        raise ValidationError("Nach Abrechnung bitte einen Änderungsantrag stellen.")
+    return persist_revision(actor, member, campaign, expected, count, reason, administrator=administrator)
+
+
+def persist_revision(actor, member, campaign, expected, count, reason, *, administrator):
+    """Internal writer; caller authorizes and holds control/member/campaign locks."""
+    year = campaign.pk
     reason = reason.strip()
     if not isinstance(count, int) or not 0 <= count <= MAX_COUNT or len(reason) > 300:
         raise ValidationError("Bitte eine gültige nichtnegative Völkerzahl und einen Grund mit maximal 300 Zeichen angeben.")

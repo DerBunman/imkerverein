@@ -1,4 +1,5 @@
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -8,7 +9,7 @@ from django.views.decorators.http import require_http_methods
 from members import reporting_clock
 from members.models import ColonyReportingYear
 
-from . import access, batch, presentation
+from . import access, batch, change_requests, presentation
 
 
 def selected_campaign(year):
@@ -50,6 +51,12 @@ def preview(request, campaign, rows):
 def index(request, year=None):
     members = batch.require_access(request)
     granted = access.global_permissions(request, codes=batch.CODES)
+    if request.GET.get("aenderungsantraege") == "1":
+        if batch.ADJUST not in granted or request.method == "POST":
+            raise PermissionDenied
+        rows = change_requests.pending(members).select_related("assessment__member", "base_revision", "base_selection").order_by("created_at", "pk")
+        page = Paginator(rows, 25).get_page(request.GET.get("page"))
+        return render(request, "fees/change_requests.html", {"page": page})
     campaign = selected_campaign(year)
     if campaign is None:
         return render(request, "fees/batch.html", context(campaign, [], granted))

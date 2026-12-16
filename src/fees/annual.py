@@ -12,7 +12,7 @@ from members.models import ColonyCountRevision, ColonyReportingYear, Member, Mem
 from payments import credit, ledger
 
 from . import calculation, catalog, presentation
-from .models import AnnualAssessment, AnnualSelection, AssessmentNotice, FeeSchedule
+from .models import AnnualAssessment, AnnualChangeRequest, AnnualSelection, AssessmentNotice, FeeSchedule
 
 
 def schedule_for(campaign):
@@ -137,10 +137,9 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
     items = sorted(set(items))
     if set(items) - {rate.item_id for rate in option_rates(rates)}:
         raise ValidationError("Nicht verfügbare Versicherungsoption.")
-    if AnnualAssessment.objects.filter(member=member, campaign=campaign).exists() and items != (
-        previous.items if previous else []
-    ):
-        raise ValidationError("Versicherungsänderungen nach Abrechnung müssen gesondert geprüft werden.")
+    assessment = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
+    if assessment is not None:
+        return submit_change(actor, assessment, data, revision, previous, count, items, reason)
     if reporting_clock.today() > campaign.closes_on and not administrator and items != (
         previous.items if previous else []
     ):
@@ -161,6 +160,36 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
         colony_revision=revision, number=previous.number + 1 if previous else 1,
         items=items, actor=actor, reason=reason,
     )
+
+
+def submit_change(actor, assessment, data, revision, previous, count, items, reason):
+    """Caller holds control/member/campaign locks; no effective report is changed."""
+    schedule, _, version, _, required = data
+    if schedule.pk != assessment.schedule_id or version.pk != assessment.type_version_id:
+        raise ValidationError("Tarif oder Mitgliedschaftsregel geändert. Bitte mit dem Vorstand klären.")
+    latest = assessment.corrections.order_by("-pk").first()
+    if (revision.pk if revision else None) != (
+        latest.colony_revision_id if latest else assessment.colony_revision_id
+    ) or (previous.pk if previous else None) != (
+        latest.selection_id if latest else assessment.selection_id
+    ):
+        raise ValidationError("Eine frühere Nachmeldung muss zuerst abgerechnet werden.")
+    reason = catalog.required_reason(reason)
+    if required and count is None:
+        raise ValidationError("Bitte die Völkerzahl angeben.")
+    count = count if count is not None else (revision.count if revision else None)
+    if count == (revision.count if revision else None) and items == (previous.items if previous else []):
+        raise ValidationError("Keine Änderung gegenüber der bestehenden Meldung.")
+    total = sum(value for _, value in calculate(data, count, items))
+    ledger.amount(total, zero=True)
+    pending = assessment.change_requests.filter(status="pending").first()
+    values = {"base_revision": revision, "base_selection": previous, "proposed_count": count,
+              "proposed_items": items, "proposed_cents": total, "reason": reason}
+    if pending:
+        if pending.actor_id == actor.pk and all(getattr(pending, key) == value for key, value in values.items()):
+            return pending
+        raise ValidationError("Es liegt bereits ein offener Änderungsantrag vor.")
+    return AnnualChangeRequest.objects.create(assessment=assessment, actor=actor, **values)
 
 
 def line_snapshot(rate, value, count):
