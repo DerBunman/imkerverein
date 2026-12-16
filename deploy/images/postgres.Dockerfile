@@ -19,3 +19,10 @@ RUN ! command -v sqlite3 \
     && test ! -e /usr/bin/sqlite3 \
     && test ! -e /usr/local/bin/sqlite3 \
     && test "$(dpkg-query -W -f='${db:Status-Status}' sqlite3 2>/dev/null || true)" != installed
+# CVE-2026-137717 affects the Kerberos KDC, not the PostgreSQL GSSAPI client libraries.
+# Retain a fail-closed assertion that the vulnerable service is absent from runtime.
+RUN ! command -v krb5kdc \
+    && test ! -e /usr/sbin/krb5kdc \
+    && test ! -e /usr/local/sbin/krb5kdc \
+    && test "$(dpkg-query -W -f='${db:Status-Status}' krb5-kdc 2>/dev/null || true)" != installed \
+    && test "$(dpkg-query -W -f='${db:Status-Status}' krb5-kdc-ldap 2>/dev/null || true)" != installed
