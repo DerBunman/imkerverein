@@ -134,7 +134,9 @@ def retain_terminal_history(keys):
 
 
 def attach_delivery(rows):
-    jobs = OutboxMessage.objects.in_bulk([row.mail_event for row in rows if row.mail_event])
+    jobs = OutboxMessage.objects.only("pk", "state", "updated_at").in_bulk(
+        [row.mail_event for row in rows if row.mail_event],
+    )
     for row in rows:
         job = jobs.get(row.mail_event)
         state = job.state if job else row.mail_state

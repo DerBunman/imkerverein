@@ -655,3 +655,29 @@ def test_decision_mail_is_generic_deduplicated_and_retains_terminal_status(annua
     notices.attach_delivery([item])
     assert item.delivery_label == "Vom Mailserver angenommen"
     assert notices.schedule_decisions() == 0
+
+
+def test_decision_mail_cancelled_after_verified_account_replacement(annual_setup, settings, mailoutbox):
+    _, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("annual-mail-replaced", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    report(member, own, schedule, campaign, 12, reviewer=reviewer)
+
+    def bind(email):
+        _, token = invitations.issue(email)
+        user = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+        member.user = user
+        member.contact_email = user.email
+        member.save(update_fields=["user", "contact_email"])
+
+    bind("annual-old@example.invalid")
+    assert notices.schedule_decisions() == 1
+    bind("annual-new@example.invalid")
+    assert outbox.run_batch() == {"cancelled": 1}
+    assert not mailoutbox
+    item = AnnualChangeRequest.objects.get(assessment__member=member)
+    notices.attach_delivery([item])
+    assert item.delivery_label == "Abgebrochen"
+    assert notices.schedule_decisions() == 0
