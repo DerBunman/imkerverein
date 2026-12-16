@@ -2,6 +2,7 @@
 from datetime import timedelta
 from time import monotonic
 
+from django.contrib.auth.hashers import UNUSABLE_PASSWORD_PREFIX
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Exists, F, OuterRef, Q, Subquery
@@ -108,7 +109,7 @@ def eligible_candidates(today):
     members = Member.objects.filter(
         user__isnull=False, user__is_active=True, archived_at__isnull=True,
         contact_email__iendswith="@example.invalid",
-    ).exclude(person_kind__in=("minor", "legal")).exclude(user__password__startswith="!")
+    ).exclude(person_kind__in=("minor", "legal")).exclude(user__password__startswith=UNUSABLE_PASSWORD_PREFIX)
     return colonies._members_at(members, today).annotate(
         normalized_contact=Lower(Trim("contact_email")),
         latest_verified=Subquery(latest_change.values("new_email")[:1]),
