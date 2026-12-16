@@ -27,6 +27,7 @@ from members import (
 )
 from members.selectors import bound_account_allows, club_membership_summary
 from notifications import contact_settings
+from payments import access as payment_access
 
 from . import cms, news
 
@@ -241,9 +242,10 @@ def navigation_permissions(request):
         "member-export": PermissionCode.MEMBERS_EXPORT,
     }
     granted = policy.local_collection_navigation_permissions(
-        request, codes.values(), global_object_permissions=fee_access.READ_CODES,
+        request, codes.values(), global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES,
     )
     projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
+    projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -444,6 +446,10 @@ register_navigation(NavigationAdapter(
 register_navigation(NavigationAdapter(
     "fees", "club", "fees:index", "Beitragsverwaltung",
     fee_access.can_list, route_matches("fees", prefix=""), icon="tag",
+))
+register_navigation(NavigationAdapter(
+    "finances", "club", "payments:index", "Finanzen",
+    payment_access.can_list, route_matches("payments", prefix=""), icon="tag",
 ))
 register_navigation(NavigationAdapter(
     "membership-types", "club", "members:types", "Mitgliedschaftstypen",

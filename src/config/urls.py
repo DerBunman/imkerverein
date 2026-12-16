@@ -7,6 +7,7 @@ urlpatterns = [
     path("konto/dokumente/", include("members.protected_document_urls")),
     path("konto/", include("accounts.urls")),
     path("verwaltung/beitraege/", include("fees.urls")),
+    path("verwaltung/finanzen/", include("payments.urls")),
     path("verwaltung/mitgliedschaftstypen/", include("members.urls")),
     path("mitglieder/", include("members.public_profile_urls")),
     path("mitglied-werden/", include("members.application_urls")),

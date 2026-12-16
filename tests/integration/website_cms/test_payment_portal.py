@@ -1,0 +1,92 @@
+from uuid import uuid4
+
+import pytest
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import DirectPermissionGrant
+from accounts.permissions import PermissionCode
+from members.models import Member
+from payments import balances, ledger
+from payments.models import Payment
+
+from .helpers import account
+
+pytestmark = pytest.mark.django_db
+
+READ = PermissionCode.PAYMENTS_READ
+MANAGE = PermissionCode.PAYMENTS_MANAGE
+
+
+def payload(**changes):
+    return {"reference": str(uuid4()), "received_on": timezone.localdate().isoformat(),
+            "method": "cash", "amount": "20.00", "donation": "5.00"} | changes
+
+
+def test_finance_permissions_and_revocation(local_cms):
+    actor, client = account("finance-manager", MANAGE)
+    _, reader = account("finance-reader", READ)
+    _, scoped = account("finance-scoped", MANAGE, scope=("payments", "1"))
+    _, no_mfa = account("finance-no-mfa", MANAGE, verified=False)
+    index = reverse("payments:index")
+    donation = reverse("payments:donation")
+    for denied in (Client(), scoped, no_mfa):
+        assert denied.get(index).status_code == 403
+        assert denied.post(donation, payload()).status_code == 403
+    assert reader.get(index).status_code == 200
+    assert reader.get(donation).status_code == 403
+    assert reader.post(donation, payload()).status_code == 403
+    assert client.get(donation).status_code == 200
+    DirectPermissionGrant.objects.filter(user=actor, permission=MANAGE).update(revoked_at=timezone.now())
+    assert client.post(donation, payload()).status_code == 403
+    assert not Payment.objects.exists()
+
+
+def test_manual_payment_and_spend_without_member(local_cms):
+    actor, client = account("finance-booker", MANAGE)
+    member = Member.objects.create(member_number="FIN-1", given_names="Demo", family_name="Biene")
+    other = Member.objects.create(member_number="FIN-2", given_names="Andere", family_name="Biene")
+    claims = [ledger.issue_receivable(member=target, source="test", reference=target.member_number,
+                                      amount_cents=1000, description="Beitrag", due_on=timezone.localdate(), actor=actor)
+              for target in (member, other)]
+    path = reverse("payments:create", args=[member.pk])
+    data = payload(**{f"allocation_{claims[0].pk}": "10.00"})
+    assert client.get(path).status_code == 200
+    assert client.post(path, data | {f"allocation_{claims[1].pk}": "1.00"}).status_code == 400
+    assert not Payment.objects.exists()
+    response = client.post(path, data)
+    assert response.status_code == 302
+    payment = Payment.objects.get()
+    assert payment.actor == actor
+    assert balances.credit(payment) == 500
+    assert balances.outstanding(claims[0]) == 0
+    assert client.post(path, data).status_code == 302
+    assert Payment.objects.count() == 1
+    assert client.get(reverse("payments:detail", args=[payment.pk])).status_code == 200
+    assert client.post(reverse("payments:donation"), payload(donor_name="Demo")).status_code == 302
+    assert Payment.objects.get(member=None).donation_cents == 2000
+
+
+def test_finance_list_query_growth(local_cms):
+    actor, client = account("finance-list", READ)
+    index = reverse("payments:index")
+    member = Member.objects.create(member_number="FIN-3", given_names="Demo", family_name="Liste")
+
+    def book(number):
+        ledger.record_manual_payment(member=member, source="test", reference=str(number),
+                                     amount_cents=100, method="cash", reason="Demo", actor=actor)
+
+    def queries():
+        with CaptureQueriesContext(connection) as captured:
+            response = client.get(index)
+        assert response.status_code == 200
+        return len(captured)
+
+    book(0)
+    baseline = queries()
+    for number in range(1, 15):
+        book(number)
+    assert queries() <= baseline

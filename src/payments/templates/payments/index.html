@@ -1,0 +1,9 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Finanzen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Finanzen</h1><p class="muted">Erfasste Zahlungseingänge und Spenden. Lokaler Testbetrieb.</p></div>{% if can_manage %}<a class="button" href="{% url 'payments:choose' %}">+ Zahlung erfassen</a>{% endif %}</header>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Zahlungseingänge"><table class="portal-table">
+<thead><tr><th scope="col">Zahlungsdatum</th><th scope="col">Zahler</th><th scope="col">Zahlungsart</th><th scope="col">Betrag</th><th scope="col">Davon Spende</th><th scope="col">Aktion</th></tr></thead>
+<tbody>{% for item in page %}<tr><td>{{ item.received_on|date:"d.m.Y"|default:"Unbekannt" }}</td><th scope="row">{% if item.member %}{{ item.member.display_name }}{% else %}{{ item.donor_name|default:"Anonyme Spende" }}{% endif %}</th><td>{{ item.get_method_display }}</td><td>{{ item.amount_label }}</td><td>{{ item.donation_label }}</td><td><a class="button secondary" href="{% url 'payments:detail' item.pk %}">Ansehen</a></td></tr>{% empty %}<tr><td colspan="6">Noch keine Zahlungseingänge.</td></tr>{% endfor %}</tbody></table></section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Zahlungen" only %}
+{% endblock %}

@@ -1,5 +1,5 @@
 """Read-only derived amounts. No stored paid flags or mutable totals."""
-from django.db.models import BigIntegerField, OuterRef, Subquery, Sum, Value
+from django.db.models import BigIntegerField, F, OuterRef, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
 from members.models import Member
@@ -40,7 +40,7 @@ def releasable(allocation):
     return allocation.amount_cents - total(allocation.releases)
 
 
-def sum_for_member(model, member_field, amount_field="amount_cents"):
+def sum_for_key(model, member_field, amount_field="amount_cents"):
     rows = model.objects.filter(**{member_field: OuterRef("pk")}).order_by().values(member_field)
     totals = rows.annotate(result=Sum(amount_field)).values("result")
     return Coalesce(Subquery(totals, output_field=BigIntegerField()), Value(0), output_field=BigIntegerField())
@@ -49,14 +49,14 @@ def sum_for_member(model, member_field, amount_field="amount_cents"):
 def member_totals(member):
     """Single SQL snapshot; no fan-out joins or per-row queries. Authorize before use."""
     result = Member.objects.filter(pk=member.pk).annotate(
-        billed_base=sum_for_member(Receivable, "member_id"),
-        adjustments_total=sum_for_member(ReceivableAdjustment, "receivable__member_id", "delta_cents"),
-        allocated_total=sum_for_member(Allocation, "payment__member_id"),
-        released_total=sum_for_member(AllocationRelease, "allocation__payment__member_id"),
-        received_total=sum_for_member(Payment, "member_id"),
-        refunded_total=sum_for_member(Refund, "payment__member_id"),
-        donations_total=sum_for_member(Payment, "member_id", "donation_cents"),
-        donations_refunded=sum_for_member(Refund, "payment__member_id", "donation_cents"),
+        billed_base=sum_for_key(Receivable, "member_id"),
+        adjustments_total=sum_for_key(ReceivableAdjustment, "receivable__member_id", "delta_cents"),
+        allocated_total=sum_for_key(Allocation, "payment__member_id"),
+        released_total=sum_for_key(AllocationRelease, "allocation__payment__member_id"),
+        received_total=sum_for_key(Payment, "member_id"),
+        refunded_total=sum_for_key(Refund, "payment__member_id"),
+        donations_total=sum_for_key(Payment, "member_id", "donation_cents"),
+        donations_refunded=sum_for_key(Refund, "payment__member_id", "donation_cents"),
     ).values("billed_base", "adjustments_total", "allocated_total", "released_total",
              "received_total", "refunded_total", "donations_total", "donations_refunded").get()
     billed = result["billed_base"] + result["adjustments_total"]
@@ -65,3 +65,12 @@ def member_totals(member):
     donation_total = result["donations_total"] - result["donations_refunded"]
     return {"billed": billed, "received": received, "refunded": refunded, "assigned": assigned_total,
             "outstanding": billed - assigned_total, "credit": received - refunded - assigned_total - donation_total}
+
+
+def receivable_rows(rows):
+    """Bounded callers select rows; independent aggregates avoid join fan-out."""
+    return rows.annotate(
+        adjustment_total=sum_for_key(ReceivableAdjustment, "receivable_id", "delta_cents"),
+        assignment_total=sum_for_key(Allocation, "receivable_id"),
+        release_total=sum_for_key(AllocationRelease, "allocation__receivable_id"),
+    ).annotate(open_cents=F("amount_cents") + F("adjustment_total") - F("assignment_total") + F("release_total"))
