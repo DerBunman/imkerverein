@@ -169,6 +169,8 @@ def save_rate(request, schedule_id, expected, data, *, reason, key=None):
         raise ValidationError("Beitragsart fehlt.")
     if schedule.matrix_mode and (rate.membership_type_id is None or rate.association_group_id is not None):
         raise ValidationError("Der Tarif verwendet ausschließlich vorhandene Mitgliedschaftstypen.")
+    if rate.membership_type_id and rate.membership_type.archived_at is not None:
+        raise ValidationError("Archivierte Mitgliedschaftstypen können nicht tarifiert werden.")
     copy_item_terms(rate)
     checked_save(rate)
     schedule.generation += 1

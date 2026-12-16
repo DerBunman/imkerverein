@@ -56,3 +56,8 @@ class CancelScheduledForm(forms.Form):
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
     confirm = forms.BooleanField(label="Geplante Änderung ausdrücklich aufheben")
     reason = forms.CharField(label="Grund der Aufhebung", max_length=300)
+
+
+class TypeArchiveForm(forms.Form):
+    expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    confirm = forms.BooleanField(label="Mitgliedschaftstyp dauerhaft archivieren")

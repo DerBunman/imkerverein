@@ -1,8 +1,9 @@
 {% extends "website/portal_base.html" %}
 {% block title %}{{ kind.name }} – Mitgliedschaftstyp{% endblock %}
 {% block content %}
-<p><a class="icon-label" href="{% url 'members:types' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Mitgliedschaftstypen</a></p>
-<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">{% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}{% if kind.description %} · {{ kind.description }}{% endif %}</p></div></header>
+<p><a class="icon-label" href="{% url 'members:types' %}{% if kind.archived_at %}?archived=1{% endif %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">{% if kind.archived_at %}Archiviert{% elif kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}{% if kind.description %} · {{ kind.description }}{% endif %}</p></div>{% if can_archive %}<a class="button secondary icon-label" href="{% url 'members:type_archive' kind.key %}">{% include "website/components/portal_icon.html" with icon="archive" only %} Archivieren</a>{% endif %}</header>
+{% if kind.archived_at %}<p class="muted">Dauerhaft archiviert am {{ kind.archived_at|date:"d.m.Y H:i" }}. Historie und Regelversionen bleiben erhalten.</p>{% elif archive_blocked %}<p class="muted">{{ archive_blocked }} Eine Deaktivierung bleibt möglich.</p>{% endif %}
 <section class="card">
   <div class="admin-heading"><div><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Aktuell gültige Vereinsregeln</h2>{% if current %}<p class="muted">Gültig seit {{ current.valid_from|date:"d.m.Y" }} · Version {{ current.pk }} · gespeichert am {{ current.approved_at|date:"d.m.Y H:i" }}{% if current.valid_until %} · gültig bis {{ current.valid_until|date:"d.m.Y" }} (exklusiv){% endif %}</p>{% else %}<p class="muted">Noch keine wirksame Regelversion. Die Meldepflicht kann aus der Grundregel folgen.</p>{% endif %}</div>
     {% if can_manage and kind.is_active %}<a class="button secondary icon-label" href="?edit=rules#rules-edit">{% include "website/components/portal_icon.html" with icon="edit" only %} Regeln bearbeiten</a>{% endif %}

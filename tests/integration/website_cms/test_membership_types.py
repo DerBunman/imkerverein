@@ -11,7 +11,8 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from members import type_admin
-from members.models import MembershipType, MembershipTypeAudit
+from fees.models import FeeRate
+from members.models import Member, Membership, MembershipApplication, MembershipType, MembershipTypeAudit
 from members.selectors import approved_type_version
 
 from .helpers import account
@@ -314,3 +315,102 @@ def test_overlapping_future_rule_rolls_back_without_audit_or_draft(ordinary):
                                       valid_until=later.isoformat())).status_code == 400
     assert (ordinary.versions.count(), ordinary.audit_events.count()) == before
     assert approved_type_version(ordinary, tomorrow) is not None
+
+
+def archive_url(kind):
+    return reverse("members:type_archive", kwargs={"key": kind.key})
+
+
+def archive_data(kind, **changes):
+    return {"expected": type_admin.revision_token(kind), "confirm": "on", **changes}
+
+
+def test_archive_unused_type_preserves_rules_and_audit(local_cms):
+    actor, client = account("types-archive", MANAGE)
+    kind = MembershipType.objects.create(key="CUSTOM-ARCHIVE", name="Unbenutzter Typ")
+    assert client.post(detail(kind), rule_data(kind)).status_code == 302
+    assert client.post(detail(kind), rule_data(
+        kind, valid_from=(timezone.localdate() + timedelta(days=1)).isoformat(),
+    )).status_code == 302
+    versions = list(kind.versions.order_by("pk").values())
+    path, index = archive_url(kind), reverse("members:types")
+    assert client.get(path).status_code == 200
+    assert client.post(path, archive_data(kind, confirm="")).status_code == 400
+    assert client.post(path, archive_data(kind, expected=0)).status_code == 400
+    assert client.post(path, archive_data(kind)).status_code == 302
+    kind.refresh_from_db()
+    assert kind.archived_at is not None and not kind.is_active
+    assert list(kind.versions.order_by("pk").values()) == versions
+    event = kind.audit_events.get(action="archive")
+    assert event.actor_id == actor.pk
+    assert event.details["before"]["archived_at"] is None
+    assert event.details["before"]["is_active"] is True
+    assert event.details["after"]["is_active"] is False
+    assert event.details["after"]["archived_at"] == kind.archived_at.isoformat()
+    assert kind.pk not in [row["kind"].pk for row in client.get(index).context["rows"]]
+    archived = client.get(index, {"archived": "1", "q": kind.name})
+    assert [row["kind"].pk for row in archived.context["rows"]] == [kind.pk]
+    assert not archived.context["can_create"]
+    response = client.get(detail(kind))
+    assert response.status_code == 200 and not response.context["can_manage"]
+    assert "Mitgliedschaftstyp archiviert" in response.content.decode()
+    assert client.post(detail(kind), metadata_data(kind)).status_code == 403
+    assert client.post(detail(kind), rule_data(kind)).status_code == 403
+    assert client.post(detail(kind), {"action": "cancel_scheduled"}).status_code == 403
+    assert client.post(path, archive_data(kind)).status_code == 403
+    assert client.post(reverse("members:type_create"), {"name": kind.name}).status_code == 200
+    kind.refresh_from_db()
+    assert not kind.is_active and kind.archived_at is not None
+
+
+def test_archive_requires_permissions_csrf_and_no_domain_references(local_cms):
+    actor, manager = account("types-archive-guard", MANAGE)
+    _, approver = account("types-archive-approve", APPROVE)
+    _, unverified = account("types-archive-no-mfa", MANAGE, verified=False)
+    _, scoped = account("types-archive-scope", MANAGE, scope=("membership_types", "OTHER"))
+    kind = MembershipType.objects.create(key="CUSTOM-ARCHIVE-MEMBER", name="Historisch verwendet")
+    path = archive_url(kind)
+    for client in (Client(), approver, unverified, scoped):
+        assert client.get(path).status_code == 403
+        assert client.post(path, archive_data(kind)).status_code == 403
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = manager.cookies
+    assert strict.post(path, archive_data(kind)).status_code == 403
+    member = Member.objects.create(member_number="ARCHIVE-1", given_names="Test", family_name="Historie")
+    today = timezone.localdate()
+    Membership.objects.create(member=member, membership_type=kind, valid_from=today - timedelta(days=2),
+                              valid_until=today - timedelta(days=1), recorded_by=actor)
+    assert manager.post(path, archive_data(kind)).status_code == 400
+    kind.refresh_from_db()
+    assert kind.is_active and kind.archived_at is None
+    assert manager.post(detail(kind), metadata_data(kind, is_active="")).status_code == 302
+    assert manager.post(detail(kind), metadata_data(kind)).status_code == 302
+
+    application_kind = MembershipType.objects.create(key="CUSTOM-APP", name="Antragstyp")
+    now = timezone.now()
+    MembershipApplication.objects.create(
+        given_names="Test", family_name="Antrag", email="archive@example.invalid",
+        requested_type=application_kind, notice_version="test", created_at=now,
+        expires_at=now + timedelta(days=1),
+    )
+    assert manager.post(archive_url(application_kind), archive_data(application_kind)).status_code == 400
+
+    fee_kind = MembershipType.objects.create(key="CUSTOM-FEE", name="Tariftyp")
+    rate = FeeRate.objects.filter(membership_type__isnull=False).first()
+    assert rate is not None
+    rate.pk = None
+    rate.membership_type = fee_kind
+    rate.save(force_insert=True)
+    assert manager.post(archive_url(fee_kind), archive_data(fee_kind)).status_code == 400
+    for referenced in (kind, application_kind, fee_kind):
+        referenced.refresh_from_db()
+        assert referenced.archived_at is None
+        assert not referenced.audit_events.filter(action="archive").exists()
+    rows = manager.get(reverse("members:types")).context["rows"]
+    assert {row["kind"].pk for row in rows if row["archive_blocked"]} >= {
+        kind.pk, application_kind.pk, fee_kind.pk,
+    }
+    grant = DirectPermissionGrant.objects.get(user=actor, permission=MANAGE)
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    assert manager.post(path, archive_data(kind)).status_code == 403

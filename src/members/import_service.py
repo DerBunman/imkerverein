@@ -121,6 +121,8 @@ def _resolve_type(row, kinds, existing, type_value):
         kind = lookup_unique(kinds, type_value, ("key", "name"))
         if kind is None:
             raise ValidationError("Mitgliedschaftstyp nicht eindeutig bekannt.")
+        if kind.archived_at is not None:
+            raise ValidationError("Mitgliedschaftstyp ist archiviert.")
         if existing is None and not kind.is_active:
             raise ValidationError("Mitgliedschaftstyp ist deaktiviert.")
         row.type_id = kind.pk
