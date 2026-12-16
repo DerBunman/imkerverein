@@ -151,7 +151,9 @@ def home(request, section="dashboard"):
         return render(request, "accounts/security.html", {"mfa_enabled": enabled,
                       "can_change_email": email_changes.eligible_member(user) is not None})
     if section == "profile":
-        return render(request, "accounts/profile.html", {"account": user})
+        from . import profile_views
+
+        return profile_views.page(request, user)
 
     from members.models import Member
     from members.selectors import active_member, membership_snapshot

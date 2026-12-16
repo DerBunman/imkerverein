@@ -277,7 +277,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
-    authenticated, route_matches("accounts", "profile"),
+    authenticated, route_matches("accounts", "profile", "profile_contact"),
     icon="user",
 ))
 register_navigation(NavigationAdapter(

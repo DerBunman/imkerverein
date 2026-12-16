@@ -197,6 +197,8 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
         }
         if event.action in {"contact", "import_update"}:
             _contact_changes(entry, details, editable)
+            if details.get("source") == "self_service":
+                _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
         elif event.action in {"admission", "manual_admission", "import_create"}:
             _admission_notes(entry, member, event, editable)
         elif event.action == "person_classified":

@@ -1,6 +1,46 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Persönliche Daten{% endblock %}
 {% block content %}
-<h1>Persönliche Daten</h1>
-<section class="card"><h2>Benutzerkonto</h2><dl><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></dl><p class="muted">Weitere Mitgliedsdaten werden mit der Mitgliederverwaltung verfügbar.</p></section>
+<header class="admin-heading"><div><p class="eyebrow muted">Mein Konto</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Persönliche Daten</h1><p class="muted">Deine persönlichen Daten und Kontaktdaten.</p></div></header>
+{% if member %}
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2>Mitgliedschaft</h2>
+    <dl><dt>Mitgliedsnummer</dt><dd>{{ member.member_number }}</dd>
+    <dt>Mitgliedschaftstyp</dt><dd>{{ snapshot.membership.membership_type.name|default:"Nicht erfasst" }}</dd>
+    <dt>Status</dt><dd>{{ snapshot.status.get_status_display|default:"Nicht erfasst" }}</dd>
+    <dt>Mitglied seit</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% elif member.first_entry_year %}{{ member.first_entry_year }}{% else %}Nicht erfasst{% endif %}</dd></dl>
+  </section>
+  <section class="card">
+    <h2>Stammdaten</h2>
+    <dl><dt>Name</dt><dd>{{ member.given_names }} {{ member.family_name }}</dd>
+    {% if member.organization_name %}<dt>Organisation</dt><dd>{{ member.organization_name }}</dd>{% endif %}
+    <dt>Anrede</dt><dd>{{ member.salutation|default:"Nicht erfasst" }}</dd>
+    {% if member.person_kind != "legal" %}<dt>Geburtsdatum</dt><dd>{{ member.birth_date|date:"d.m.Y"|default:"Nicht erfasst" }}</dd>{% endif %}</dl>
+    <p class="muted">Stabile Stammdaten werden durch die Mitgliederverwaltung gepflegt.</p>
+  </section>
+  <section class="card">
+    <h2>Kontaktdaten</h2>
+    {% if can_edit %}
+    <form action="{% url 'accounts:profile_contact' %}" method="post" class="admin-form">
+      {% csrf_token %}{{ contact_form.as_p }}
+      <button type="submit">Kontaktdaten speichern</button>
+    </form>
+    {% else %}
+    <dl><dt>Straße</dt><dd>{{ member.street|default:"Nicht erfasst" }}</dd>
+    <dt>Postleitzahl / Ort</dt><dd>{{ member.postal_code }} {{ member.locality }}</dd>
+    <dt>Telefon</dt><dd>{{ member.phone|default:"Nicht erfasst" }}</dd>
+    <dt>Mobiltelefon</dt><dd>{{ member.mobile|default:"Nicht erfasst" }}</dd></dl>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2>Benutzerkonto</h2>
+    <dl><dt>Login-E-Mail</dt><dd>{{ account.email }}</dd><dt>Kontakt-E-Mail</dt><dd>{{ member.contact_email|default:"Nicht erfasst" }}</dd></dl>
+    <p class="muted">E-Mail-Änderungen werden über den gesicherten Bestätigungsprozess vorgenommen.</p>
+    <a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a>
+  </section>
+</div>
+{% else %}
+<section class="card"><h2>Benutzerkonto</h2><dl><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></dl><p class="muted">Für dieses Konto sind keine Mitgliedsdaten zur eigenen Ansicht freigegeben.</p><a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a></section>
+{% endif %}
 {% endblock %}

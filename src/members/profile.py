@@ -1,0 +1,64 @@
+"""Own-member profile projection and explicitly allowlisted contact changes."""
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+from django.utils import timezone
+
+from accounts import mfa, policy, role_admin
+from accounts.permissions import PermissionCode
+
+from . import audit_history, member_admin
+from .models import Member, MemberChange
+from .selectors import active_member, membership_snapshots
+
+CONTACT_FIELDS = ("street", "postal_code", "locality", "phone", "mobile")
+
+
+def _allows(request, user, member, code):
+    return policy.allows_request(request, code, context=policy.AccessContext(
+        user_id=user.pk, active_membership=True, resource="profile",
+        object_id=str(member.pk), object_allowed=True, is_owner=member.user_id == user.pk,
+    ))
+
+
+def authorized_member(request, user, *, lock=False):
+    if user is None or not role_admin.local_enabled() or not role_admin.eligible_account(user):
+        return None
+    qs = Member.objects.select_for_update() if lock else Member.objects
+    member = qs.filter(user_id=user.pk).first()
+    if not active_member(member, timezone.localdate()):
+        return None
+    return member if _allows(request, user, member, PermissionCode.PROFILE_READ_OWN) else None
+
+
+def projection(request, user):
+    member = authorized_member(request, user)
+    if member is None:
+        return {}
+    return {
+        "member": member,
+        "snapshot": membership_snapshots([member], timezone.localdate())[member.pk],
+        "can_edit": _allows(request, user, member, PermissionCode.PROFILE_EDIT_OWN),
+    }
+
+
+@transaction.atomic
+def update_contact(request, data):
+    role_admin.lock_control()
+    user = mfa.current_account(request, lock=True)
+    member = authorized_member(request, user, lock=True)
+    if member is None or not _allows(request, user, member, PermissionCode.PROFILE_EDIT_OWN):
+        raise PermissionDenied
+    if member_admin.revision(member) != data["expected"]:
+        raise ValidationError("Die Stammdaten wurden inzwischen geändert. Bitte neu laden.")
+    # Only these five fields can be changed through the self-service endpoint.
+    changed = [key for key in CONTACT_FIELDS if getattr(member, key) != data[key]]
+    if changed:
+        changes = audit_history.field_changes(member, data, changed)
+        for key in changed:
+            setattr(member, key, data[key])
+        member.save(update_fields=changed)
+        MemberChange.objects.create(
+            member=member, actor=user, action="contact",
+            details={"fields": sorted(changed), "changes": changes, "source": "self_service"},
+        )
+    return member
