@@ -190,3 +190,30 @@ class AnnualAssessment(models.Model):
                 | models.Q(amount_cents__gt=0, receivable__isnull=False)
             ), name="fees_assessment_receivable_positive"),
         ]
+
+
+class AnnualCorrection(models.Model):
+    """Reviewed colony revision against immutable original tariff lines."""
+
+    assessment = models.ForeignKey(AnnualAssessment, on_delete=models.PROTECT, related_name="corrections")
+    colony_revision = models.ForeignKey("members.ColonyCountRevision", on_delete=models.PROTECT)
+    selection = models.ForeignKey(AnnualSelection, null=True, blank=True, on_delete=models.PROTECT)
+    receivable = models.ForeignKey("payments.Receivable", null=True, blank=True, on_delete=models.PROTECT)
+    adjustment = models.OneToOneField("payments.ReceivableAdjustment", null=True, blank=True, on_delete=models.PROTECT)
+    lines = models.JSONField(default=list)
+    previous_cents = models.PositiveBigIntegerField()
+    amount_cents = models.PositiveBigIntegerField()
+    delta_cents = models.BigIntegerField()
+    reason = models.CharField(max_length=300)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["assessment", "colony_revision"], name="fees_correction_revision_unique"),
+            models.CheckConstraint(
+                condition=models.Q(amount_cents=models.F("previous_cents") + models.F("delta_cents")),
+                name="fees_correction_amount_delta",
+            ),
+            models.CheckConstraint(condition=~models.Q(reason=""), name="fees_correction_reason"),
+        ]
