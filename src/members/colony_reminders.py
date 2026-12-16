@@ -1,5 +1,6 @@
 """Bounded local worker adapter; one message per member, campaign and phase."""
 from datetime import timedelta
+from time import monotonic
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
@@ -123,6 +124,7 @@ def schedule_due():
         return 0
     today = timezone.localdate()
     queued = 0
+    deadline = monotonic() + 10
     years = ColonyReportingYear.objects.filter(closes_on__gte=today).order_by("closes_on", "year")[:MAX_CAMPAIGNS]
     for year in years:
         for phase in due_phases(year, today):
@@ -136,6 +138,8 @@ def schedule_due():
                 )
                 candidates = candidates.filter(~Exists(initial_today))
             for key in candidates.values_list("pk", flat=True)[:MAX_CANDIDATES]:
+                if monotonic() >= deadline:
+                    return queued
                 try:
                     queued += int(schedule_one(year.pk, key, phase))
                 except ValidationError:
