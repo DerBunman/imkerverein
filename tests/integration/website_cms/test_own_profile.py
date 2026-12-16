@@ -143,8 +143,8 @@ def test_profile_unavailability_explains_own_binding_without_member_data(local_c
     assert b"IV-inactive-profile" not in page.content
 
 
-def request_data(member, field="family_name", value="Neuer Name", **extra):
-    return {"expected": member_admin.revision(member), "field": field, "new_value": value,
+def request_data(obj, field="family_name", value="Neuer Name", **extra):
+    return {"expected": member_admin.revision(obj), "field": field, "new_value": value,
             "reason": "Synthetische Korrektur", **extra}
 
 
