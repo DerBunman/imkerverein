@@ -333,7 +333,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",
-    applications.can_review, route_matches("member_application_admin", "index", "decide"), icon="member",
+    applications.can_review, route_matches("member_application_admin", "index", "decide", "resend"), icon="member",
 ))
 register_navigation(NavigationAdapter(
     "member-import", "club", "member_import:index", "Mitglieder importieren",
