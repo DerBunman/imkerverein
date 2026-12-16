@@ -55,8 +55,10 @@ def seed_type_rates(schedule, rates, items, kinds):
             )
             changed |= created
             # Existing amounts and manually maintained evidence are not overwritten.
-            if not created and (rate.source_note.startswith("Vorschlag aus Vollmitgliedstarif: ")
-                                or rate.source_note.startswith("local_owner; ")):
+            expected = (cents, None) if basis == "annual" else (None, cents)
+            if (not created and rate.enabled and (rate.annual_cents, rate.per_colony_cents) == expected
+                    and (rate.source_note.startswith("Vorschlag aus Vollmitgliedstarif: ")
+                         or rate.source_note.startswith("local_owner; "))):
                 rate.source_note = RATE_NOTE
                 rate.save(update_fields=["source_note"])
                 changed = True
