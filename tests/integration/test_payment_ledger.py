@@ -225,3 +225,62 @@ def test_concurrent_capture_retries_book_once(parties):
         results = list(pool.map(attempt, (0, 1)))
     assert results[0] == results[1]
     assert Payment.objects.count() == 1
+
+
+def test_manual_donation_is_not_allocatable_credit(parties):
+    actor, member, _ = parties
+    values = {"member": member, "source": "cash-test", "reference": "donation",
+              "amount_cents": 2000, "method": "cash", "reason": "Freiwillige Spende", "actor": actor}
+    payment = ledger.record_manual_payment(**values, donation_cents=500)
+    assert ledger.record_manual_payment(**values, donation_cents=500).pk == payment.pk
+    with pytest.raises(ValidationError):
+        ledger.record_manual_payment(**values, donation_cents=0)
+    fee = claim(actor, member, cents=1700)
+    with pytest.raises(ValidationError):
+        assign(actor, payment, fee, "over", 1501)
+    assign(actor, payment, fee, "partial", 1200)
+    assert balances.credit(payment) == 300
+    assert balances.donation(payment) == 500
+    assert balances.member_totals(member)["credit"] == 300
+    values = {"payment": payment, "source": "cash-test", "reference": "refund-donation",
+              "amount_cents": 200, "kind": "refund", "reason": "Belegte Rücknahme", "actor": actor}
+    refund = ledger.record_refund(**values, donation_cents=200)
+    assert ledger.record_refund(**values, donation_cents=200).pk == refund.pk
+    with pytest.raises(ValidationError):
+        ledger.record_refund(**values, donation_cents=0)
+    assert balances.credit(payment) == 300
+    assert balances.donation(payment) == 300
+    with CaptureQueriesContext(connection) as captured:
+        assert balances.member_totals(member)["credit"] == 300
+    assert len(captured) == 1
+
+
+def test_nonmember_donation_and_refund(parties):
+    actor, member, _ = parties
+    values = {"member": None, "source": "cash-test", "reference": "anonymous",
+              "amount_cents": 1000, "method": "cash", "reason": "Anonyme Spende", "actor": actor}
+    for invalid in (0, 900, 1001, True):
+        with pytest.raises(ValidationError):
+            ledger.record_manual_payment(**values, donation_cents=invalid)
+    payment = ledger.record_manual_payment(**values, donation_cents=1000)
+    assert payment.member_id is None
+    assert balances.credit(payment) == 0
+    assert balances.donation(payment) == 1000
+    with pytest.raises(ValidationError):
+        assign(actor, payment, claim(actor, member), "anonymous-allocation", 1)
+    values = {"payment": payment, "source": "cash-test", "reference": "anonymous-refund",
+              "amount_cents": 1000, "kind": "reversal", "reason": "Belegte Rückbuchung", "actor": actor}
+    with pytest.raises(ValidationError):
+        ledger.record_refund(**values)
+    ledger.record_refund(**values, donation_cents=1000)
+    assert balances.donation(payment) == balances.credit(payment) == 0
+    with pytest.raises(ValidationError):
+        ledger.record_refund(**(values | {"reference": "duplicate"}), donation_cents=1000)
+    assert balances.member_totals(member)["received"] == 0
+
+
+def test_nonmember_receipt_constraint(parties):
+    actor, _, _ = parties
+    with pytest.raises(IntegrityError), transaction.atomic():
+        Payment.objects.create(source="cash-test", reference="invalid-donation", amount_cents=100,
+                               donation_cents=99, method="cash", reason="Test", actor=actor)

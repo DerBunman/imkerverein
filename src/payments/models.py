@@ -71,8 +71,9 @@ class Payment(models.Model):
 
     source = models.CharField(max_length=40)
     reference = models.CharField(max_length=160)
-    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="payments")
+    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="payments", null=True, blank=True)
     amount_cents = models.PositiveBigIntegerField()
+    donation_cents = models.PositiveBigIntegerField(default=0)
     currency = models.CharField(default="EUR", max_length=3)
     method = models.CharField(max_length=12, choices=[("bank", "Überweisung"), ("cash", "Bar"), ("capture", "Provider")])
     expectation = models.OneToOneField("CaptureExpectation", null=True, blank=True, on_delete=models.PROTECT, related_name="payment")
@@ -86,6 +87,9 @@ class Payment(models.Model):
             models.CheckConstraint(condition=~models.Q(source="") & ~models.Q(reference=""), name="payments_payment_key_nonblank"),
             models.CheckConstraint(condition=models.Q(amount_cents__gte=1, amount_cents__lte=1000000000000), name="payments_payment_amount"),
             models.CheckConstraint(condition=models.Q(currency="EUR"), name="payments_payment_eur"),
+            models.CheckConstraint(condition=models.Q(donation_cents__lte=models.F("amount_cents")), name="payments_donation_within_receipt"),
+            models.CheckConstraint(condition=models.Q(member__isnull=False) | models.Q(donation_cents=models.F("amount_cents"), method__in=["bank", "cash"]), name="payments_nonmember_donation_only"),
+            models.CheckConstraint(condition=~models.Q(method="capture") | models.Q(donation_cents=0), name="payments_capture_no_donation"),
             models.CheckConstraint(condition=(models.Q(method="capture", expectation__isnull=False) | models.Q(method__in=["bank", "cash"], expectation__isnull=True)), name="payments_payment_method"),
         ]
 
@@ -117,6 +121,7 @@ class Refund(models.Model):
     reference = models.CharField(max_length=160)
     payment = models.ForeignKey("Payment", on_delete=models.PROTECT, related_name="refunds")
     amount_cents = models.PositiveBigIntegerField()
+    donation_cents = models.PositiveBigIntegerField(default=0)
     kind = models.CharField(max_length=12, choices=[("refund", "Erstattung"), ("reversal", "Rückbuchung")])
     reason = models.CharField(max_length=300)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
@@ -127,6 +132,7 @@ class Refund(models.Model):
             models.UniqueConstraint(fields=["source","reference"], name="payments_refund_source_ref"),
             models.CheckConstraint(condition=~models.Q(source="") & ~models.Q(reference=""), name="payments_refund_key_nonblank"),
             models.CheckConstraint(condition=models.Q(amount_cents__gte=1, amount_cents__lte=1000000000000), name="payments_refund_amount"),
+            models.CheckConstraint(condition=models.Q(donation_cents__lte=models.F("amount_cents")), name="payments_refund_donation_limit"),
             models.CheckConstraint(condition=models.Q(kind__in=["refund", "reversal"]), name="payments_refund_kind"),
         ]
 

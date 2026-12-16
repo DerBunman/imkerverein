@@ -15,8 +15,13 @@ def allocated(payment):
     return total(payment.allocations) - total(AllocationRelease.objects.filter(allocation__payment=payment))
 
 
+def donation(payment):
+    return payment.donation_cents - total(payment.refunds, "donation_cents")
+
+
 def credit(payment):
-    return payment.amount_cents - total(payment.refunds) - allocated(payment)
+    refunds = payment.refunds.aggregate(gross=Sum("amount_cents", default=0), donations=Sum("donation_cents", default=0))
+    return payment.amount_cents - refunds["gross"] - allocated(payment) - payment.donation_cents + refunds["donations"]
 
 
 def liability(receivable):
@@ -50,10 +55,13 @@ def member_totals(member):
         released_total=sum_for_member(AllocationRelease, "allocation__payment__member_id"),
         received_total=sum_for_member(Payment, "member_id"),
         refunded_total=sum_for_member(Refund, "payment__member_id"),
+        donations_total=sum_for_member(Payment, "member_id", "donation_cents"),
+        donations_refunded=sum_for_member(Refund, "payment__member_id", "donation_cents"),
     ).values("billed_base", "adjustments_total", "allocated_total", "released_total",
-             "received_total", "refunded_total").get()
+             "received_total", "refunded_total", "donations_total", "donations_refunded").get()
     billed = result["billed_base"] + result["adjustments_total"]
     assigned_total = result["allocated_total"] - result["released_total"]
     received, refunded = result["received_total"], result["refunded_total"]
+    donation_total = result["donations_total"] - result["donations_refunded"]
     return {"billed": billed, "received": received, "refunded": refunded, "assigned": assigned_total,
-            "outstanding": billed - assigned_total, "credit": received - refunded - assigned_total}
+            "outstanding": billed - assigned_total, "credit": received - refunded - assigned_total - donation_total}

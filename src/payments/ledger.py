@@ -91,22 +91,27 @@ def adjust_receivable(*, receivable, source, reference, delta_cents, reason, act
 
 
 @transaction.atomic
-def record_manual_payment(*, member, source, reference, amount_cents, method, reason, actor):
-    lock_member(member.pk)
+def record_manual_payment(*, member, source, reference, amount_cents, method, reason, actor, donation_cents=0):
+    if member is not None:
+        lock_member(member.pk)
+    amount(amount_cents)
+    amount(donation_cents, zero=True)
+    if donation_cents > amount_cents or (member is None and donation_cents != amount_cents):
+        raise ValidationError("Spendenanteil ungültig; ohne Mitglied ist nur eine reine Spende zulässig.")
     key = identity(source, reference)
     if method not in {"bank", "cash"} or key["source"].startswith("capture:"):
         raise ValidationError("Unzulässige manuelle Zahlungsart oder Quelle.")
     return append(Payment, key, {
-        "member_id": member.pk, "amount_cents": amount(amount_cents), "currency": "EUR",
-        "method": method, "expectation_id": None, "reason": bounded(reason, 300),
+        "member_id": member.pk if member else None, "amount_cents": amount_cents, "currency": "EUR",
+        "donation_cents": donation_cents, "method": method, "expectation_id": None, "reason": bounded(reason, 300),
     }, actor)
 
 
 @transaction.atomic
 def allocate(*, payment, receivable, source, reference, amount_cents, reason, actor):
-    lock_member(payment.member_id)
-    if payment.member_id != receivable.member_id:
+    if payment.member_id is None or payment.member_id != receivable.member_id:
         raise ValidationError("Zahlung und Forderung müssen demselben Mitglied gehören.")
+    lock_member(payment.member_id)
     key = identity(source, reference)
     values = {"payment_id": payment.pk, "receivable_id": receivable.pk,
               "amount_cents": amount(amount_cents), "reason": bounded(reason, 300)}
@@ -134,11 +139,15 @@ def release(*, allocation, source, reference, amount_cents, reason, actor):
     return append(AllocationRelease, key, values, actor)
 
 
-def refund_values(payment, amount_cents, kind, reason):
+def refund_values(payment, amount_cents, kind, reason, donation_cents):
     if kind not in {"refund", "reversal"}:
         raise ValidationError("Unbekannte Rückbuchungsart.")
-    return {"payment_id": payment.pk, "amount_cents": amount(amount_cents),
-            "kind": kind, "reason": bounded(reason, 300)}
+    amount(amount_cents)
+    amount(donation_cents, zero=True)
+    if donation_cents > amount_cents:
+        raise ValidationError("Spendenrücknahme übersteigt den Rückzahlungsbetrag.")
+    return {"payment_id": payment.pk, "amount_cents": amount_cents,
+            "donation_cents": donation_cents, "kind": kind, "reason": bounded(reason, 300)}
 
 
 def release_plan(releases):
@@ -163,22 +172,27 @@ def validate_release_plan(payment, plan, refund_amount):
 
 
 @transaction.atomic
-def record_refund(*, payment, source, reference, amount_cents, kind, reason, actor, releases=None):
+def record_refund(*, payment, source, reference, amount_cents, kind, reason, actor, releases=None, donation_cents=0):
     """Record an evidenced refund and explicit allocation releases atomically.
 
     Never initiate a transfer. Releases maps allocation PK to positive cents;
     the caller chooses which receivables reopen. Empty means free credit only.
     """
-    lock_member(payment.member_id)
+    if payment.member_id is None:
+        payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    else:
+        lock_member(payment.member_id)
     key = identity(source, reference)
-    values = refund_values(payment, amount_cents, kind, reason)
+    values = refund_values(payment, amount_cents, kind, reason, donation_cents)
     plan = release_plan(releases)
     item = existing(Refund, key, values)
     if item:
         if dict(item.releases.values_list("allocation_id", "amount_cents")) != plan:
             raise ValidationError("Rückbuchungsreferenz wurde bereits anders verwendet.")
         return item
-    validate_release_plan(payment, plan, amount_cents)
+    if donation_cents > balances.donation(payment):
+        raise ValidationError("Rücknahme übersteigt den verbleibenden Spendenanteil.")
+    validate_release_plan(payment, plan, amount_cents - donation_cents)
     item = append(Refund, key, values, actor)
     AllocationRelease.objects.bulk_create([
         AllocationRelease(source=f"refund:{item.pk}", reference=str(allocation_id),

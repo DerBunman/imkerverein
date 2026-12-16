@@ -15,7 +15,7 @@ def global_permissions(request, *, codes=READ_CODES):
         scopes = policy.local_object_scopes_batch_request(
             request, codes, resource="fees", require_mfa=True,
         )
-        return frozenset(code for code in READ_CODES if scopes[code] is None)
+        return frozenset(code for code in codes if scopes[code] is None)
     if not role_admin.local_enabled():
         return frozenset()
     actor = mfa.current_account(request)
