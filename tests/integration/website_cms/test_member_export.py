@@ -236,3 +236,32 @@ def test_member_filters_match_export_and_historical_periods(local_cms):
     assert {row["member_number"] for row in exported_rows(full)} == {first.member_number, second.member_number}
     assert MemberExportRun.objects.latest("pk").filtered is False
     assert client.post(path, export_data(status="not-a-status")).status_code == 400
+
+
+@pytest.mark.parametrize(("preset", "expected"), [
+    ("legacy", ("legacy_reference", *import_csv.CONTACT_FIELDS, "entry")),
+    ("contacts", ("member_number", "given_names", "family_name", "phone", "mobile", "contact_email")),
+    ("membership", ("member_number", "given_names", "family_name", "entry",
+                    "membership_type", "status", "effective_from")),
+])
+def test_export_presets_resolve_columns_and_audit(local_cms, preset, expected):
+    create_member("IV-preset", legacy_reference="0012")
+    _, client = account("export-preset", PermissionCode.MEMBERS_READ, PermissionCode.MEMBERS_EXPORT)
+    path = reverse("member_admin:export")
+    response = client.post(path, export_data(preset=preset, columns=[]))
+    assert response.status_code == 200
+    row, = exported_rows(response)
+    assert tuple(row) == (*expected, import_csv.MACHINE_MARKER)
+    assert MemberExportRun.objects.get().columns == list(expected)
+    if preset == "legacy":
+        assert row["legacy_reference"] == "0012"
+
+
+def test_invalid_export_presets_and_empty_custom_selection_are_rejected(local_cms):
+    create_member("IV-preset")
+    _, client = account("invalid-preset", PermissionCode.MEMBERS_READ, PermissionCode.MEMBERS_EXPORT)
+    path = reverse("member_admin:export")
+    assert client.post(path, export_data(preset="invalid")).status_code == 400
+    assert client.post(path, export_data(columns=[])).status_code == 400
+    assert client.post(path, export_data(preset="contacts", columns=["user_id"])).status_code == 400
+    assert not MemberExportRun.objects.exists()

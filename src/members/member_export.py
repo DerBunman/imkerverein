@@ -14,6 +14,17 @@ from .selectors import membership_snapshots
 
 COLUMN_CHOICES = tuple((key, label) for key, label, _ in import_csv.COLUMNS)
 DEFAULT_COLUMNS = ("member_number", *import_csv.CONTACT_FIELDS, "entry")
+COLUMN_PRESETS = {
+    "legacy": ("legacy_reference", *import_csv.CONTACT_FIELDS, "entry"),
+    "contacts": ("member_number", "given_names", "family_name", "phone", "mobile", "contact_email"),
+    "membership": ("member_number", "given_names", "family_name", "entry", "membership_type", "status"),
+}
+PRESET_CHOICES = (
+    ("", "Freie Spaltenauswahl"),
+    ("legacy", "Bisherige Mitgliederliste (mit Nr.)"),
+    ("contacts", "Kontaktliste"),
+    ("membership", "Mitgliedschaftsübersicht"),
+)
 HISTORY_COLUMNS = frozenset({"membership_type", "status", "effective_from"})
 
 

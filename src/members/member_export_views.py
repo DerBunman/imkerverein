@@ -33,14 +33,28 @@ class MemberExportForm(forms.Form):
         widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
         initial=timezone.localdate,
     )
+    preset = forms.ChoiceField(
+        label="Exportvorlage", choices=member_export.PRESET_CHOICES, required=False,
+        help_text="Eine Vorlage verwendet feste Spalten. Für individuelle Spalten freie Auswahl wählen.",
+    )
     columns = forms.MultipleChoiceField(
-        label="Spalten", choices=member_export.COLUMN_CHOICES, widget=forms.CheckboxSelectMultiple,
-        initial=member_export.DEFAULT_COLUMNS,
+        label="Freie Spaltenauswahl", choices=member_export.COLUMN_CHOICES, widget=forms.CheckboxSelectMultiple,
+        initial=member_export.DEFAULT_COLUMNS, required=False,
     )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["kind"].choices = member_list.type_choices()
+
+    def clean(self):
+        data = super().clean()
+        preset = data.get("preset")
+        if "columns" in data:
+            if preset in member_export.COLUMN_PRESETS:
+                data["columns"] = member_export.COLUMN_PRESETS[preset]
+            elif not data["columns"]:
+                self.add_error("columns", "Bitte mindestens eine Spalte auswählen.")
+        return data
 
     def clean_as_of(self):
         day = self.cleaned_data["as_of"]
