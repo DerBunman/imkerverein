@@ -89,7 +89,9 @@ def test_profile_permissions_revocation_and_csrf(local_cms):
     edit.save(update_fields=["revoked_at"])
     assert client.post(action, contact_data(member)).status_code == 403
     DirectPermissionGrant.objects.filter(user=user, permission=READ).update(revoked_at=timezone.now())
-    assert b"IV-readonly-profile" not in client.get(path).content
+    page = client.get(path)
+    assert b"IV-readonly-profile" not in page.content
+    assert "Eigenes Profil lesen".encode() in page.content
     assert client.post(action, contact_data(member)).status_code == 403
     assert Client().post(action, contact_data(member)).status_code == 403
     assert client.get(action).status_code == 405
@@ -112,3 +114,21 @@ def test_profile_object_scope_is_bound_to_the_actual_member(local_cms):
     assert client.post(action, contact_data(member)).status_code == 302
     other.refresh_from_db()
     assert other.street == "Alte Straße 1"
+
+
+def test_profile_unavailability_explains_own_binding_without_member_data(local_cms):
+    _, member, client = create_profile("inactive-profile", READ, EDIT)
+    path = reverse("accounts:profile")
+    # Use suspended membership to retain an authenticated session while
+    # denying the member profile under the active-membership policy.
+    member.status_periods.update(status="suspended")
+    page = client.get(path)
+    assert page.status_code == 200
+    assert b"keine aktive Mitgliedschaft" in page.content
+    assert b"IV-inactive-profile" not in page.content
+    member.user = None
+    member.save(update_fields=["user"])
+    page = client.get(path)
+    assert page.status_code == 200
+    assert b"noch keinem Mitglied zugeordnet" in page.content
+    assert b"IV-inactive-profile" not in page.content

@@ -20,14 +20,23 @@ def _allows(request, user, member, code):
     ))
 
 
-def authorized_member(request, user, *, lock=False):
+def _member_access(request, user, *, lock=False):
     if user is None or not role_admin.local_enabled() or not role_admin.eligible_account(user):
-        return None
+        return None, "unavailable"
     qs = Member.objects.select_for_update() if lock else Member.objects
     member = qs.filter(user_id=user.pk).first()
+    if member is None:
+        return None, "unbound"
     if not active_member(member, timezone.localdate()):
-        return None
-    return member if _allows(request, user, member, PermissionCode.PROFILE_READ_OWN) else None
+        return None, "inactive"
+    if not _allows(request, user, member, PermissionCode.PROFILE_READ_OWN):
+        return None, "missing_read"
+    return member, ""
+
+
+def authorized_member(request, user, *, lock=False):
+    member, _ = _member_access(request, user, lock=lock)
+    return member
 
 
 def editable_member(request, user, *, lock=False):
@@ -38,9 +47,9 @@ def editable_member(request, user, *, lock=False):
 
 
 def projection(request, user):
-    member = authorized_member(request, user)
+    member, reason = _member_access(request, user)
     if member is None:
-        return {}
+        return {"profile_unavailable_reason": reason}
     return {
         "member": member,
         "snapshot": membership_snapshots([member], timezone.localdate())[member.pk],

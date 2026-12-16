@@ -41,6 +41,6 @@
   </section>
 </div>
 {% else %}
-<section class="card"><h2>Benutzerkonto</h2><dl><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></dl><p class="muted">Für dieses Konto sind keine Mitgliedsdaten zur eigenen Ansicht freigegeben.</p><a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a></section>
+<section class="card"><h2>Benutzerkonto</h2><dl><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></dl><p class="muted">{% if profile_unavailable_reason == "unbound" %}Dieses Onlinekonto ist noch keinem Mitglied zugeordnet.{% elif profile_unavailable_reason == "inactive" %}Für dieses Konto liegt keine aktive Mitgliedschaft vor.{% elif profile_unavailable_reason == "missing_read" %}Das Recht „Eigenes Profil lesen“ fehlt. Bitte wende dich an die Rollenverwaltung des Vereins.{% else %}Die Mitgliedsdaten sind für dieses Konto derzeit nicht verfügbar.{% endif %}</p><a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a></section>
 {% endif %}
 {% endblock %}
