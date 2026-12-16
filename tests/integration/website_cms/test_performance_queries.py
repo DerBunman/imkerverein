@@ -409,3 +409,31 @@ def test_content_navigation_groups_board_reader_scope_without_extra_queries(loca
     DirectPermissionGrant.objects.filter(user=actor, permission=code).update(revoked_at=timezone.now())
     fresh = client.get(reverse("accounts:home")).wsgi_request
     assert not portal.NAVIGATION["internal"].allowed(fresh)
+
+
+def test_ordinary_content_scope_batch_matches_fresh_checks(local_cms):
+    read = PermissionCode.CONTENT_READ_INTERNAL
+    download = PermissionCode.DOWNLOADS_READ_INTERNAL
+    actor, client = account("ordinary-content-batch", read)
+    role = Role.objects.create(name="Scoped download")
+    RolePermission.objects.create(role=role, permission=download)
+    RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_EDIT)
+    assignment = RoleAssignment.objects.create(
+        user=actor, role=role, scope_resource="content", scope_id="internal-downloads",
+    )
+    request = client.get(reverse("accounts:home")).wsgi_request
+    context = policy.AccessContext(
+        user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+    )
+    codes = (read, download, PermissionCode.CONTENT_EDIT)
+    with CaptureQueriesContext(connection) as individual:
+        expected = {code: policy.object_scopes_request(request, code, context=context) for code in codes}
+    with CaptureQueriesContext(connection) as batch:
+        actual = policy.object_scopes_batch_request(request, codes, context=context)
+    assert actual == expected
+    assert actual[read] is None
+    assert actual[download] == frozenset({"internal-downloads"})
+    assert len(batch) < len(individual)
+    assignment.revoked_at = timezone.now()
+    assignment.save(update_fields=["revoked_at"])
+    assert policy.object_scopes_batch_request(request, codes, context=context)[download] == frozenset()

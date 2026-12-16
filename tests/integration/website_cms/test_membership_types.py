@@ -155,8 +155,14 @@ def test_binary_flags_and_existing_incomplete_draft(ordinary):
     assert form.initial["local_fee_exempt"] == "yes"
     assert form.initial["voting_eligible"] == "yes"
     assert form.initial["valid_from"] == timezone.localdate()
+    metadata = response.context["metadata"]
+    assert list(metadata.fields["colony_reporting_default"].choices) == [
+        ("", "Ungeklärt"), ("yes", "Ja"), ("no", "Nein"),
+    ]
+    assert metadata.initial["colony_reporting_default"] == "yes"
+    assert "Ungeklärt" not in form.as_p()
     html = response.content.decode()
-    assert "Ungeklärt" not in html and "Testbetrieb" not in html and "Testfreigabe" not in html
+    assert "Testbetrieb" not in html and "Testfreigabe" not in html
     assert client.post(detail(ordinary), approval_data(ordinary)).status_code == 400
     assert client.post(detail(ordinary), draft_data(ordinary, voting_eligible="unknown")).status_code == 400
     assert client.post(detail(ordinary), draft_data(ordinary, local_fee_exempt="yes")).status_code == 302

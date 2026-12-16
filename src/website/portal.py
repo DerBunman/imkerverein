@@ -301,6 +301,10 @@ def navigation_context(request):
 def dashboard_sections(request, *, member=None):
     if not request.user.is_authenticated or not render_membership_allows(request):
         return []
+    # The same response renders navigation below. Prime its grouped content
+    # scopes before news providers would separately resolve the principal.
+    if request.method in {"GET", "HEAD"}:
+        render_navigation_permissions(request)
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # The dashboard already resolved its own member; skip the extra profile
     # projection entirely for unbound accounts. The provider reauthorizes reads.

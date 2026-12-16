@@ -193,9 +193,9 @@ def _project_object_scopes(request, user, denied, rules, resource, *, require_mf
     privileged = tuple(code for code, rule in rules.items() if rule.privileged and verified)
     if privileged:
         denied.update(_privileged_object_scopes(user, privileged, resource, now))
-    for code, rule in rules.items():
-        if not rule.privileged:
-            denied[code] = _granted_object_scopes(user, code, rule, now)
+    ordinary = tuple(code for code, rule in rules.items() if not rule.privileged)
+    if ordinary:
+        denied.update(_ordinary_object_scopes(user, ordinary, resource, now))
     return denied
 
 
@@ -297,6 +297,44 @@ def _privileged_object_scopes(user, codes, resource, now):
             grants[code].add((scope_resource, key))
     for code, scope_resource, key in direct.iterator():
         grants[code].add((scope_resource, key))
+    return {code: _scope_result(values, resource) for code, values in grants.items()}
+
+
+def _ordinary_object_scopes(user, codes, resource, now):
+    """Batch safe non-owner object scopes; preserve automatic-role provenance."""
+    eligible = _active_object_grants(resource, now)
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, role__is_active=True,
+        role__permissions__permission__in=codes,
+    )
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", "scope_resource", "scope_id")
+    grants = {code: set() for code in codes}
+    for code, scope_resource, key in direct.iterator():
+        grants[code].add((scope_resource, key))
+    automatic = set()
+    for code, scope_resource, key, auto in roles.values_list(
+        "role__permissions__permission", "scope_resource", "scope_id", "automatic_member_role",
+    ).iterator():
+        if auto:
+            if code in member_base_role.SAFE_CODES:
+                automatic.add(code)
+        else:
+            grants[code].add((scope_resource, key))
+    # No automatic grant can contribute when the same code already has global
+    # access. Otherwise verify the configured base role and current member once.
+    remaining = tuple(code for code in automatic if ("", "") not in grants[code])
+    if remaining:
+        scope = member_base_role.grant_scope(user, remaining[0])
+        verified_roles = RoleAssignment.objects.filter(
+            eligible & scope, user_id=user.pk, role__is_active=True,
+            automatic_member_role=True, role__permissions__permission__in=remaining,
+        )
+        for code, scope_resource, key in verified_roles.values_list(
+            "role__permissions__permission", "scope_resource", "scope_id",
+        ).iterator():
+            grants[code].add((scope_resource, key))
     return {code: _scope_result(values, resource) for code, values in grants.items()}
 
 
