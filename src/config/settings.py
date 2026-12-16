@@ -23,6 +23,7 @@ INSTALLED_APPS = [
     "website",
     "members",
     "notifications",
+    "payments",
 ]
 
 MIDDLEWARE = [

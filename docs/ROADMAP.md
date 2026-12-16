@@ -188,3 +188,5 @@ Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die ein
 #44 Owner bestätigt optische Abnahme der Völkerdiagramme auf 3b9ae5f; kumulativer lokaler Test-/CI-Nachweis weiter offen. #86 gestapelt: freiwilliges öffentliches Mitgliederprofil mit Feldfreigaben, gespeicherter Vorschau, Widerruf, isolierter Bildablage, privatem Einwilligungsaudit und gemeinsamem öffentlichem Projektor. Keine Produktivfreigabe; lokale Abnahme offen.
 
 #86 Owner-Nacharbeit: öffentliche Profilpflege ohne redundante Feldfreigabeschalter, nur globale Freigabe/Bestätigung und optionale öffentliche Werte. Bestehende Freigaben bleiben erhalten, keine automatische Übernahme privater Stammdaten. Lokale Abnahme offen.
+
+#86 optische Abnahme durch Owner auf b20e480; kumulativer Testnachweis offen. #61 auf diesem Stand gestapelt: providerneutrale Forderungs-/Zahlungsbasis, Centbeträge, idempotente Referenzen, Zuordnungen, Korrekturen, freie Guthaben, Rückbuchungen und Quarantäne für abweichende verifizierte Captures. Nur interne Fach-API; keine echten Zahlungen, keine Oberfläche bis fachlicher Adapter. Laufzeit-, Parallelitäts- und unabhängige Sicherheitsabnahme offen.
