@@ -696,6 +696,14 @@ def test_offline_notice_delivery_is_scoped_deduplicated_and_removes_task(annual_
     detail = base + f"&beleg={notice.pk}"
     assert reviewer.get(base).context["page"].paginator.count == 1
     assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 1
+    home = reverse("accounts:home")
+    title = "Offene Zustellungen zu Jahresmeldungen"
+
+    def task_count():
+        return next((item.task_count for section in reviewer.get(home).context["dashboard_sections"]
+                     for item in section.items if item.title == title), 0)
+
+    assert task_count() == 1
     _, reader = account("annual-delivery-reader", READ, GENERATE)
     assert reader.get(detail).status_code == 403
     data = {"method": "post", "occurred_on": timezone.localdate().isoformat(),
@@ -709,5 +717,44 @@ def test_offline_notice_delivery_is_scoped_deduplicated_and_removes_task(annual_
     assert notice.manual_delivery.method == "post"
     assert reviewer.get(base).context["page"].paginator.count == 0
     assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 0
+    assert task_count() == 0
     assert not notices.schedule_one(notice.pk)
     assert balances.outstanding(assessment.receivable) == assessment.amount_cents
+
+
+def test_manual_dispatch_cancels_pending_decision_mail(annual_setup, settings, mailoutbox):
+    _, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("annual-manual-dispatch", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    report(member, own, schedule, campaign, 12, reviewer=reviewer)
+    item = AnnualChangeRequest.objects.get(assessment__member=member)
+    _, token = invitations.issue("manual-dispatch@example.invalid")
+    verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+    member.user = verified
+    member.contact_email = verified.email
+    member.save(update_fields=["user", "contact_email"])
+    assert notices.schedule_decisions() == 1
+    item.refresh_from_db()
+    job = OutboxMessage.objects.get(pk=item.mail_event)
+    assert job.state == "pending"
+    base = reverse("member_admin:colony_batch") + "?zustellung=1&art=annual_decision"
+    detail = base + f"&beleg={item.pk}"
+    assert reviewer.get(base).context["page"].paginator.count == 0
+    data = {"method": "personal", "occurred_on": timezone.localdate().isoformat(),
+            "reason": "Entscheidung persönlich übergeben", "confirm": "on"}
+    claimed = outbox.claim()
+    assert claimed.pk == job.pk
+    assert reviewer.post(detail, data).status_code == 400
+    assert not hasattr(item, "manual_delivery")
+    assert outbox.finish(claimed, "pending", keep_payload=True) == "pending"
+    assert reviewer.post(detail, data).status_code == 302
+    job.refresh_from_db()
+    assert job.state == "cancelled"
+    assert job.error_code == "manual_delivery"
+    assert not job.encrypted_payload
+    assert outbox.run_batch() == {}
+    assert not mailoutbox
+    assert notices.schedule_decisions() == 0
+    assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 1
