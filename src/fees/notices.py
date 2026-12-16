@@ -1,5 +1,6 @@
 """Durable assessment events, queued by the existing bounded local mail worker."""
 
+from datetime import timedelta
 from uuid import uuid4
 
 from django.db import connection, transaction
@@ -12,7 +13,8 @@ from members import colony_reminders
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
 
-from .models import AssessmentNotice
+from . import presentation
+from .models import AnnualChangeRequest, AssessmentNotice
 
 
 def context_for(notice):
@@ -24,19 +26,46 @@ def context_for(notice):
 
 @sensitive_variables()
 def delivery_allowed(payload):
-    notice = AssessmentNotice.objects.select_related("assessment__member__user").filter(pk=payload["notice_id"]).first()
+    kind = payload["kind"]
+    if kind == "assessment":
+        model, context = AssessmentNotice, context_for
+        rows = model.objects.all()
+    elif kind == "annual_decision":
+        model, context = AnnualChangeRequest, decision_context
+        rows = decision_rows()
+    else:
+        return False
+    notice = rows.select_related("assessment__member__user").filter(pk=payload["notice_id"]).first()
     if not notice or not role_admin.local_enabled():
         return False
     member = notice.assessment.member
     return bool(colony_reminders.recipient_allowed(member)
                 and payload["recipients"] == [member.contact_email.strip().lower()]
-                and payload["context"] == context_for(notice))
+                and (kind == "assessment" or payload["user_id"] == str(member.user_id))
+                and payload["context"] == context(notice))
+
+
+def decision_rows():
+    return AnnualChangeRequest.objects.filter(
+        status__in=["approved", "rejected"], decided_at__gte=timezone.now() - timedelta(days=30),
+    )
+
+
+def decision_context(item):
+    year = item.assessment.campaign_id
+    return {"path": reverse("accounts:colonies") + f"?jahr={year}", "year": year}
 
 
 @transaction.atomic
-def schedule_one(key):
+def schedule_one(key, *, kind="assessment"):
     role_admin.lock_control()
-    notice = AssessmentNotice.objects.select_for_update(of=("self",)).select_related(
+    if kind == "assessment":
+        rows, context = AssessmentNotice.objects.all(), context_for
+    elif kind == "annual_decision":
+        rows, context = decision_rows(), decision_context
+    else:
+        return False
+    notice = rows.select_for_update(of=("self",)).select_related(
         "assessment__member__user",
     ).filter(pk=key, mail_event__isnull=True).first()
     if not notice:
@@ -44,21 +73,23 @@ def schedule_one(key):
     member = notice.assessment.member
     event = uuid4()
     payload = {
-        "event": str(event), "kind": "assessment", "notice_id": notice.pk,
-        "recipients": [member.contact_email.strip().lower()], "context": context_for(notice), "reply_to": [],
+        "event": str(event), "kind": kind, "notice_id": notice.pk,
+        "recipients": [member.contact_email.strip().lower()], "context": context(notice), "reply_to": [],
     }
+    if kind == "annual_decision":
+        payload["user_id"] = str(member.user_id)
     if not delivery_allowed(payload):
         return False
-    mail.message_for("assessment", payload["recipients"], payload["context"])
+    mail.message_for(kind, payload["recipients"], payload["context"])
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
         return False
     now = timezone.now()
-    dedup = outbox.digest(str(notice.pk), "assessment.event")
+    dedup = outbox.digest(str(notice.pk), kind + ".event")
     job, _ = OutboxMessage.objects.get_or_create(dedup_key=dedup, defaults={
-        "id": event, "payload_digest": outbox.digest(dedup, "assessment.contents"),
-        "kind": "assessment", "encrypted_payload": outbox.encode(payload),
+        "id": event, "payload_digest": outbox.digest(dedup, kind + ".contents"),
+        "kind": kind, "encrypted_payload": outbox.encode(payload),
         "available_at": now, "expires_at": now + outbox.LIFETIME,
     })
     notice.mail_event = job.pk
@@ -74,3 +105,52 @@ def schedule_due():
         mail_event__isnull=True, assessment__member__in=members,
     ).order_by("pk").values_list("pk", flat=True)[:20])
     return sum(schedule_one(key) for key in keys)
+
+
+
+def schedule_decisions():
+    if not role_admin.local_enabled() or not mail.transport_ready():
+        return 0
+    members = colony_reminders.eligible_candidates(timezone.localdate())
+    keys = list(decision_rows().filter(
+        mail_event__isnull=True, assessment__member__in=members,
+    ).order_by("pk").values_list("pk", flat=True)[:20])
+    return sum(schedule_one(key, kind="annual_decision") for key in keys)
+
+
+STATE_LABELS = {
+    "pending": "Wartend", "sending": "In Bearbeitung", "sent": "Vom Mailserver angenommen",
+    "dead": "Fehlgeschlagen", "uncertain": "Versand unklar", "cancelled": "Abgebrochen",
+    "expired": "Abgelaufen",
+}
+
+
+def retain_terminal_history(keys):
+    """Called under the outbox maintenance transaction, before payload-free metadata deletion."""
+    jobs = OutboxMessage.objects.filter(pk__in=keys, kind__in=["assessment", "annual_decision"])
+    for key, kind, state, updated in jobs.values_list("pk", "kind", "state", "updated_at"):
+        model = AssessmentNotice if kind == "assessment" else AnnualChangeRequest
+        model.objects.filter(mail_event=key).update(mail_state=state, mail_state_at=updated)
+
+
+def attach_delivery(rows):
+    jobs = OutboxMessage.objects.in_bulk([row.mail_event for row in rows if row.mail_event])
+    for row in rows:
+        job = jobs.get(row.mail_event)
+        state = job.state if job else row.mail_state
+        row.delivery_label = STATE_LABELS.get(state, (
+            "Historischer Versandstatus nicht verfügbar" if row.mail_event else "Noch nicht eingeplant"
+        ))
+        row.delivery_at = job.updated_at if job else row.mail_state_at
+
+
+def history(assessment, requests):
+    events = list(assessment.notices.order_by("-pk")[:10])
+    revisions = dict(assessment.corrections.filter(pk__in=[item.revision for item in events]).values_list(
+        "pk", "amount_cents",
+    ))
+    for item in events:
+        item.notice_label = "Korrekturabrechnung" if item.revision else "Jahresabrechnung"
+        item.amount_label = presentation.money(revisions.get(item.revision) if item.revision else assessment.amount_cents)
+    attach_delivery(events + [item for item in requests if item.status != "pending"])
+    return events

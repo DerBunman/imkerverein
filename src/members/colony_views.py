@@ -15,7 +15,7 @@ from django.views.decorators.http import require_http_methods
 from accounts import mfa
 from accounts.audit_display import snapshot_changes
 from fees import access as fee_access
-from fees import annual, batch, change_requests, corrections, presentation
+from fees import annual, batch, change_requests, corrections, notices, presentation
 from fees.models import AnnualAssessment, AnnualChangeRequest, AnnualCorrection, AnnualSelection
 from payments import access as payment_access
 from payments import balances
@@ -313,6 +313,7 @@ def _report_page(request, member, *, administrator, editable):
     for item in requests:
         item.feedback_status = change_requests.status_label(item)
         item.billed_amount_label = presentation.money(item.billed_cents)
+    delivery_history = notices.history(assessed, requests) if assessed and can_adjust else []
     pending_change = next((item for item in requests if item.status == "pending"), None)
     latest_correction = corrections.latest_for(assessed) if assessed else None
     unbilled_change = bool(assessed and (
@@ -424,7 +425,7 @@ def _report_page(request, member, *, administrator, editable):
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed and (not assessed or show_change_form) else None,
         "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
-        "current_option_labels": current_option_labels,
+        "current_option_labels": current_option_labels, "delivery_history": delivery_history,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
         "annual": state, "integrated": integrated, "can_issue": can_issue,
         "assessment_amount": presentation.money(state["assessment"].amount_cents)

@@ -38,6 +38,7 @@ class Command(BaseCommand):
                 counts = outbox.run_batch()
                 colony_reminders.schedule_due()
                 notices.schedule_due()
+                notices.schedule_decisions()
             except Exception:
                 raise CommandError("Mailworker-Durchlauf fehlgeschlagen.") from None
             if counts:

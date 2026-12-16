@@ -9,9 +9,10 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts import invitations
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
-from fees import association_views, batch, change_requests
+from fees import association_views, batch, change_requests, notices
 from fees.models import (
     AnnualAssessment,
     AnnualChangeRequest,
@@ -32,6 +33,8 @@ from members.models import (
     MembershipType,
     MembershipTypeVersion,
 )
+from notifications import outbox
+from notifications.models import OutboxMessage
 from payments import balances, ledger
 from payments.models import Receivable, ReceivableAdjustment
 
@@ -617,3 +620,38 @@ def test_annual_feedback_is_bounded_and_expires_decided_history(annual_setup):
         assert all(change_requests.status_label(item) == "Abgelehnt" for item in rows)
         assert all(item.assessment.campaign_id == campaign.pk for item in rows)
     assert len(initial) == len(grown) == 1
+
+
+
+def test_decision_mail_is_generic_deduplicated_and_retains_terminal_status(annual_setup, settings, mailoutbox):
+    _, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("annual-mail-history", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    report(member, own, schedule, campaign, 12, reviewer=reviewer)
+    item = AnnualChangeRequest.objects.get(assessment__member=member)
+    assert notices.schedule_decisions() == 0
+    _, token = invitations.issue("verified-annual@example.invalid")
+    verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+    member.user = verified
+    member.contact_email = verified.email
+    member.save(update_fields=["user", "contact_email"])
+    assert notices.schedule_decisions() == 1
+    assert notices.schedule_decisions() == 0
+    item.refresh_from_db()
+    job = OutboxMessage.objects.get(pk=item.mail_event)
+    assert job.kind == "annual_decision"
+    assert outbox.run_batch() == {"sent": 1}
+    assert len(mailoutbox) == 1
+    assert "jahr=2027" in mailoutbox[0].body
+    assert item.reason not in mailoutbox[0].body
+    assert item.decision_reason not in mailoutbox[0].body
+    OutboxMessage.objects.filter(pk=job.pk).update(updated_at=timezone.now() - timedelta(days=31))
+    outbox.maintain()
+    assert not OutboxMessage.objects.filter(pk=job.pk).exists()
+    item.refresh_from_db()
+    assert item.mail_state == "sent"
+    notices.attach_delivery([item])
+    assert item.delivery_label == "Vom Mailserver angenommen"
+    assert notices.schedule_decisions() == 0

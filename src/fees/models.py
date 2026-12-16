@@ -225,6 +225,8 @@ class AssessmentNotice(models.Model):
     assessment = models.ForeignKey(AnnualAssessment, on_delete=models.PROTECT, related_name="notices")
     revision = models.PositiveBigIntegerField(default=0)
     mail_event = models.UUIDField(null=True, blank=True)
+    mail_state = models.CharField(max_length=16, blank=True, default="")
+    mail_state_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -277,6 +279,9 @@ class AnnualChangeRequest(models.Model):
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
                                    related_name="+")
     decided_at = models.DateTimeField(null=True, blank=True)
+    mail_event = models.UUIDField(null=True, blank=True)
+    mail_state = models.CharField(max_length=16, blank=True, default="")
+    mail_state_at = models.DateTimeField(null=True, blank=True)
     approved_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True,
                                           on_delete=models.PROTECT, related_name="+")
 

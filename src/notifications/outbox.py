@@ -241,7 +241,7 @@ def enqueue_colony_reminder(member, year, phase, context):
 
 @sensitive_variables()
 def delivery_allowed(job, payload):
-    if job.kind == "assessment":
+    if job.kind in {"assessment", "annual_decision"}:
         from fees import notices
 
         return notices.delivery_allowed(payload)
@@ -291,6 +291,9 @@ def maintain():
     old = list(OutboxMessage.objects.select_for_update(skip_locked=True).filter(
         state__in=TERMINAL, encrypted_payload="", updated_at__lt=now - RETENTION,
     ).order_by("updated_at", "pk").values_list("pk", flat=True)[:50])
+    from fees import notices
+
+    notices.retain_terminal_history(old)
     OutboxMessage.objects.filter(pk__in=old).delete()
 
 
@@ -340,7 +343,7 @@ def lease_valid(job):
 
 
 def _cancel_unavailable(job):
-    if job.kind == "assessment":
+    if job.kind in {"assessment", "annual_decision"}:
         return finish(job, "cancelled", "assessment_unavailable")
     if job.kind == "colony_reminder":
         return finish(job, "cancelled", "colony_unavailable")
