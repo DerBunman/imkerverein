@@ -355,3 +355,11 @@ select[data-image-picker][hidden], .theme-image-choice[data-image-enhanced] > .t
 [data-membership-fields] [hidden] { display:none !important; }
 [data-membership-fields] fieldset[data-admission-fields] > .cms-field { display:grid; grid-template-columns:1fr; gap:.3rem; margin-block:.75rem; }
 [data-membership-fields] fieldset[data-admission-fields] .cms-field > label { min-height:0; }
+
+/* Public member teasers reuse the news image/header layout. */
+.member-profile-teaser .public-profile-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.65rem 1.5rem; margin:.8rem 0 0; }
+.member-profile-teaser .public-profile-fields:empty { display:none; }
+.member-profile-teaser .public-profile-fields > div { min-width:0; overflow-wrap:anywhere; }
+.member-profile-teaser .public-profile-fields dt { font-size:.875rem; color:var(--muted); font-weight:normal; }
+.member-profile-teaser .public-profile-fields dd { margin:0; }
+.member-profile-teaser .public-profile-wide { grid-column:1 / -1; }

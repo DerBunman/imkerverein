@@ -164,3 +164,5 @@ Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt 
 #86: Profilbild-Upload akzeptiert JPEG, PNG und statisches WebP, serverseitig unverändert bereinigt und als JPEG/PNG gespeichert.
 
 #86: Profilbilder wie CMS-Bilder automatisch vor Upload verkleinern, mit sichtbarer Statusmeldung, blockiertem Doppelsubmit und erklärtem Fehlerpfad. Gemeinsame Bildaufbereitung; keine neue Bibliothek.
+
+#86: öffentliche Mitgliederübersicht nutzt das gemeinsame News-Teaser-Bildlayout (Bild links, Text rechts), zeigt sämtliche freigegebenen Profilfelder ungekürzt im responsiven Kennzahlen-/Text-Raster. Detailansicht bleibt über den Namen direkt erreichbar, kein zusätzlicher Klick zum Lesen nötig. Gemeinsames Feldtemplate für Übersicht, Detail und Vorschau; keine zusätzlichen Datenbankabfragen oder Bilddaten in der Liste.

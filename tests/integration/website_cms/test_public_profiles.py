@@ -79,11 +79,17 @@ def test_public_profile_consent_private_preview_and_each_field(local_cms):
     body = response.content.decode()
     assert response.status_code == 200 and "no-store" in response["Cache-Control"]
     assert member.display_name in body and "Synthetischer Ort" in body
+    directory = anonymous.get(public_url("directory"))
+    assert directory.status_code == 200 and "no-store" in directory["Cache-Control"]
+    overview = directory.content.decode()
+    assert 'class="news-teaser-media"' in overview
+    assert photo in overview and detail in overview and member.display_name in overview
+    assert overview.count(photo) == 1
     for value in ("honey@example.invalid", "0123456789", "Eigene Funktion", "Frühtracht",
                   "Synthetische Beschreibung", "https://example.invalid/honig", f"0 Völker ({today.year})"):
-        assert value in body
+        assert value in body and value in overview
     for private in (member.member_number, member.street, user.email, str(member.pk)):
-        assert private not in body
+        assert private not in body and private not in overview
     image_response = anonymous.get(photo)
     assert image_response.status_code == 200 and "no-store" in image_response["Cache-Control"]
     assert anonymous.get(photo, HTTP_IF_NONE_MATCH='"old"').status_code == 200
@@ -94,6 +100,9 @@ def test_public_profile_consent_private_preview_and_each_field(local_cms):
     body = anonymous.get(detail).content.decode()
     assert member.display_name in body and "honey@example.invalid" not in body
     assert "Synthetischer Ort" not in body and "Frühtracht" not in body
+    overview = anonymous.get(public_url("directory")).content.decode()
+    assert member.display_name in overview and photo not in overview
+    assert "honey@example.invalid" not in overview and "Frühtracht" not in overview
     assert owner.post(reverse("accounts:public_profile_withdraw")).status_code == 302
     assert anonymous.get(detail).status_code == 404
     assert member.display_name.encode() not in anonymous.get(public_url("directory")).content

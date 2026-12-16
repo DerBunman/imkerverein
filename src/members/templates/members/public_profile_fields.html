@@ -1,11 +1,11 @@
-{% if public_profile.has_image %}<p>{% if preview %}<img src="{% url 'accounts:public_profile_image' %}" alt="Profilbild" width="160" loading="lazy">{% else %}<img src="{% url 'public_profiles:image' key=public_profile.key %}" alt="Profilbild" width="160" loading="lazy">{% endif %}</p>{% endif %}
-<dl>
-{% if public_profile.fields.locality %}<dt>Ort</dt><dd>{{ public_profile.fields.locality }}</dd>{% endif %}
-{% if public_profile.fields.email %}<dt>E-Mail</dt><dd>{{ public_profile.fields.email }}</dd>{% endif %}
-{% if public_profile.fields.phone %}<dt>Telefon</dt><dd>{{ public_profile.fields.phone }}</dd>{% endif %}
-{% if public_profile.fields.colonies %}<dt>Völkerzahl</dt><dd>{{ public_profile.fields.colonies }}</dd>{% endif %}
-{% if public_profile.fields.function %}<dt>Funktion (eigene Angabe)</dt><dd>{{ public_profile.fields.function }}</dd>{% endif %}
-{% if public_profile.fields.honey %}<dt>Honigangebot</dt><dd>{{ public_profile.fields.honey|linebreaksbr }}</dd>{% endif %}
-{% if public_profile.fields.description %}<dt>Beschreibung</dt><dd>{{ public_profile.fields.description|linebreaksbr }}</dd>{% endif %}
-{% if public_profile.fields.website %}<dt>Website</dt><dd><a href="{{ public_profile.fields.website }}" rel="nofollow noreferrer">{{ public_profile.fields.website }}</a></dd>{% endif %}
+{% if public_profile.has_image and not hide_image %}<p>{% if preview %}<img src="{% url 'accounts:public_profile_image' %}" alt="Profilbild" width="160" loading="lazy">{% else %}<img src="{% url 'public_profiles:image' key=public_profile.key %}" alt="Profilbild" width="160" loading="lazy">{% endif %}</p>{% endif %}
+<dl class="public-profile-fields">
+{% if public_profile.fields.locality %}<div><dt>Ort</dt><dd>{{ public_profile.fields.locality }}</dd></div>{% endif %}
+{% if public_profile.fields.email %}<div><dt>E-Mail</dt><dd>{{ public_profile.fields.email }}</dd></div>{% endif %}
+{% if public_profile.fields.phone %}<div><dt>Telefon</dt><dd>{{ public_profile.fields.phone }}</dd></div>{% endif %}
+{% if public_profile.fields.colonies %}<div><dt>Völkerzahl</dt><dd>{{ public_profile.fields.colonies }}</dd></div>{% endif %}
+{% if public_profile.fields.function %}<div><dt>Funktion (eigene Angabe)</dt><dd>{{ public_profile.fields.function }}</dd></div>{% endif %}
+{% if public_profile.fields.honey %}<div class="public-profile-wide"><dt>Honigangebot</dt><dd>{{ public_profile.fields.honey|linebreaksbr }}</dd></div>{% endif %}
+{% if public_profile.fields.description %}<div class="public-profile-wide"><dt>Beschreibung</dt><dd>{{ public_profile.fields.description|linebreaksbr }}</dd></div>{% endif %}
+{% if public_profile.fields.website %}<div><dt>Website</dt><dd><a href="{{ public_profile.fields.website }}" rel="nofollow noreferrer">{{ public_profile.fields.website }}</a></dd></div>{% endif %}
 </dl>
