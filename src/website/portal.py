@@ -18,6 +18,7 @@ from fees import account_views as fee_account
 from fees import batch as fee_batch
 from fees import change_requests as fee_changes
 from fees import manual_delivery as fee_delivery
+from fees import reminders as fee_reminders
 from members import (
     applications,
     colonies,
@@ -175,6 +176,14 @@ def pending_annual_delivery_count(request):
     return fee_delivery.count(members)
 
 
+def pending_fee_reminder_count(request):
+    if request.method in {"GET", "HEAD"}:
+        allowed = render_navigation_permissions(request).get("finances-manage")
+    else:
+        allowed = payment_access.MANAGE in payment_access.global_permissions(request)
+    return fee_reminders.render_count(request) if allowed else 0
+
+
 def pending_application_count(request):
     if member_render_scopes(request)[member_admin.MANAGE] is not None:
         return 0
@@ -297,6 +306,7 @@ def navigation_permissions(request):
     projected["annual-generate"] = fee_batch.GENERATE in granted
     projected["annual-adjust"] = fee_batch.ADJUST in granted
     projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
+    projected["finances-manage"] = payment_access.MANAGE in granted
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -583,6 +593,10 @@ register_task("annual-changes", TaskSource(
 register_task("annual-delivery", TaskSource(
     "colony-admin", "Offene Zustellungen zu Jahresmeldungen", "member_admin:colony_batch",
     pending_annual_delivery_count, "Nicht eingeplante oder fehlgeschlagene Versandvorgänge prüfen.", "?zustellung=1",
+))
+register_task("fee-reminders", TaskSource(
+    "finances", "Offene Zahlungserinnerungen", "payments:fee_reminders",
+    pending_fee_reminder_count, "Offene Beitragsforderungen vor oder nach Fälligkeit nachhalten.",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",

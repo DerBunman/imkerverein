@@ -4,6 +4,7 @@ from datetime import timedelta
 from uuid import uuid4
 
 from django.db import connection, transaction
+from django.db.models import Prefetch, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -13,8 +14,8 @@ from members import colony_reminders
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
 
-from . import presentation, statement_pdf
-from .models import AnnualChangeRequest, AssessmentNotice
+from . import manual_delivery, presentation, statement_pdf
+from .models import AnnualChangeRequest, AssessmentNotice, ManualNoticeDelivery
 
 
 def context_for(notice):
@@ -25,7 +26,7 @@ def context_for(notice):
 
 
 @sensitive_variables()
-def delivery_allowed(payload):
+def delivery_allowed(payload, *, check_event=True):
     kind = payload["kind"]
     if kind == "assessment":
         model, context = AssessmentNotice, context_for
@@ -35,10 +36,10 @@ def delivery_allowed(payload):
         rows = decision_rows()
     else:
         return False
-    notice = rows.select_related("assessment__member__user").filter(
-        pk=payload["notice_id"], manual_delivery__isnull=True,
-    ).first()
-    if not notice or not role_admin.local_enabled():
+    notice = manual_delivery.without_active_evidence(rows, kind).select_related(
+        "assessment__member__user",
+    ).filter(pk=payload["notice_id"]).first()
+    if not notice or not role_admin.local_enabled() or (check_event and str(notice.mail_event) != payload["event"]):
         return False
     member = notice.assessment.member
     return bool(colony_reminders.recipient_allowed(member)
@@ -70,9 +71,13 @@ def schedule_one(key, *, kind="assessment"):
         return False
     notice = rows.select_for_update(of=("self",)).select_related(
         "assessment__member__user",
-    ).filter(pk=key, mail_event__isnull=True, manual_delivery__isnull=True).first()
+    ).filter(pk=key, mail_event__isnull=True, manual_deliveries__isnull=True).first()
     if not notice:
         return False
+    return enqueue_notice(notice, kind, context)
+
+
+def enqueue_notice(notice, kind, context, *, replacement=False):
     member = notice.assessment.member
     event = uuid4()
     payload = {
@@ -80,7 +85,7 @@ def schedule_one(key, *, kind="assessment"):
         "recipients": [member.contact_email.strip().lower()], "context": context(notice), "reply_to": [],
     }
     payload["user_id"] = str(member.user_id)
-    if not delivery_allowed(payload):
+    if not delivery_allowed(payload, check_event=False):
         return False
     mail.message_for(kind, payload["recipients"], payload["context"])
     with connection.cursor() as cursor:
@@ -88,14 +93,16 @@ def schedule_one(key, *, kind="assessment"):
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
         return False
     now = timezone.now()
-    dedup = outbox.digest(str(notice.pk), kind + ".event")
+    dedup = outbox.digest(str(event) if replacement else str(notice.pk), kind + ".event")
     job, _ = OutboxMessage.objects.get_or_create(dedup_key=dedup, defaults={
         "id": event, "payload_digest": outbox.digest(dedup, kind + ".contents"),
         "kind": kind, "encrypted_payload": outbox.encode(payload),
         "available_at": now, "expires_at": now + outbox.LIFETIME,
     })
     notice.mail_event = job.pk
-    notice.save(update_fields=["mail_event"])
+    notice.mail_state = ""
+    notice.mail_state_at = None
+    notice.save(update_fields=["mail_event", "mail_state", "mail_state_at"])
     return True
 
 
@@ -104,7 +111,7 @@ def schedule_due():
         return 0
     members = colony_reminders.eligible_candidates(timezone.localdate())
     keys = list(AssessmentNotice.objects.filter(
-        mail_event__isnull=True, manual_delivery__isnull=True, assessment__member__in=members,
+        mail_event__isnull=True, manual_deliveries__isnull=True, assessment__member__in=members,
     ).order_by("pk").values_list("pk", flat=True)[:20])
     return sum(schedule_one(key) for key in keys)
 
@@ -115,7 +122,7 @@ def schedule_decisions():
         return 0
     members = colony_reminders.eligible_candidates(timezone.localdate())
     keys = list(decision_rows().filter(
-        mail_event__isnull=True, manual_delivery__isnull=True, assessment__member__in=members,
+        mail_event__isnull=True, manual_deliveries__isnull=True, assessment__member__in=members,
     ).order_by("pk").values_list("pk", flat=True)[:20])
     return sum(schedule_one(key, kind="annual_decision") for key in keys)
 
@@ -164,7 +171,7 @@ def attach_delivery(rows, *, explain_unplanned=False):
 
 
 def history(assessment, requests):
-    events = list(assessment.notices.select_related("manual_delivery__actor").order_by("-pk")[:10])
+    events = list(assessment.notices.order_by("-pk")[:10])
     revisions = dict(assessment.corrections.filter(pk__in=[item.revision for item in events]).values_list(
         "pk", "amount_cents",
     ))
@@ -173,5 +180,12 @@ def history(assessment, requests):
         item.archived_pdf = item.revision in archived
         item.notice_label = "Korrekturabrechnung" if item.revision else "Jahresabrechnung"
         item.amount_label = presentation.money(revisions.get(item.revision) if item.revision else assessment.amount_cents)
-    attach_delivery(events + [item for item in requests if item.status != "pending"])
+    decisions = [item for item in requests if item.status != "pending"]
+    for rows in (events, decisions):
+        prefetch_related_objects(rows, Prefetch("manual_deliveries", queryset=ManualNoticeDelivery.objects.filter(
+            revoked_at__isnull=True,
+        ), to_attr="active_deliveries"))
+        for item in rows:
+            item.manual_delivery = next(iter(item.active_deliveries), None)
+    attach_delivery(events + decisions)
     return events

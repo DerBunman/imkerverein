@@ -11,7 +11,7 @@ from reportlab.pdfgen.canvas import Canvas
 from members import export_pdf
 from payments import balances
 
-from . import presentation
+from . import payment_policy, presentation
 from .models import AssessmentDocument, AssessmentNotice
 
 
@@ -37,13 +37,21 @@ def document(assessment, correction, *, reconstructed=False):
     for line in lines:
         formatted = presentation.assessment_line(line)
         rows.append((line["label"], f'{line["recipient"]} · {formatted["calculation"]} · {formatted["amount"]}'))
+    open_cents = balances.outstanding(receipt) if receipt else 0
     rows.extend([
         ("Gesamtbetrag", presentation.money(current.amount_cents)),
         ("Offener Betrag beim Abruf" if reconstructed else "Offener Betrag bei Erstellung",
-         presentation.money(balances.outstanding(receipt) if receipt else 0)),
+         presentation.money(open_cents)),
         ("Verwendungszweck", receipt.reference if receipt else "Keine Forderung"),
-        ("Hinweis", "Bankverbindung beim Kassenwart erfragen. Keine automatische Abbuchung."),
+        ("Hinweis", "Keine automatische Abbuchung."),
     ])
+    if open_cents > 0:
+        config = payment_policy.current()
+        if config and config.iban:
+            rows.extend([("Empfänger", config.recipient), ("IBAN", config.iban),
+                         ("Bankverbindung gültig seit", config.valid_from.strftime("%d.%m.%Y"))])
+        else:
+            rows.append(("Bankverbindung", "Beim Kassenwart erfragen."))
     if reconstructed:
         rows.append(("Rekonstruiert am", timezone.localtime().strftime("%d.%m.%Y %H:%M")))
         rows.append(("Hinweis zum Altbestand", "Stammdaten und Saldo entsprechen dem heutigen Stand."))

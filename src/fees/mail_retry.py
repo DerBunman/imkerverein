@@ -31,7 +31,7 @@ def audit_rows(item, kind):
 
 def projection(item, kind):
     allowed = (
-        mail.transport_ready() and item.mail_event is not None and not hasattr(item, "manual_delivery")
+        mail.transport_ready() and item.mail_event is not None and not manual_delivery.active(item).exists()
         and OutboxMessage.objects.filter(
             pk=item.mail_event, kind=kind, state="dead", error_code="connect",
             manual_retries=0, expires_at__gt=timezone.now(),
@@ -68,7 +68,7 @@ def retry(request, kind, key, *, event, reason):
         if existing.actor_id == actor.pk and existing.reason == reason:
             return existing
         raise ValidationError("Wiederholung bereits dokumentiert.")
-    if hasattr(item, "manual_delivery") or not retryable(job, kind) or not mail.transport_ready():
+    if manual_delivery.active(item).exists() or not retryable(job, kind) or not mail.transport_ready():
         raise ValidationError("Mailauftrag nicht sicher wiederholbar. Bitte externen Versand prüfen.")
     try:
         payload = outbox.decode(job)

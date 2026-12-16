@@ -11,7 +11,7 @@ from members import profile
 from payments import access, balances
 from payments.models import Receivable
 
-from . import presentation, statement_pdf
+from . import payment_policy, presentation, statement_pdf
 from .models import AnnualAssessment
 
 
@@ -59,6 +59,7 @@ def detail(request, year):
         entry.total_label = presentation.money(entry.amount_cents)
     required = [presentation.assessment_line(line) for line in current.lines if line["required"]]
     optional = [presentation.assessment_line(line) for line in current.lines if not line["required"]]
+    open_cents = balances.outstanding(current.receivable) if current.receivable_id else 0
     return render(request, "fees/own_assessment.html", {
         "assessment": assessment, "current": current, "history": history,
         "lines": [presentation.assessment_line(line) for line in current.lines],
@@ -66,7 +67,8 @@ def detail(request, year):
         "required_total": presentation.money(sum(line["amount_cents"] for line in required)),
         "optional_total": presentation.money(sum(line["amount_cents"] for line in optional)),
         "total": presentation.money(current.amount_cents),
-        "open": presentation.money(balances.outstanding(current.receivable) if current.receivable_id else 0),
+        "open": presentation.money(open_cents), "has_open": open_cents > 0,
+        "payment_policy": payment_policy.current() if open_cents > 0 else None,
         "original": presentation.money(assessment.amount_cents),
         "base_pdf_state": states.get(0, "legacy"), "current_pdf_state": states.get(current_revision, "legacy"),
     })

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from fees import account_views, association_views
+from fees import account_views, association_views, payment_policy_views, reminder_views
 
 from . import (
     allocation_views,
@@ -14,6 +14,8 @@ from . import (
 app_name = "payments"
 urlpatterns = [
     path("", views.index, name="index"),
+    path("zahlungserinnerungen/", reminder_views.index, name="fee_reminders"),
+    path("beitragszahlungen/", payment_policy_views.index, name="fee_policy"),
     path("guthaben/", credit_views.index, name="credit"),
     path("verbandsabgaben/", association_views.index, name="association"),
     path("verbandsabgaben/<int:year>/csv/", association_views.export, name="association_export"),

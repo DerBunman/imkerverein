@@ -19,6 +19,7 @@ SUBJECTS = {
     "reminder": "Dein Zugang zum Mitgliederbereich",
     "colony_reminder": "Völkermeldung – Imkerverein",
     "assessment": "Jahresabrechnung – Imkerverein",
+    "fee_reminder": "Hinweis zu offenen Jahresbeiträgen – Imkerverein",
     "annual_decision": "Rückmeldung zur Jahresmeldung – Imkerverein",
     "email_change": "Neue E-Mail-Adresse bestätigen",
     "email_change_notice": "Deine Login-Adresse wurde geändert",

@@ -11,6 +11,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods, require_safe
 
+from fees import reminders
 from members.models import Member
 
 from . import access, balances, duplicates, forms
@@ -83,6 +84,7 @@ def index(request):
         payment.refund_label = money(payment.refund_total)
     return render(request, "payments/index.html", {
         "page": page, "can_manage": access.MANAGE in granted, "filters": filters,
+        "reminder_count": reminders.render_count(request) if access.MANAGE in granted else 0,
         "methods": PAYMENT_METHODS, "states": PAYMENT_STATES, "error": error,
         "filter_query": urlencode({key: value for key, value in filters.items() if value}),
         "received_total": money(totals["received"]), "donation_total": money(totals["original_donation"]),

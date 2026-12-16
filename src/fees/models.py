@@ -304,18 +304,31 @@ class AnnualChangeRequest(models.Model):
 class ManualNoticeDelivery(models.Model):
     """Evidence of an actual external dispatch or handover of one exact notice."""
 
-    notice = models.OneToOneField(AssessmentNotice, null=True, blank=True, on_delete=models.PROTECT,
-                                  related_name="manual_delivery")
-    decision = models.OneToOneField(AnnualChangeRequest, null=True, blank=True, on_delete=models.PROTECT,
-                                    related_name="manual_delivery")
+    notice = models.ForeignKey(AssessmentNotice, null=True, blank=True, on_delete=models.PROTECT,
+                               related_name="manual_deliveries")
+    decision = models.ForeignKey(AnnualChangeRequest, null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name="manual_deliveries")
     method = models.CharField(max_length=12, choices=[("post", "Brief"), ("personal", "Persönliche Übergabe")])
     occurred_on = models.DateField()
     reason = models.CharField(max_length=300)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="+")
+    revocation_reason = models.CharField(max_length=300, blank=True, default="")
+
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["notice"], condition=models.Q(revoked_at__isnull=True),
+                                    name="fees_active_notice_delivery"),
+            models.UniqueConstraint(fields=["decision"], condition=models.Q(revoked_at__isnull=True),
+                                    name="fees_active_decision_delivery"),
+            models.CheckConstraint(condition=(
+                models.Q(revoked_at__isnull=True, revoked_by__isnull=True, revocation_reason="")
+                | (models.Q(revoked_at__isnull=False, revoked_by__isnull=False) & ~models.Q(revocation_reason=""))
+            ), name="fees_delivery_revocation_consistent"),
             models.CheckConstraint(
                 condition=(models.Q(notice__isnull=False, decision__isnull=True)
                            | models.Q(notice__isnull=True, decision__isnull=False)),
@@ -333,3 +346,55 @@ class AssessmentDocument(models.Model):
     content = models.BinaryField(editable=False)
     sha256 = models.CharField(max_length=64, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class FeePaymentPolicy(models.Model):
+    """Append-only effective-dated collection instructions; no payment execution."""
+
+    valid_from = models.DateField(db_index=True)
+    recipient = models.CharField(max_length=180, blank=True)
+    iban = models.CharField(max_length=34, blank=True)
+    before_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    after_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=300)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=(
+                models.Q(recipient="", iban="") | (~models.Q(recipient="") & ~models.Q(iban=""))
+            ), name="fees_payment_policy_bank_pair"),
+            models.CheckConstraint(condition=(
+                models.Q(before_days__isnull=True) | models.Q(before_days__gte=1, before_days__lte=30)
+            ), name="fees_payment_policy_before_range"),
+            models.CheckConstraint(condition=(
+                models.Q(after_days__isnull=True) | models.Q(after_days__gte=1, after_days__lte=90)
+            ), name="fees_payment_policy_after_range"),
+            models.CheckConstraint(condition=~models.Q(reason=""), name="fees_payment_policy_reason"),
+        ]
+
+
+class FeeReminderEvent(models.Model):
+    """One follow-up per receivable and phase, independent of financial movements."""
+
+    receivable = models.ForeignKey("payments.Receivable", on_delete=models.PROTECT, related_name="fee_reminders")
+    phase = models.CharField(max_length=8, choices=[("before", "Vor Fälligkeit"), ("after", "Nach Fälligkeit")])
+    mail_event = models.UUIDField(null=True, blank=True)
+    mail_state = models.CharField(max_length=16, default="", blank=True)
+    mail_state_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    manual_at = models.DateTimeField(null=True, blank=True)
+    manual_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="+")
+    manual_reason = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["receivable", "phase"], name="fees_reminder_phase_unique"),
+            models.CheckConstraint(condition=models.Q(phase__in=["before", "after"]), name="fees_reminder_phase_known"),
+            models.CheckConstraint(condition=(
+                models.Q(manual_at__isnull=True, manual_by__isnull=True, manual_reason="")
+                | (models.Q(manual_at__isnull=False, manual_by__isnull=False) & ~models.Q(manual_reason=""))
+            ), name="fees_reminder_manual_consistent"),
+        ]

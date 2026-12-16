@@ -1,7 +1,7 @@
 """Durable, bounded local mail queue with conservative SMTP retry semantics."""
 import base64
 import json
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from datetime import timedelta
 from smtplib import SMTPException
 from time import monotonic
@@ -241,6 +241,10 @@ def enqueue_colony_reminder(member, year, phase, context):
 
 @sensitive_variables()
 def delivery_allowed(job, payload):
+    if job.kind == "fee_reminder":
+        from fees import reminders
+
+        return reminders.delivery_allowed(payload)
     if job.kind in {"assessment", "annual_decision"}:
         from fees import notices
 
@@ -291,9 +295,10 @@ def maintain():
     old = list(OutboxMessage.objects.select_for_update(skip_locked=True).filter(
         state__in=TERMINAL, encrypted_payload="", updated_at__lt=now - RETENTION,
     ).order_by("updated_at", "pk").values_list("pk", flat=True)[:50])
-    from fees import notices
+    from fees import notices, reminders
 
     notices.retain_terminal_history(old)
+    reminders.retain_terminal_history(old)
     OutboxMessage.objects.filter(pk__in=old).delete()
 
 
@@ -343,7 +348,7 @@ def lease_valid(job):
 
 
 def _cancel_unavailable(job):
-    if job.kind in {"assessment", "annual_decision"}:
+    if job.kind in {"assessment", "annual_decision", "fee_reminder"}:
         return finish(job, "cancelled", "assessment_unavailable")
     if job.kind == "colony_reminder":
         return finish(job, "cancelled", "colony_unavailable")
@@ -365,17 +370,23 @@ def _deliver(job, payload, message):
             backend.open()
         except (OSError, SMTPException):
             return connection_failure(job)
-        if job.expires_at <= timezone.now():
-            return finish(job, "expired", "expired")
-        if not lease_valid(job):
-            return "uncertain"
-        if not delivery_allowed(job, payload):
-            return _cancel_unavailable(job)
-        try:
-            accepted = backend.send_messages([message])
-        except (OSError, SMTPException, ValueError):
-            return finish(job, "uncertain", "send_unknown")
-        return finish(job, "sent") if accepted == 1 else finish(job, "uncertain", "send_unknown")
+        guard = nullcontext()
+        if job.kind == "fee_reminder":
+            from fees import reminders
+
+            guard = reminders.delivery_guard(payload)
+        with guard:
+            if job.expires_at <= timezone.now():
+                return finish(job, "expired", "expired")
+            if not lease_valid(job):
+                return "uncertain"
+            if not delivery_allowed(job, payload):
+                return _cancel_unavailable(job)
+            try:
+                accepted = backend.send_messages([message])
+            except (OSError, SMTPException, ValueError):
+                return finish(job, "uncertain", "send_unknown")
+            return finish(job, "sent") if accepted == 1 else finish(job, "uncertain", "send_unknown")
     finally:
         # A failure on QUIT must not trigger resending an accepted message.
         with suppress(OSError, SMTPException):

@@ -746,7 +746,7 @@ def test_offline_notice_delivery_is_scoped_deduplicated_and_removes_task(annual_
     assert reviewer.post(detail, data).status_code == 302
     assert reviewer.post(detail, data).status_code == 302
     assert reviewer.post(detail, data | {"method": "personal"}).status_code == 400
-    assert notice.manual_delivery.method == "post"
+    assert notice.manual_deliveries.get(revoked_at__isnull=True).method == "post"
     assert reviewer.get(base).context["page"].paginator.count == 0
     assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 0
     assert task_count() == 0
@@ -779,7 +779,7 @@ def test_manual_dispatch_cancels_pending_decision_mail(annual_setup, settings, m
     claimed = outbox.claim()
     assert claimed.pk == job.pk
     assert reviewer.post(detail, data).status_code == 400
-    assert not hasattr(item, "manual_delivery")
+    assert not manual_delivery.active(item).exists()
     assert outbox.finish(claimed, "pending", keep_payload=True) == "pending"
     assert reviewer.post(detail, data).status_code == 302
     job.refresh_from_db()
@@ -940,3 +940,191 @@ def test_mail_retry_rejects_non_connection_terminal_states(annual_setup, setting
     assert reviewer.post(base, {"action": "retry", "event": str(notice.mail_event),
                                 "reason": "Test", "confirm": "on"}).status_code == 400
     assert not mail_retry.audit_rows(notice, "assessment").exists()
+
+
+def test_revoking_external_evidence_preserves_history_and_never_automatically_requeues(annual_setup):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-void-evidence", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    notice = AnnualAssessment.objects.get(member=member).notices.get()
+    base = reverse("member_admin:colony_batch") + f"?zustellung=1&beleg={notice.pk}"
+    data = {"method": "post", "occurred_on": timezone.localdate().isoformat(),
+            "reason": "Brief irrtümlich erfasst", "confirm": "on"}
+    assert reviewer.post(base, data).status_code == 302
+    evidence = manual_delivery.active(notice).get()
+    correction = {"action": "revoke", "evidence": evidence.pk, "reason": "Brief nicht verschickt", "confirm": "on"}
+    _, reader = account("annual-void-reader", READ, GENERATE)
+    assert reader.post(base, correction).status_code == 403
+    assert reviewer.post(base, correction | {"confirm": ""}).status_code == 400
+    assert reviewer.post(base, correction).status_code == 302
+    assert reviewer.post(base, correction).status_code == 302
+    evidence.refresh_from_db()
+    assert evidence.reason == data["reason"]
+    assert evidence.revoked_at and evidence.revocation_reason == correction["reason"]
+    assert not manual_delivery.active(notice).exists()
+    assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 1
+    assert not notices.schedule_one(notice.pk)
+    assert reviewer.post(base, data).status_code == 400  # stale initial form
+    assert reviewer.post(base, data | {"expected": evidence.pk, "method": "personal",
+                                       "reason": "Tatsächlich übergeben"}).status_code == 302
+    assert notice.manual_deliveries.count() == 2
+    assert manual_delivery.active(notice).get().method == "personal"
+    assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 0
+
+
+def test_new_notification_after_clarification_is_distinct_and_stale_confirmation_fails(
+    annual_setup, settings, mailoutbox,
+):
+    _, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("annual-new-notification", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    item = AnnualAssessment.objects.get(member=member).notices.get()
+    _, token = invitations.issue("new-notification@example.invalid")
+    verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+    member.user = verified
+    member.contact_email = verified.email
+    member.save(update_fields=["user", "contact_email"])
+    assert notices.schedule_one(item.pk)
+    item.refresh_from_db()
+    previous = item.mail_event
+    OutboxMessage.objects.filter(pk=previous).update(state="uncertain", error_code="send_unknown", encrypted_payload="")
+    url = reverse("member_admin:colony_batch") + f"?zustellung=1&beleg={item.pk}"
+    response = reviewer.get(url)
+    assert response.context["reissue_allowed"]
+    data = {"action": "reissue", "token": response.context["reissue_token"], "confirm": "on",
+            "reason": "Versand geklärt, erneute Nachricht erforderlich"}
+    assert reviewer.post(url, data).status_code == 302
+    item.refresh_from_db()
+    assert item.mail_event != previous
+    assert OutboxMessage.objects.get(pk=previous).state == "uncertain"
+    assert reviewer.post(url, data).status_code == 400
+    assert FeeAudit.objects.filter(target_kind="assessment-mail", target_id=item.pk, action="mail-reissue").count() == 1
+    assert outbox.run_batch() == {"sent": 1}
+    assert len(mailoutbox) == 1
+
+
+def policy_data(**changes):
+    return {"expected": 0, "valid_from": timezone.localdate().isoformat(), "recipient": "Synthetischer Verein",
+            "iban": "DE36000000000000000000", "before_days": "", "after_days": "",
+            "reason": "Testkonfiguration", "confirm": "on"} | changes
+
+
+def test_bank_policy_is_versioned_scoped_and_archives_are_unchanged(annual_setup):
+    from fees.models import FeePaymentPolicy
+
+    _, reviewer, schedule, campaign = annual_setup
+    _, cashier = account("payment-policy-cashier", PermissionCode.PAYMENTS_MANAGE)
+    url = reverse("payments:fee_policy")
+    assert reviewer.get(url).status_code == 403
+    assert reviewer.post(url, policy_data()).status_code == 403
+    assert cashier.post(url, policy_data(iban="DE00000000000000000000")).status_code == 400
+    assert cashier.post(url, policy_data(confirm="")).status_code == 400
+    assert cashier.post(url, policy_data()).status_code == 302
+    first = FeePaymentPolicy.objects.get()
+    member, own = member_for("payment-policy-member", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    detail = reverse("accounts:fees_own_detail", args=[campaign.pk])
+    pdf = reverse("accounts:fees_own_pdf", args=[campaign.pk])
+    assert own.get(detail).context["payment_policy"].pk == first.pk
+    original = own.get(pdf).content
+    assert cashier.post(url, policy_data(expected=first.pk, iban="DE09000000000000000001")).status_code == 302
+    assert cashier.post(url, policy_data(expected=first.pk, recipient="Stale")).status_code == 400
+    assert FeePaymentPolicy.objects.count() == 2
+    assert own.get(detail).context["payment_policy"].iban == "DE09000000000000000001"
+    assert own.get(pdf).content == original
+    first.refresh_from_db()
+    assert first.iban == "DE36000000000000000000"
+
+
+def test_reminders_are_disabled_by_default_and_cancel_if_paid_before_send(annual_setup, settings, mailoutbox, monkeypatch):
+    from fees import reminders
+    from fees.models import FeePaymentPolicy
+
+    actor, reviewer, schedule, campaign = annual_setup
+    settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
+    member, own = member_for("payment-reminder-paid", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    receipt = AnnualAssessment.objects.get(member=member).receivable
+    _, token = invitations.issue("payment-reminder-paid@example.invalid")
+    verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
+    member.user = verified
+    member.contact_email = verified.email
+    member.save(update_fields=["user", "contact_email"])
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: receipt.due_on - timedelta(days=1))
+    assert reminders.count() == 0
+    assert reminders.schedule_due() == 0
+    FeePaymentPolicy.objects.create(valid_from=timezone.localdate(), before_days=7, actor=actor, reason="Test")
+    assert reminders.count() == 1
+    assert reminders.schedule_due() == 1
+    assert reminders.schedule_due() == 0
+    assert reminders.count() == 0
+    payment = ledger.record_manual_payment(
+        member=member, source="reminder-test", reference="paid", amount_cents=receipt.amount_cents,
+        method="cash", reason="Test", actor=actor,
+    )
+    ledger.allocate(payment=payment, receivable=receipt, source="reminder-test", reference="allocated",
+                    amount_cents=receipt.amount_cents, reason="Test", actor=actor)
+    assert outbox.run_batch() == {"cancelled": 1}
+    assert not mailoutbox
+    assert reminders.count() == 0
+
+
+def test_offline_payment_followup_is_audited_and_scope_checked(annual_setup, monkeypatch):
+    from fees import reminders
+    from fees.models import FeePaymentPolicy, FeeReminderEvent
+
+    actor, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("payment-reminder-offline", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    receipt = AnnualAssessment.objects.get(member=member).receivable
+    member.user = None
+    member.save(update_fields=["user"])
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: receipt.due_on + timedelta(days=8))
+    FeePaymentPolicy.objects.create(valid_from=timezone.localdate(), after_days=7, actor=actor, reason="Test")
+    _, cashier = account("payment-followup-cashier", PermissionCode.PAYMENTS_MANAGE)
+    _, reader = account("payment-followup-reader", PermissionCode.PAYMENTS_READ)
+    worklist = reverse("payments:fee_reminders") + "?phase=after"
+    detail = worklist + f"&forderung={receipt.pk}"
+    assert reminders.count() == 1
+    assert cashier.get(worklist).context["page"].paginator.count == 1
+    data = {"expected": 0, "reason": "Mitglied telefonisch an offenen Betrag erinnert", "confirm": "on"}
+    assert reader.get(detail).status_code == 403
+    assert reader.post(detail, data).status_code == 403
+    assert cashier.post(detail, data | {"confirm": ""}).status_code == 400
+    assert cashier.post(detail, data).status_code == 302
+    assert cashier.post(detail, data).status_code == 302
+    event = FeeReminderEvent.objects.get(receivable=receipt, phase="after")
+    assert event.manual_at and event.manual_by and event.manual_reason == data["reason"]
+    assert not event.mail_event
+    assert reminders.count() == 0
+    assert balances.outstanding(receipt) == receipt.amount_cents
+
+
+def test_reminder_worklist_counts_have_bounded_query_growth(annual_setup):
+    from fees import reminders
+    from fees.models import FeePaymentPolicy
+
+    actor, _, _, campaign = annual_setup
+    today = timezone.localdate()
+    FeePaymentPolicy.objects.create(valid_from=today, after_days=1, actor=actor, reason="Test")
+
+    def create(index):
+        member, _ = member_for(f"reminder-query-{index}", campaign)
+        ledger.issue_receivable(member=member, source="annual-fee", reference=f"query-reminder-{index}",
+                                amount_cents=1000, description="Testforderung", due_on=today - timedelta(days=2),
+                                actor=actor)
+
+    create(0)
+    with CaptureQueriesContext(connection) as initial:
+        assert reminders.count() == 1
+    for index in range(1, 6):
+        create(index)
+    with CaptureQueriesContext(connection) as grown:
+        assert reminders.count() == 6
+    assert len(grown) == len(initial) <= 3
