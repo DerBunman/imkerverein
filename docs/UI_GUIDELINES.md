@@ -144,3 +144,5 @@ Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt 
 #44: Mitgliederbereich → Geschützte Dokumente (nur freigegebene eigene/gemeinschaftliche Dokumente mit entsprechender ACL), Vereinsverwaltung → Dokumente verwalten (Entwurf, Freigabe, Rücknahme, Versionen, Audit). Persönliche Anlage direkt im berechtigten Mitgliedsprofil, gemeinschaftliche Anlage in Verwaltung. Keine öffentliche Vorschau oder CMS-Medienauswahl. Gemeinsame Tabellen, Pagination, Statussymbole und Audit-Darstellung.
 
 #44: getrennte Navigation „Meine Dokumente“ und „Vereinsdokumente“ mit jeweils passender ACL. Persönliche Dateien nach Upload unmittelbar bereitstellen, gemeinschaftliche Dateien weiterhin als Entwurf speichern und separat freigeben.
+
+#44: Mitgliederdetail ergänzt eine kompakte Karte persönlicher Dokumente mit Status, Version, Änderungsdatum, direktem geschütztem PDF-Download und Link zur Verwaltung. Nur im berechtigten Dokumentenumfang, separate Pagination (5 pro Seite), keine gemeinschaftlichen oder fremden Dokumente. Anlagebutton nur mit globalem Dokumentenverwaltungsrecht.

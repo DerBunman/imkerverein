@@ -156,7 +156,7 @@ def detail(request, key):
     )}
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
-        "can_create_personal_document": protected_documents.can_create(request),
+        **personal_document_context(request, member),
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,
@@ -334,3 +334,17 @@ def person_classification(request, key):
             return redirect("member_admin:detail", key=key)
     return render(request, "members/person_classification.html", {"member": member, "form": form},
                   status=400 if request.method == "POST" else 200)
+
+
+def personal_document_context(request, member):
+    docs = protected_documents.member_documents(request, member)
+    if docs is None:
+        return {}
+    page = Paginator(docs, 5).get_page(request.GET.get("documents_page"))
+    query = request.GET.copy()
+    query.pop("documents_page", None)
+    return {
+        "personal_documents_page": page,
+        "personal_documents_query": query.urlencode(),
+        "can_create_personal_document": protected_documents.can_create(request),
+    }

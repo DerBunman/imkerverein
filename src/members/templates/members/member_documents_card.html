@@ -1,0 +1,18 @@
+<section class="card" id="member-documents">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="lock" only %} Persönliche Dokumente</h2>
+  <p class="muted">{{ page.paginator.count }} zugeordnete Dokumente im berechtigten Umfang.</p>
+  {% if can_create %}<p><a class="button secondary icon-label" href="{% url 'protected_docs:create_personal' member_key=member.pk %}">{% include "website/components/portal_icon.html" with icon="file" only %} Dokument bereitstellen</a></p>{% endif %}
+  {% if page.object_list %}
+  <div class="portal-table-wrap"><table class="portal-table">
+    <thead><tr><th scope="col">Dokument</th><th scope="col">Status</th><th scope="col">Aktionen</th></tr></thead>
+    <tbody>{% for doc in page %}
+      <tr>
+        <th scope="row"><a href="{% url 'protected_docs:detail' key=doc.pk %}">{{ doc.title }}</a><small>Geändert: {{ doc.updated_at|date:"d.m.Y H:i" }}</small></th>
+        <td>{% if doc.published_id %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Bereitgestellt" only %}<small>Version {{ doc.published.number }}</small>{% else %}{% include "website/components/status_inline.html" with icon="file" tone="neutral" label="Nicht bereitgestellt" only %}{% endif %}{% if doc.draft_id and doc.draft_id != doc.published_id %}<small>Letzte Version {{ doc.draft.number }}</small>{% endif %}</td>
+        <td><a class="button secondary" href="{% url 'protected_docs:detail' key=doc.pk %}">Öffnen</a>{% if doc.published_id %} <a class="button secondary icon-label" href="{% url 'protected_docs:preview' key=doc.pk revision=doc.published_id %}">{% include "website/components/portal_icon.html" with icon="download" only %} PDF</a>{% endif %}</td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="documents_page" label="Persönliche Dokumente" query_params=query_params fragment="#member-documents" only %}
+  {% else %}<p class="muted">Keine persönlichen Dokumente im berechtigten Umfang vorhanden.</p>{% endif %}
+</section>

@@ -120,6 +120,13 @@ def visible(request, *, administrative, audience=None):
     ).order_by("-published__created_at", "pk")
 
 
+def member_documents(request, member):
+    """Administrative projection for an already authorized member detail."""
+    if not can_admin(request):
+        return None
+    return visible(request, administrative=True).filter(owner_id=member.pk)
+
+
 def allowed(request, actor, code, key):
     return actor is not None and policy.allows_request(request, code, context=context(actor, key))
 

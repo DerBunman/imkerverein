@@ -205,3 +205,42 @@ def test_personal_reader_list_does_not_load_owner_per_row(local_cms):
     for i in range(1, 21):
         add(i)
     assert measure() <= small + 1
+
+
+def test_member_detail_documents_require_both_permissions_and_are_paginated(local_cms):
+    _, manager = account("doc-panel-manager", MANAGE, PermissionCode.MEMBERS_READ)
+    _, member, _ = reader("doc-panel-member", OWN)
+    _, other, _ = reader("doc-panel-other", OWN)
+    doc = create(manager, "Persönlicher Testbescheid", member)
+    other_doc = create(manager, "Fremder Testbescheid", other)
+    shared = create(manager, "Gemeinschaftlicher Testbescheid")
+    url = reverse("member_admin:detail", kwargs={"key": member.pk})
+    page = manager.get(url)
+    assert page.status_code == 200
+    assert [item.pk for item in page.context["personal_documents_page"]] == [doc.pk]
+    assert route("preview", doc, revision=doc.published_id).encode() in page.content
+    assert route("detail", other_doc).encode() not in page.content
+    assert route("detail", shared).encode() not in page.content
+    assert b"Bereitgestellt" in page.content
+    _, member_only = account("doc-panel-members-only", PermissionCode.MEMBERS_READ)
+    hidden = member_only.get(url)
+    assert hidden.status_code == 200
+    assert b'id="member-documents"' not in hidden.content
+    assert doc.title.encode() not in hidden.content
+    viewer, scoped = account("doc-panel-scoped", PermissionCode.MEMBERS_READ)
+    grant = DirectPermissionGrant.objects.create(
+        user=viewer, permission=APPROVE, scope_resource="documents", scope_id=str(doc.pk),
+    )
+    scoped_page = scoped.get(url)
+    assert [item.pk for item in scoped_page.context["personal_documents_page"]] == [doc.pk]
+    assert not scoped_page.context["can_create_personal_document"]
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    assert b'id="member-documents"' not in scoped.get(url).content
+    for index in range(6):
+        ProtectedDocument.objects.create(title=f"Testdokument {index}", owner=member, created_by=member.user)
+    first = manager.get(url).context["personal_documents_page"]
+    second = manager.get(url, {"documents_page": 2}).context["personal_documents_page"]
+    assert first.paginator.count == 7
+    assert len(first.object_list) == 5 and len(second.object_list) == 2
+    assert {item.pk for item in first}.isdisjoint(item.pk for item in second)
