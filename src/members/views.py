@@ -10,7 +10,13 @@ from accounts.audit_display import snapshot_changes
 
 from . import audit_history, member_admin, member_list
 from . import type_admin as service
-from .forms import CancelScheduledForm, DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
+from .forms import (
+    CancelScheduledForm,
+    DemoApprovalForm,
+    MetadataForm,
+    PolicyDraftForm,
+    TypeCreateForm,
+)
 from .models import MembershipType, MembershipTypeVersion
 from .selectors import approved_type_version
 
