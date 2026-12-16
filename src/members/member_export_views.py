@@ -22,6 +22,8 @@ class MemberExportForm(forms.Form):
         ),
         initial="csv",
     )
+    kind = forms.ChoiceField(label="Mitgliedschaftstyp", required=False)
+    status = forms.ChoiceField(label="Status", required=False, choices=member_list.STATUS_CHOICES)
     selection = forms.ChoiceField(
         label="Umfang", choices=(("filtered", "Aktuelle Suchtreffer"), ("all", "Alle berechtigten Mitglieder")),
         widget=forms.RadioSelect, initial="filtered",
@@ -35,6 +37,10 @@ class MemberExportForm(forms.Form):
         label="Spalten", choices=member_export.COLUMN_CHOICES, widget=forms.CheckboxSelectMultiple,
         initial=member_export.DEFAULT_COLUMNS,
     )
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["kind"].choices = member_list.type_choices()
 
     def clean_as_of(self):
         day = self.cleaned_data["as_of"]
@@ -50,7 +56,7 @@ class MemberExportForm(forms.Form):
 def index(request):
     form = MemberExportForm(
         request.POST if request.method == "POST" else None,
-        initial={"q": member_list.normalized_query(request.GET.get("q", ""))},
+        initial=member_list.filter_params(request.GET),
     )
     if request.method == "POST" and form.is_valid():
         try:
@@ -74,5 +80,8 @@ def index(request):
     return render(request, "members/member_export.html", {
         "form": form,
         "query": form["q"].value() or "",
+        "filter_query": member_list.query_string(member_list.filter_params(
+            request.POST if request.method == "POST" else request.GET,
+        )),
         "runs": MemberExportRun.objects.filter(actor=actor).order_by("-pk")[:10],
     }, status=400 if request.method == "POST" else 200)

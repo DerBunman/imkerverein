@@ -8,7 +8,7 @@
   <a class="button icon-label" href="{% url 'member_admin:manual_admission' %}">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglied aufnehmen</a>
   {% endif %}
   {% if show_member_export %}
-  <a class="button secondary icon-label" href="{% url 'member_admin:export' %}{% if query %}?q={{ query|urlencode }}{% endif %}">{% include "website/components/portal_icon.html" with icon="download" only %} Exportieren</a>
+  <a class="button secondary icon-label" href="{% url 'member_admin:export' %}{% if filter_query %}?{{ filter_query }}{% endif %}">{% include "website/components/portal_icon.html" with icon="download" only %} Exportieren</a>
   {% endif %}
   {% if can_select %}
   <details class="portal-toolbar-details" id="member-invitations">
@@ -29,7 +29,13 @@
   <form method="get" class="admin-form portal-list-search">
     <label for="member-search">Mitglieder suchen</label>
     <input id="member-search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, Mitgliedsnummer oder E-Mail">
-    <div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div>
+    <select name="kind" aria-label="Mitgliedschaftstyp">
+      {% for value, label in kind_choices %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <select name="status" aria-label="Mitgliedschaftsstatus">
+      {% for value, label in status_choices %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+    </select>
+    <div class="admin-actions"><button type="submit">Filtern</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div>
   </form>
   <p class="muted">{{ page_obj.paginator.count }} Mitglieder</p>
 </section>
@@ -45,6 +51,6 @@
 </tbody></table>
 </div>
 <p class="compact-copy-feedback" role="status" aria-live="polite" data-copy-feedback></p>
-{% include "website/components/portal_pagination.html" with page=page_obj label="Mitgliederliste" page_param="page" query=query only %}
+{% include "website/components/portal_pagination.html" with page=page_obj label="Mitgliederliste" page_param="page" query=query query_params=filter_query only %}
 </section>
 {% endblock %}

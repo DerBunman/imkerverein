@@ -77,7 +77,7 @@ def _csv_content(columns, rows):
 def export_members(request, data):
     actor = authorized_actor(request)
     members = authorized_members(request)
-    query = member_list.normalized_query(data["q"]) if data["selection"] == "filtered" else ""
+    filters = member_list.filter_params(data) if data["selection"] == "filtered" else member_list.filter_params({})
     columns = [key for key, _ in COLUMN_CHOICES if key in data["columns"]]
     if not columns:
         raise ValidationError("Bitte mindestens eine Spalte auswählen.")
@@ -87,7 +87,10 @@ def export_members(request, data):
         raise ValidationError("Unbekanntes Exportformat.")
     if {"membership_type", "status"}.intersection(columns) and "effective_from" not in columns:
         columns.append("effective_from")
-    members = list(member_list.matching_members(members, query)[:import_csv.MAX_ROWS + 1])
+    filtered = member_list.matching_members(
+        members, filters["q"], kind=filters["kind"], status=filters["status"], day=day,
+    )
+    members = list(filtered[:import_csv.MAX_ROWS + 1])
     if len(members) > import_csv.MAX_ROWS:
         raise ValidationError("Maximal 500 Mitglieder pro Export. Bitte die Suche eingrenzen.")
     rows = _project_rows(members, columns, day, machine=file_format == "csv")
@@ -97,9 +100,16 @@ def export_members(request, data):
     elif file_format == "xlsx":
         result = export_xlsx.workbook(headers, rows)
     else:
-        result = {"headers": headers, "rows": rows, "as_of": day, "query": query}
+        kind_label = dict(member_list.type_choices()).get(filters["kind"], filters["kind"])
+        status_label = dict(member_list.STATUS_CHOICES).get(filters["status"], filters["status"])
+        result = {
+            "headers": headers, "rows": rows, "as_of": day, "query": filters["q"],
+            "kind_label": kind_label if filters["kind"] else "",
+            "status_label": status_label if filters["status"] else "",
+            "filter_query": member_list.query_string(filters),
+        }
     MemberExportRun.objects.create(
         actor=actor, file_format=file_format, row_count=len(rows), columns=columns,
-        as_of=day, filtered=bool(query),
+        as_of=day, filtered=any(filters.values()),
     )
     return result

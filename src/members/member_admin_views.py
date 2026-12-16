@@ -41,12 +41,16 @@ def index(request):
     read, manage = projection[member_admin.READ], projection[member_admin.MANAGE]
     if read is not None and manage is not None and not (read or manage):
         raise PermissionDenied
-    query = member_list.normalized_query(request.GET.get("q", ""))
+    filters = member_list.filter_params(request.GET)
+    day = timezone.localdate()
     members = member_admin.visible_from_scopes(read, manage).select_related("user")
-    page = Paginator(member_list.matching_members(members, query), 25).get_page(request.GET.get("page"))
+    filtered = member_list.matching_members(
+        members, filters["q"], kind=filters["kind"], status=filters["status"], day=day,
+    )
+    page = Paginator(filtered, 25).get_page(request.GET.get("page"))
     rows = list(page.object_list)
     page.object_list = rows
-    snapshots = membership_snapshots(rows, timezone.localdate())
+    snapshots = membership_snapshots(rows, day)
     # Read-only projection for this list; detail and write endpoints recheck each object.
     account_read = projection[member_admin.ACCOUNT_READ]
     invite = projection[member_admin.INVITE]
@@ -62,7 +66,9 @@ def index(request):
     states = member_invites.list_states([member for member in rows if member.can_read_account], snapshots)
     for member in rows:
         member.account_state = states.get(member.pk)
-    return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
+    return render(request, "members/member_admin.html", {"page_obj": page, "query": filters["q"], "filters": filters,
+                  "filter_query": member_list.query_string(filters),
+                  "kind_choices": member_list.type_choices(), "status_choices": member_list.STATUS_CHOICES,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
                   "can_admit_manually": manage is None and applications.can_review(request),
                   "missing_account_read": any(not row.can_read_account for row in page.object_list),

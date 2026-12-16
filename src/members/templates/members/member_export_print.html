@@ -3,9 +3,9 @@
 {% block content %}
 <header class="admin-heading">
   <div><h1>Mitgliederliste</h1><p class="muted">{{ site_name }} · Stichtag {{ as_of|date:"d.m.Y" }} · {{ rows|length }} Mitglieder</p></div>
-  <div class="admin-actions"><a class="button secondary" href="{% url 'member_admin:export' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Zurück zum Export</a></div>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'member_admin:export' %}{% if filter_query %}?{{ filter_query }}{% endif %}">Zurück zum Export</a></div>
 </header>
-<p>Suchfilter: {{ query|default:"Alle berechtigten Mitglieder" }}. Mitgliedschaft und Status zum Stichtag; übrige Stammdaten aktuell.</p>
+<p>Suche: {{ query|default:"Keine Einschränkung" }} · Typ: {{ kind_label|default:"Alle" }} · Status: {{ status_label|default:"Alle" }}. Mitgliedschaft und Status zum Stichtag; übrige Stammdaten aktuell.</p>
 <p class="member-print-help muted">Im Browser „Drucken“ wählen und als PDF speichern. Bei vielen Spalten das Querformat verwenden.</p>
 <section class="card member-print-sheet">
   <div class="portal-table-wrap"><table class="portal-table" aria-label="Exportierte Mitglieder">

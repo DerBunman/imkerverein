@@ -1,5 +1,6 @@
 import csv
 import io
+from datetime import timedelta
 from zipfile import ZipFile
 
 import pytest
@@ -189,3 +190,34 @@ def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_
     run = MemberExportRun.objects.get()
     assert run.file_format == file_format
     assert run.row_count == 1
+
+
+def test_member_filters_match_export_and_historical_periods(local_cms):
+    actor, client = account("export-filters", PermissionCode.MEMBERS_READ, PermissionCode.MEMBERS_EXPORT)
+    today = timezone.localdate()
+    yesterday = today - timedelta(days=1)
+    ordinary = MembershipType.objects.get(key="ORDINARY")
+    passive = MembershipType.objects.get(key="PASSIVE")
+    first = create_member("IV-filter-1", "Treffer")
+    second = create_member("IV-filter-2", "Treffer")
+    for member, kind in ((first, ordinary), (second, passive)):
+        Membership.objects.create(member=member, membership_type=kind, valid_from=yesterday, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(
+        member=first, status="active", valid_from=yesterday, valid_until=today, recorded_by=actor,
+    )
+    MembershipStatusPeriod.objects.create(member=first, status="ended", valid_from=today, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=second, status="active", valid_from=yesterday, recorded_by=actor)
+    data = {"q": "Treffer", "kind": "ORDINARY", "status": "active"}
+    index = reverse("member_admin:index")
+    path = reverse("member_admin:export")
+    listing = client.get(index, data)
+    assert listing.context["page_obj"].paginator.count == 0
+    assert b"kind=ORDINARY&amp;status=active" in listing.content
+    current = client.post(path, export_data(**data))
+    assert exported_rows(current) == []
+    past = client.post(path, export_data(**data, as_of=yesterday.isoformat()))
+    assert [row["member_number"] for row in exported_rows(past)] == [first.member_number]
+    full = client.post(path, export_data(**data, selection="all"))
+    assert {row["member_number"] for row in exported_rows(full)} == {first.member_number, second.member_number}
+    assert MemberExportRun.objects.latest("pk").filtered is False
+    assert client.post(path, export_data(status="not-a-status")).status_code == 400
