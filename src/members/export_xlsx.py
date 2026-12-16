@@ -38,7 +38,7 @@ def _row_xml(number, values):
     return f'<row r="{number}">{cells}</row>'
 
 
-def workbook(headers, rows, *, sheet_name="Mitglieder"):
+def workbook(headers, rows):
     """Produce a bounded workbook from the already authorized export projection."""
     end = _column_name(len(headers))
     columns = "".join(
@@ -70,7 +70,7 @@ def workbook(headers, rows, *, sheet_name="Mitglieder"):
         ),
         "xl/workbook.xml": (
             f'<workbook xmlns="{SHEET_NS}" xmlns:r="{REL_NS}"><bookViews><workbookView/></bookViews><sheets>'
-            f'<sheet name="{escape(sheet_name, quote=True)}" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            '<sheet name="Mitglieder" sheetId="1" r:id="rId1"/></sheets></workbook>'
         ),
         "xl/_rels/workbook.xml.rels": (
             f'<Relationships xmlns="{PACKAGE_NS}"><Relationship Id="rId1" '

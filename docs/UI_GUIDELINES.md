@@ -117,4 +117,4 @@ Status und kurze Aktionsbeschriftungen bleiben vollständig und werden nicht mit
 
 #40 Kontostatus- und Einladungsfilter in der kompakten Listenleiste nur bei vorhandener Statusleseberechtigung; bei aktiven Kontofiltern ausdrücklich „Export ohne Kontofilter“. Einladungsdatum, Ablauf, Versandstatus und bekannte Aktivierung in kleinen sekundären Textzeilen, keine zusätzlichen großen Karten. Filter und Daten bleiben objektbezogen geschützt.
 
-#40 Amtsliste: kompakte Stichtags-/Historienfilter und Tabelle; Funktionen/Zuordnungen über aufklappbare Aktionsleiste, Historienlink von Mitgliederdetails. Keine zusätzlichen großen Dashboard-Kacheln. Korrektur und Amtsende getrennt; Datum als erster Tag ohne Amt erläutert.
+#40 Konsolidierung: keine eigene Ämterseite oder doppelte Funktionspflege. Für zusätzliche Portalrollen vorhandenen Bereich Rollen und Rechte verwenden; bei Offline-Mitgliedern Hinweis auf erforderliche Kontoaktivierung. Kompakte Filterleiste, Piktogramme und Hervorhebung angewandter Filter bleiben unverändert.

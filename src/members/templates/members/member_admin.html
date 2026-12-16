@@ -1,7 +1,7 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Mitglieder{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder</h1><p class="muted">Mitgliedschaft und Onlinekonto werden unabhängig verwaltet.</p></div><a class="button secondary icon-label" href="{% url 'member_admin:offices' %}">{% include "website/components/portal_icon.html" with icon="member" only %} Ämter und Funktionen</a></header>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder</h1><p class="muted">Mitgliedschaft und Onlinekonto werden unabhängig verwaltet.</p></div></header>
 {% if can_admit_manually or show_member_export or can_select %}
 <div class="admin-actions portal-action-toolbar" role="group" aria-label="Mitgliederaktionen">
   {% if can_admit_manually %}

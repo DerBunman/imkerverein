@@ -175,67 +175,6 @@ class MembershipStatusPeriod(models.Model):
         ]
 
 
-class ClubOffice(models.Model):
-    """Factual club position, never a technical role or permission."""
-
-    key = models.CharField(max_length=40, unique=True, editable=False)
-    name = models.CharField(max_length=120, unique=True)
-    kind = models.CharField(max_length=12, choices=[
-        ("board", "Vorstandsamt"), ("auditor", "Rechnungsprüfung"), ("function", "Vereinsfunktion"),
-    ])
-    multiple_holders = models.BooleanField(default=False)
-
-    class Meta:
-        constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.UniqueConstraint(Lower("name"), name="members_office_name_ci"),
-            models.CheckConstraint(name="members_office_kind", condition=models.Q(
-                kind__in=["board", "auditor", "function"],
-            )),
-            models.CheckConstraint(name="members_office_single_statutory", condition=(
-                models.Q(kind="function") | models.Q(multiple_holders=False)
-            )),
-            models.CheckConstraint(name="members_office_nonblank", condition=~models.Q(name="") & ~models.Q(key="")),
-        ]
-
-    def __str__(self):
-        return self.name
-
-
-class OfficeAssignment(models.Model):
-    """Recorded office interval, independently of account grants and membership type."""
-
-    office = models.ForeignKey(ClubOffice, on_delete=models.PROTECT, related_name="assignments")
-    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="office_assignments")
-    valid_from = models.DateField()
-    valid_until = models.DateField(null=True, blank=True)
-    resolution_reference = models.CharField(max_length=200)
-    end_reference = models.CharField(max_length=200, blank=True)
-    voided_at = models.DateTimeField(null=True, blank=True)
-    void_reference = models.CharField(max_length=200, blank=True)
-    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.CheckConstraint(name="members_office_assignment_interval", condition=(
-                models.Q(valid_until__isnull=True, end_reference="")
-                | (models.Q(valid_until__isnull=False, valid_until__gt=models.F("valid_from"))
-                   & ~models.Q(end_reference=""))
-            )),
-            models.CheckConstraint(name="members_office_assignment_reference",
-                                   condition=~models.Q(resolution_reference="")),
-            models.CheckConstraint(name="members_office_assignment_void", condition=(
-                models.Q(voided_at__isnull=True, void_reference="")
-                | (models.Q(voided_at__isnull=False) & ~models.Q(void_reference=""))
-            )),
-            ExclusionConstraint(name="members_office_member_no_overlap", expressions=[
-                ("office", RangeOperators.EQUAL), ("member", RangeOperators.EQUAL),
-                (models.Func("valid_from", "valid_until", models.Value("[)"),
-                             function="DATERANGE", output_field=DateRangeField()), RangeOperators.OVERLAPS),
-            ], condition=models.Q(voided_at__isnull=True)),
-        ]
-
-
 class HonoraryAward(models.Model):
     """Separate honorary distinction, without deciding whether it has additive policy effect."""
 
