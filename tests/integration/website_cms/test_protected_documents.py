@@ -70,19 +70,18 @@ def publish(client, doc):
 
 def test_personal_acl_version_history_and_revocation(local_cms):
     actor, editor = account("doc-editor", MANAGE, PermissionCode.MEMBERS_READ)
-    approver, reviewer = account("doc-approver", APPROVE)
+    _, reviewer = account("doc-approver", APPROVE)
     user, member, client = reader("doc-owner", OWN)
     _, other, stranger = reader("doc-other", OWN, SHARED)
     doc = create(editor, "Persönlicher Bescheid", member)
-    assert doc.owner == member and doc.published_id is None
+    assert doc.owner == member and doc.published_id == doc.draft_id
     old = doc.draft_id
     url = route("download", doc)
-    assert client.get(url).status_code == 404
+    assert client.get(url).status_code == 200
     assert stranger.get(url).status_code == 404
-    assert editor.post(route("detail", doc), approval(doc)).status_code == 403
+    assert reviewer.post(route("detail", doc), approval(doc)).status_code == 403
     assert client.get(route("preview", doc, revision=old)).status_code == 404
     assert reviewer.get(route("preview", doc, revision=old)).status_code == 200
-    publish(reviewer, doc)
     response = client.get(url)
     assert response.status_code == 200 and response.content == pdf_bytes()
     assert "no-store" in response["Cache-Control"]
@@ -90,7 +89,9 @@ def test_personal_acl_version_history_and_revocation(local_cms):
     assert response["X-Content-Type-Options"] == "nosniff"
     assert stranger.get(url).status_code == 404
     assert "Persönlicher Bescheid" not in stranger.get(route("index")).content.decode()
-    assert "Persönlicher Bescheid" in client.get(route("index")).content.decode()
+    assert "Persönlicher Bescheid" in client.get(route("own")).content.decode()
+    assert client.get(route("shared")).status_code == 403
+    assert "Persönlicher Bescheid" not in stranger.get(route("shared")).content.decode()
     assert Client().get(url).status_code == 404
     assert client.get(route("preview", doc, revision=old)).status_code == 404
     second = pdf_bytes(page_extra=b"/Rotate 90")
@@ -98,24 +99,23 @@ def test_personal_acl_version_history_and_revocation(local_cms):
         "action": "revision", "expected": doc.generation, "upload": upload(second), "reason": "Korrektur",
     }).status_code == 302
     doc.refresh_from_db()
-    assert doc.published_id == old and doc.draft_id != old
-    assert client.get(url).content == pdf_bytes()
-    assert reviewer.post(route("detail", doc), approval(doc, expected=0)).status_code == 400
-    publish(reviewer, doc)
+    assert doc.published_id == doc.draft_id and doc.draft_id != old
     assert client.get(url).content == second
+    assert editor.post(route("detail", doc), approval(doc, expected=0)).status_code == 400
     assert reviewer.get(route("preview", doc, revision=old)).content == pdf_bytes()
     assert doc.revisions.count() == 2
-    event = ProtectedDocumentEvent.objects.get(document=doc, action="revision")
+    event = ProtectedDocumentEvent.objects.get(document=doc, action="revision_personal")
     assert event.actor_id == actor.pk and event.reason == "Korrektur"
     assert event.before["draft"] == 1 and event.after["draft"] == 2
-    assert ProtectedDocumentEvent.objects.filter(document=doc, action="publish", actor=approver).count() == 2
-    assert reviewer.post(route("detail", doc), {
+    assert event.before["published"] == 1 and event.after["published"] == 2
+    assert ProtectedDocumentEvent.objects.filter(document=doc, action="create_personal", actor=actor).count() == 1
+    assert editor.post(route("detail", doc), {
         "action": "withdraw", "withdraw-expected": doc.generation,
         "withdraw-reason": "Korrektur notwendig", "withdraw-confirm": "on",
     }).status_code == 302
     assert client.get(url).status_code == 404
     doc.refresh_from_db()
-    publish(reviewer, doc)
+    publish(editor, doc)
     grant = DirectPermissionGrant.objects.get(user=user, permission=OWN)
     grant.revoked_at = timezone.now()
     grant.save(update_fields=["revoked_at"])
@@ -145,8 +145,9 @@ def test_shared_acl_scope_mfa_and_validation(local_cms):
     grant.save(update_fields=["scope_resource", "scope_id"])
     assert client.get(route("download", doc)).status_code == 200
     assert client.get(route("download", other)).status_code == 404
-    page = client.get(route("index"))
+    page = client.get(route("shared"))
     assert [item.pk for item in page.context["page_obj"]] == [doc.pk]
+    assert client.get(route("own")).status_code == 403
     assert manager.get(route("preview", doc, revision=other.draft_id)).status_code == 404
     strict = Client(enforce_csrf_checks=True)
     strict.cookies = manager.cookies

@@ -384,8 +384,12 @@ register_navigation(NavigationAdapter(
     cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
 ))
 register_navigation(NavigationAdapter(
-    "protected-docs", "member", "protected_docs:index", "Geschützte Dokumente",
-    protected_documents.can_read, route_matches("protected_docs", "index", "download"), icon="lock",
+    "protected-docs", "member", "protected_docs:own", "Meine Dokumente",
+    protected_documents.can_read_own, route_matches("protected_docs", "own"), icon="lock",
+))
+register_navigation(NavigationAdapter(
+    "protected-docs-shared", "member", "protected_docs:shared", "Vereinsdokumente",
+    protected_documents.can_read_shared, route_matches("protected_docs", "shared"), icon="file",
 ))
 register_navigation(NavigationAdapter(
     "protected-docs-admin", "club", "protected_docs:admin_index", "Dokumente verwalten",

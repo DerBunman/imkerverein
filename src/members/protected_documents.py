@@ -67,10 +67,12 @@ def member_for_reader(request):
     return read_cached(request, "private-document-reader-member", load)
 
 
-def can_read(request):
-    grants = scopes(request)
-    return (any(has_scope(grants[code]) for code in (OWN, SHARED))
-            and member_for_reader(request) is not None)
+def can_read_own(request):
+    return has_scope(scopes(request)[OWN]) and member_for_reader(request) is not None
+
+
+def can_read_shared(request):
+    return has_scope(scopes(request)[SHARED]) and member_for_reader(request) is not None
 
 
 def can_admin(request):
@@ -89,7 +91,7 @@ def metadata():
     )
 
 
-def visible(request, *, administrative):
+def visible(request, *, administrative, audience=None):
     grants = scopes(request)
     docs = metadata().order_by("-updated_at", "pk")
     if administrative:
@@ -104,10 +106,17 @@ def visible(request, *, administrative):
     if member is None:
         raise PermissionDenied
     # Draft state and activity must not affect the ordinary reader's listing.
+    own = Q(owner=member) & scope_filter(grants[OWN])
+    shared = Q(owner__isnull=True) & scope_filter(grants[SHARED])
+    if audience == "own" and not has_scope(grants[OWN]):
+        raise PermissionDenied
+    if audience == "shared" and not has_scope(grants[SHARED]):
+        raise PermissionDenied
+    visibility = own if audience == "own" else shared if audience == "shared" else own | shared
     return ProtectedDocument.objects.select_related("published").defer(
         "published__payload", "draft", "created_by", "generation",
     ).filter(published__isnull=False, published__document_id=F("pk")).filter(
-        Q(owner=member) & scope_filter(grants[OWN]) | Q(owner__isnull=True) & scope_filter(grants[SHARED]),
+        visibility,
     ).order_by("-published__created_at", "pk")
 
 
@@ -181,8 +190,12 @@ def append_revision(doc, actor, raw):
         document=doc, number=number, payload=raw, size=len(raw),
         sha256=sha256(raw).hexdigest(), author=actor,
     )
+    fields = ["draft", "generation", "updated_at"]
+    if doc.owner_id is not None:
+        doc.published = doc.draft
+        fields.append("published")
     doc.generation += 1
-    doc.save(update_fields=["draft", "generation", "updated_at"])
+    doc.save(update_fields=fields)
 
 
 def create(request, *, title, owner, upload):
@@ -206,7 +219,7 @@ def create_validated(request, key, title, owner, raw):
     check_owner_access(request, owner)
     doc = ProtectedDocument.objects.create(pk=key, title=title, owner=owner, created_by=actor)
     append_revision(doc, actor, raw)
-    audit(doc, actor, "create", {})
+    audit(doc, actor, "create_personal" if doc.owner_id else "create", {})
     return doc
 
 
@@ -249,13 +262,16 @@ def append_validated(request, key, expected, raw, reason):
     doc, actor = locked_document(request, key, MANAGE, expected)
     before = snapshot(doc)
     append_revision(doc, actor, raw)
-    audit(doc, actor, "revision", before, reason)
+    audit(doc, actor, "revision_personal" if doc.owner_id else "revision", before, reason)
     return doc
 
 
 @transaction.atomic
 def publish(request, key, *, expected, confirm, reason, withdraw=False):
-    doc, actor = locked_document(request, key, APPROVE, expected)
+    # The immutable recipient determines the permission, never a submitted audience.
+    personal = ProtectedDocument.objects.filter(pk=key, owner__isnull=False).exists()
+    code = MANAGE if personal else APPROVE
+    doc, actor = locked_document(request, key, code, expected)
     require_reason(reason)
     if not confirm:
         raise ValidationError("Bitte Änderung ausdrücklich bestätigen.")
@@ -270,7 +286,10 @@ def publish(request, key, *, expected, confirm, reason, withdraw=False):
         doc.published = doc.draft
     doc.generation += 1
     doc.save(update_fields=["published", "generation", "updated_at"])
-    audit(doc, actor, "withdraw" if withdraw else "publish", before, reason)
+    action = "withdraw" if withdraw else "publish"
+    if personal:
+        action = "recall_personal" if withdraw else "publish_personal"
+    audit(doc, actor, action, before, reason)
     return doc
 
 

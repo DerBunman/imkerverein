@@ -379,3 +379,26 @@ def test_member_resignation_denies_direct_download_before_cleanup(local_cms, tmp
             assert lifecycle.process_due() == 0
             reader.force_login(user)
             assert reader.get(private).status_code == 404
+
+
+@pytest.mark.parametrize("uri", ["mailto:verein@example.invalid", "https://example.invalid/info", "http://example.invalid/"])
+def test_pdf_accepts_ordinary_clickable_links(local_cms, tmp_path, uri):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("pdf-link", EDIT_CONTENT, PUBLISH_CONTENT)
+        link = (b"<< /Subtype /Link /Rect [10 10 30 30] /BS << /W 0 >> "
+                b"/A << /Type /Action /S /URI /URI (" + uri.encode() + b") >> >>")
+        data = pdf_bytes(page_extra=b"/Annots [5 0 R]", extra_objects=(link,))
+        assert upload_pdf(editor, "history", data=data).status_code == 201
+
+
+@pytest.mark.parametrize("action", [
+    b"/S /URI /URI (javascript:alert)", b"/S /URI /URI (file:///etc/passwd)",
+    b"/S /URI /URI (https://example.invalid/) /Next << /S /Launch /F (program) >>",
+    b"/S /Launch /F (program)", b"/S /JavaScript /JS (app.alert)",
+])
+def test_pdf_rejects_unsafe_link_actions(local_cms, tmp_path, action):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, editor = account("pdf-unsafe-link", EDIT_CONTENT, PUBLISH_CONTENT)
+        link = b"<< /Subtype /Link /Rect [10 10 30 30] /A << " + action + b" >> >>"
+        data = pdf_bytes(page_extra=b"/Annots [5 0 R]", extra_objects=(link,))
+        assert upload_pdf(editor, "history", data=data).status_code == 400

@@ -33,8 +33,8 @@ class ApprovalForm(forms.Form):
     confirm = forms.BooleanField(label="Aktion ausdrücklich bestätigen")
 
 
-def listing(request, *, administrative):
-    docs = service.visible(request, administrative=administrative)
+def listing(request, *, administrative, audience=None):
+    docs = service.visible(request, administrative=administrative, audience=audience)
     query = request.GET.get("q", "").strip()[:150]
     if query:
         docs = docs.filter(title__icontains=query)
@@ -42,13 +42,16 @@ def listing(request, *, administrative):
     return render(request, "members/protected_documents.html", {
         "page_obj": page, "query": query, "administrative": administrative,
         "can_create": administrative and service.can_create(request),
+        "heading": "Dokumente verwalten" if administrative else (
+            "Meine Dokumente" if audience == "own" else "Vereinsdokumente" if audience == "shared" else "Geschützte Dokumente"
+        ),
     })
 
 
 @never_cache
 @require_safe
-def index(request):
-    return listing(request, administrative=False)
+def index(request, audience=None):
+    return listing(request, administrative=False, audience=audience)
 
 
 @never_cache
@@ -73,7 +76,8 @@ def create(request, member_key=None):
         except ValidationError as error:
             form.add_error(None, error)
         else:
-            messages.success(request, "Dokument als Entwurf gespeichert.")
+            messages.success(request, "Persönliches Dokument bereitgestellt." if owner else
+                             "Dokument als Entwurf gespeichert.")
             return redirect("protected_docs:detail", key=doc.pk)
     return render(request, "members/protected_document_create.html", {"owner": owner, "form": form},
                   status=400 if request.method == "POST" else 200)
@@ -83,7 +87,11 @@ def audit_entries(request, doc, events):
     labels = {"title": "Bezeichnung", "owner": "Zuordnung", "draft": "Entwurfsversion",
               "published": "Freigegebene Version"}
     titles = {"create": "Dokument angelegt", "revision": "Neue Version hochgeladen",
-              "publish": "Version freigegeben", "withdraw": "Freigabe zurückgenommen"}
+              "publish": "Version freigegeben", "withdraw": "Freigabe zurückgenommen",
+              "create_personal": "Persönliches Dokument bereitgestellt",
+              "revision_personal": "Neue persönliche Version bereitgestellt",
+              "recall_personal": "Persönliches Dokument zurückgezogen",
+              "publish_personal": "Persönliches Dokument bereitgestellt"}
     events = list(events)
     actors = audit_history.actor_labels(request, {event.actor_id: event.actor for event in events},
                                         reveal_account=True)
@@ -103,7 +111,8 @@ def detail_context(request, doc):
     events = Paginator(doc.events.select_related("actor").order_by("-pk"), 20).get_page(request.GET.get("audit"))
     versions = Paginator(doc.revisions.defer("payload").order_by("-number"), 20).get_page(request.GET.get("page"))
     return {
-        "doc": doc, "manage": manage, "approve": approve, "revision_form": RevisionForm(initial=initial),
+        "doc": doc, "manage": manage, "approve": manage if doc.owner_id else approve,
+        "revision_form": RevisionForm(initial=initial),
         "approval_form": ApprovalForm(initial=initial), "withdraw_form": ApprovalForm(initial=initial, prefix="withdraw"),
         "events": audit_entries(request, doc, events), "audit_page": events, "versions": versions,
     }

@@ -2,5 +2,5 @@
 {% block title %}Geschütztes Dokument anlegen{% endblock %}
 {% block content %}
 <header class="admin-heading"><div><h1>Geschütztes Dokument anlegen</h1><p>{% if owner %}Persönlich für {{ owner.display_name }} · {{ owner.member_number }}{% else %}Gemeinschaftliches vertrauliches Vereinsdokument{% endif %}</p></div><a class="button secondary" href="{% url 'protected_docs:admin_index' %}">Zur Übersicht</a></header>
-<section class="card"><p class="muted">Nur statische PDF-Dateien. Die Zuordnung bleibt für alle Versionen unverändert. Erst nach Freigabe können berechtigte Mitglieder die Datei herunterladen.</p><form method="post" enctype="multipart/form-data" class="admin-form">{% csrf_token %}{{ form.as_p }}<button type="submit">Entwurf speichern</button></form></section>
+<section class="card"><p class="muted">Nur statische PDF-Dateien. Die Zuordnung bleibt für alle Versionen unverändert. {% if owner %}Die Datei wird nach dem Speichern sofort ausschließlich für dieses Mitglied bereitgestellt (mit dessen Leserecht und MFA).{% else %}Erst nach Freigabe können berechtigte Mitglieder die Datei herunterladen.{% endif %}</p><form method="post" enctype="multipart/form-data" class="admin-form">{% csrf_token %}{{ form.as_p }}<button type="submit">{% if owner %}Dokument bereitstellen{% else %}Entwurf speichern{% endif %}</button></form></section>
 {% endblock %}

@@ -142,3 +142,5 @@ Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt 
 #43 Präzisierung: heutiges Datum = sofort nach Freigabe; bestehende Zukunftsplanung begrenzt die sofortige Regel, in Vorschau anzeigen. Geplante freigegebene Regel per Freigaberecht, Bestätigung und Pflichtgrund aufheben; direkt angrenzende vorherige Regel für den aufgehobenen Zeitraum fortführen. Keine physische Löschung, keine Änderung früherer Kalendertage.
 
 #44: Mitgliederbereich → Geschützte Dokumente (nur freigegebene eigene/gemeinschaftliche Dokumente mit entsprechender ACL), Vereinsverwaltung → Dokumente verwalten (Entwurf, Freigabe, Rücknahme, Versionen, Audit). Persönliche Anlage direkt im berechtigten Mitgliedsprofil, gemeinschaftliche Anlage in Verwaltung. Keine öffentliche Vorschau oder CMS-Medienauswahl. Gemeinsame Tabellen, Pagination, Statussymbole und Audit-Darstellung.
+
+#44: getrennte Navigation „Meine Dokumente“ und „Vereinsdokumente“ mit jeweils passender ACL. Persönliche Dateien nach Upload unmittelbar bereitstellen, gemeinschaftliche Dateien weiterhin als Entwurf speichern und separat freigeben.

@@ -4,6 +4,7 @@ import re
 import subprocess  # nosec B404 - fixed local validator, no shell
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 
@@ -11,9 +12,9 @@ MAX_PDF_BYTES = 4 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_PAGES = 100
 MAX_STRUCTURAL_ITEMS = 100_000
-# Conservative static-document policy. No annotations, actions, forms,
-# arbitrary embedded files, multimedia, encryption or external stream references.
-# Narrow exceptions for tagged PDF attributes and C2PA metadata below.
+# Static-document policy: no automatic actions, forms, arbitrary embedded
+# files, multimedia, encryption or external streams. Explicit user-clicked
+# URI link annotations, tagged layout attributes and C2PA metadata are allowed.
 FORBIDDEN_NAMES = frozenset({
     "/AA", "/A", "/OpenAction", "/AcroForm", "/XFA", "/JavaScript", "/JS",
     "/Launch", "/EmbeddedFiles", "/EmbeddedFile", "/Filespec", "/FileAttachment",
@@ -82,6 +83,68 @@ def content_credentials_exceptions(objects):
     }
 
 
+def _object_value(objects, reference):
+    if not isinstance(reference, str):
+        return reference
+    entry = objects.get("obj:" + reference)
+    return entry.get("value") if isinstance(entry, dict) else None
+
+
+def _safe_uri(value):
+    if not isinstance(value, str) or not value.startswith("u:"):
+        return False
+    uri = value[2:]
+    if not uri or len(uri) > 4096 or any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in uri):
+        return False
+    try:
+        parts = urlsplit(uri)
+        if parts.scheme in {"http", "https"}:
+            return bool(parts.hostname) and parts.username is None and parts.password is None
+        return parts.scheme == "mailto" and bool(parts.path) and not parts.netloc
+    except ValueError:
+        return False
+
+
+def _link_annotation(objects, reference):
+    annotation = _object_value(objects, reference)
+    if not isinstance(annotation, dict) or annotation.get("/Subtype") != "/Link":
+        return None
+    if annotation.get("/Type", "/Annot") != "/Annot" or "/Dest" in annotation:
+        return None
+    action = annotation.get("/A")
+    # Only a self-contained, explicit URI action; never action chains or
+    # reusable indirect action objects.
+    if not isinstance(action, dict) or set(action) - {"/Type", "/S", "/URI"}:
+        return None
+    if action.get("/Type", "/Action") != "/Action" or action.get("/S") != "/URI":
+        return None
+    if not _safe_uri(action.get("/URI")):
+        return None
+    return annotation, action
+
+
+def link_exceptions(objects, pages):
+    """Allow only verified page-linked URI annotations, not arbitrary actions."""
+    exceptions = {}
+    for entry in pages:
+        if not isinstance(entry, dict):
+            continue
+        page = _object_value(objects, entry.get("object"))
+        if not isinstance(page, dict) or page.get("/Type") != "/Page":
+            continue
+        references = _object_value(objects, page.get("/Annots"))
+        if not isinstance(references, list) or len(references) > 1000:
+            continue
+        links = [_link_annotation(objects, reference) for reference in references]
+        if any(link is None for link in links):
+            continue
+        exceptions[id(page)] = {"/Annots"}
+        for annotation, action in links:
+            exceptions[id(annotation)] = {"/A"}
+            exceptions[id(action)] = {"/URI"}
+    return exceptions
+
+
 def _inspect_dictionary(item, exceptions, pending):
     allowed = exceptions.get(id(item), set())
     # Tagged PDFs use /A for accessibility/layout attributes on
@@ -99,9 +162,11 @@ def _inspect_dictionary(item, exceptions, pending):
     if "/F" in item and "/Length" in item:
         raise ValidationError("PDF enthält externe Datenströme.")
     for key, child in item.items():
-        # Only the /Type value of the recognized credential objects
-        # can use the normally forbidden type names.
+        # A recognized URI link may also use the forbidden name /URI as
+        # the value of its /S entry. All other action names stay blocked.
         permitted = frozenset(allowed) if key == "/Type" else frozenset()
+        if key == "/S" and "/URI" in exceptions.get(id(item), set()):
+            permitted = frozenset({"/URI"})
         pending.append((child, permitted))
 
 
@@ -117,6 +182,7 @@ def inspect_structure(report):
             or not isinstance(encryption, dict) or encryption.get("encrypted") is not False):
         raise ValidationError("Nur unverschlüsselte PDF-Dokumente mit 1 bis 100 Seiten sind zulässig.")
     exceptions = content_credentials_exceptions(objects[1])
+    exceptions.update(link_exceptions(objects[1], pages))
     pending = [(objects[1], frozenset())]
     seen = 0
     while pending:
