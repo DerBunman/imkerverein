@@ -231,3 +231,27 @@ class AssessmentNotice(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["assessment", "revision"], name="fees_notice_revision_unique"),
         ]
+
+
+class AssociationEvidence(models.Model):
+    """Manual evidence of an external action, never an automatic bank transaction."""
+
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=[("report", "Meldung"), ("remittance", "Abführung")])
+    recipient = models.CharField(max_length=180)
+    reference = models.CharField(max_length=160)
+    occurred_on = models.DateField()
+    amount_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    snapshot = models.JSONField(default=dict)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["campaign", "kind", "recipient", "reference"],
+                                    name="fees_association_evidence_unique"),
+            models.CheckConstraint(condition=(
+                models.Q(kind="report", amount_cents__isnull=True)
+                | models.Q(kind="remittance", amount_cents__gt=0, amount_cents__isnull=False)
+            ), name="fees_association_evidence_amount"),
+        ]
