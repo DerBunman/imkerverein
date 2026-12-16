@@ -3,16 +3,18 @@ from datetime import timedelta
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, F, OuterRef, Q, Subquery
+from django.db.models.functions import Lower, Trim
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from accounts import invitations, role_admin
+from accounts.models import Invitation
 from notifications import mail, outbox
 
 from . import colonies, member_invites
-from .models import ColonyReminderEvent, ColonyReportingYear, Member
+from .models import ColonyReminderEvent, ColonyReportingYear, Member, MemberEmailChange
 from .selectors import active_member
 
 MAX_EVENTS = 20
@@ -92,6 +94,30 @@ def schedule_one(year_id, member_id, phase):
     return True
 
 
+def eligible_candidates(today):
+    # Filter the common non-deliverable cases in SQL before taking a bounded
+    # batch, then recheck the complete recipient policy under the domain lock.
+    duplicates = Member.objects.filter(contact_email__iexact=OuterRef("contact_email")).exclude(pk=OuterRef("pk"))
+    latest_change = MemberEmailChange.objects.filter(
+        member_id=OuterRef("pk"), user_id=OuterRef("user_id"), completed_at__isnull=False,
+    ).order_by("-completed_at", "-pk")
+    accepted = Invitation.objects.filter(
+        accepted_user_id=OuterRef("user_id"), email=OuterRef("user__email"), accepted_at__isnull=False,
+    )
+    members = Member.objects.filter(
+        user__isnull=False, user__is_active=True, archived_at__isnull=True,
+        contact_email__iendswith="@example.invalid",
+    ).exclude(person_kind__in=("minor", "legal")).exclude(user__password__startswith="!")
+    return colonies._members_at(members, today).annotate(
+        normalized_contact=Lower(Trim("contact_email")),
+        latest_verified=Subquery(latest_change.values("new_email")[:1]),
+    ).filter(
+        normalized_contact=F("user__email"),
+    ).filter(~Exists(duplicates)).filter(
+        Q(latest_verified=F("user__email")) | (Q(latest_verified__isnull=True) & Exists(accepted)),
+    )
+
+
 def schedule_due():
     if not role_admin.local_enabled() or not mail.transport_ready():
         return 0
@@ -103,10 +129,7 @@ def schedule_due():
             recorded = ColonyReminderEvent.objects.filter(
                 reporting_year=year, member_id=OuterRef("pk"), phase=phase,
             )
-            candidates = missing(year, Member.objects.filter(
-                user__isnull=False, user__is_active=True, archived_at__isnull=True,
-                contact_email__iendswith="@example.invalid",
-            )).filter(~Exists(recorded)).order_by("pk")
+            candidates = missing(year, eligible_candidates(today)).filter(~Exists(recorded)).order_by("pk")
             if phase == "deadline" and year.notify_on_creation:
                 initial_today = ColonyReminderEvent.objects.filter(
                     reporting_year=year, member_id=OuterRef("pk"), phase="initial", created_at__date=today,

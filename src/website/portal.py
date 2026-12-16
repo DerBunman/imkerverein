@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from django.core.exceptions import PermissionDenied
+from django.db.models import Sum
 from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
 from django.utils import timezone
@@ -108,6 +109,16 @@ def pending_profile_count(request):
         return 0
     members = member_admin.visible_from_scopes(scope, frozenset())
     return profile_requests.actionable(members).count()
+
+
+def pending_colony_admin_count(request):
+    scope = member_render_scopes(request)[member_admin.MANAGE]
+    if scope is not None and not scope:
+        return 0
+    members = member_admin.visible_from_scopes(scope, frozenset())
+    return colonies.overdue_years(members, timezone.localdate()).aggregate(
+        total=Sum("missing_count", default=0),
+    )["total"]
 
 
 def pending_application_count(request):
@@ -426,7 +437,11 @@ register_navigation(NavigationAdapter(
 ))
 register_task("colony-own", TaskSource(
     "colony-own", "Völkermeldung", "accounts:colonies",
-    colonies.pending_own_count, "Offene erforderliche Jahresmeldungen abgeben.",
+    colonies.pending_own_count, "Offene Jahresmeldungen abgeben – auch nach Ablauf der Meldefrist.",
+))
+register_task("colony-admin", TaskSource(
+    "colony-admin", "Überfällige Völkermeldungen", "member_admin:colony_index",
+    pending_colony_admin_count, "Offene Pflichtmeldungen nachhalten oder nacherfassen.", "?status=ueberfaellig",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",

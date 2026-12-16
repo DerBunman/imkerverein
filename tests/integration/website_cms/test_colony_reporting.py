@@ -126,6 +126,12 @@ def test_admin_offline_scope_and_late_recording(local_cms):
     assert page.status_code == 200
     assert page.context["stats"]["total"] is None
     assert page.context["stats"]["missing_required"] == 2
+    home = manager.get(reverse("accounts:home"))
+    tasks = {item.title: item for section in home.context["dashboard_sections"]
+             if section.title == "Offene Aufgaben" for item in section.items}
+    assert tasks["Überfällige Völkermeldungen"].task_count == 2
+    assert tasks["Überfällige Völkermeldungen"].url == index + "?status=ueberfaellig"
+    assert manager.get(index, {"status": "ueberfaellig"}).context["year"].pk == year.pk
     member_path = reverse("member_admin:colony_member", args=[offline.pk]) + f"?jahr={year.pk}"
     _, scoped = account("colony-scoped", MANAGE, scope=("members", str(online.pk)))
     assert scoped.get(member_path).status_code == 404
@@ -141,6 +147,10 @@ def test_admin_offline_scope_and_late_recording(local_cms):
     assert stats["total"] == 0 and stats["reported"] == 1 and stats["missing_required"] == 1
     missing = manager.get(index, {"jahr": year.pk, "status": "fehlend"})
     assert [item.pk for item in missing.context["page_obj"]] == [online.pk]
+    assert client.post(own_path(year), data(0)).status_code == 302
+    home = manager.get(reverse("accounts:home"))
+    assert not any(item.title == "Überfällige Völkermeldungen"
+                   for section in home.context["dashboard_sections"] for item in section.items)
 
 
 def test_unconfirmed_policy_does_not_create_task_and_queries_are_bounded(local_cms):

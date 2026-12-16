@@ -1,7 +1,7 @@
 """Annual colony reporting. Missing reports are never converted to zero."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
@@ -31,7 +31,6 @@ def reporting_years():
 def open_years(day):
     # Deadline is a due date, not a write lock.
     return reporting_years().filter(opens_on__lte=day)
-
 
 
 def _members_at(members, day, *, include_suspended=False):
@@ -76,6 +75,29 @@ def overview(members, year):
     return required_at(members, year.reference_date).annotate(
         reported_count=Subquery(reports.values("current_revision__count")[:1]),
     ).order_by("family_name", "given_names", "pk")
+
+
+def overdue_years(members, today):
+    """Count all overdue member/year pairs in one SQL projection."""
+    reference = OuterRef(OuterRef("reference_date"))
+    types = effective_periods(Membership.objects.filter(member_id=OuterRef("pk")), reference)
+    statuses = effective_periods(MembershipStatusPeriod.objects.filter(
+        member_id=OuterRef("pk"), status__in=("active", "suspended"),
+    ), reference)
+    reported = ColonyCount.objects.filter(
+        member_id=OuterRef("pk"), reporting_year_id=OuterRef(OuterRef("pk")),
+        current_revision__isnull=False,
+    )
+    eligible = members.filter(
+        Q(archived_at__isnull=True) | Q(archived_at__date__gt=OuterRef("reference_date")),
+        Exists(types), Exists(statuses), ~Exists(reported),
+    ).annotate(
+        required=_reporting_rule(OuterRef("pk"), reference),
+    ).filter(required=True).order_by()
+    counts = eligible.values(bucket=Value(1)).annotate(total=Count("pk")).values("total")
+    return reporting_years().filter(closes_on__lt=today).annotate(
+        missing_count=Coalesce(Subquery(counts[:1]), Value(0)),
+    ).filter(missing_count__gt=0)
 
 
 def totals(rows):

@@ -80,15 +80,29 @@ def index(request):
             else:
                 messages.success(request, "Meldejahr eingerichtet.")
                 return redirect(reverse("member_admin:colony_index") + f"?jahr={campaign.pk}")
+    members = member_admin.visible_from_scopes(read, manage)
     try:
-        year = _selected_year(request)
+        if request.GET.get("status") == "ueberfaellig" and not request.GET.get("jahr"):
+            if manage is not None and not manage:
+                raise PermissionDenied
+            managed = member_admin.visible_from_scopes(manage, frozenset())
+            year = colonies.overdue_years(managed, timezone.localdate()).order_by("closes_on", "year").first()
+            year = year or _selected_year(request)
+        else:
+            year = _selected_year(request)
     except ValidationError as error:
         return render(request, "members/colony_index.html", {"error": error.messages[0]}, status=400)
-    members = member_admin.visible_from_scopes(read, manage)
+    overdue = request.GET.get("status") == "ueberfaellig"
+    if overdue:
+        if manage is not None and not manage:
+            raise PermissionDenied
+        members = member_admin.visible_from_scopes(manage, frozenset())
     rows = colonies.overview(members, year) if year else members.none()
     stats = colonies.totals(rows) if year else None
     missing = request.GET.get("status") == "fehlend"
-    if missing and year:
+    if overdue and year and year.closes_on >= timezone.localdate():
+        rows = rows.none()
+    elif (missing or overdue) and year:
         rows = rows.filter(report_required=True, reported_count__isnull=True)
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     query = request.GET.copy()
@@ -96,7 +110,7 @@ def index(request):
     return render(request, "members/colony_index.html", {
         "years": colonies.reporting_years()[:100], "year": year, "stats": stats, "page_obj": page,
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
-        "today": timezone.localdate(),
+        "today": timezone.localdate(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
     }, status=400 if request.method == "POST" else 200)
 
 

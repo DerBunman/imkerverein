@@ -133,3 +133,5 @@ Bei jeder neuen Funktion und jedem Statuswechsel prüfen, ob eine konkrete Perso
 #43 Eigene fachliche Vereinsfunktionen gehören in den Mitgliederbereich (eigener Menüpunkt Meine Völkermeldungen, roter Aufgabenindikator), persönliche Daten bleiben Kontoeinstellungen. Dashboard unterscheidet Pflichtaufgabe von neutralem Hinweis bei ungeklärter Pflicht; Meldeseite nennt konkreten Grund für nicht verfügbare Bearbeitung.
 
 Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt enthaltene Überschriften den gemeinsamen Innenabstand (mobil kompakter). Tabellenkörper und Pagination bleiben bündig; keine modulspezifischen Padding-Korrekturen.
+
+#43 Überfällige Pflichtmeldungen bleiben in eigener Navigation und Dashboard offen. Verwaltungsaufgabe umfasst fehlende überfällige Meldungen im verwaltbaren Objekt-Scope und führt direkt zur bearbeitbaren Liste. Fristablauf ist Warnstatus, kein Schreibverbot.
