@@ -350,3 +350,36 @@ def test_refund_evidence_and_explicit_releases(local_cms):
     assert client.get(reverse("payments:detail", args=[payment.pk])).status_code == 200
     DirectPermissionGrant.objects.filter(user=actor, permission=MANAGE).update(revoked_at=timezone.now())
     assert client.post(path, second).status_code == 403
+
+
+def test_manual_duplicate_review_is_explicit_bound_and_audited(local_cms):
+    _, client = account("duplicate-manager", MANAGE)
+    member = Member.objects.create(member_number="DUP-1", given_names="Demo", family_name="Biene")
+    other = Member.objects.create(member_number="DUP-2", given_names="Andere", family_name="Biene")
+    path = reverse("payments:create", args=[member.pk])
+    first = payload(external_reference="Bankbeleg 1", method="bank")
+    assert client.post(path, first).status_code == 302
+    assert client.post(path, first).status_code == 302
+    original = Payment.objects.get()
+    second = payload(external_reference="Bankbeleg 2", method="bank")
+    response = client.post(path, second)
+    assert response.status_code == 400
+    assert Payment.objects.count() == 1
+    review = response.context["duplicate_review"]
+    assert [row.pk for row in review.candidates] == [original.pk]
+    assert client.post(path, second | {"duplicate_reason": "Eigenständig"}).status_code == 400
+    confirmed = second | {"duplicate_token": review.token, "duplicate_reason": "Zweiter Beleg geprüft"}
+    assert client.post(path, confirmed | {"external_reference": "Bankbeleg 3"}).status_code == 400
+    assert Payment.objects.count() == 1
+    assert client.post(path, confirmed).status_code == 302
+    assert client.post(path, confirmed).status_code == 302
+    new = Payment.objects.get(reference=second["reference"])
+    assert new.manual_decision.duplicate_reason == "Zweiter Beleg geprüft"
+    assert new.manual_decision.candidate_ids == [original.pk]
+    assert client.post(path, confirmed | {"keep_credit": "on"}).status_code == 400
+    assert "Zweiter Beleg geprüft".encode() in client.get(reverse("payments:detail", args=[new.pk])).content
+    other_path = reverse("payments:create", args=[other.pk])
+    cross = client.post(other_path, payload(external_reference="bankbeleg 1", method="bank", amount="25.00"))
+    assert cross.status_code == 400
+    assert [row.pk for row in cross.context["duplicate_review"].candidates] == [original.pk]
+    assert Payment.objects.count() == 2

@@ -24,6 +24,7 @@
 <div><dt class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Erfasst von</dt><dd>{{ payment.actor }}</dd></div>
 <div><dt class="icon-label">{% include "website/components/portal_icon.html" with icon="clock" only %} Erfasst am</dt><dd>{{ payment.created_at|date:"d.m.Y H:i" }}</dd></div>
 <div class="receipt-wide"><dt class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Bemerkung</dt><dd>{{ payment.reason }}</dd></div>
+{% if manual_decision.duplicate_reason %}<div class="receipt-wide"><dt class="icon-label">{% include "website/components/portal_icon.html" with icon="alert-circle" only %} Dublettenprüfung</dt><dd>{{ manual_decision.duplicate_reason }}<small>Geprüfte Belege: {% for key in manual_decision.candidate_ids %}<a href="{% url 'payments:detail' key %}">#{{ key }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}</small></dd></div>{% endif %}
 <div class="receipt-wide"><dt class="icon-label">{% include "website/components/portal_icon.html" with icon="link" only %} Technische Buchungsreferenz</dt><dd><small>{{ payment.source }} / {{ payment.reference }}</small></dd></div>
 </dl></section>
 </div>

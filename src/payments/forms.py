@@ -35,6 +35,8 @@ def posted_claim_ids(data):
 
 class BookingForm(forms.Form):
     reference = forms.UUIDField(widget=forms.HiddenInput)
+    duplicate_token = forms.CharField(widget=forms.HiddenInput, max_length=1024, required=False)
+    duplicate_reason = forms.CharField(label="Warum ist dies ein eigener Zahlungseingang?", max_length=300, required=False)
     received_on = forms.DateField(label="Zahlungsdatum", input_formats=["%Y-%m-%d"],
                                   widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
     method = forms.ChoiceField(label="Zahlungsart", choices=[("bank", "Überweisung"), ("cash", "Bar")])
@@ -79,6 +81,7 @@ class BookingForm(forms.Form):
                                           donor_name=data.get("donor_name", "")),
             reason=data["reason"] or "Manueller Zahlungseingang",
             keep_credit=data.get("keep_credit", False),
+            duplicate_token=data["duplicate_token"], duplicate_reason=data["duplicate_reason"],
             allocations={int(name.removeprefix("allocation_")): cents(value) for name, value in data.items()
                          if name.startswith("allocation_") and value},
         )

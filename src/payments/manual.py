@@ -7,8 +7,8 @@ from django.db import transaction
 
 from members.models import Member
 
-from . import credit, ledger
-from .models import Receivable
+from . import credit, duplicates, ledger
+from .models import ManualBookingDecision, Receivable
 
 
 @dataclass(frozen=True)
@@ -22,6 +22,8 @@ class Booking:
     donation_cents: int = 0
     allocations: dict[int, int] = field(default_factory=dict)
     keep_credit: bool = False
+    duplicate_token: str = ""
+    duplicate_reason: str = ""
 
 
 def allocation_plan(booking):
@@ -44,9 +46,17 @@ def book(actor, booking):
     source = f"manual:{payment.pk}"
     if not created:
         previous = dict(payment.allocations.filter(source=source).values_list("receivable_id", "amount_cents"))
-        if previous != plan:
-            raise ValidationError("Buchungsreferenz wurde bereits mit anderer Zuordnung verwendet.")
+        decision = ManualBookingDecision.objects.filter(payment=payment).first()
+        if previous != plan or (decision and (
+            decision.keep_credit != booking.keep_credit or decision.duplicate_reason != booking.duplicate_reason.strip()
+        )):
+            raise ValidationError("Buchungsreferenz wurde bereits mit anderen Angaben verwendet.")
         return payment
+    duplicate_reason, candidate_ids = duplicates.verify(actor, payment, booking, plan)
+    ManualBookingDecision.objects.create(
+        payment=payment, keep_credit=booking.keep_credit, duplicate_reason=duplicate_reason,
+        candidate_ids=candidate_ids,
+    )
     rows = Receivable.objects.filter(member_id=payment.member_id, pk__in=plan).in_bulk()
     if rows.keys() != plan.keys():
         raise ValidationError("Forderung gehört nicht zum gewählten Mitglied oder ist nicht vorhanden.")

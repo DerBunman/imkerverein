@@ -11,8 +11,8 @@ from django.views.decorators.http import require_http_methods, require_safe
 
 from members.models import Member
 
-from . import access, balances, forms
-from .models import AllocationRelease, Payment, Receivable
+from . import access, balances, duplicates, forms
+from .models import AllocationRelease, ManualBookingDecision, Payment, Receivable
 
 
 def money(cents):
@@ -69,15 +69,21 @@ def create(request, member_id=None):
         return render(request, "payments/create.html", {
             "member": member, "error": "Ungültige Forderungszuordnung. Bitte neu laden.",
         }, status=400)
+    review = None
     if request.method == "POST" and form.is_valid():
         try:
             payment = access.record(request, form.booking())
+        except duplicates.ReviewRequired as error:
+            review = error
+            for candidate in review.candidates:
+                candidate.amount_label = money(candidate.amount_cents)
+            form.add_error(None, error)
         except ValidationError as error:
             form.add_error(None, error)
         else:
             return redirect("payments:detail", payment_id=payment.pk)
     return render(request, "payments/create.html", {
-        "member": member, "form": form,
+        "member": member, "form": form, "duplicate_review": review,
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -104,6 +110,7 @@ def detail(request, payment_id):
         item.donation_label = money(item.donation_cents)
     return render(request, "payments/detail.html", {
         "payment": payment, "amount": money(payment.amount_cents),
+        "manual_decision": ManualBookingDecision.objects.filter(payment=payment).first(),
         "can_refund": access.MANAGE in granted and payment.method in {"bank", "cash"}
         and payment.amount_cents > payment.refund_total,
         "can_edit_allocations": access.MANAGE in granted and payment.member_id is not None

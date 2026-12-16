@@ -183,3 +183,13 @@ class CaptureReview(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["provider","capture_reference","evidence_digest","code"], name="payments_review_evidence"),
         ]
+
+
+class ManualBookingDecision(models.Model):
+    """Original portal booking intent and explicit duplicate-review evidence."""
+
+    payment = models.OneToOneField("Payment", on_delete=models.PROTECT, related_name="manual_decision")
+    keep_credit = models.BooleanField(default=False)
+    duplicate_reason = models.CharField(max_length=300, blank=True, default="")
+    candidate_ids = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
