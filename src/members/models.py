@@ -243,6 +243,18 @@ class MemberImportRun(models.Model):
     changes = models.JSONField(default=list)
 
 
+class MemberExportRun(models.Model):
+    """Audit of a generated export; no search text, contacts or file contents."""
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    file_format = models.CharField(max_length=8)
+    row_count = models.PositiveIntegerField()
+    columns = models.JSONField(default=list)
+    as_of = models.DateField()
+    filtered = models.BooleanField()
+
+
 class MembershipApplication(models.Model):
     """An email-verified request, not a member, account or approved type assignment."""
 

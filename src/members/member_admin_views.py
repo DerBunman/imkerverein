@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import applications, audit_history, lifecycle, member_accounts, member_admin, member_invites
+from . import applications, audit_history, lifecycle, member_accounts, member_admin, member_invites, member_list
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
     ContactForm,
@@ -33,13 +33,9 @@ def index(request):
     read, manage = projection[member_admin.READ], projection[member_admin.MANAGE]
     if read is not None and manage is not None and not (read or manage):
         raise PermissionDenied
-    query = request.GET.get("q", "").strip()[:150]
+    query = member_list.normalized_query(request.GET.get("q", ""))
     members = member_admin.visible_from_scopes(read, manage).select_related("user")
-    if query:
-        members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
-                                 | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
-                                 | Q(organization_name__icontains=query))
-    page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
+    page = Paginator(member_list.matching_members(members, query), 25).get_page(request.GET.get("page"))
     rows = list(page.object_list)
     page.object_list = rows
     snapshots = membership_snapshots(rows, timezone.localdate())

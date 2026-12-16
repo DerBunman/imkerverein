@@ -1,0 +1,12 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitglieder exportieren{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Mitglieder exportieren</h1><p class="muted">Nur berechtigte Mitgliederdaten. Der Export enthält keine Onlinekonto- oder Login-Informationen.</p></div><a class="button secondary" href="{% url 'member_admin:index' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Zur Mitgliederliste</a></header>
+<section class="card">
+<h2>CSV-Datei</h2>
+<p>Suchfilter: {% if query %}{{ query }}{% else %}Keine Einschränkung{% endif %}. Alle Treffer werden vor der Seitennavigation exportiert, auch Mitglieder ohne Onlinekonto.</p>
+<p>Mitgliedschaft und Status beziehen sich auf den Stichtag; die übrigen Stammdaten zeigen den aktuellen Stand. Maximal 500 Mitglieder und 256 KiB je Datei.</p>
+<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<p class="muted">Die Vorauswahl enthält die stabile Mitgliedsnummer und die vom CSV-Import unterstützten Stammdaten. Für einen unveränderten Wiederimport die Datei nicht in einer Tabellenkalkulation neu speichern. „Nr.“ ist die frühere Listenreferenz und benötigt beim Import die passende Originalquelle. Bei Auswahl des Typs oder Status wird der Stichtag ergänzt.</p><div class="admin-actions"><button type="submit" class="button icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} CSV herunterladen</button></div></form>
+</section>
+<section class="card"><h2>Deine letzten Exporte</h2><p class="muted">Protokoll der erzeugten Dateien; keine gespeicherten CSV-Inhalte.</p><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th scope="col">Zeitpunkt</th><th scope="col">Stichtag</th><th scope="col">Zeilen</th><th scope="col">Umfang</th><th scope="col">Spalten</th></tr></thead><tbody>{% for run in runs %}<tr><td>{{ run.created_at|date:"d.m.Y H:i" }}</td><td>{{ run.as_of|date:"d.m.Y" }}</td><td>{{ run.row_count }}</td><td>{% if run.filtered %}Gefiltert{% else %}Alle berechtigten{% endif %}</td><td>{{ run.columns|length }}</td></tr>{% empty %}<tr><td colspan="5">Noch keine Exporte.</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

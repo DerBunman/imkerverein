@@ -1,0 +1,63 @@
+from django import forms
+from django.core.exceptions import ValidationError
+from django.http import HttpResponse
+from django.shortcuts import render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
+
+from . import member_export, member_list
+from .models import MemberExportRun
+
+
+class MemberExportForm(forms.Form):
+    q = forms.CharField(max_length=150, required=False, widget=forms.HiddenInput)
+    selection = forms.ChoiceField(
+        label="Umfang", choices=(("filtered", "Aktuelle Suchtreffer"), ("all", "Alle berechtigten Mitglieder")),
+        widget=forms.RadioSelect, initial="filtered",
+    )
+    as_of = forms.DateField(
+        label="Stichtag der Mitgliedschaft", input_formats=["%Y-%m-%d"],
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        initial=timezone.localdate,
+    )
+    columns = forms.MultipleChoiceField(
+        label="Spalten", choices=member_export.COLUMN_CHOICES, widget=forms.CheckboxSelectMultiple,
+        initial=member_export.DEFAULT_COLUMNS,
+    )
+
+    def clean_as_of(self):
+        day = self.cleaned_data["as_of"]
+        if day > timezone.localdate():
+            raise ValidationError("Der Stichtag darf nicht in der Zukunft liegen.")
+        return day
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def index(request):
+    actor = member_export.authorized_actor(request)
+    member_export.authorized_members(request)
+    form = MemberExportForm(
+        request.POST if request.method == "POST" else None,
+        initial={"q": member_list.normalized_query(request.GET.get("q", ""))},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            content = member_export.export_csv(request, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            response = HttpResponse(content, content_type="text/csv; charset=utf-8")
+            response["Content-Disposition"] = 'attachment; filename="mitglieder.csv"'
+            response["X-Content-Type-Options"] = "nosniff"
+            return response
+    return render(request, "members/member_export.html", {
+        "form": form,
+        "query": form["q"].value() or "",
+        "runs": MemberExportRun.objects.filter(actor=actor).order_by("-pk")[:10],
+    }, status=400 if request.method == "POST" else 200)

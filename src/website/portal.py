@@ -136,6 +136,7 @@ def navigation_permissions(request):
         "contact-settings": PermissionCode.WEBSITE_MANAGE_CONTACT,
         "member-applications": PermissionCode.MEMBERS_APPLICATIONS,
         "member-import": PermissionCode.MEMBERS_IMPORT,
+        "member-export": PermissionCode.MEMBERS_EXPORT,
     }
     granted = policy.local_collection_navigation_permissions(request, codes.values())
     projected.update({key: code in granted for key, code in codes.items()})
@@ -182,6 +183,7 @@ def navigation_context(request):
         "show_news_admin": visible.get("news", False),
         "show_cms": any(visible.get(key) for key in ("pages", "theme", "news")),
         "show_internal_news": visible.get("internal", False),
+        "show_member_export": visible.get("member-admin", False) and projected.get("member-export", False),
     }
 
 
@@ -244,7 +246,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "member-admin", "club", "member_admin:index", "Mitglieder",
-    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access"), icon="member",
+    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access", "export"), icon="member",
 ))
 register_navigation(NavigationAdapter(
     "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",

@@ -1,11 +1,13 @@
 from django.urls import path
 
 from . import member_admin_views as views
+from . import member_export_views
 
 app_name = "member_admin"
 urlpatterns = [
     path("", views.index, name="index"),
     path("aufnehmen/", views.manual_admission, name="manual_admission"),
+    path("export/", member_export_views.index, name="export"),
     path("einladungen/", views.invite_selected, name="invite_selected"),
     path("<uuid:key>/", views.detail, name="detail"),
     path("<uuid:key>/personenart/", views.person_classification, name="person_classification"),
