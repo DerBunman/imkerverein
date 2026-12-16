@@ -340,6 +340,9 @@ class MemberInvitation(models.Model):
 
     member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="account_invitations")
     invitation = models.OneToOneField("accounts.Invitation", on_delete=models.PROTECT, related_name="member_binding")
+    mail_event = models.OneToOneField(
+        "notifications.OutboxMessage", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 

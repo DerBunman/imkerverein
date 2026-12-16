@@ -3,6 +3,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import Case, CharField, Exists, OuterRef, Q, Subquery, Value, When
 
 from accounts.models import RoleAdministration
+from notifications.models import STATES
 
 from . import member_admin
 from .models import MemberInvitation, MembershipStatusPeriod
@@ -25,10 +26,17 @@ INVITATION_CHOICES = (
     ("revoked", "Einladung widerrufen"),
 )
 INVITATION_LABELS = dict(INVITATION_CHOICES)
+MAIL_CHOICES = (
+    ("", "Alle Versandstatus"), *STATES, ("unknown", "Versandstatus nicht erfasst"),
+)
 
 
 def params(data):
-    return {"account": data.get("account", "")[:24], "invitation": data.get("invitation", "")[:24]}
+    return {
+        "account": data.get("account", "")[:24],
+        "invitation": data.get("invitation", "")[:24],
+        "mail": data.get("mail", "")[:24],
+    }
 
 
 def enabled_condition(day):
@@ -85,17 +93,29 @@ def _filter_invitation(members, invitation, now):
     ).filter(latest_invitation_phase=invitation)
 
 
+def _filter_mail(members, mail_state):
+    if not mail_state:
+        return members
+    latest = MemberInvitation.objects.filter(member_id=OuterRef("pk")).order_by("-created_at", "-pk")
+    members = members.alias(latest_mail_state=Subquery(latest.values("mail_event__state")[:1]))
+    if mail_state == "unknown":
+        return members.filter(Exists(latest), latest_mail_state__isnull=True)
+    return members.filter(latest_mail_state=mail_state)
+
+
 def apply(members, filters, account_scopes, *, day, now):
     """Apply before counting/pagination; never use hidden account facts as a filter."""
-    account, invitation = filters["account"], filters["invitation"]
-    if not (account or invitation):
+    account, invitation, mail_state = filters["account"], filters["invitation"], filters["mail"]
+    if not (account or invitation or mail_state):
         return members
     if account_scopes is not None:
         if not account_scopes:
             raise PermissionDenied
         visible = member_admin.visible_from_scopes(account_scopes, frozenset())
         members = members.filter(pk__in=visible.values("pk"))
-    if account not in dict(ACCOUNT_CHOICES) or invitation not in INVITATION_LABELS:
+    if (account not in dict(ACCOUNT_CHOICES) or invitation not in INVITATION_LABELS
+            or mail_state not in dict(MAIL_CHOICES)):
         return members.none()
     members = _filter_account(members, account, day)
-    return _filter_invitation(members, invitation, now)
+    members = _filter_invitation(members, invitation, now)
+    return _filter_mail(members, mail_state)

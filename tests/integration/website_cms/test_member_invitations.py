@@ -312,3 +312,46 @@ def test_account_and_invitation_filters_are_object_scoped(local_cms):
     third.user.is_active = False
     third.user.save(update_fields=["is_active"])
     assert keys(manager, account="blocked") == {third.pk}
+
+
+def test_latest_invitation_mail_filter_and_retention_are_scoped(local_cms):
+    actor, manager = account(
+        "mail-filter-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND,
+    )
+    first = member(actor, "mail-filter-first@example.invalid", "IV-mail-first")
+    second = member(actor, "mail-filter-second@example.invalid", "IV-mail-second")
+    third = member(actor, "mail-filter-third@example.invalid", "IV-mail-third")
+    for obj in (first, second):
+        assert manager.post(send_url(obj)).status_code == 302
+    assert outbox.run_batch() == {"sent": 2}
+    assert manager.post(send_url(first)).status_code == 302
+    latest = first.account_invitations.order_by("-created_at", "-pk").first()
+    assert latest.mail_event.state == "pending"
+    index = reverse("member_admin:index")
+
+    def keys(client, state):
+        result = client.get(index, {"mail": state})
+        assert result.status_code == 200
+        return {row.pk for row in result.context["page_obj"]}
+
+    assert keys(manager, "pending") == {first.pk}
+    assert keys(manager, "sent") == {second.pk}
+    assert keys(manager, "unknown") == set()
+    assert keys(manager, "invalid") == set()
+    assert "SMTP angenommen:".encode() in manager.get(index, {"mail": "sent"}).content
+    _, reader = account("mail-filter-denied", PermissionCode.MEMBERS_READ)
+    assert reader.get(index, {"mail": "sent"}).status_code == 403
+    scoped_actor, scoped = account("mail-filter-scoped", PermissionCode.MEMBERS_READ)
+    DirectPermissionGrant.objects.create(
+        user=scoped_actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ,
+        scope_resource="members", scope_id=str(second.pk),
+    )
+    assert keys(scoped, "pending") == set()
+    assert keys(scoped, "sent") == {second.pk}
+    # Normal outbox retention removes only the message; invitation history survives.
+    second.account_invitations.get().mail_event.delete()
+    assert second.account_invitations.get().mail_event_id is None
+    assert keys(manager, "unknown") == {second.pk}
+    assert keys(scoped, "unknown") == {second.pk}
+    assert third.pk not in keys(manager, "unknown")

@@ -79,6 +79,7 @@ def index(request):
                   "can_filter_accounts": account_read is None or bool(account_read),
                   "account_choices": member_account_filters.ACCOUNT_CHOICES,
                   "invitation_choices": member_account_filters.INVITATION_CHOICES,
+                  "mail_choices": member_account_filters.MAIL_CHOICES,
                   "kind_choices": member_list.type_choices(), "status_choices": member_list.STATUS_CHOICES,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
                   "can_admit_manually": manage is None and applications.can_review(request),
