@@ -83,6 +83,36 @@ backup() {
         dc up -d --wait app worker
     fi
 }
+# Match CI diagnostics: only finding metadata, never secret or matched source text.
+local_gitleaks() (
+    report_dir="$(mktemp -d)"
+    trap 'rm -rf "$report_dir"' EXIT
+    status=0
+    docker_local run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/repo:ro" -v "$report_dir:/out" \
+        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+        ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+        git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner \
+        --report-format json --report-path /out/gitleaks.json || status=$?
+    if [ -s "$report_dir/gitleaks.json" ]; then
+        python3 - "$report_dir/gitleaks.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as report:
+    findings = json.load(report)
+if not isinstance(findings, list):
+    raise SystemExit("Invalid Gitleaks report")
+fields = ("RuleID", "File", "StartLine", "EndLine", "Commit", "Fingerprint")
+for finding in findings:
+    if not isinstance(finding, dict):
+        raise SystemExit("Invalid Gitleaks finding")
+    print(json.dumps({field: finding.get(field) for field in fields}))
+PY
+    elif [ "$status" -ne 0 ]; then
+        printf '%s\n' "Gitleaks failed without a diagnostic report" >&2
+    fi
+    exit "$status"
+)
 # Networked dependency scans run in disposable containers without application env/volumes.
 local_security() {
     docker_local run --rm --entrypoint sh imkerverein-app:dev -ec '
@@ -90,10 +120,7 @@ local_security() {
         uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file /tmp/requirements-audit.txt
         pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip
     '
-    docker_local run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/repo:ro" \
-        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
-        ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-        git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner
+    local_gitleaks
     docker_local run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \
         -v "$ROOT/frontend:/build:ro" -w /build \
         node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 \
