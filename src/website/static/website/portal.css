@@ -331,21 +331,35 @@
 .portal-main .member-list-controls .portal-list-search {
   align-items:stretch; gap:.45rem; font-size:.9rem;
 }
-.portal-main .member-list-controls .portal-list-search > input {
-  flex:2 1 13rem; width:auto;
+.portal-filter-field {
+  position:relative; flex:1 1 10.5rem; min-width:0;
 }
-.member-list-controls .portal-list-search > select {
-  flex:1 1 10rem;
+.portal-filter-field > .portal-icon {
+  position:absolute; inset-inline-start:.65rem; top:50%;
+  transform:translateY(-50%); pointer-events:none; color:var(--primary);
+  width:1rem; height:1rem;
 }
-.member-list-controls .portal-list-search > select[name="kind"] { flex-basis:12.5rem; }
-.member-list-controls .portal-list-search > select[name="status"] { flex-basis:8rem; }
-.member-list-controls .portal-list-search > select[name="invitation"] { flex-basis:11.5rem; }
-.member-list-controls .portal-list-search > select[name="mail"] { flex-basis:11rem; }
+.portal-main .member-list-controls .portal-filter-field > :is(input,select) {
+  padding-inline-start:2rem; margin:0; height:100%;
+}
+.portal-filter-field > select { padding-inline-end:.4rem; }
+.portal-main .member-list-controls .portal-filter-field.is-filtered > :is(input,select) {
+  border-color:#176139; background:var(--paper);
+}
+.portal-filter-field.is-filtered > .portal-icon { color:#176139; }
+.portal-filter-query { flex:2 1 13rem; }
+.portal-filter-kind { flex-basis:13rem; }
+.portal-filter-status { flex-basis:8rem; }
+.portal-filter-invitation { flex-basis:11.5rem; }
+.portal-filter-mail { flex-basis:11rem; }
 .member-list-controls .portal-list-search > .admin-actions {
   flex:0 0 auto; align-items:stretch; gap:.45rem; max-width:100%;
 }
 .member-list-controls .portal-list-search > .admin-actions > :is(button,.button) {
-  padding-inline:.75rem;
+  padding-inline:.65rem; white-space:nowrap;
+}
+.member-list-controls .portal-list-search > .admin-actions .portal-icon {
+  width:1rem; height:1rem;
 }
 .member-filter-summary {
   display:flex; flex-wrap:wrap; align-items:center; gap:.35rem 1rem;
@@ -355,8 +369,7 @@
 .member-filter-summary > small { font-size:.85rem; }
 .member-filter-summary .portal-icon { flex-shrink:0; }
 @media(max-width:520px) {
-  .portal-main .member-list-controls .portal-list-search > input,
-  .member-list-controls .portal-list-search > select[name] { flex:1 1 100%; }
+  .member-list-controls .portal-list-search > .portal-filter-field { flex:1 1 100%; }
   .member-list-controls .portal-list-search > .admin-actions { flex:1 1 100%; }
   .member-list-controls .portal-list-search > .admin-actions > :is(button,.button) { flex:1 1 auto; }
 }

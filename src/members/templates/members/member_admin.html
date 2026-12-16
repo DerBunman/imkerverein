@@ -27,25 +27,46 @@
 {% endif %}
 <section class="card portal-list-controls member-list-controls" aria-label="Mitglieder suchen und filtern">
   <form method="get" class="admin-form portal-list-search">
-    <input type="search" id="member-search" name="q" value="{{ query }}" maxlength="150" aria-label="Mitglieder suchen" placeholder="Name, Nummer oder E-Mail">
-    <select name="kind" aria-label="Mitgliedschaftstyp">
-      {% for value, label in kind_choices %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <select name="status" aria-label="Mitgliedschaftsstatus">
-      {% for value, label in status_choices %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
+    <div class="portal-filter-field portal-filter-query{% if query %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="search" only %}
+      <input type="search" id="member-search" name="q" value="{{ query }}" maxlength="150" aria-label="Mitglieder suchen" placeholder="Name, Nummer oder E-Mail">
+    </div>
+    <div class="portal-filter-field portal-filter-kind{% if filters.kind %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="member" only %}
+      <select name="kind" aria-label="Mitgliedschaftstyp">
+        {% for value, label in kind_choices %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="portal-filter-field portal-filter-status{% if filters.status %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="tag" only %}
+      <select name="status" aria-label="Mitgliedschaftsstatus">
+        {% for value, label in status_choices %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
     {% if can_filter_accounts %}
-    <select name="account" aria-label="Onlinekontostatus">
-      {% for value, label in account_choices %}<option value="{{ value }}"{% if account_filters.account == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <select name="invitation" aria-label="Einladungsstatus">
-      {% for value, label in invitation_choices %}<option value="{{ value }}"{% if account_filters.invitation == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
-    <select name="mail" aria-label="Versandstatus der letzten Einladung">
-      {% for value, label in mail_choices %}<option value="{{ value }}"{% if account_filters.mail == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select>
+    <div class="portal-filter-field portal-filter-account{% if account_filters.account %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="account" only %}
+      <select name="account" aria-label="Onlinekontostatus">
+        {% for value, label in account_choices %}<option value="{{ value }}"{% if account_filters.account == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="portal-filter-field portal-filter-invitation{% if account_filters.invitation %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="mail" only %}
+      <select name="invitation" aria-label="Einladungsstatus">
+        {% for value, label in invitation_choices %}<option value="{{ value }}"{% if account_filters.invitation == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="portal-filter-field portal-filter-mail{% if account_filters.mail %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="send" only %}
+      <select name="mail" aria-label="Versandstatus der letzten Einladung">
+        {% for value, label in mail_choices %}<option value="{{ value }}"{% if account_filters.mail == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
     {% endif %}
-    <div class="admin-actions"><button type="submit">Filtern</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div>
+    <div class="admin-actions">
+      <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Filtern</button>
+      <a class="button secondary icon-label" href="{% url 'member_admin:index' %}">{% include "website/components/portal_icon.html" with icon="refresh" only %} Zurücksetzen</a>
+    </div>
   </form>
   <div class="member-filter-summary">
     <strong class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} {{ page_obj.paginator.count }} Mitglied{{ page_obj.paginator.count|pluralize:"er" }}</strong>
