@@ -3,7 +3,14 @@
 from django.db.models import F, OuterRef, Q, Subquery
 
 from . import balances, ledger
-from .models import Allocation, AllocationRelease, Payment, PaymentMemberCorrection, Receivable, Refund
+from .models import (
+    Allocation,
+    AllocationRelease,
+    Payment,
+    PaymentMemberCorrection,
+    Receivable,
+    Refund,
+)
 
 SAMPLE_LIMIT = 25
 

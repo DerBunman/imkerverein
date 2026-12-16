@@ -212,6 +212,15 @@ case "$action" in
         tc run --rm -T test
         ;;
     lint) dc run --rm --no-deps -T app ruff check src tests devtools ;;
+    lint-fix)
+        # Keep the application mounts read-only; only this explicit tool can write source files.
+        docker_local run --rm --pull never --network none \
+            --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -v "$ROOT/src:/repo/src" -v "$ROOT/tests:/repo/tests" \
+            -v "$ROOT/devtools:/repo/devtools" -v "$ROOT/pyproject.toml:/repo/pyproject.toml:ro" \
+            -w /repo imkerverein-app:dev \
+            ruff check --no-cache --fix --no-unsafe-fixes src tests devtools
+        ;;
     logs) dc logs --tail=100 -f ;;
     down) dc down --remove-orphans ;;
     backup) backup ;;

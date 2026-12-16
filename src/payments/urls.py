@@ -2,7 +2,14 @@ from django.urls import path
 
 from fees import account_views, association_views
 
-from . import allocation_views, credit_views, member_correction_views, preview_views, refund_views, views
+from . import (
+    allocation_views,
+    credit_views,
+    member_correction_views,
+    preview_views,
+    refund_views,
+    views,
+)
 
 app_name = "payments"
 urlpatterns = [

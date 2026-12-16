@@ -13,7 +13,17 @@ from django.views.decorators.http import require_POST
 
 from members.models import Member
 
-from . import access, allocation_edit, allocation_views, balances, credit, forms, ledger, manual, refund_views
+from . import (
+    access,
+    allocation_edit,
+    allocation_views,
+    balances,
+    credit,
+    forms,
+    ledger,
+    manual,
+    refund_views,
+)
 from .models import Payment, Receivable
 from .views import booking_rows, money
 

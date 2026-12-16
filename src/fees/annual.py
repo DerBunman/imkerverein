@@ -12,7 +12,13 @@ from members.models import ColonyCountRevision, ColonyReportingYear, Member, Mem
 from payments import credit, ledger
 
 from . import calculation, catalog, presentation
-from .models import AnnualAssessment, AnnualChangeRequest, AnnualSelection, AssessmentNotice, FeeSchedule
+from .models import (
+    AnnualAssessment,
+    AnnualChangeRequest,
+    AnnualSelection,
+    AssessmentNotice,
+    FeeSchedule,
+)
 
 
 def schedule_for(campaign):

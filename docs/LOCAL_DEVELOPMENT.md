@@ -16,7 +16,8 @@ Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8
 | make update | Aktuellen Checkout bauen, DB migrieren, fehlende Demo-Konten ergänzen und neu starten; Git pull separat |
 | make seed | Nur fehlende synthetische Konten, keine Änderung vorhandener Werte |
 | make test | Separate PostgreSQL-Testinstanz (tmpfs, eigener Benutzer/Passwort/Netz), pytest, Cleanup |
-| make lint | Ruff im lokalen App-Container |
+| make lint | Ruff im lokalen App-Container (nur Prüfung) |
+| make lint-fix | Sichere Ruff-Autofixes in `src`, `tests`, `devtools`; bestehendes lokales Dev-Image, ohne Netzwerk/DB. Danach `git diff` und `make lint` prüfen. |
 | make logs / down | Logs verfolgen / lokale Container stoppen, persistente Volumes behalten |
 | make backup | Lokaler DB-Dump und Medienarchiv plus SHA256-Prüfsummen; App kurz gestoppt |
 | make restore BACKUP=backups/local-... CONFIRM=local-dev | Prüft Archiv/Hashes, erstellt vorher Sicherheitskopie, ersetzt Dump-Objekte und Medien |
