@@ -532,3 +532,16 @@
 .portal-audit-fields dt { font-weight:650; }
 .portal-audit-fields dd { margin:.25rem 0 0; }
 @media(max-width:480px) { .portal-change-grid { grid-template-columns:minmax(0,1fr); } }
+
+.portal-main .payment-entry-form { max-width:none; }
+.payment-entry-form h2 { margin:.75rem 0; }
+.payment-explicit-assignments { border:1px solid var(--line); padding:.75rem; border-radius:var(--radius); margin:.8rem 0; }
+.payment-explicit-assignments > summary { cursor:pointer; font-weight:650; }
+.payment-explicit-assignments[open] > summary { margin-bottom:.75rem; }
+.payment-preview-panel { margin:1rem 0; padding:1rem; border:1px solid var(--line); border-inline-start:3px solid var(--primary); background:var(--paper); border-radius:var(--radius); }
+.payment-preview-panel[hidden] { display:none !important; }
+.payment-preview-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr)); gap:.65rem; }
+.payment-preview-metrics > div { background:var(--surface); padding:.65rem; border:1px solid var(--line); border-radius:var(--radius); min-width:0; }
+.payment-preview-metrics small { display:block; color:var(--muted); }
+.payment-preview-metrics strong { display:block; color:var(--primary); font-size:1.3rem; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.payment-preview-note { font-size:.83rem; margin:.6rem 0 0; }

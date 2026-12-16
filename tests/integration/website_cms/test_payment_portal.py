@@ -467,3 +467,62 @@ def test_old_refund_token_cannot_survive_member_correction_roundtrip(local_cms):
     data["token"] = client.get(refund_path).context["form"].initial["token"]
     assert client.post(refund_path, data).status_code == 302
     assert balances.credit(payment) == 900
+
+
+def test_booking_preview_uses_existing_credit_without_writing(local_cms):
+    actor, client = account("preview-manager", MANAGE)
+    _, reader = account("preview-reader", READ)
+    member = Member.objects.create(member_number="FIN-PREVIEW", given_names="Demo", family_name="Vorschau")
+    claim = ledger.issue_receivable(member=member, source="preview", reference="claim",
+                                    amount_cents=2500, description="Beitrag", due_on=timezone.localdate(), actor=actor)
+    existing = ledger.record_manual_payment(
+        member=member, source="preview", reference="credit", amount_cents=1000,
+        method="cash", reason="Test", actor=actor,
+        details=ledger.ReceiptDetails(received_on=timezone.localdate()),
+    )
+    url = reverse("payments:booking_preview", args=[member.pk])
+    data = payload(amount="20.00", donation="0.00")
+    assert client.get(url).status_code == 405
+    assert reader.post(url, data).status_code == 403
+    response = client.post(url, data)
+    assert response.status_code == 200
+    metrics = {row["label"]: row["amount"] for row in response.json()["metrics"]}
+    assert metrics["Verrechnung dieses Eingangs"] == "15,00 €"
+    assert metrics["Rest aus diesem Eingang"] == "5,00 €"
+    assert metrics["Zusätzlich aus bisherigem Guthaben"] == "10,00 €"
+    assert balances.outstanding(claim) == 2500
+    assert balances.credit(existing) == 1000
+    assert Payment.objects.count() == 1
+    assert not Allocation.objects.exists()
+    assert client.post(url, data | {"donation": "30.00"}).status_code == 400
+    assert client.post(reverse("payments:create", args=[member.pk]), data).status_code == 302
+    assert balances.outstanding(claim) == 0
+    assert balances.member_totals(member)["credit"] == 500
+
+
+def test_correction_previews_do_not_mutate_ledger(local_cms):
+    actor, client = account("correction-preview", MANAGE)
+    member = Member.objects.create(member_number="FIN-CORR-PREVIEW", given_names="Demo", family_name="Korrektur")
+    payment = ledger.record_manual_payment(
+        member=member, source="preview", reference="payment", amount_cents=2000,
+        method="cash", reason="Test", actor=actor,
+    )
+    claim = ledger.issue_receivable(member=member, source="preview", reference="claim",
+                                    amount_cents=1500, description="Beitrag", due_on=timezone.localdate(), actor=actor)
+    path = reverse("payments:allocation_edit", args=[payment.pk, "allocate"])
+    token = client.get(path).context["form"].initial["token"]
+    url = reverse("payments:allocation_preview", args=[payment.pk, "allocate"])
+    response = client.post(url, {"token": token, "target": claim.pk, "amount": "10.00"})
+    assert response.status_code == 200
+    assert {row["label"]: row["amount"] for row in response.json()["metrics"]}["Guthaben danach"] == "10,00 €"
+    assert not Allocation.objects.exists()
+    refund_path = reverse("payments:refund", args=[payment.pk])
+    refund_token = client.get(refund_path).context["form"].initial["token"]
+    response = client.post(reverse("payments:refund_preview", args=[payment.pk]), {
+        "token": refund_token, "kind": "refund", "occurred_on": timezone.localdate().isoformat(),
+        "amount": "5.00", "donation": "0.00",
+    })
+    assert response.status_code == 200
+    assert {row["label"]: row["amount"] for row in response.json()["metrics"]}["Guthaben danach"] == "15,00 €"
+    assert balances.credit(payment) == 2000
+    assert not payment.refunds.exists()

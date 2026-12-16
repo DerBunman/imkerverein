@@ -1,11 +1,16 @@
 {% extends "website/portal_base.html" %}
+{% load static %}
+{% block scripts %}{{ block.super }}<script src="{% static 'payments/preview.js' %}" defer></script>{% endblock %}
 {% block title %}Zahlung erfassen{% endblock %}
 {% block content %}
 <p><a href="{% url 'payments:choose' %}" class="icon-label">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zur Auswahl</a></p>
 <header class="admin-heading"><div><h1>{% if member %}Zahlung erfassen · {{ member.display_name }}{% else %}Spende ohne Mitglied{% endif %}</h1><p class="muted">Nur den tatsächlich vereinnahmten Betrag eingeben. Herausgegebenes Wechselgeld nicht buchen.</p></div></header>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
-{% if form %}<form method="post" class="card admin-form">{% csrf_token %}{{ form.reference }}{{ form.non_field_errors }}{{ form.reference.errors }}{{ form.duplicate_token.errors }}
-{% for field in form.visible_fields %}{% if field.name != "duplicate_reason" %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<p class="muted">{{ field.help_text }}</p>{% endif %}</div>{% endif %}{% endfor %}
+{% if form %}<form method="post" class="card admin-form payment-entry-form" data-payment-preview-url="{% if member %}{% url 'payments:booking_preview' member.pk %}{% else %}{% url 'payments:donation_preview' %}{% endif %}">{% csrf_token %}{{ form.reference }}{{ form.non_field_errors }}{{ form.reference.errors }}{{ form.duplicate_token.errors }}
+<h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Zahlungsdaten</h2><div class="portal-form-fields">
+{% for field in form.visible_fields %}{% if field.name != "duplicate_reason" and field.name|slice:":11" != "allocation_" %}{% include "website/components/form_field.html" with field=field only %}{% endif %}{% endfor %}</div>
+{% if member %}<details class="payment-explicit-assignments"{% if form.errors %} open{% endif %}><summary class="icon-label">{% include "website/components/portal_icon.html" with icon="link" only %} Individuelle Forderungszuordnung (optional)</summary><div class="portal-form-fields">
+{% for field in form.visible_fields %}{% if field.name|slice:":11" == "allocation_" %}{% include "website/components/form_field.html" with field=field only %}{% endif %}{% endfor %}</div></details>{% endif %}
 {% if duplicate_review %}
 <section class="card" aria-label="Mögliche Doppelbuchung">
 <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="alert-circle" only %} Mögliche Doppelbuchung</h2>
@@ -16,5 +21,6 @@
 </section>
 {% elif form.duplicate_token.value %}{{ form.duplicate_token }}<div>{{ form.duplicate_reason.label_tag }}{{ form.duplicate_reason }}{{ form.duplicate_reason.errors }}</div>{% endif %}
 {% if member %}<p class="muted">Nur ausdrückliche Spenden als Spendenanteil eintragen. Ohne manuelle Zuordnung wird das Guthaben automatisch mit den ältesten offenen Forderungen verrechnet. Manuell eingegebene Zuordnungen haben Vorrang; ein verbleibender Rest bleibt Guthaben. Die Option zum Stehenlassen gilt nur für diese Erfassung; spätere Abrechnungen können das Guthaben verrechnen. Es werden bis zu 100 offene Forderungen angezeigt.</p>{% else %}<p class="muted">Der gesamte Betrag wird als Spende gebucht. Der Spendername kann leer bleiben.</p>{% endif %}
-<div class="admin-actions"><button type="submit">{% if duplicate_review %}Eigenständige Zahlung verbindlich speichern{% else %}Zahlung speichern{% endif %}</button><a class="button secondary" href="{% url 'payments:choose' %}">Abbrechen</a></div></form>{% endif %}
+{% include "payments/preview_panel.html" %}
+<div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="save" only %} {% if duplicate_review %}Eigenständige Zahlung verbindlich speichern{% else %}Zahlung speichern{% endif %}</button><a class="button secondary" href="{% url 'payments:choose' %}">Abbrechen</a></div></form>{% endif %}
 {% endblock %}

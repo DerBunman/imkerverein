@@ -86,6 +86,6 @@ def edit(request, payment_id, action):
     except ValidationError as exc:
         error = " ".join(exc.messages)
     return render(request, "payments/allocation_edit.html", {
-        "payment": payment, "form": form, "error": error, "title": TITLES[action],
+        "payment": payment, "form": form, "error": error, "title": TITLES[action], "action": action,
         "credit": money(payment.credit_cents),
     }, status=400 if error or request.method == "POST" else 200)
