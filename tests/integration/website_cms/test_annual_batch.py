@@ -13,6 +13,7 @@ from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from fees import batch
 from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
+from members import reporting_clock
 from members.models import ColonyCount, ColonyReportingYear, Member, MembershipType
 from payments import balances, ledger
 from payments.models import Receivable, ReceivableAdjustment
@@ -229,3 +230,24 @@ def test_concurrent_confirmations_create_only_one_assessment(annual_setup):
     assert results == [(0, 1), (1, 0)]
     assert AnnualAssessment.objects.filter(member=member, campaign=campaign).count() == 1
     assert Receivable.objects.filter(member=member, source="annual-fee").count() == 1
+
+
+def test_local_simulated_date_enables_batch_without_changing_real_time(annual_setup, settings, monkeypatch):
+    _, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-local-clock", campaign)
+    report(member, own, schedule, campaign, 10)
+    real_day = date(2026, 12, 16)
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: real_day)
+    settings.ANNUAL_TEST_DATE = date(2027, 1, 2)
+    monkeypatch.setattr(reporting_clock, "isolated_local_development", lambda: False)
+    assert client.get(path(campaign)).context["counts"]["ready"] == 0
+    assert client.post(path(campaign), {"action": "all"}).status_code == 400
+    assert not AnnualAssessment.objects.exists()
+    monkeypatch.setattr(reporting_clock, "isolated_local_development", lambda: True)
+    page = client.get(path(campaign))
+    assert page.context["counts"]["ready"] == 1
+    assert page.context["annual_simulation_date"] == date(2027, 1, 2)
+    token = token_for(client, campaign)
+    assert confirm(client, campaign, token).context["outcome"]["created"] == 1
+    assert AnnualAssessment.objects.get(member=member).amount_cents == 6288
+    assert timezone.localdate() == real_day
