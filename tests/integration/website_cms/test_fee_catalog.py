@@ -22,7 +22,8 @@ from members.models import Member, MembershipType, MembershipTypeVersion
 
 from .helpers import account
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 MANAGE = PermissionCode.FEES_MANAGE
 

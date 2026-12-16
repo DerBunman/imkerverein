@@ -14,7 +14,8 @@ from .helpers import account
 from .performance_fixtures import seed_members
 from .test_own_profile import create_profile
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 
 def test_membership_dashboard_counts_effective_types_and_offline_members(local_cms):

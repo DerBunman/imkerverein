@@ -23,7 +23,8 @@ from .helpers import (
     rich_document,
 )
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 
 def test_plain_text_cms_drafts_and_publication_do_not_leak(local_cms):

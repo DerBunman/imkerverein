@@ -14,7 +14,8 @@ from members.models import Member, MemberImportRun, MembershipType
 
 from .helpers import account
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 CSV = (
     "Nr.;Anrede;Vorname;Name;Straße;PLZ;Ort;Telefon;Handy;E-mail;Mitglied seit\n"

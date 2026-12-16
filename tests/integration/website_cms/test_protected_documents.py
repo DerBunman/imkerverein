@@ -26,7 +26,8 @@ from members.models import (
 from .helpers import account
 from .test_attachments import pdf_bytes
 
-pytestmark = pytest.mark.django_db
+# Fixture accounts use force_login; real authentication tests retain Argon2.
+pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 OWN = PermissionCode.DOCUMENTS_READ_OWN
 SHARED = PermissionCode.DOCUMENTS_READ_SHARED
