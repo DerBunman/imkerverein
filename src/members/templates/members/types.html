@@ -2,9 +2,13 @@
 {% block title %}Mitgliedschaftstypen{% endblock %}
 {% block content %}
 <header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Mitgliedschaftstypen</h1><p class="muted">Typen und fachliche Regeln unabhängig von Rollen und Konten verwalten.</p></div>{% if can_create %}<a class="button" href="{% url 'members:type_create' %}">+ Typ anlegen</a>{% endif %}</header>
-<form method="get" class="admin-actions"><label for="type-search">Bezeichnung suchen</label><input id="type-search" type="search" name="q" value="{{ search }}" maxlength="120"><button class="button secondary" type="submit">Suchen</button></form>
+<div data-live-list="membership-types">
+<p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<form method="get" data-live-form class="card admin-form portal-list-search"><label for="type-search">Bezeichnung suchen</label><input id="type-search" type="search" name="q" value="{{ search }}" maxlength="120"><button class="button secondary" type="submit">Suchen</button><a class="button secondary" data-live-reset href="{% url 'members:types' %}">Zurücksetzen</a></form>
+<div data-live-results tabindex="-1"><p class="muted">{{ page.paginator.count }} Mitgliedschaftstypen</p>
 <section class="card portal-table-wrap" tabindex="0" aria-label="Mitgliedschaftstypen"><table class="portal-table"><thead><tr><th scope="col">Typ</th><th scope="col">Status</th><th scope="col">Völkermeldepflicht</th><th scope="col">Regeln</th><th scope="col" class="table-action">Aktion</th></tr></thead><tbody>
 {% for row in rows %}<tr><th scope="row">{{ row.kind.name }}<small>{{ row.kind.description }}</small></th><td>{% if row.kind.is_active %}<span class="status-label">Aktiv</span>{% else %}<span class="status-label inactive">Inaktiv</span>{% endif %}</td><td>{{ row.reporting_required|yesno:"Ja,Nein,Ungeklärt" }}</td><td>{% if row.current %}<span class="status-label">Aktuell gültig</span>{% elif not row.latest %}Keine Regelversion{% else %}Keine aktuell gültige Regel{% endif %}</td><td class="table-action"><a class="button secondary" href="{% url 'members:type_detail' row.kind.key %}">Ansehen / bearbeiten</a></td></tr>{% empty %}<tr><td colspan="5">Keine passenden Typen.</td></tr>{% endfor %}
 </tbody></table></section>
 {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Mitgliedschaftstypen" query_params=filter_query only %}
+</div></div>
 {% endblock %}
