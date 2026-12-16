@@ -302,8 +302,19 @@ def test_association_position_drilldown_matches_booked_snapshots(annual_setup):
     assert overview.status_code == 200
     assert url.encode() in overview.content
     assert "Externe Meldungen und Abführungen".encode() in overview.content
+    assert b'data-association-toggle="' + item["key"].encode() + b'"' in overview.content
+    assert b'aria-expanded="false"' in overview.content
+    assert member.member_number.encode() not in overview.content
+    header = {"X-Association-Drilldown": "1"}
+    assert denied.get(url, headers=header).status_code == 403
     assert denied.get(url).status_code == 403
-    response = finance.get(url)
+    response = finance.get(url, headers=header)
+    assert response.headers["X-Association-Drilldown"] == "1"
+    assert b"<html" not in response.content
+    assert b'data-association-fragment="' + item["key"].encode() + b'"' in response.content
+    assert "no-store" in response.headers["Cache-Control"]
+    assert member.member_number.encode() in response.content
+    assert b"<html" in finance.get(url).content
     assert response.status_code == 200
     assert response.context["detail"]["total"] == item["total"] == "4,50 €"
     assert response.context["page"].paginator.count == item["members"] == 1

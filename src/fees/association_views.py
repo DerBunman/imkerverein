@@ -134,9 +134,12 @@ def position(request, year, key):
     except ValidationError as error:
         return HttpResponse(" ".join(error.messages), status=400, content_type="text/plain")
     page = Paginator(detail["entries"], 25).get_page(request.GET.get("page"))
-    return render(request, "fees/association_position.html", {
-        "year": campaign, "detail": detail, "page": page,
-    })
+    context = {"year": campaign, "detail": detail, "page": page, "position_key": key}
+    if request.headers.get("X-Association-Drilldown") == "1":
+        response = render(request, "fees/association_position_content.html", context)
+        response["X-Association-Drilldown"] = "1"
+        return response
+    return render(request, "fees/association_position.html", context)
 
 
 @never_cache

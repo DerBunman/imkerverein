@@ -1,0 +1,24 @@
+<div data-association-fragment="{{ position_key }}">
+<section class="association-position-card" aria-label="Abgerechnete Mitglieder">
+  <header class="association-position-heading">
+    <h3 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Abgerechnete Mitglieder · {{ detail.label }}</h3>
+    <p class="muted">{{ page.paginator.count }} Mitgliedspositionen · Gesamt <strong>{{ detail.total }}</strong></p>
+  </header>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Mitgliedspositionen">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Mitglied</th><th scope="col">Gemeldete Völker</th><th scope="col">Berechnungsgrundlage</th><th scope="col">Betrag</th><th scope="col">Abrechnungsstand</th><th scope="col">Beleg</th></tr></thead>
+      <tbody>{% for entry in page %}
+        <tr><th scope="row">{{ entry.name }}<br><small class="muted">{{ entry.number }}</small></th>
+          <td>{{ entry.count|default_if_none:"Keine Meldung" }}</td>
+          <td>{{ entry.line.calculation }}<br><small class="muted">{% if entry.line.required %}Pflichtposition{% else %}Freiwillige Zusatzoption{% endif %}</small></td>
+          <td><strong>{{ entry.line.amount }}</strong></td>
+          <td>{% if entry.corrected %}{% include "website/components/status_inline.html" with icon="refresh" tone="success" label="Korrigiert" only %}{% else %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Abgerechnet" only %}{% endif %}<br><small class="muted">{{ entry.booked_at|date:"d.m.Y H:i" }}</small></td>
+          <td><a class="button secondary icon-label" href="{% url 'payments:assessment_pdf' entry.assessment_id %}">{% include "website/components/portal_icon.html" with icon="file" only %} PDF</a></td>
+        </tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Mitgliedspositionen" only %}
+</section>
+<p class="muted association-position-note">Die Beträge entsprechen dem abgerechneten Stand, nicht dem Zahlungseingang. Noch nicht abgerechnete Nachmeldungen verändern diese Auswertung nicht. Auch abgerechnete Positionen mit 0,00 € werden aufgeführt.</p>
+</div>
