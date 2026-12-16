@@ -302,11 +302,23 @@ def _report_page(request, member, *, administrator, editable):
     assessed = state["assessment"] if state else None
     requests = list(assessed.change_requests.select_related("base_revision", "base_selection").order_by("-pk")[:5]) if assessed else []
     pending_change = next((item for item in requests if item.status == "pending"), None)
+    latest_correction = corrections.latest_for(assessed) if assessed else None
+    unbilled_change = bool(assessed and (
+        (current.pk if current else None) != (
+            latest_correction.colony_revision_id if latest_correction else assessed.colony_revision_id
+        ) or (state["selection"].pk if state["selection"] else None) != (
+            latest_correction.selection_id if latest_correction else assessed.selection_id
+        )
+    ))
     if pending_change:
-        pending_change.insurance_changed = change_requests.insurance_changed(pending_change)
-        pending_change.amount_label = presentation.money(pending_change.proposed_cents)
-    show_change_form = bool(assessed and integrated and allowed and not pending_change
-                            and (request.GET.get("aenderung") == "1" or request.method == "POST"))
+        pending_change.assessment = assessed
+        labels = {line["item"]: line["label"] for line in assessed.lines}
+        labels.update({item["id"]: item["label"] for item in state["options"]})
+        change_requests.describe(
+            pending_change, latest_correction.amount_cents if latest_correction else assessed.amount_cents, labels,
+        )
+    can_request_change = bool(assessed and integrated and allowed and not pending_change and not unbilled_change)
+    show_change_form = bool(can_request_change and (request.GET.get("aenderung") == "1" or request.method == "POST"))
     initial = {"expected": current.pk if current else 0, "count": current.count if current else None}
     bound = request.POST if request.method == "POST" else None
     if integrated:
@@ -401,7 +413,7 @@ def _report_page(request, member, *, administrator, editable):
         "correction": correction, "correction_page": correction_page, "can_adjust": can_adjust,
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed and (not assessed or show_change_form) else None,
-        "change_requests": requests, "pending_change": pending_change, "can_request_change": bool(assessed and integrated and allowed and not pending_change),
+        "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
         "annual": state, "integrated": integrated, "can_issue": can_issue,
         "assessment_amount": presentation.money(state["assessment"].amount_cents)

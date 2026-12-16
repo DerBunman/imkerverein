@@ -490,3 +490,64 @@ def test_post_assessment_request_preserves_declaration_until_review(annual_setup
     assert not assessment.corrections.exists()
     assert reviewer.get(worklist).context["page"].paginator.count == 0
     assert reviewer.get(detail).context["correction"]["pending"]
+    response = own.get(url + "&aenderung=1")
+    assert response.context["unbilled_change"]
+    assert response.context["report_form"] is None
+
+
+
+def test_insurance_change_request_shows_difference_but_cannot_be_approved(annual_setup):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-insurance-change", campaign)
+    initial = report(member, own, schedule, campaign, 18)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    option = FeeItem.objects.get(key="IGV_EXTRA_450")
+    url = reverse("accounts:colonies") + "?jahr=2027"
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    data = {"action": "request", "count": 18, "expected": initial.pk,
+            "expected_selection": assessment.selection_id, "schedule_id": schedule.pk,
+            "reason": "Zusatzversicherung gewünscht", "options": [option.pk]}
+    assert own.post(url, data).status_code == 302
+    item = AnnualChangeRequest.objects.get(assessment=assessment)
+    pending = reviewer.get(detail).context["pending_change"]
+    assert pending.previous_amount_label == "76,96 €"
+    assert pending.amount_label == "81,46 €"
+    assert pending.delta_label == "4,50 €"
+    assert pending.before_options == []
+    assert pending.after_options == ["IGV-Zusatz Option 2"]
+    assert pending.approval_blocker
+    decision = {"action": "decide_change", "key": item.pk, "outcome": "approved",
+                "reason": "Geprüft", "confirm": "on"}
+    assert reviewer.post(detail, decision).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "pending"
+    assert not assessment.corrections.exists()
+    assert AnnualSelection.objects.get(member=member).items == []
+    assert balances.outstanding(assessment.receivable) == 7696
+    assert reviewer.post(detail, decision | {"outcome": "rejected"}).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "rejected"
+    assert own.get(url).context["pending_change"] is None
+
+
+def test_after_association_deadline_request_remains_reviewable_but_not_automatically_effective(annual_setup, monkeypatch):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-after-deadline", campaign)
+    initial = report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2027, 12, 31))
+    url = reverse("accounts:colonies") + "?jahr=2027"
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    data = {"action": "request", "count": 12, "expected": initial.pk,
+            "expected_selection": assessment.selection_id, "schedule_id": schedule.pk, "reason": "Nachmeldung"}
+    assert own.post(url, data).status_code == 302
+    item = AnnualChangeRequest.objects.get(assessment=assessment)
+    assert reviewer.get(detail).context["pending_change"].approval_blocker
+    assert reviewer.post(detail, {"action": "decide_change", "key": item.pk, "outcome": "approved",
+                                  "reason": "Geprüft", "confirm": "on"}).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "pending"
+    assert ColonyCount.objects.get(member=member).current_revision_id == initial.pk
+    assert not assessment.corrections.exists()

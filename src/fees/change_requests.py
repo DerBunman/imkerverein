@@ -4,10 +4,10 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from members import colonies, member_admin
+from members import colonies, member_admin, reporting_clock
 from members.models import ColonyReportingYear, Member
 
-from . import annual, catalog, corrections
+from . import annual, catalog, corrections, presentation
 from .models import AnnualChangeRequest, AnnualSelection
 
 
@@ -19,14 +19,43 @@ def insurance_changed(item):
     return item.proposed_items != (item.base_selection.items if item.base_selection else [])
 
 
-def accept_colonies(actor, member, campaign, item):
+def approval_blocker(item):
     if insurance_changed(item):
-        raise ValidationError("Versicherungsänderung: externe Wirksamkeit und Abrechnungsregeln sind noch zu klären.")
+        return "Versicherungsänderung: externe Wirksamkeit und Abrechnungsregeln sind noch zu klären."
+    deadline = item.assessment.schedule.late_report_deadline
+    if deadline is None:
+        return "Verbandliche Nachmeldefrist ist ungeklärt."
+    if reporting_clock.today() > deadline:
+        return "Verbandliche Nachmeldefrist abgelaufen. Sonderfall fachlich klären."
+    return ""
+
+
+def describe(item, current_cents, option_labels):
+    before = item.base_selection.items if item.base_selection else []
+    item.insurance_changed = insurance_changed(item)
+    item.approval_blocker = approval_blocker(item)
+    item.before_options = [option_labels.get(key, f"Tarifposition #{key}") for key in before]
+    item.after_options = [option_labels.get(key, f"Tarifposition #{key}") for key in item.proposed_items]
+    item.previous_amount_label = presentation.money(current_cents)
+    item.amount_label = presentation.money(item.proposed_cents)
+    item.delta_label = presentation.money(item.proposed_cents - current_cents)
+
+
+def accept_colonies(actor, member, campaign, item):
+    blocker = approval_blocker(item)
+    if blocker:
+        raise ValidationError(blocker)
     revision, selection = annual.current_data(member, campaign)
     if ((revision.pk if revision else None), (selection.pk if selection else None)) != (
         item.base_revision_id, item.base_selection_id,
     ):
         raise ValidationError("Meldestand inzwischen geändert. Antrag ablehnen und neu stellen lassen.")
+    latest = corrections.latest_for(item.assessment)
+    if (item.base_revision_id, item.base_selection_id) != (
+        latest.colony_revision_id if latest else item.assessment.colony_revision_id,
+        latest.selection_id if latest else item.assessment.selection_id,
+    ):
+        raise ValidationError("Abrechnungsstand inzwischen geändert. Antrag fachlich neu prüfen.")
     if not colonies.may_report(member, campaign, administrator=True):
         raise ValidationError("Meldung für dieses Mitglied nicht mehr zulässig.")
     data = annual.terms(member, campaign)
@@ -58,7 +87,7 @@ def decide(request, member, campaign, *, key, outcome, reason):
     campaign = ColonyReportingYear.objects.select_for_update().get(pk=campaign.pk)
     item = AnnualChangeRequest.objects.filter(
         pk=key, assessment__member=member, assessment__campaign=campaign,
-    ).select_related("assessment", "base_selection").first()
+    ).select_related("assessment__schedule", "base_selection").first()
     if item is None:
         raise PermissionDenied
     reason = catalog.required_reason(reason)
