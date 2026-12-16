@@ -12,7 +12,15 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from fees import association_views, batch
-from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection, FeeItem, FeeRate, FeeRecipient, FeeSchedule
+from fees.models import (
+    AnnualAssessment,
+    AnnualCorrection,
+    AnnualSelection,
+    FeeItem,
+    FeeRate,
+    FeeRecipient,
+    FeeSchedule,
+)
 from members import reporting_clock
 from members.models import (
     ColonyCount,
