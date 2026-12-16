@@ -329,3 +329,23 @@ def test_decision_feedback_is_own_bounded_and_not_a_task(local_cms):
     assert queries <= 75, (baseline, queries)
     DirectPermissionGrant.objects.filter(user=user, permission=READ).update(revoked_at=timezone.now())
     assert not feedback(client.get(home))
+
+
+def test_rendered_own_profile_permissions_match_fresh_guards(local_cms):
+    from members import profile
+
+    user, member, client = create_profile("profile-render-batch", READ, EDIT)
+    response = client.get(reverse("accounts:home"))
+    request = response.wsgi_request
+    assert profile.render_authorized_member(request).pk == member.pk
+    assert profile.render_editable_member(request).pk == member.pk
+    with CaptureQueriesContext(connection) as captured:
+        profile.render_authorized_member(request)
+        profile.render_editable_member(request)
+    assert len(captured) == 0
+    DirectPermissionGrant.objects.filter(user=user, permission=EDIT).update(revoked_at=timezone.now())
+    fresh = client.get(reverse("accounts:home")).wsgi_request
+    assert profile.render_authorized_member(fresh).pk == member.pk
+    assert profile.render_editable_member(fresh) is None
+    request.method = "POST"
+    assert profile.render_editable_member(request) is None

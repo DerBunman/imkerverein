@@ -131,10 +131,16 @@ def pending_application_count(request):
     return applications.pending_decisions().count() if allowed else 0
 
 
+def render_membership_allows(request):
+    return read_cached(request, "portal-membership-allows", lambda: bound_account_allows(
+        request.user, timezone.localdate(),
+    ))
+
+
 def pending_tasks(request):
     """Share only within one read response; never use task projections to authorize writes."""
     def load():
-        if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
+        if not request.user.is_authenticated or not render_membership_allows(request):
             return ()
         return tuple((key, source, count) for key, source in TASKS.items()
                      if (count := source.count(request)) > 0)
@@ -244,7 +250,7 @@ def navigation_context(request):
     visible = {}
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
-    restricted = not bound_account_allows(request.user, timezone.localdate())
+    restricted = not render_membership_allows(request)
     projected = render_navigation_permissions(request) if not restricted else {}
     tasks = pending_tasks(request) if not restricted else ()
     task_counts = {}
@@ -293,7 +299,7 @@ def navigation_context(request):
 
 
 def dashboard_sections(request, *, member=None):
-    if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
+    if not request.user.is_authenticated or not render_membership_allows(request):
         return []
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # The dashboard already resolved its own member; skip the extra profile

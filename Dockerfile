@@ -42,6 +42,7 @@ ENV UV_CACHE_DIR=/tmp/uv-cache \
     XDG_CACHE_HOME=/tmp/app-cache
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
+COPY --chown=10001:10001 devtools/ devtools/
 USER 10001:10001
 CMD ["python", "src/manage.py", "runserver", "0.0.0.0:8000"]
 

@@ -205,6 +205,54 @@ def _active_grants(now):
     )
 
 
+def local_owner_profile_permissions(request, permissions):
+    """Fresh, batched GET/HEAD projection of the current member's own profile.
+
+    Only owner-only, nonprivileged profile codes are accepted. Endpoint reads
+    and mutations continue to use allows_request independently.
+    """
+    from members.models import Member
+    from members.selectors import active_member
+
+    codes = {code for code in permissions if (
+        (rule := CATALOG.get(code)) is not None and rule.resource == "profile"
+        and rule.object_required and rule.owner_only and not rule.privileged
+    )}
+    user = _local_read_account(request)
+    if user is None or not codes:
+        return None, frozenset()
+    member = Member.objects.filter(user_id=user.pk).first()
+    if not active_member(member, timezone.localdate()):
+        return None, frozenset()
+    if not mfa.verified_for(request, user) and mfa.requires_mfa(user):
+        return None, frozenset()
+    eligible = _active_grants(timezone.now()) & (
+        Q(scope_resource="", scope_id="") | Q(scope_resource="profile", scope_id=str(member.pk))
+    )
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, role__is_active=True,
+        role__permissions__permission__in=codes,
+    )
+    granted = set(DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", flat=True))
+    automatic = set()
+    for code, is_automatic in roles.values_list("role__permissions__permission", "automatic_member_role"):
+        if is_automatic:
+            automatic.add(code)
+        else:
+            granted.add(code)
+    # Avoid loading automatic-role configuration/evidence when manual and
+    # direct grants already suffice, or no automatic assignment exists.
+    remaining = automatic - granted
+    if remaining:
+        scope = member_base_role.grant_scope(user, next(iter(remaining)))
+        granted.update(roles.filter(scope, role__permissions__permission__in=remaining).values_list(
+            "role__permissions__permission", flat=True,
+        ))
+    return member, frozenset(granted & codes)
+
+
 def local_collection_navigation_permissions(request, permissions):
     """Synthetic GET/HEAD menu projection of privileged, unscoped collection grants.
 

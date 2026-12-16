@@ -24,11 +24,8 @@ services:
       TEST_POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Run make init first}
       TEST_POSTGRES_HOST: test-db
       PYTHONDONTWRITEBYTECODE: "1"
-    volumes:
-      - ./src:/app/src:ro
-      - ./tests:/app/tests:ro
-      - ./devtools:/app/devtools:ro
-      - ./pyproject.toml:/app/pyproject.toml:ro
+    # Run migrations and tests against the same immutable build snapshot.
+    # Host edits / git pulls must not replace modules during a test run.
     networks: [test]
     depends_on:
       test-db:

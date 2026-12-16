@@ -40,9 +40,28 @@ def authorized_member(request, user, *, lock=False):
     return member
 
 
+def render_access(request):
+    """Shared presentation projection; never an endpoint or write guard."""
+    return read_cached(request, "profile-render-access", lambda: policy.local_owner_profile_permissions(
+        request, (PermissionCode.PROFILE_READ_OWN, PermissionCode.PROFILE_EDIT_OWN),
+    ))
+
+
 def render_authorized_member(request):
     """Own-profile projection for shared navigation and dashboard rendering only."""
-    return read_cached(request, "profile-render-member", lambda: authorized_member(request, request.user))
+    if request.method not in {"GET", "HEAD"}:
+        return authorized_member(request, request.user)
+    member, granted = render_access(request)
+    return member if PermissionCode.PROFILE_READ_OWN in granted else None
+
+
+def render_editable_member(request):
+    if request.method not in {"GET", "HEAD"}:
+        member = authorized_member(request, request.user)
+        return member if can_edit_member(request, request.user, member) else None
+    member, granted = render_access(request)
+    required = {PermissionCode.PROFILE_READ_OWN, PermissionCode.PROFILE_EDIT_OWN}
+    return member if required <= granted else None
 
 
 def can_edit_member(request, user, member):

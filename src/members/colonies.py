@@ -117,11 +117,7 @@ def can_read_own(request):
 
 
 def own_editable(request):
-    def load():
-        member = own_readable(request)
-        return member if profile.can_edit_member(request, request.user, member) else None
-
-    return read_cached(request, "colony-own-editable", load)
+    return profile.render_editable_member(request)
 
 
 def own_unreported_years(member, years):
