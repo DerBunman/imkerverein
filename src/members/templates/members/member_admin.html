@@ -3,35 +3,43 @@
 {% block content %}
 <header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder</h1><p class="muted">Mitgliedschaft und Onlinekonto werden unabhängig verwaltet.</p></div></header>
 {% if can_admit_manually or show_member_export or can_select %}
-<section class="portal-detail-grid portal-detail-grid--actions" aria-label="Mitgliederaktionen">
+<div class="admin-actions portal-action-toolbar" role="group" aria-label="Mitgliederaktionen">
   {% if can_admit_manually %}
-  <article class="card">
-    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglied aufnehmen</h2>
-    <p class="muted">Ein neues Mitglied manuell erfassen, auch ohne Onlinekonto.</p>
-    <div class="admin-actions"><a class="button" href="{% url 'member_admin:manual_admission' %}">Mitglied manuell aufnehmen</a></div>
-  </article>
+  <a class="button icon-label" href="{% url 'member_admin:manual_admission' %}">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglied aufnehmen</a>
   {% endif %}
   {% if show_member_export %}
-  <article class="card">
-    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Mitglieder exportieren</h2>
-    <p class="muted">Mitgliederliste mit den gewünschten Spalten herunterladen.</p>
-    <div class="admin-actions"><a class="button secondary" href="{% url 'member_admin:export' %}{% if query %}?q={{ query|urlencode }}{% endif %}">Export öffnen</a></div>
-  </article>
+  <a class="button secondary icon-label" href="{% url 'member_admin:export' %}{% if query %}?q={{ query|urlencode }}{% endif %}">{% include "website/components/portal_icon.html" with icon="download" only %} Exportieren</a>
   {% endif %}
   {% if can_select %}
-  <article class="card">
-    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Einladungen und Erinnerungen</h2>
-    <p class="muted">Ausgewählte Mitglieder persönlich einladen oder an die Anmeldung erinnern.</p>
-    <div class="admin-actions"><a class="button secondary" href="#member-invitations">Zur Sammelaktion</a></div>
-  </article>
+  <details class="portal-toolbar-details" id="member-invitations">
+    <summary class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Einladungen und Erinnerungen {% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+    <div class="card portal-toolbar-panel">
+      <form id="member-batch" method="post" action="{% url 'member_admin:invite_selected' %}" class="admin-form">
+        {% csrf_token %}
+        <p class="muted">Bis zu 25 berechtigte Mitglieder dieser Seite auswählen. Jeder Empfänger erhält eine eigene Nachricht; erneute Einladungen widerrufen alte Links.</p>
+        <label><input type="checkbox" name="confirm" required> Ich bestätige den Versand an die ausgewählten Mitglieder.</label>
+        <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Auswahl anschreiben</button></div>
+      </form>
+    </div>
+  </details>
   {% endif %}
-</section>
+</div>
 {% endif %}
-<section class="card">
-<form method="get" class="admin-form"><label for="member-search">Mitglieder suchen</label><input id="member-search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, Mitgliedsnummer oder E-Mail"><div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div></form>
-<p>{{ page_obj.paginator.count }} Mitglieder</p></section>
-{% if missing_account_read or missing_invite %}<section class="card" aria-label="Kontoberechtigungen"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Eingeschränkte Kontoverwaltung</h2>{% if missing_account_read %}<p>Für manche oder alle Mitglieder fehlt „Mitgliederkontostatus lesen“ (members.accounts.read). Kontostatus und Login bleiben dann verborgen.</p>{% endif %}{% if missing_invite %}<p>Für den Versand werden zusätzlich „Mitglieder einladen und erinnern“ (members.invitations.send) sowie das Kontostatusrecht am selben Mitglied benötigt.</p>{% endif %}</section>{% endif %}
-{% if can_select %}<section class="card" id="member-invitations" tabindex="-1"><form id="member-batch" method="post" action="{% url 'member_admin:invite_selected' %}" class="admin-form">{% csrf_token %}<h2>Einladungen und Erinnerungen</h2><p class="muted">Bis zu 25 berechtigte Mitglieder dieser Seite auswählen. Jeder Empfänger erhält eine eigene Nachricht; erneute Einladungen widerrufen alte Links.</p><label><input type="checkbox" name="confirm" required> Ich bestätige den Versand an die ausgewählten Mitglieder.</label><div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Auswahl anschreiben</button></div></form></section>{% endif %}
+<section class="card portal-list-controls" aria-label="Mitglieder suchen">
+  <form method="get" class="admin-form portal-list-search">
+    <label for="member-search">Mitglieder suchen</label>
+    <input id="member-search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, Mitgliedsnummer oder E-Mail">
+    <div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div>
+  </form>
+  <p class="muted">{{ page_obj.paginator.count }} Mitglieder</p>
+</section>
+{% if missing_account_read or missing_invite %}
+<details class="portal-list-notice">
+  <summary class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Eingeschränkte Kontoverwaltung</summary>
+  {% if missing_account_read %}<p>Für manche oder alle Mitglieder fehlt „Mitgliederkontostatus lesen“ (members.accounts.read). Kontostatus und Login bleiben dann verborgen.</p>{% endif %}
+  {% if missing_invite %}<p>Für den Versand werden zusätzlich „Mitglieder einladen und erinnern“ (members.invitations.send) sowie das Kontostatusrecht am selben Mitglied benötigt.</p>{% endif %}
+</details>
+{% endif %}
 <section class="card portal-table-card member-list-card"><div class="portal-table-wrap member-list-wrap" tabindex="0" aria-label="Mitgliederliste"><table class="portal-table member-list-table" role="table" aria-label="Mitgliederliste"><thead role="rowgroup"><tr role="row">{% if can_select %}<th scope="col" role="columnheader" class="member-column-selection">Auswahl</th>{% endif %}<th scope="col" role="columnheader" class="member-column-name">Name / Nummer</th><th scope="col" role="columnheader" class="member-column-type">Mitgliedschaft</th><th scope="col" role="columnheader" class="member-column-status">Status</th><th scope="col" role="columnheader" class="member-column-email">E-Mail</th><th scope="col" role="columnheader" class="member-column-account">Onlinekonto</th><th scope="col" role="columnheader" class="member-column-invite">Einladung</th><th scope="col" role="columnheader" class="member-column-detail">Aktion</th></tr></thead><tbody role="rowgroup">
 {% for member in page_obj %}<tr class="member-list-row" role="row">{% if can_select %}<td class="member-cell-selection{% if not member.can_invite or not member.account_state.action %} member-cell-empty{% endif %}" role="cell">{% if member.can_invite and member.account_state.action %}<input type="checkbox" form="member-batch" name="selected" value="{{ member.pk }}:{{ member.account_state.action }}" aria-label="{{ member.display_name }}: {{ member.account_state.button }}"><span class="member-mobile-label" aria-hidden="true">Für Versand auswählen</span>{% else %}—{% endif %}</td>{% endif %}<th scope="row" role="rowheader" class="member-cell-name"><a class="member-list-name member-list-truncate" href="{% url 'member_admin:detail' key=member.pk %}" title="{% if member.person_kind == "legal" %}{{ member.organization_name }}{% else %}{{ member.family_name }}, {{ member.given_names }}{% endif %}">{% if member.person_kind == "legal" %}{{ member.organization_name }}{% else %}{{ member.family_name }}, {{ member.given_names }}{% endif %}</a><small class="member-list-number"><span class="compact-value"><span class="compact-value-text" title="{{ member.member_number }}">{{ member.member_number }}</span>{% include "website/components/copy_value_button.html" with value=member.member_number label="Mitgliedsnummer kopieren" only %}</span></small></th><td role="cell" class="member-cell-type"><span class="member-mobile-label" aria-hidden="true">Mitgliedschaft</span><span class="member-list-truncate" title="{{ member.snapshot.membership.membership_type.name|default:"Ungeklärt" }}">{{ member.snapshot.membership.membership_type.name|default:"Ungeklärt" }}</span></td><td role="cell" class="member-cell-status"><span class="member-mobile-label" aria-hidden="true">Status</span>{% include "members/membership_status.html" with period=member.snapshot.status archived=member.archived_at only %}</td><td role="cell" class="member-cell-email"><span class="member-mobile-label" aria-hidden="true">E-Mail</span>{% include "website/components/email_inline.html" with email=member.contact_email compact=True only %}</td><td role="cell" class="member-cell-account"><span class="member-mobile-label" aria-hidden="true">Onlinekonto</span>{% if member.can_read_account %}{% include "members/account_status.html" with state=member.account_state only %}{% if member.user.completed_login_at %}<br><small><span class="icon-label">{% include "website/components/portal_icon.html" with icon="login" only %}<span>Login: {{ member.user.completed_login_at|date:"d.m.Y H:i" }}</span></span></small>{% endif %}{% else %}<small class="muted"><span class="icon-label">{% include "website/components/portal_icon.html" with icon="lock" only %}<span>Keine Leseberechtigung</span></span></small>{% endif %}</td><td role="cell" class="member-cell-invite{% if member.can_invite and not member.account_state.action and not member.account_state.blocked_reason %} member-cell-empty{% endif %}">{% if member.can_invite and member.account_state.action %}<form method="post" action="{% url 'member_admin:invite' key=member.pk %}">{% csrf_token %}<input type="hidden" name="return_to" value="list"><input type="hidden" name="expected_action" value="{{ member.account_state.action }}"><button type="submit" class="button icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %}<span>{{ member.account_state.button }}</span></button></form>{% elif member.can_invite and member.account_state.blocked_reason %}<small class="muted"><span class="icon-label">{% include "website/components/portal_icon.html" with icon="info" only %}<span>{{ member.account_state.blocked_reason }}</span></span></small>{% elif not member.can_invite %}<small class="muted"><span class="icon-label">{% include "website/components/portal_icon.html" with icon="lock" only %}<span>Keine Versandberechtigung</span></span></small>{% else %}—{% endif %}</td><td role="cell" class="member-cell-detail"><a class="button secondary icon-label" href="{% url 'member_admin:detail' key=member.pk %}">{% include "website/components/portal_icon.html" with icon="user" only %}<span>Details</span></a></td></tr>{% empty %}<tr class="member-list-empty" role="row"><td role="cell" colspan="{% if can_select %}8{% else %}7{% endif %}">Keine Mitglieder gefunden.</td></tr>{% endfor %}
 </tbody></table>

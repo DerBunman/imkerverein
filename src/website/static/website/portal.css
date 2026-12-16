@@ -173,16 +173,6 @@
   grid-template-columns:repeat(auto-fit,minmax(min(100%,max(23rem,calc((100% - 1rem) / 2))),1fr));
 }
 .portal-detail-grid > .card { min-width:0; overflow-wrap:anywhere; }
-/* Shared action cards align controls without reserving space for hidden actions. */
-.portal-detail-grid--actions {
-  grid-template-columns:repeat(auto-fit,minmax(min(100%,max(16rem,calc((100% - 2rem) / 3))),1fr));
-  align-items:stretch;
-}
-.portal-detail-grid--actions > .card { display:flex; flex-direction:column; gap:.65rem; margin:0; }
-.portal-detail-grid--actions > .card > :is(h2,p) { margin:0; }
-.portal-detail-grid--actions > .card > .admin-actions { margin-top:auto; padding-top:.35rem; }
-.portal-detail-grid--actions .button { max-width:100%; white-space:normal; }
-@media print { .portal-detail-grid.portal-detail-grid--actions { display:none !important; } }
 .portal-detail-grid dl { margin:.75rem 0; }
 .portal-detail-grid dt { color:var(--muted); font-size:.85rem; }
 .portal-detail-grid dd { margin:0 0 .65rem; font-weight:550; }
@@ -294,4 +284,39 @@
 @media print {
   .compact-copy-button,.compact-copy-feedback { display:none !important; }
   .compact-value-text,.member-list-truncate { white-space:normal; overflow:visible; overflow-wrap:anywhere; }
+}
+
+/* Compact list actions and filters: keep the table the primary work area. */
+.portal-action-toolbar { margin-block:.65rem; gap:.5rem; align-items:flex-start; }
+.portal-toolbar-details { min-width:0; max-width:100%; }
+.portal-toolbar-details > summary { list-style:none; }
+.portal-toolbar-details > summary::-webkit-details-marker { display:none; }
+.portal-toolbar-details > summary .portal-chevron { margin-left:.15rem; }
+.portal-toolbar-details[open] > summary .portal-chevron { transform:rotate(180deg); }
+.portal-toolbar-details[open] { flex-basis:100%; }
+.portal-main .portal-toolbar-panel { margin-top:.5rem; padding:.75rem; max-width:36rem; }
+.portal-toolbar-panel form { margin:0; }
+.portal-toolbar-panel form > p { margin:0 0 .4rem; }
+.portal-main > .portal-list-controls {
+  display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+  gap:.5rem 1rem; padding:.65rem .85rem; margin-block:.65rem;
+}
+.portal-main .portal-list-search {
+  display:flex; flex:1 1 32rem; flex-wrap:wrap; align-items:center;
+  gap:.5rem; margin:0; max-width:none; min-width:0;
+}
+.portal-list-search > input { flex:1 1 14rem; width:auto; min-width:0; margin:0; }
+.portal-list-search > label { margin:0; }
+.portal-list-search > .admin-actions { gap:.5rem; }
+.portal-list-controls > p { margin:0; white-space:nowrap; }
+.portal-list-notice { margin-block:.5rem; color:var(--muted); font-size:.9rem; }
+.portal-list-notice > summary { cursor:pointer; min-height:32px; width:fit-content; }
+.portal-list-notice > p { margin:.4rem 0; }
+@media(max-width:520px) {
+  .portal-action-toolbar > a,.portal-toolbar-details { flex:1 1 auto; }
+  .portal-toolbar-details > summary { width:100%; }
+  .portal-list-search > label { flex-basis:100%; }
+}
+@media print {
+  .portal-action-toolbar,.portal-list-controls,.portal-list-notice { display:none !important; }
 }
