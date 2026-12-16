@@ -24,6 +24,7 @@ ACTION_LABELS = {
     "admission": "Onlineantrag angenommen",
     "manual_admission": "Manuelle Aufnahme",
     "person_classified": "Personenart zugeordnet",
+    "first_entry_corrected": "Ersteintritt korrigiert",
     "invitation": "Kontoeinladung beauftragt",
     "login_reminder": "Anmeldeerinnerung beauftragt",
     "account_activation": "Onlinekonto aktiviert",
@@ -204,6 +205,15 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _contact_changes(entry, details, editable)
             if details.get("source") == "self_service":
                 _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
+        elif event.action == "first_entry_corrected":
+            if details.get("fields"):
+                _contact_changes(entry, details, editable)
+            for field, label in (("membership_start", "Mitgliedschaft gültig ab"), ("status_start", "Status gültig ab")):
+                change = details.get("period_changes", {}).get(field)
+                if change:
+                    _delta(entry, label, change["before"], change["after"])
+            if editable:
+                _note(entry, "Grund / Nachweis", details.get("reason"))
         elif event.action == "colony_report":
             _note(entry, "Meldejahr", details.get("year"))
             _note(entry, "Stichtag", details.get("reference_date"))

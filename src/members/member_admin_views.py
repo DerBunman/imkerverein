@@ -16,6 +16,7 @@ from . import (
     applications,
     audit_history,
     colony_history,
+    entry_history,
     lifecycle,
     member_account_filters,
     member_accounts,
@@ -28,6 +29,7 @@ from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
     ContactForm,
     DecisionForm,
+    FirstEntryForm,
     ManualAdmissionForm,
     PersonClassificationForm,
 )
@@ -350,3 +352,34 @@ def personal_document_context(request, member):
         "personal_documents_query": query.urlencode(),
         "can_create_personal_document": protected_documents.can_create(request),
     }
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def first_entry(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if member.archived_at or not member_admin.allowed(request, member, member_admin.MANAGE):
+        raise PermissionDenied
+    periods = entry_history.initial_periods(member)
+    can_adjust = entry_history.can_adjust(request, member)
+    if request.method == "POST" and request.POST.get("adjust_periods") and not can_adjust:
+        raise PermissionDenied
+    form = FirstEntryForm(
+        request.POST if request.method == "POST" else None, can_adjust=can_adjust,
+        initial={"expected": entry_history.revision(member, periods),
+                 "first_entry_date": member.first_entry_date,
+                 "first_entry_year": member.first_entry_year if member.first_entry_date is None else None},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            entry_history.update(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Ersteintritt gespeichert.")
+            return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-membership")
+    return render(request, "members/first_entry.html", {
+        "member": member, "form": form, "initial_membership": periods[0], "initial_status": periods[1],
+    }, status=400 if request.method == "POST" else 200)

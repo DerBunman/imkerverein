@@ -14,6 +14,7 @@ urlpatterns = [
     path("aenderungswuensche/<int:key>/", profile_request_views.decide, name="profile_request_decide"),
     path("einladungen/", member_admin_views.invite_selected, name="invite_selected"),
     path("<uuid:key>/", member_admin_views.detail, name="detail"),
+    path("<uuid:key>/eintritt/", member_admin_views.first_entry, name="first_entry"),
     path("<uuid:key>/personenart/", member_admin_views.person_classification, name="person_classification"),
     path("<uuid:key>/kontozugang/", member_admin_views.account_access, name="account_access"),
     path("<uuid:key>/rechte/", member_admin_views.rights, name="rights"),

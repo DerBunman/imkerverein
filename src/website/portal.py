@@ -423,7 +423,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "member-admin", "club", "member_admin:index", "Mitglieder",
-    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access", "export", "profile_requests", "profile_request_decide"), icon="member",
+    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access", "export", "profile_requests", "profile_request_decide", "first_entry", "person_classification"), icon="member",
 ))
 register_navigation(NavigationAdapter(
     "colony-admin", "club", "member_admin:colony_index", "Völkermeldungen",
