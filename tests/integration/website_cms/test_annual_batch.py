@@ -508,6 +508,10 @@ def test_insurance_change_request_shows_difference_but_cannot_be_approved(annual
     data = {"action": "request", "count": 18, "expected": initial.pk,
             "expected_selection": assessment.selection_id, "schedule_id": schedule.pk,
             "reason": "Zusatzversicherung gewünscht", "options": [option.pk]}
+    preview = own.post(url, data | {"action": "preview"})
+    assert preview.context["current_option_labels"] == []
+    assert preview.context["annual"]["total"] == "81,46 €"
+    assert not assessment.change_requests.exists()
     assert own.post(url, data).status_code == 302
     item = AnnualChangeRequest.objects.get(assessment=assessment)
     pending = reviewer.get(detail).context["pending_change"]

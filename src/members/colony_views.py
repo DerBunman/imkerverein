@@ -300,6 +300,13 @@ def _report_page(request, member, *, administrator, editable):
     if request.method == "POST" and not allowed:
         raise PermissionDenied
     assessed = state["assessment"] if state else None
+    current_option_labels = []
+    labels = {}
+    if assessed:
+        labels = {line["item"]: line["label"] for line in assessed.lines}
+        labels.update({item["id"]: item["label"] for item in state["options"]})
+        if state["selection"]:
+            current_option_labels = [labels.get(key, f"Tarifposition #{key}") for key in state["selection"].items]
     requests = list(assessed.change_requests.select_related("base_revision", "base_selection").order_by("-pk")[:5]) if assessed else []
     pending_change = next((item for item in requests if item.status == "pending"), None)
     latest_correction = corrections.latest_for(assessed) if assessed else None
@@ -312,8 +319,6 @@ def _report_page(request, member, *, administrator, editable):
     ))
     if pending_change:
         pending_change.assessment = assessed
-        labels = {line["item"]: line["label"] for line in assessed.lines}
-        labels.update({item["id"]: item["label"] for item in state["options"]})
         change_requests.describe(
             pending_change, latest_correction.amount_cents if latest_correction else assessed.amount_cents, labels,
         )
@@ -414,6 +419,7 @@ def _report_page(request, member, *, administrator, editable):
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed and (not assessed or show_change_form) else None,
         "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
+        "current_option_labels": current_option_labels,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
         "annual": state, "integrated": integrated, "can_issue": can_issue,
         "assessment_amount": presentation.money(state["assessment"].amount_cents)
