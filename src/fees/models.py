@@ -323,3 +323,12 @@ class ManualNoticeDelivery(models.Model):
             models.CheckConstraint(condition=models.Q(method__in=["post", "personal"]) & ~models.Q(reason=""),
                                    name="fees_manual_delivery_evidence"),
         ]
+
+
+class AssessmentDocument(models.Model):
+    """Exact PDF bytes captured at issue, separate from read-heavy fee projections."""
+
+    notice = models.OneToOneField(AssessmentNotice, on_delete=models.PROTECT, related_name="document")
+    content = models.BinaryField(editable=False)
+    sha256 = models.CharField(max_length=64, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)

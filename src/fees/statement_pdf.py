@@ -1,8 +1,10 @@
 """Bounded, literal PDF statement using the existing embedded-font infrastructure."""
 
 import io
+from hashlib import sha256
 
 from django.core.exceptions import ValidationError
+from django.utils import timezone
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 
@@ -10,15 +12,19 @@ from members import export_pdf
 from payments import balances
 
 from . import presentation
+from .models import AssessmentDocument, AssessmentNotice
 
 
-def document(assessment, correction):
+def document(assessment, correction, *, reconstructed=False):
     current = correction or assessment
     lines = current.lines
     if len(lines) > 1000:
         raise ValidationError("Zu viele Beitragspositionen.")
     receipt = current.receivable
     rows = [
+        ("Dokumentstatus", "Nachträgliche Rekonstruktion – kein archiviertes Original" if reconstructed else "Abrechnungsfassung"),
+        ("Fassung", f"Korrektur #{correction.pk}" if correction else "Erstabrechnung"),
+        ("Abgerechnet am", timezone.localtime(current.created_at).strftime("%d.%m.%Y %H:%M")),
         ("Mitglied", assessment.member.display_name),
         ("Mitgliedsnummer", assessment.member.member_number),
         ("Tarif", f"{assessment.schedule.year} / Version {assessment.schedule.version}"),
@@ -33,10 +39,14 @@ def document(assessment, correction):
         rows.append((line["label"], f'{line["recipient"]} · {formatted["calculation"]} · {formatted["amount"]}'))
     rows.extend([
         ("Gesamtbetrag", presentation.money(current.amount_cents)),
-        ("Offener Betrag zum Abruf", presentation.money(balances.outstanding(receipt) if receipt else 0)),
+        ("Offener Betrag beim Abruf" if reconstructed else "Offener Betrag bei Erstellung",
+         presentation.money(balances.outstanding(receipt) if receipt else 0)),
         ("Verwendungszweck", receipt.reference if receipt else "Keine Forderung"),
         ("Hinweis", "Bankverbindung beim Kassenwart erfragen. Keine automatische Abbuchung."),
     ])
+    if reconstructed:
+        rows.append(("Rekonstruiert am", timezone.localtime().strftime("%d.%m.%Y %H:%M")))
+        rows.append(("Hinweis zum Altbestand", "Stammdaten und Saldo entsprechen dem heutigen Stand."))
     with export_pdf.PDF_LOCK:
         export_pdf._register_fonts()
         widths = [180, A4[0] - 2 * export_pdf.MARGIN - 180]
@@ -62,3 +72,34 @@ def document(assessment, correction):
     if len(content) > export_pdf.MAX_BYTES:
         raise ValidationError("PDF zu groß.")
     return content
+
+
+def archive(assessment, correction=None):
+    """Caller holds the issue transaction; a rendering failure rolls back the booking."""
+    notice = AssessmentNotice.objects.create(
+        assessment=assessment, revision=correction.pk if correction else 0,
+    )
+    content = document(assessment, correction)
+    AssessmentDocument.objects.create(notice=notice, content=content, sha256=sha256(content).hexdigest())
+    return notice
+
+
+def archived_content(assessment, correction):
+    revision = correction.pk if correction else 0
+    stored = AssessmentDocument.objects.filter(
+        notice__assessment=assessment, notice__revision=revision,
+    ).only("content", "sha256").first()
+    if stored is None:
+        return None
+    content = bytes(stored.content)
+    if (not content.startswith(b"%PDF-") or len(content) > export_pdf.MAX_BYTES
+            or sha256(content).hexdigest() != stored.sha256):
+        raise ValidationError("Archivdatei beschädigt. Bitte die Verwaltung informieren.")
+    return content
+
+
+def archived_revisions(assessment, revisions):
+    """Return only metadata; never load PDF blobs into ordinary page projections."""
+    return set(AssessmentDocument.objects.filter(
+        notice__assessment=assessment, notice__revision__in=revisions,
+    ).values_list("notice__revision", flat=True))

@@ -2,7 +2,7 @@
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.http import HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
@@ -46,7 +46,10 @@ def detail(request, year):
     latest = assessment.corrections.select_related("receivable", "colony_revision").order_by("-pk").first()
     current = latest or assessment
     history = Paginator(assessment.corrections.order_by("-pk"), 25).get_page(request.GET.get("page"))
-    for entry in history:
+    entries = list(history)
+    archived = statement_pdf.archived_revisions(assessment, [0, *[entry.pk for entry in entries], latest.pk if latest else 0])
+    for entry in entries:
+        entry.archived_pdf = entry.pk in archived
         entry.delta_label = presentation.money(entry.delta_cents)
         entry.total_label = presentation.money(entry.amount_cents)
     required = [presentation.assessment_line(line) for line in current.lines if line["required"]]
@@ -60,6 +63,7 @@ def detail(request, year):
         "total": presentation.money(current.amount_cents),
         "open": presentation.money(balances.outstanding(current.receivable) if current.receivable_id else 0),
         "original": presentation.money(assessment.amount_cents),
+        "base_archived": 0 in archived, "current_archived": (latest.pk if latest else 0) in archived,
     })
 
 
@@ -72,14 +76,30 @@ def pending_count(request):
     )).filter(open_cents__gt=0).count()
 
 
-def statement_response(assessment):
-    latest = assessment.corrections.select_related("receivable", "colony_revision").order_by("-pk").first()
+def statement_response(assessment, revision=None):
+    if revision is None:
+        correction = assessment.corrections.select_related("receivable", "colony_revision").order_by("-pk").first()
+    elif revision == "0":
+        correction = None
+    elif revision.isascii() and revision.isdecimal() and len(revision) <= 18:
+        correction = get_object_or_404(
+            assessment.corrections.select_related("receivable", "colony_revision"), pk=int(revision),
+        )
+    else:
+        raise Http404
     try:
-        content = statement_pdf.document(assessment, latest)
+        content = statement_pdf.archived_content(assessment, correction)
+        reconstructed = content is None
+        if reconstructed:
+            content = statement_pdf.document(assessment, correction, reconstructed=True)
     except ValidationError as error:
         return HttpResponse(" ".join(error.messages), status=400, content_type="text/plain")
+    version = f"Korrektur-{correction.pk}" if correction else "Original"
+    if reconstructed:
+        version = f"Rekonstruktion-{version}"
     response = HttpResponse(content, content_type="application/pdf")
-    response["Content-Disposition"] = f'attachment; filename="Jahresabrechnung-{assessment.campaign_id}.pdf"'
+    response["Content-Disposition"] = f'attachment; filename="Jahresabrechnung-{assessment.campaign_id}-{version}.pdf"'
+    response["X-Content-Type-Options"] = "nosniff"
     return response
 
 
@@ -90,7 +110,7 @@ def pdf(request, year):
     return statement_response(get_object_or_404(
         AnnualAssessment.objects.select_related("member", "schedule", "receivable", "colony_revision"),
         member=member, campaign_id=year,
-    ))
+    ), request.GET.get("fassung"))
 
 
 @never_cache
@@ -100,4 +120,4 @@ def admin_pdf(request, assessment_id):
     return statement_response(get_object_or_404(
         AnnualAssessment.objects.select_related("member", "schedule", "receivable", "colony_revision"),
         pk=assessment_id,
-    ))
+    ), request.GET.get("fassung"))

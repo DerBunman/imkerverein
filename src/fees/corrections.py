@@ -14,8 +14,8 @@ from payments import access as payment_access
 from payments import balances, credit, ledger
 from payments.models import AllocationRelease
 
-from . import annual, catalog
-from .models import AnnualAssessment, AnnualCorrection, AssessmentNotice
+from . import annual, catalog, statement_pdf
+from .models import AnnualAssessment, AnnualCorrection
 
 ADJUST = PermissionCode.FEES_ASSESSMENTS_ADJUST
 RELEASE_SALT = "fees.correction.release.v1"
@@ -205,5 +205,5 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
     )
     if change.delta > 0:
         credit.settle(actor, member)
-    AssessmentNotice.objects.create(assessment=assessment, revision=correction.pk)
+    statement_pdf.archive(assessment, correction)
     return correction
