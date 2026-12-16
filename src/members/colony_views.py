@@ -15,7 +15,7 @@ from accounts import mfa
 from accounts.audit_display import snapshot_changes
 from accounts.permissions import PermissionCode
 from fees import access as fee_access
-from fees import annual, presentation
+from fees import annual, batch, corrections, presentation
 from fees.models import AnnualAssessment, AnnualSelection
 
 from . import audit_history, colonies, colony_history, member_admin, profile, type_admin
@@ -62,6 +62,12 @@ class AnnualReportForm(ReportForm):
         super().__init__(*args, **kwargs)
         self.fields["count"].required = state["required"]
         self.fields["options"].choices = [(item["id"], item["label"]) for item in state["options"]]
+
+
+class CorrectionForm(forms.Form):
+    expected_revision = forms.IntegerField(min_value=1)
+    expected_previous = forms.IntegerField(min_value=0)
+    reason = forms.CharField(max_length=300)
 
 
 def _selected_year(request, *, own_member=None):
@@ -133,7 +139,7 @@ def index(request):
         rows = rows.filter(report_required__isnull=True)
     elif optional and year:
         rows = rows.filter(report_required=False)
-    can_batch = bool(year and fee_access.global_permissions(request, codes=(PermissionCode.FEES_ASSESSMENTS_GENERATE,)))
+    can_batch = bool(year and fee_access.global_permissions(request, codes=batch.CODES))
     if year:
         selection = AnnualSelection.objects.filter(member_id=OuterRef("pk"), campaign=year).order_by("-number")
         rows = rows.annotate(
@@ -216,9 +222,23 @@ def _report_page(request, member, *, administrator, editable):
     )
     state = annual.projection(member, year) if year and member_at_reference else None
     integrated = bool(state and state.get("schedule"))
-    can_issue = bool(administrator and year and fee_access.global_permissions(
-        request, codes=(PermissionCode.FEES_ASSESSMENTS_GENERATE,),
-    ))
+    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
+    can_issue = batch.GENERATE in granted
+    can_adjust = batch.ADJUST in granted
+    if request.method == "POST" and request.POST.get("action") == "adjust":
+        if not can_adjust or request.POST.get("confirm") != "on":
+            raise PermissionDenied
+        form = CorrectionForm(request.POST)
+        if not form.is_valid():
+            messages.error(request, "Bitte gültige Korrekturangaben und eine Begründung angeben.")
+        else:
+            try:
+                corrections.apply(request, member, year, **form.cleaned_data)
+            except ValidationError as error:
+                messages.error(request, " ".join(error.messages))
+            else:
+                messages.success(request, "Nachmeldung als Korrekturposten erfasst.")
+        return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
     if request.method == "POST" and request.POST.get("action") == "issue":
         if not can_issue or request.POST.get("confirm") != "on":
             raise PermissionDenied
@@ -284,7 +304,26 @@ def _report_page(request, member, *, administrator, editable):
     ) if administrator else {}
     for item in entries:
         item.author_label = labels.get(item.author_id, "Du" if item.author_id == request.user.pk else "Mitgliederverwaltung")
+    correction = None
+    correction_page = None
+    if state and state["assessment"]:
+        assessment = state["assessment"]
+        correction = corrections.projection(assessment, current, state["selection"])
+        if correction["change"]:
+            change = correction["change"]
+            correction.update(previous_label=presentation.money(change.previous),
+                              total_label=presentation.money(change.total), delta_label=presentation.money(change.delta))
+        correction["current_total"] = presentation.money(
+            correction["latest"].amount_cents if correction["latest"] else assessment.amount_cents,
+        )
+        correction_page = Paginator(
+            assessment.corrections.select_related("actor", "colony_revision").order_by("-pk"), 25,
+        ).get_page(request.GET.get("correction_page"))
+        for item in correction_page:
+            item.amount_label = presentation.money(item.amount_cents)
+            item.delta_label = presentation.money(item.delta_cents)
     return render(request, "members/colony_report.html", {
+        "correction": correction, "correction_page": correction_page, "can_adjust": can_adjust,
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed else None,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,

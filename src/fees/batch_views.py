@@ -1,4 +1,4 @@
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
@@ -8,7 +8,7 @@ from django.views.decorators.http import require_http_methods
 
 from members.models import ColonyReportingYear
 
-from . import batch, presentation
+from . import access, batch, presentation
 
 
 def selected_campaign(year):
@@ -18,9 +18,11 @@ def selected_campaign(year):
     return years.filter(reference_date__lte=timezone.localdate()).first() or years.first()
 
 
-def context(campaign, rows):
+def context(campaign, rows, granted):
     counts = {status: sum(row.status == status for row in rows) for status in ("ready", "issued", "missing", "blocked")}
+    counts["corrections"] = sum(row.correction_pending for row in rows)
     return {
+        "can_generate": batch.GENERATE in granted, "can_adjust": batch.ADJUST in granted,
         "campaign": campaign, "years": ColonyReportingYear.objects.order_by("-year")[:100],
         "rows": [{"row": row, "amount": presentation.money(row.amount)} for row in rows],
         "counts": counts, "total": presentation.money(sum(row.amount for row in rows if row.status == "ready")),
@@ -47,14 +49,17 @@ def preview(request, campaign, rows):
 @require_http_methods(["GET", "HEAD", "POST"])
 def index(request, year=None):
     members = batch.require_access(request)
+    granted = access.global_permissions(request, codes=batch.CODES)
     campaign = selected_campaign(year)
     if campaign is None:
-        return render(request, "fees/batch.html", context(campaign, []))
+        return render(request, "fees/batch.html", context(campaign, [], granted))
     error = ""
     outcome = None
     confirmation = None
     rows = []
     try:
+        if request.method == "POST" and batch.GENERATE not in granted:
+            raise PermissionDenied
         if request.method == "POST" and request.POST.get("action") == "issue":
             if request.POST.get("confirm") != "on":
                 raise ValidationError("Bitte die verbindliche Erstellung bestätigen.")
@@ -66,5 +71,5 @@ def index(request, year=None):
     except ValidationError as exc:
         error = " ".join(exc.messages)
     return render(request, "fees/batch.html", {
-        **context(campaign, rows), "confirmation": confirmation, "error": error, "outcome": outcome,
+        **context(campaign, rows, granted), "confirmation": confirmation, "error": error, "outcome": outcome,
     }, status=400 if error else 200)

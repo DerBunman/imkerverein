@@ -14,13 +14,15 @@ from accounts.permissions import PermissionCode
 from members import colonies, member_admin, selectors
 from members.models import ColonyCount, ColonyReportingYear, Member, MembershipTypeVersion
 
-from . import access, annual, catalog
-from .models import AnnualAssessment, AnnualSelection, FeeRate
+from . import access, annual, catalog, corrections
+from .models import AnnualAssessment, AnnualCorrection, AnnualSelection, FeeRate
 
 MAX_MEMBERS = 250
 MAX_RATES = 10000
 SALT = "fees.annual.batch.v1"
 GENERATE = PermissionCode.FEES_ASSESSMENTS_GENERATE
+ADJUST = PermissionCode.FEES_ASSESSMENTS_ADJUST
+CODES = (GENERATE, ADJUST)
 
 
 @dataclass(frozen=True)
@@ -30,16 +32,20 @@ class Row:
     reason: str = ""
     prepared: annual.PreparedAssessment | None = None
     assessment: AnnualAssessment | None = None
+    latest_correction: AnnualCorrection | None = None
+    correction_pending: bool = False
 
     @property
     def amount(self):
         if self.prepared is not None:
             return self.prepared.total
+        if self.latest_correction:
+            return self.latest_correction.amount_cents
         return self.assessment.amount_cents if self.assessment else None
 
 
 def require_access(request):
-    if GENERATE not in access.global_permissions(request, codes=(GENERATE,)):
+    if not access.global_permissions(request, codes=CODES):
         raise PermissionDenied
     scopes = member_admin.scopes_many(request, member_admin.READ, member_admin.MANAGE)
     if all(value is not None and not value for value in scopes.values()):
@@ -97,11 +103,16 @@ def plan(members, campaign, *, keys=None):
     assessed = {assessment.member_id: assessment for assessment in AnnualAssessment.objects.filter(
         member_id__in=ids, campaign=campaign,
     )}
+    latest = {item.assessment_id: item for item in AnnualCorrection.objects.filter(
+        assessment_id__in=[assessment.pk for assessment in assessed.values()],
+    ).order_by("assessment_id", "-pk").distinct("assessment_id")}
     rows = []
     for person in people:
         existing = assessed.get(person.pk)
         if existing:
-            rows.append(Row(person, "issued", assessment=existing))
+            correction = latest.get(existing.pk)
+            rows.append(Row(person, "issued", assessment=existing, latest_correction=correction,
+                            correction_pending=corrections.pending(existing, reports.get(person.pk), correction)))
             continue
         snapshot = snapshots[person.pk]
         membership = snapshot["membership"]

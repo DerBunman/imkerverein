@@ -4,7 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Sum
 from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
@@ -14,6 +14,7 @@ from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 from fees import access as fee_access
+from fees import batch as fee_batch
 from members import (
     applications,
     colonies,
@@ -125,6 +126,29 @@ def pending_colony_admin_count(request):
     return colonies.overdue_years(members, timezone.localdate()).aggregate(
         total=Sum("missing_count", default=0),
     )["total"]
+
+
+def pending_annual_count(request):
+    if request.method in {"GET", "HEAD"}:
+        permissions = render_navigation_permissions(request)
+        generate, adjust = permissions.get("annual-generate"), permissions.get("annual-adjust")
+    else:
+        permissions = fee_access.global_permissions(request, codes=fee_batch.CODES)
+        generate, adjust = fee_batch.GENERATE in permissions, fee_batch.ADJUST in permissions
+    if not (generate or adjust):
+        return 0
+    scopes = member_render_scopes(request)
+    if all(value is not None and not value for value in scopes.values()):
+        return 0
+    campaign = colonies.reporting_years().filter(reference_date__lte=timezone.localdate()).first()
+    if campaign is None:
+        return 0
+    members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
+    try:
+        rows = fee_batch.plan(members, campaign)
+    except ValidationError:
+        return 0
+    return sum(bool((generate and row.status == "ready") or (adjust and row.correction_pending)) for row in rows)
 
 
 def pending_application_count(request):
@@ -242,9 +266,12 @@ def navigation_permissions(request):
         "member-export": PermissionCode.MEMBERS_EXPORT,
     }
     granted = policy.local_collection_navigation_permissions(
-        request, codes.values(), global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES,
+        request, codes.values(),
+        global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES + fee_batch.CODES,
     )
     projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
+    projected["annual-generate"] = fee_batch.GENERATE in granted
+    projected["annual-adjust"] = fee_batch.ADJUST in granted
     projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
@@ -487,6 +514,10 @@ register_task("colony-own", TaskSource(
 register_task("colony-admin", TaskSource(
     "colony-admin", "Überfällige Völkermeldungen", "member_admin:colony_index",
     pending_colony_admin_count, "Offene Pflichtmeldungen nachhalten oder nacherfassen.", "?status=ueberfaellig",
+))
+register_task("annual-assessments", TaskSource(
+    "colony-admin", "Jahresabrechnungen und Nachmeldungen", "member_admin:colony_batch",
+    pending_annual_count, "Offene abrechnungsbereite Meldungen und Nachmeldungen des jüngsten fälligen Meldejahres prüfen.",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",

@@ -61,8 +61,6 @@ def calculate(terms_data, count, items):
     schedule, kind, version, rates, required = terms_data
     if required and count is None:
         raise ValidationError("Pflichtmeldung fehlt.")
-    if count and not required and (kind.statutory_class == "passive" or version.local_fee_exempt):
-        raise ValidationError("Positive Völkerzahl widerspricht dem nichtimkernden Mitgliedschaftstyp.")
     return calculation.preview(
         rates, membership_type_id=kind.pk, colony_count=count,
         local_fee_exempt=version.local_fee_exempt, selected_items=items, matrix_mode=True,
@@ -194,6 +192,8 @@ def prepare_issue(campaign, data, revision, selection):
     if schedule.due_date is None:
         raise ValidationError("Fälligkeit fehlt.")
     count = revision.count if revision else None
+    if count and not required and (kind.statutory_class == "passive" or version.local_fee_exempt):
+        raise ValidationError("Positive Völkerzahl widerspricht dem nichtimkernden Mitgliedschaftstyp.")
     items = selection.items if current else []
     lines = [line_snapshot(rate, value, count) for rate, value in calculate(data, count, items)]
     total = sum(line["amount_cents"] for line in lines)

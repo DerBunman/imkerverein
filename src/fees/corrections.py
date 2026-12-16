@@ -66,6 +66,14 @@ def prepare(assessment, revision, selection, latest):
     version = selectors.approved_type_version(membership.membership_type, assessment.campaign.reference_date)
     if not version or version.pk != assessment.type_version_id:
         raise ValidationError("Mitgliedschaftstyp oder Regelversion geändert. Sonderfall fachlich klären.")
+    kind = membership.membership_type
+    required = version.colony_reporting_required
+    if required is None:
+        required = kind.colony_reporting_default
+    if required is None or (revision.count and not required and (
+        kind.statutory_class == "passive" or version.local_fee_exempt
+    )):
+        raise ValidationError("Völkerzahl oder Meldepflicht widerspricht der ursprünglichen Typregel.")
     original_items = assessment.selection.items if assessment.selection else []
     if selection and (selection.items != original_items or selection.schedule_id != assessment.schedule_id
                       or selection.type_version_id != assessment.type_version_id
