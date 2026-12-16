@@ -48,6 +48,11 @@ def lock_member(member_id):
     return Member.objects.select_for_update().get(pk=member_id)
 
 
+def check_payment_owner(payment):
+    if Payment.objects.values_list("member_id", flat=True).get(pk=payment.pk) != payment.member_id:
+        raise ValidationError("Mitgliedszuordnung inzwischen geändert. Bitte neu laden.")
+
+
 def verify_existing(item, values):
     if any(getattr(item, name) != value for name, value in values.items()):
         raise ValidationError("Buchungsreferenz wurde bereits mit anderen Angaben verwendet.")
@@ -154,6 +159,7 @@ def allocate(*, payment, receivable, source, reference, amount_cents, reason, ac
     if payment.member_id is None or payment.member_id != receivable.member_id:
         raise ValidationError("Zahlung und Forderung müssen demselben Mitglied gehören.")
     lock_member(payment.member_id)
+    check_payment_owner(payment)
     key = identity(source, reference)
     values = {"payment_id": payment.pk, "receivable_id": receivable.pk,
               "amount_cents": amount(amount_cents), "reason": bounded(reason, 300)}
@@ -168,6 +174,7 @@ def allocate(*, payment, receivable, source, reference, amount_cents, reason, ac
 @transaction.atomic
 def release(*, allocation, source, reference, amount_cents, reason, actor):
     lock_member(allocation.payment.member_id)
+    check_payment_owner(allocation.payment)
     key = identity(source, reference)
     if key["source"].startswith("refund:"):
         raise ValidationError("Reservierte Rückbuchungsquelle.")
@@ -225,6 +232,7 @@ def record_refund(*, payment, source, reference, amount_cents, kind, reason, act
         payment = Payment.objects.select_for_update().get(pk=payment.pk)
     else:
         lock_member(payment.member_id)
+        check_payment_owner(payment)
     key = identity(source, reference)
     values = refund_values(payment, amount_cents, kind, reason, donation_cents)
     if occurred_on is not None and (type(occurred_on) is not date or occurred_on > timezone.localdate()

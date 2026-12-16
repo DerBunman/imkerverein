@@ -111,6 +111,11 @@ def detail(request, payment_id):
     return render(request, "payments/detail.html", {
         "payment": payment, "amount": money(payment.amount_cents),
         "manual_decision": ManualBookingDecision.objects.filter(payment=payment).first(),
+        "member_corrections": payment.member_corrections.select_related(
+            "previous_member", "target_member", "actor",
+        ).order_by("-pk")[:25],
+        "can_correct_member": access.MANAGE in granted and payment.member_id is not None
+        and payment.method in {"bank", "cash"} and not payment.donation_cents and not payment.refund_total,
         "can_refund": access.MANAGE in granted and payment.method in {"bank", "cash"}
         and payment.amount_cents > payment.refund_total,
         "can_edit_allocations": access.MANAGE in granted and payment.member_id is not None

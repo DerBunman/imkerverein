@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Falsches Mitglied korrigieren{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Finanzen · Zahlungsbeleg</p><h1>Falsches Mitglied korrigieren</h1></div><a class="button secondary" href="{% url 'payments:detail' payment.pk %}">Zurück zum Beleg</a></header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if target %}
+<div class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Kontozuordnung</h2><p>Bisher: <strong>{{ payment.member.display_name }} · {{ payment.member.member_number }}</strong></p><p>Künftig: <strong>{{ target.display_name }} · {{ target.member_number }}</strong></p><p>Zahlungseingang: <strong>{{ amount }}</strong></p><p>Aufzuhebende Zuordnungen: <strong>{{ released }}</strong></p><p>Die bisherigen Forderungen werden in dieser Höhe wieder offen. Der gesamte Zahlungseingang steht beim richtigen Mitglied als Guthaben bereit. Kein neuer Zahlungseingang, keine Auszahlung, keine automatische Verrechnung.</p></div>
+{% if form %}<form method="post" class="card admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit">Verbindlich korrigieren</button><a class="button secondary" href="{% url 'payments:member_correction_confirm' payment.pk target.pk %}">Vorschau neu laden</a></div></form>{% endif %}
+{% else %}
+<section class="card"><h2>Richtiges Mitglied auswählen</h2><p>Bisheriges Mitglied: {{ payment.member.display_name }}</p><form method="get" class="admin-actions"><label for="member-search">Name oder Mitgliedsnummer</label><input id="member-search" name="q" value="{{ search }}"><button type="submit">Suchen</button></form>
+<div class="portal-table-wrap"><table class="portal-table"><thead><tr><th>Mitglied</th><th>Mitgliedsnummer</th><th>Aktion</th></tr></thead><tbody>{% for member in page %}<tr><td>{{ member.display_name }}</td><td>{{ member.member_number }}</td><td><a href="{% url 'payments:member_correction_confirm' payment.pk member.pk %}">Auswählen</a></td></tr>{% empty %}<tr><td colspan="3">Keine passenden Mitglieder.</td></tr>{% endfor %}</tbody></table></div>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Mitglieder" query_params="" only %}
+</section>
+{% endif %}
+{% endblock %}

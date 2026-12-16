@@ -383,3 +383,35 @@ def test_manual_duplicate_review_is_explicit_bound_and_audited(local_cms):
     assert cross.status_code == 400
     assert [row.pk for row in cross.context["duplicate_review"].candidates] == [original.pk]
     assert Payment.objects.count() == 2
+
+
+def test_wrong_member_correction_preserves_cash_and_reopens_claim(local_cms):
+    actor, client = account("wrong-member-manager", MANAGE)
+    _, reader = account("wrong-member-reader", READ)
+    old = Member.objects.create(member_number="WRONG-1", given_names="Alt", family_name="Biene")
+    new = Member.objects.create(member_number="WRONG-2", given_names="Neu", family_name="Biene")
+    claim = ledger.issue_receivable(member=old, source="wrong", reference="claim",
+                                    amount_cents=1000, description="Beitrag", due_on=timezone.localdate(), actor=actor)
+    payment = ledger.record_manual_payment(member=old, source="wrong", reference="receipt",
+                                          amount_cents=1500, method="cash", reason="Test", actor=actor)
+    allocation = ledger.allocate(payment=payment, receivable=claim, source="wrong", reference="allocation",
+                                 amount_cents=1000, reason="Test", actor=actor)
+    path = reverse("payments:member_correction_confirm", args=[payment.pk, new.pk])
+    assert reader.get(path).status_code == 403
+    response = client.get(path)
+    assert response.status_code == 200
+    data = {"token": response.context["form"].initial["token"], "reason": "Falsches Konto", "confirm": "on"}
+    assert reader.post(path, data).status_code == 403
+    assert client.post(path, data).status_code == 302
+    assert client.post(path, data).status_code == 302
+    assert client.post(path, data | {"reason": "Anders"}).status_code == 400
+    payment.refresh_from_db()
+    assert payment.member_id == new.pk
+    assert payment.amount_cents == 1500
+    assert Payment.objects.count() == 1
+    assert not payment.refunds.exists()
+    assert balances.releasable(allocation) == 0
+    assert balances.outstanding(claim) == 1000
+    assert balances.member_totals(old)["credit"] == 0
+    assert balances.member_totals(new)["credit"] == 1500
+    assert payment.member_corrections.count() == 1

@@ -193,3 +193,21 @@ class ManualBookingDecision(models.Model):
     duplicate_reason = models.CharField(max_length=300, blank=True, default="")
     candidate_ids = models.JSONField(default=list)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PaymentMemberCorrection(models.Model):
+    """Audited correction of the account owner, not a cash movement."""
+
+    payment = models.ForeignKey("Payment", on_delete=models.PROTECT, related_name="member_corrections")
+    previous_member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="+")
+    target_member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="+")
+    reference = models.CharField(max_length=160, unique=True)
+    reason = models.CharField(max_length=300)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=~models.Q(previous_member=models.F("target_member")),
+                                   name="payments_correction_distinct_member"),
+        ]
