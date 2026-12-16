@@ -60,6 +60,7 @@ class FeeItem(models.Model):
 class FeeSchedule(models.Model):
     """Annual draft version; approval will be a separate guarded action."""
 
+    matrix_mode = models.BooleanField(default=True)
     year = models.PositiveSmallIntegerField()
     version = models.PositiveIntegerField()
     generation = models.PositiveIntegerField(default=0)

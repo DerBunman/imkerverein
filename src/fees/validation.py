@@ -10,12 +10,13 @@ from .models import AssociationFeeGroup, FeeItem, MemberFeeGroup
 
 def required_scopes(schedule):
     types = MembershipType.objects.filter(is_active=True)
-    groups = AssociationFeeGroup.objects.filter(is_active=True)
+    groups = AssociationFeeGroup.objects.none() if schedule.matrix_mode else AssociationFeeGroup.objects.filter(is_active=True)
     if schedule.reporting_date:
         current = effective_periods(Membership.objects.all(), schedule.reporting_date)
         types = MembershipType.objects.filter(Q(is_active=True) | Q(pk__in=current.values("membership_type_id")))
-        assigned = effective_periods(MemberFeeGroup.objects.all(), schedule.reporting_date)
-        groups = AssociationFeeGroup.objects.filter(Q(is_active=True) | Q(pk__in=assigned.values("group_id")))
+        if not schedule.matrix_mode:
+            assigned = effective_periods(MemberFeeGroup.objects.all(), schedule.reporting_date)
+            groups = AssociationFeeGroup.objects.filter(Q(is_active=True) | Q(pk__in=assigned.values("group_id")))
     return {"type": dict(types.values_list("pk", "name")), "group": dict(groups.values_list("pk", "name"))}
 
 
@@ -23,7 +24,7 @@ def rate_scope_id(rate):
     return rate.membership_type_id if rate.scope == "type" else rate.association_group_id
 
 
-def validate_rates(items, rates, scopes):
+def validate_rates(items, rates, scopes, *, matrix_mode=False):
     errors = []
     by_key = {(rate.item_id, rate.scope, rate_scope_id(rate)): rate for rate in rates}
     for item in items:
@@ -31,8 +32,9 @@ def validate_rates(items, rates, scopes):
             errors.append(f"{item.name}: Empfänger deaktiviert.")
         if not item.required:
             continue
-        for key, label in scopes[item.scope].items():
-            rate = by_key.get((item.pk, item.scope, key))
+        scope = "type" if matrix_mode else item.scope
+        for key, label in scopes[scope].items():
+            rate = by_key.get((item.pk, scope, key))
             if rate is None or not rate.enabled:
                 errors.append(f"{item.name} / {label}: Pflichtposition fehlt.")
     for rate in rates:
@@ -41,16 +43,18 @@ def validate_rates(items, rates, scopes):
         item = rate.item
         if not item.is_active or not item.recipient.is_active or rate_scope_id(rate) not in scopes[rate.scope]:
             errors.append(f"{rate.label}: ungültiger oder deaktivierter Geltungsbereich.")
+        scope = "type" if matrix_mode else item.scope
+        label = f"{rate.label} / {scopes[rate.scope].get(rate_scope_id(rate), 'Unbekannt')}"
         terms = (item.name, item.recipient_id, item.recipient.name, item.purpose,
-                 item.basis, item.scope, item.required, item.option_group)
+                 item.basis, scope, item.required, item.option_group)
         snapshot = (rate.label, rate.recipient_id, rate.recipient_name, rate.purpose,
                     rate.basis, rate.scope, rate.required, rate.option_group)
         if terms != snapshot:
-            errors.append(f"{rate.label}: Katalogdaten wurden geändert; Tarifposition erneut prüfen.")
+            errors.append(f"{label}: Katalogdaten wurden geändert; Tarifposition erneut prüfen.")
         if not known_amounts(rate):
-            errors.append(f"{rate.label}: Betrag ungeklärt.")
+            errors.append(f"{label}: Betrag ungeklärt.")
         if not rate.source_note.strip():
-            errors.append(f"{rate.label}: Quelle fehlt.")
+            errors.append(f"{label}: Quelle fehlt.")
     return errors
 
 
@@ -83,11 +87,14 @@ def readiness_errors(schedule):
         errors.append("Quelle und Beschluss fehlen.")
     scopes = required_scopes(schedule)
     items = list(FeeItem.objects.filter(is_active=True).select_related("recipient"))
-    rates = list(schedule.rates.select_related("item__recipient").order_by("pk")[:1001])
+    queryset = schedule.rates.all()
+    if schedule.matrix_mode:
+        queryset = queryset.filter(scope="type", membership_type__isnull=False)
+    rates = list(queryset.select_related("item__recipient").order_by("pk")[:1001])
     if len(rates) > 1000:
         return [*errors, "Zu viele Tarifpositionen."]
     if not any(item.key == "LOCAL_CLUB" for item in items):
         errors.append("Ortsvereinsbeitrag fehlt.")
-    errors.extend(validate_rates(items, rates, scopes))
+    errors.extend(validate_rates(items, rates, scopes, matrix_mode=schedule.matrix_mode))
     errors.extend(exemption_errors(schedule, rates, scopes["type"]))
     return errors

@@ -14,7 +14,7 @@ from . import calculation, catalog, validation
 from .models import FeeAudit, FeeItem
 
 PAGE_SIZE = 25
-CATALOG_LABELS = {"recipient": "Empfänger", "group": "Verbandsgruppen", "item": "Beitragsarten"}
+CATALOG_LABELS = {"item": "Beitragsarten", "recipient": "Empfänger"}
 AUDIT_FIELDS = {
     "name": "Bezeichnung", "is_active": "Aktiv", "description": "Beschreibung",
     "recipient": "Empfänger-ID", "purpose": "Zweck", "basis": "Berechnungsbasis",
@@ -22,7 +22,7 @@ AUDIT_FIELDS = {
     "year": "Beitragsjahr", "version": "Version", "copy_from": "Vorlagen-ID",
     "reporting_date": "Stichtag", "due_date": "Fälligkeit", "late_report_deadline": "Nachmeldefrist",
     "source_note": "Quelle", "decision": "Beschluss", "item": "Beitragsart-ID",
-    "membership_type": "Mitgliedschaftstyp-ID", "association_group": "Verbandsgruppen-ID",
+    "membership_type": "Mitgliedschaftstyp-ID", "membership_type_name": "Mitgliedschaftstyp", "association_group": "Verbandsgruppen-ID",
     "annual_cents": "Jahresbetrag", "per_colony_cents": "Betrag je Volk", "enabled": "Tarif aktiv",
     "label": "Tarifbezeichnung", "recipient_name": "Empfängername",
     "approved_at": "Freigegeben am", "approved_by": "Freigabekonto-ID", "generation": "Bearbeitungsstand",
@@ -105,9 +105,10 @@ def preview_exemption(schedule, kind, assumption):
 
 
 def selected_rates(schedule, kind, group, options):
-    rates = list(schedule.rates.filter(
-        Q(membership_type=kind) | Q(association_group=group),
-    ).select_related("item__recipient").order_by("pk")[:1001])
+    scope = Q(membership_type=kind)
+    if not schedule.matrix_mode:
+        scope |= Q(association_group=group)
+    rates = list(schedule.rates.filter(scope).select_related("item__recipient").order_by("pk")[:1001])
     if len(rates) > 1000:
         raise ValidationError("Zu viele Tarifpositionen.")
     if schedule.approved_at is None:
@@ -115,7 +116,8 @@ def selected_rates(schedule, kind, group, options):
         errors = validation.validate_rates(
             list(items.select_related("recipient")),
             [rate for rate in rates if rate.required or rate.item_id in options],
-            {"type": {kind.pk: kind.name}, "group": {group.pk: group.name}},
+            {"type": {kind.pk: kind.name}, "group": {group.pk: group.name} if group else {}},
+            matrix_mode=schedule.matrix_mode,
         )
         if errors:
             raise ValidationError(errors)
@@ -123,13 +125,14 @@ def selected_rates(schedule, kind, group, options):
 
 
 def simulate(schedule, data):
-    kind, group = data["membership_type"], data["association_group"]
+    kind, group = data["membership_type"], data.get("association_group")
     selected = tuple(option.pk for option in data["options"])
     exemption, evidence = preview_exemption(schedule, kind, data["assumption"])
     rates = selected_rates(schedule, kind, group, selected)
     lines = calculation.preview(
-        rates, membership_type_id=kind.pk, association_group_id=group.pk,
+        rates, membership_type_id=kind.pk, association_group_id=group.pk if group else None,
         colony_count=data["colony_count"], local_fee_exempt=exemption, selected_items=selected,
+        matrix_mode=schedule.matrix_mode,
     )
     return {
         "lines": [{"label": rate.label, "recipient": rate.recipient_name, "amount": money(amount)}

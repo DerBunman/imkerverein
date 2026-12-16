@@ -78,8 +78,6 @@ class CatalogForm(VersionedForm):
 
     def __init__(self, kind, *args, obj=None, **kwargs):
         super().__init__(*args, **kwargs)
-        if kind == "group":
-            self.fields["description"] = forms.CharField(label="Beschreibung", max_length=500, required=False)
         if kind == "item":
             self.fields.update(item_fields(obj))
         self.order_fields([*catalog.CATALOG_MODELS[kind][1], "reason", "expected"])
@@ -93,7 +91,6 @@ def item_fields(obj):
         ),
         "purpose": forms.CharField(label="Zweck", max_length=500, required=False),
         "basis": forms.ChoiceField(label="Berechnungsbasis", choices=FeeItem._meta.get_field("basis").choices),
-        "scope": forms.ChoiceField(label="Geltungsbereich", choices=FeeItem._meta.get_field("scope").choices),
         "required": forms.BooleanField(label="Pflichtbeitrag", initial=True, required=False),
         "option_group": forms.CharField(
             label="Exklusive Optionsgruppe", required=False, max_length=80,
@@ -170,13 +167,19 @@ class PreviewForm(forms.Form):
     )
     options = NamedMultipleChoiceField(
         label="Optionale Beiträge", queryset=FeeItem.objects.none(), required=False,
-        help_text="Nur zum gewählten Typ bzw. zur Verbandsgruppe passende Optionen auswählen.",
+        help_text="Nur zum gewählten Mitgliedschaftstyp passende Optionen auswählen.",
     )
 
     def __init__(self, schedule, *args, **kwargs):
         super().__init__(*args, **kwargs)
         rates = schedule.rates.filter(enabled=True)
-        for field, model in (("membership_type", MembershipType), ("association_group", AssociationFeeGroup)):
+        choices = [("membership_type", MembershipType)]
+        if schedule.matrix_mode:
+            self.fields.pop("association_group")
+            rates = rates.filter(scope="type", membership_type__isnull=False)
+        else:
+            choices.append(("association_group", AssociationFeeGroup))
+        for field, model in choices:
             self.fields[field].queryset = model.objects.filter(
                 pk__in=rates.values(field + "_id"),
             ).order_by("name", "pk")

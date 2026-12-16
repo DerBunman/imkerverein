@@ -1,4 +1,4 @@
-"""Guarded local draft administration. Approval and HTTP UI follow #93."""
+"""Guarded local draft administration; new schedules use membership types."""
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -110,7 +110,7 @@ def create_schedule(request, year, *, reason, copy_from=None):
         original = FeeSchedule.objects.filter(pk=copy_from).first()
         if original is None:
             raise ValidationError("Tarifvorlage nicht gefunden.")
-        rows = list(original.rates.order_by("pk")[:1001])
+        rows = list(original.rates.filter(scope="type", membership_type__isnull=False).order_by("pk")[:1001])
         if len(rows) > 1000:
             raise ValidationError("Zu viele Tarifpositionen.")
         for row in rows:
@@ -144,7 +144,8 @@ def copy_item_terms(rate):
     rate.recipient = item.recipient
     rate.recipient_name = item.recipient.name
     rate.purpose = item.purpose
-    rate.basis, rate.scope = item.basis, item.scope
+    rate.basis = item.basis
+    rate.scope = "type" if rate.schedule.matrix_mode else item.scope
     rate.required, rate.option_group = item.required, item.option_group
     if rate.enabled and (not item.is_active or not item.recipient.is_active):
         raise ValidationError("Beitragsart oder Empfänger ist deaktiviert.")

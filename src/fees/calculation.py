@@ -29,14 +29,16 @@ def line_amount(rate, colony_count, *, local_fee_exempt=None):
     return fixed
 
 
-def applicable_rates(rates, *, membership_type_id, association_group_id, selected_items=()):
-    if membership_type_id is None or association_group_id is None:
+def applicable_rates(rates, *, membership_type_id, association_group_id=None, selected_items=(), matrix_mode=False):
+    if membership_type_id is None or (not matrix_mode and association_group_id is None):
         raise ValidationError("Mitgliedschaftstyp oder Verbandsgruppe ungeklärt.")
     selected = set(selected_items)
     result, options, found = [], set(), set()
     for rate in rates:
         if not rate.enabled or not (
-            rate.membership_type_id == membership_type_id or rate.association_group_id == association_group_id
+            rate.membership_type_id == membership_type_id or (
+                not matrix_mode and rate.association_group_id == association_group_id
+            )
         ):
             continue
         if not rate.required and rate.item_id not in selected:
@@ -55,7 +57,8 @@ def applicable_rates(rates, *, membership_type_id, association_group_id, selecte
     return result
 
 
-def preview(rates, *, membership_type_id, association_group_id, colony_count, local_fee_exempt, selected_items=()):
+def preview(rates, *, membership_type_id, colony_count, local_fee_exempt, association_group_id=None,
+            selected_items=(), matrix_mode=False):
     chosen = applicable_rates(rates, membership_type_id=membership_type_id,
-                              association_group_id=association_group_id, selected_items=selected_items)
+                              association_group_id=association_group_id, selected_items=selected_items, matrix_mode=matrix_mode)
     return [(rate, line_amount(rate, colony_count, local_fee_exempt=local_fee_exempt)) for rate in chosen]
