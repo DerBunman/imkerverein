@@ -14,6 +14,14 @@ from .models import MemberExportRun
 
 class MemberExportForm(forms.Form):
     q = forms.CharField(max_length=150, required=False, widget=forms.HiddenInput)
+    file_format = forms.ChoiceField(
+        label="Dateiformat", choices=(
+            ("csv", "CSV – für den Wiederimport"),
+            ("xlsx", "Excel (XLSX)"),
+            ("print", "Druckansicht / als PDF speichern"),
+        ),
+        initial="csv",
+    )
     selection = forms.ChoiceField(
         label="Umfang", choices=(("filtered", "Aktuelle Suchtreffer"), ("all", "Alle berechtigten Mitglieder")),
         widget=forms.RadioSelect, initial="filtered",
@@ -46,12 +54,19 @@ def index(request):
     )
     if request.method == "POST" and form.is_valid():
         try:
-            content = member_export.export_csv(request, form.cleaned_data)
+            content = member_export.export_members(request, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
         else:
-            response = HttpResponse(content, content_type="text/csv; charset=utf-8")
-            response["Content-Disposition"] = 'attachment; filename="mitglieder.csv"'
+            file_format = form.cleaned_data["file_format"]
+            if file_format == "print":
+                return render(request, "members/member_export_print.html", content)
+            mime = (
+                "text/csv; charset=utf-8" if file_format == "csv"
+                else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            )
+            response = HttpResponse(content, content_type=mime)
+            response["Content-Disposition"] = f'attachment; filename="mitglieder.{file_format}"'
             response["X-Content-Type-Options"] = "nosniff"
             return response
     actor = member_export.authorized_actor(request)

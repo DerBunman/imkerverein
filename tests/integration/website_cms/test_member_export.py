@@ -1,5 +1,6 @@
 import csv
 import io
+from zipfile import ZipFile
 
 import pytest
 from django.core.exceptions import ValidationError
@@ -28,7 +29,7 @@ pytestmark = pytest.mark.django_db
 
 def export_data(**changes):
     return {
-        "q": "", "selection": "filtered", "columns": member_export.DEFAULT_COLUMNS,
+        "q": "", "selection": "filtered", "columns": member_export.DEFAULT_COLUMNS, "file_format": "csv",
         "as_of": timezone.localdate().isoformat(), **changes,
     }
 
@@ -159,3 +160,32 @@ def test_export_post_requires_csrf(local_cms):
     client.handler.enforce_csrf_checks = True
     assert client.post(reverse("member_admin:export"), export_data()).status_code == 403
     assert not MemberExportRun.objects.exists()
+
+
+@pytest.mark.parametrize("file_format", ["xlsx", "print"])
+def test_other_export_formats_preserve_scope_and_literal_values(local_cms, file_format):
+    first = create_member("IV-xlsx", "Änne", postal_code="01234", mobile="+49 1234", street="=1+1")
+    create_member("IV-hidden", "Nicht sichtbar")
+    actor, client = account("format-reader", PermissionCode.MEMBERS_READ, scope=("members", str(first.pk)))
+    DirectPermissionGrant.objects.create(user=actor, permission=PermissionCode.MEMBERS_EXPORT)
+    path = reverse("member_admin:export")
+    response = client.post(path, export_data(file_format=file_format, selection="all"))
+    assert response.status_code == 200
+    assert "no-store" in response["Cache-Control"]
+    if file_format == "xlsx":
+        assert response["Content-Disposition"].endswith('mitglieder.xlsx"')
+        with ZipFile(io.BytesIO(response.content)) as archive:
+            sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+            assert archive.testzip() is None
+        assert 't="inlineStr"' in sheet
+        assert "<f>" not in sheet
+        assert "IV-hidden" not in sheet
+        assert all(value in sheet for value in ("Änne", "01234", "+49 1234", "=1+1"))
+    else:
+        html = response.content.decode()
+        assert "IV-hidden" not in html
+        assert all(value in html for value in ("Änne", "01234", "+49 1234", "=1+1"))
+        assert "Stichtag" in html
+    run = MemberExportRun.objects.get()
+    assert run.file_format == file_format
+    assert run.row_count == 1

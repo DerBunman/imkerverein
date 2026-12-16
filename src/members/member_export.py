@@ -1,4 +1,4 @@
-"""Bounded CSV export from authorized member projections; no account metadata."""
+"""Bounded export from authorized member projections; no account metadata."""
 import csv
 import io
 
@@ -7,7 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from accounts import policy
 from accounts.permissions import PermissionCode
 
-from . import import_csv, member_admin, member_list
+from . import export_xlsx, import_csv, member_admin, member_list
 from .models import MemberExportRun
 from .selectors import membership_snapshots
 
@@ -40,36 +40,41 @@ def _entry(member):
     return str(member.first_entry_year) if member.first_entry_year is not None else ""
 
 
-def _value(member, key, snapshot, day):
+def _value(member, key, snapshot, day, *, machine):
     if key == "entry":
         return _entry(member)
     if key == "membership_type":
         period = snapshot["membership"]
-        return period.membership_type.key if period else ""
+        return (period.membership_type.key if machine else period.membership_type.name) if period else ""
     if key == "status":
         period = snapshot["status"]
-        return period.status if period else ""
+        return (period.status if machine else period.get_status_display()) if period else ""
     if key == "effective_from":
         return day.isoformat() if snapshot["membership"] or snapshot["status"] else ""
     return getattr(member, key)
 
 
-def _csv_content(members, columns, day):
+def _project_rows(members, columns, day, *, machine):
     snapshots = membership_snapshots(members, day) if HISTORY_COLUMNS.intersection(columns) else {}
+    return [
+        [str(_value(member, key, snapshots.get(member.pk), day, machine=machine)) for key in columns]
+        for member in members
+    ]
+
+
+def _csv_content(columns, rows):
     buffer = io.StringIO(newline="")
     writer = csv.writer(buffer, delimiter=";", quoting=csv.QUOTE_ALL)
     writer.writerow([*columns, import_csv.MACHINE_MARKER])
-    for member in members:
-        snapshot = snapshots.get(member.pk)
-        values = [_value(member, key, snapshot, day) for key in columns]
-        writer.writerow([*(import_csv.spreadsheet_safe_cell(str(value)) for value in values), "1"])
+    for row in rows:
+        writer.writerow([*(import_csv.spreadsheet_safe_cell(value) for value in row), "1"])
     content = buffer.getvalue().encode("utf-8-sig")
     if len(content) > import_csv.MAX_BYTES:
         raise ValidationError("Der CSV-Export ist größer als 256 KiB. Bitte Spalten oder Treffer eingrenzen.")
     return content
 
 
-def export_csv(request, data):
+def export_members(request, data):
     actor = authorized_actor(request)
     members = authorized_members(request)
     query = member_list.normalized_query(data["q"]) if data["selection"] == "filtered" else ""
@@ -77,14 +82,24 @@ def export_csv(request, data):
     if not columns:
         raise ValidationError("Bitte mindestens eine Spalte auswählen.")
     day = data["as_of"]
+    file_format = data["file_format"]
+    if file_format not in {"csv", "xlsx", "print"}:
+        raise ValidationError("Unbekanntes Exportformat.")
     if {"membership_type", "status"}.intersection(columns) and "effective_from" not in columns:
         columns.append("effective_from")
-    rows = list(member_list.matching_members(members, query)[:import_csv.MAX_ROWS + 1])
-    if len(rows) > import_csv.MAX_ROWS:
-        raise ValidationError("Maximal 500 Mitglieder pro CSV-Export. Bitte die Suche eingrenzen.")
-    content = _csv_content(rows, columns, day)
+    members = list(member_list.matching_members(members, query)[:import_csv.MAX_ROWS + 1])
+    if len(members) > import_csv.MAX_ROWS:
+        raise ValidationError("Maximal 500 Mitglieder pro Export. Bitte die Suche eingrenzen.")
+    rows = _project_rows(members, columns, day, machine=file_format == "csv")
+    headers = [import_csv.LABELS[key] for key in columns]
+    if file_format == "csv":
+        result = _csv_content(columns, rows)
+    elif file_format == "xlsx":
+        result = export_xlsx.workbook(headers, rows)
+    else:
+        result = {"headers": headers, "rows": rows, "as_of": day, "query": query}
     MemberExportRun.objects.create(
-        actor=actor, file_format="csv", row_count=len(rows), columns=columns,
+        actor=actor, file_format=file_format, row_count=len(rows), columns=columns,
         as_of=day, filtered=bool(query),
     )
-    return content
+    return result
