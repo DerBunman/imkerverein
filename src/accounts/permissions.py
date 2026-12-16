@@ -29,6 +29,10 @@ class PermissionCode(models.TextChoices):
     CONTENT_READ_BOARD = "content.read_board", "Vorstandsnachrichten lesen"
     CONTENT_EDIT = "content.edit", "Inhalte bearbeiten"
     CONTENT_PUBLISH = "content.publish", "Inhalte veröffentlichen"
+    DOCUMENTS_READ_OWN = "documents.read_own", "Eigene geschützte Dokumente lesen"
+    DOCUMENTS_READ_SHARED = "documents.read_shared", "Gemeinschaftliche geschützte Dokumente lesen"
+    DOCUMENTS_MANAGE = "documents.manage", "Geschützte Dokumente verwalten"
+    DOCUMENTS_APPROVE = "documents.approve", "Geschützte Dokumente freigeben"
     EVENTS_MANAGE = "events.manage", "Termine verwalten"
     ORDERS_MANAGE = "orders.manage", "Sammelbestellungen verwalten"
     PAYMENTS_READ = "payments.read", "Zahlungen lesen"
@@ -72,6 +76,10 @@ CATALOG = MappingProxyType({
     PermissionCode.CONTENT_READ_BOARD: PermissionRule("content", True, True),
     PermissionCode.CONTENT_EDIT: PermissionRule("content", True, True),
     PermissionCode.CONTENT_PUBLISH: PermissionRule("content", True, True),
+    PermissionCode.DOCUMENTS_READ_OWN: PermissionRule("documents", True, True),
+    PermissionCode.DOCUMENTS_READ_SHARED: PermissionRule("documents", True, True),
+    PermissionCode.DOCUMENTS_MANAGE: PermissionRule("documents", True, True),
+    PermissionCode.DOCUMENTS_APPROVE: PermissionRule("documents", True, True),
     PermissionCode.EVENTS_MANAGE: PermissionRule("events", True, True),
     PermissionCode.ORDERS_MANAGE: PermissionRule("orders", True, True),
     PermissionCode.PAYMENTS_READ: PermissionRule("payments", True, True),

@@ -21,6 +21,7 @@ from . import (
     member_admin,
     member_invites,
     member_list,
+    protected_documents,
 )
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
@@ -155,6 +156,7 @@ def detail(request, key):
     )}
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
+        "can_create_personal_document": protected_documents.can_create(request),
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,

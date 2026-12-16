@@ -20,6 +20,7 @@ from members import (
     member_admin,
     profile,
     profile_requests,
+    protected_documents,
     type_admin,
 )
 from members.selectors import bound_account_allows
@@ -381,6 +382,15 @@ register_navigation(NavigationAdapter(
 register_navigation(NavigationAdapter(
     "downloads", "member", "website:internal_downloads", "Downloads",
     cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
+))
+register_navigation(NavigationAdapter(
+    "protected-docs", "member", "protected_docs:index", "Geschützte Dokumente",
+    protected_documents.can_read, route_matches("protected_docs", "index", "download"), icon="lock",
+))
+register_navigation(NavigationAdapter(
+    "protected-docs-admin", "club", "protected_docs:admin_index", "Dokumente verwalten",
+    protected_documents.can_admin, route_matches("protected_docs", "admin_index", "create", "create_personal", "detail", "preview"),
+    icon="file",
 ))
 register_navigation(NavigationAdapter(
     "colony-own", "member", "accounts:colonies", "Meine Völkermeldungen",

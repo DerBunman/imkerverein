@@ -552,3 +552,45 @@ class ColonyYearChange(models.Model):
     before = models.JSONField()
     after = models.JSONField()
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ProtectedDocument(models.Model):
+    """Private, immutable audience and stable identity for a document's revisions."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    title = models.CharField(max_length=180)
+    owner = models.ForeignKey(Member, null=True, blank=True, on_delete=models.PROTECT, related_name="documents")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    draft = models.ForeignKey("ProtectedDocumentRevision", null=True, blank=True, on_delete=models.PROTECT,
+                              related_name="+")
+    published = models.ForeignKey("ProtectedDocumentRevision", null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
+    generation = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ProtectedDocumentRevision(models.Model):
+    document = models.ForeignKey(ProtectedDocument, on_delete=models.PROTECT, related_name="revisions")
+    number = models.PositiveIntegerField()
+    payload = models.BinaryField()
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["document", "number"], name="members_private_doc_revision_unique"),
+            models.CheckConstraint(condition=models.Q(size__gte=1, size__lte=4194304),
+                                   name="members_private_doc_size"),
+        ]
+
+
+class ProtectedDocumentEvent(models.Model):
+    document = models.ForeignKey(ProtectedDocument, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=16)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
