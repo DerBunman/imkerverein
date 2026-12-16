@@ -28,6 +28,7 @@
     </form>
   </aside>
   <main class="portal-main" id="main-content" tabindex="-1">
+    {% if annual_simulation_date %}<section class="card" aria-label="Lokaler Testmodus"><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Lokaler Testmodus" only %} Jahresmeldungen und Abrechnungen: simuliertes Datum <strong>{{ annual_simulation_date|date:"d.m.Y" }}</strong>. Sicherheits- und Buchungszeitstempel bleiben real.</p></section>{% endif %}
     {% if messages %}<section class="card" aria-label="Rückmeldungen">
       {% for message in messages %}
         {% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}

@@ -157,6 +157,8 @@ PUBLIC_MEDIA_ROOT = Path(os.environ.get("PUBLIC_MEDIA_ROOT", BASE_DIR / "media" 
 # Contact delivery is local-only until the reviewed SMTP/outbox integration.
 CONTACT_FORM_ENABLED = False
 CONTACT_FORM_TEST_MODE = False
+# Optional business-date simulation exists only in isolated development settings.
+ANNUAL_TEST_DATE = None
 CONTACT_RECIPIENT = ""
 
 NOTIFICATION_ORIGIN = os.environ.get("DJANGO_NOTIFICATION_ORIGIN", "")

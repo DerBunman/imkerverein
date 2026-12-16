@@ -24,6 +24,7 @@ from members import (
     profile,
     profile_requests,
     protected_documents,
+    reporting_clock,
     type_admin,
 )
 from members.selectors import bound_account_allows, club_membership_summary
@@ -123,7 +124,7 @@ def pending_colony_admin_count(request):
     if scope is not None and not scope:
         return 0
     members = member_admin.visible_from_scopes(scope, frozenset())
-    return colonies.overdue_years(members, timezone.localdate()).aggregate(
+    return colonies.overdue_years(members, reporting_clock.today()).aggregate(
         total=Sum("missing_count", default=0),
     )["total"]
 
@@ -140,7 +141,7 @@ def pending_annual_count(request):
     scopes = member_render_scopes(request)
     if all(value is not None and not value for value in scopes.values()):
         return 0
-    campaign = colonies.reporting_years().filter(reference_date__lte=timezone.localdate()).first()
+    campaign = colonies.reporting_years().filter(reference_date__lte=reporting_clock.today()).first()
     if campaign is None:
         return 0
     members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])

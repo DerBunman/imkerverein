@@ -1,11 +1,11 @@
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, render
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
+from members import reporting_clock
 from members.models import ColonyReportingYear
 
 from . import access, batch, presentation
@@ -15,7 +15,7 @@ def selected_campaign(year):
     if year is not None:
         return get_object_or_404(ColonyReportingYear, pk=year)
     years = ColonyReportingYear.objects.order_by("-year")
-    return years.filter(reference_date__lte=timezone.localdate()).first() or years.first()
+    return years.filter(reference_date__lte=reporting_clock.today()).first() or years.first()
 
 
 def context(campaign, rows, granted):

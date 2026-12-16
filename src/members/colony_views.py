@@ -19,7 +19,7 @@ from fees import annual, batch, corrections, presentation
 from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
 from payments import balances
 
-from . import audit_history, colonies, colony_history, member_admin, profile, type_admin
+from . import audit_history, colonies, colony_history, member_admin, profile, reporting_clock, type_admin
 from .models import ColonyCount
 
 
@@ -77,11 +77,11 @@ def _selected_year(request, *, own_member=None):
     value = request.GET.get("jahr")
     if value is None:
         if own_member is not None:
-            pending = colonies.missing_own_years(own_member, colonies.open_years(timezone.localdate()))
+            pending = colonies.missing_own_years(own_member, colonies.open_years(reporting_clock.today()))
             first = pending.order_by("closes_on", "year").first()
             if first:
                 return first
-            opened = colonies.open_years(timezone.localdate()).first()
+            opened = colonies.open_years(reporting_clock.today()).first()
             if opened:
                 return opened
         return years.first()
@@ -117,7 +117,7 @@ def index(request):
             if manage is not None and not manage:
                 raise PermissionDenied
             managed = member_admin.visible_from_scopes(manage, frozenset())
-            year = colonies.overdue_years(managed, timezone.localdate()).order_by("closes_on", "year").first()
+            year = colonies.overdue_years(managed, reporting_clock.today()).order_by("closes_on", "year").first()
             year = year or _selected_year(request)
         else:
             year = _selected_year(request)
@@ -133,7 +133,7 @@ def index(request):
     missing = request.GET.get("status") == "fehlend"
     unconfirmed = request.GET.get("status") == "ungeklaert"
     optional = request.GET.get("status") == "freiwillig"
-    if overdue and year and year.closes_on >= timezone.localdate():
+    if overdue and year and year.closes_on >= reporting_clock.today():
         rows = rows.none()
     elif (missing or overdue) and year:
         rows = rows.filter(report_required=True, reported_count__isnull=True)
@@ -173,7 +173,7 @@ def index(request):
         "club_history_scoped": not (manage is None if overdue else read is None or manage is None),
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
         "can_batch": can_batch,
-        "today": timezone.localdate(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
+        "today": reporting_clock.today(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
         "unconfirmed": unconfirmed, "optional": optional,
         "can_manage_types": type_admin.can_list(request) if stats and (stats["optional"] or stats["unconfirmed"]) else False,
     }, status=400 if request.method == "POST" else 200)
@@ -228,7 +228,7 @@ def _report_page(request, member, *, administrator, editable):
         return render(request, "members/colony_report.html", {"error": error.messages[0]}, status=400)
     report = colonies.report_for(member, year) if year else None
     current = report.current_revision if report else None
-    today = timezone.localdate()
+    today = reporting_clock.today()
     member_at_reference = bool(year and colonies.membership_at_reference(member, year, administrator=administrator))
     eligible = member_at_reference and colonies.reporting_dates_allow(year, today, administrator=administrator)
     allowed = editable and eligible

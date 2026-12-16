@@ -4,11 +4,10 @@ from dataclasses import dataclass
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.utils import timezone
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from members import colonies, member_admin, profile, selectors
+from members import colonies, member_admin, profile, reporting_clock, selectors
 from members.models import ColonyCountRevision, ColonyReportingYear, Member, MembershipTypeVersion
 from payments import ledger
 
@@ -142,7 +141,7 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
         previous.items if previous else []
     ):
         raise ValidationError("Versicherungsänderungen nach Abrechnung müssen gesondert geprüft werden.")
-    if timezone.localdate() > campaign.closes_on and not administrator and items != (
+    if reporting_clock.today() > campaign.closes_on and not administrator and items != (
         previous.items if previous else []
     ):
         raise ValidationError("Versicherungswahl nach Fristablauf bitte mit dem Vorstand klären.")
@@ -183,7 +182,7 @@ class PreparedAssessment:
 
 
 def prepare_issue(campaign, data, revision, selection):
-    if timezone.localdate() < campaign.reference_date:
+    if reporting_clock.today() < campaign.reference_date:
         raise ValidationError("Abrechnung erst ab dem Völkerstichtag möglich.")
     schedule, kind, version, rates, required = data
     if required and revision is None:

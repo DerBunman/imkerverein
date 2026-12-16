@@ -4,10 +4,9 @@ from dataclasses import dataclass
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.utils import timezone
 
 from accounts.permissions import PermissionCode
-from members import colonies, member_admin, selectors
+from members import colonies, member_admin, reporting_clock, selectors
 from members.models import ColonyReportingYear, Member
 from payments import balances, ledger
 
@@ -55,7 +54,7 @@ def prepare(assessment, revision, selection, latest):
         raise ValidationError("Keine neue Völkermeldung zur Abrechnung vorhanden.")
     if assessment.schedule.late_report_deadline is None:
         raise ValidationError("Nachmeldefrist ist ungeklärt.")
-    if timezone.localdate() > assessment.schedule.late_report_deadline:
+    if reporting_clock.today() > assessment.schedule.late_report_deadline:
         raise ValidationError("Verbandliche Nachmeldefrist abgelaufen. Sonderfall fachlich klären.")
     if annual.schedule_for(assessment.campaign) != assessment.schedule:
         raise ValidationError("Tarifversion geändert. Sonderfall fachlich klären.")

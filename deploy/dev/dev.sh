@@ -26,6 +26,9 @@ awk -F= '
     $1=="DJANGO_SECRET_KEY" || $1=="POSTGRES_PASSWORD" || $1=="TEST_POSTGRES_PASSWORD" {
         if (length($2)!=64 || $2 !~ /^[0-9a-f]+$/) bad=1; next
     }
+    $1=="DEV_ANNUAL_DATE" {
+        if ($2!="" && $2 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) bad=1; next
+    }
     $1=="DEV_PORT" || $1=="MAILPIT_PORT" {
         if ($2 !~ /^[0-9]+$/ || $2<1024 || $2>65535) bad=1; next
     }

@@ -3,12 +3,11 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
-from django.utils import timezone
 
 from accounts import mfa, role_admin
 from accounts.request_cache import read_cached
 
-from . import member_admin, profile
+from . import member_admin, profile, reporting_clock
 from .models import (
     ColonyCount,
     ColonyCountRevision,
@@ -143,7 +142,7 @@ def missing_own_years(member, years):
 
 def own_task_summary(request):
     def load():
-        years = open_years(timezone.localdate())
+        years = open_years(reporting_clock.today())
         if not years.exists():
             return {"required": 0, "unconfirmed_year": None}
         member = own_editable(request)
@@ -151,7 +150,7 @@ def own_task_summary(request):
             return {"required": 0, "unconfirmed_year": None}
         return own_unreported_years(member, years).aggregate(
             required=Count("pk", filter=Q(report_required=True)),
-            unconfirmed_year=Min("year", filter=Q(report_required__isnull=True, closes_on__gte=timezone.localdate())),
+            unconfirmed_year=Min("year", filter=Q(report_required__isnull=True, closes_on__gte=reporting_clock.today())),
         )
 
     return read_cached(request, "colony-own-task-summary", load)
@@ -171,7 +170,7 @@ def reporting_dates_allow(year, today, *, administrator=False):
 
 
 def may_report(member, year, *, administrator=False):
-    return (reporting_dates_allow(year, timezone.localdate(), administrator=administrator)
+    return (reporting_dates_allow(year, reporting_clock.today(), administrator=administrator)
             and membership_at_reference(member, year, administrator=administrator))
 
 
