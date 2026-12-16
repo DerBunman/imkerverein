@@ -24,7 +24,7 @@ from members import (
     protected_documents,
     type_admin,
 )
-from members.selectors import bound_account_allows
+from members.selectors import bound_account_allows, club_membership_summary
 from notifications import contact_settings
 
 from . import cms, news
@@ -72,6 +72,7 @@ class DashboardSection:
     archive_label: str = ""
     priority: int = 100
     colony_history: dict | None = None
+    membership_summary: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -313,8 +314,11 @@ def dashboard_sections(request, *, member=None):
     # projection entirely for unbound accounts. The provider reauthorizes reads.
     if member is not None and (section := profile_feedback_section(request)) is not None:
         sections.append(section)
-    if member is not None:
-        history = colony_history.dashboard_history(member, request.user, timezone.localdate())
+    if member is not None and member.user_id == request.user.pk:
+        today = timezone.localdate()
+        sections.append(DashboardSection("Mitglieder des Vereins", (), "", priority=9,
+                                         membership_summary=club_membership_summary(today)))
+        history = colony_history.dashboard_history(member, request.user, today)
         if history is not None:
             sections.append(DashboardSection("Völkerbestand des Vereins", (), "", priority=10,
                                              colony_history=history))

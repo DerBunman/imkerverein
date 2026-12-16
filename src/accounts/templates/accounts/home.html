@@ -4,7 +4,9 @@
 <header class="admin-heading"><div><h1>Dashboard</h1><p class="muted">Dein persönlicher Überblick über den Verein.</p></div></header>
 <div class="dashboard-sections">
   {% for section in dashboard_sections %}
-  {% if section.colony_history is not None %}
+  {% if section.membership_summary is not None %}
+    {% include "members/club_membership_card.html" with summary=section.membership_summary only %}
+  {% elif section.colony_history is not None %}
     {% include "members/club_colony_card.html" with history=section.colony_history only %}
   {% else %}
   <section class="card dashboard-panel">

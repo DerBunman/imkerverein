@@ -1,0 +1,10 @@
+<section class="card member-colony-card" id="club-memberships">
+  <header class="section-heading"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder des Vereins</h2></header>
+  <p class="muted">Aktuelle Mitgliedschaften zum {{ summary.as_of|date:"d.m.Y" }}, einschließlich Mitgliedern ohne Onlinekonto. Fördernde Mitglieder zählen ebenfalls zum aktiven Bestand.</p>
+  <div class="member-colony-metrics">
+    <div><span class="muted">Aktive Mitglieder insgesamt</span><strong>{{ summary.total }}</strong><small>Alle aktuellen Mitgliedschaftstypen</small></div>
+    {% for kind in summary.types %}
+    <div><span class="muted">{{ kind.name }}</span><strong>{{ kind.count }}</strong><small>Aktive Mitglieder dieses Typs</small></div>
+    {% endfor %}
+  </div>
+</section>
