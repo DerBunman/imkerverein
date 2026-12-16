@@ -30,9 +30,15 @@ def audit_rows(item, kind):
 
 
 def projection(item, kind):
-    job = OutboxMessage.objects.filter(pk=item.mail_event).first() if item.mail_event else None
+    allowed = (
+        mail.transport_ready() and item.mail_event is not None and not hasattr(item, "manual_delivery")
+        and OutboxMessage.objects.filter(
+            pk=item.mail_event, kind=kind, state="dead", error_code="connect",
+            manual_retries=0, expires_at__gt=timezone.now(),
+        ).exclude(encrypted_payload="").exists()
+    )
     return {
-        "retry_allowed": mail.transport_ready() and not hasattr(item, "manual_delivery") and retryable(job, kind),
+        "retry_allowed": allowed,
         "retry_history": list(audit_rows(item, kind)[:5]),
         "retry_event": item.mail_event,
     }
@@ -66,7 +72,8 @@ def retry(request, kind, key, *, event, reason):
         raise ValidationError("Mailauftrag nicht sicher wiederholbar. Bitte externen Versand prüfen.")
     try:
         payload = outbox.decode(job)
-        if payload["notice_id"] != item.pk or not notices.delivery_allowed(payload):
+        if (payload["notice_id"] != item.pk or "user_id" not in payload
+                or not notices.delivery_allowed(payload)):
             raise ValidationError("Empfänger oder Vorgang inzwischen geändert.")
         mail.message_for(kind, payload["recipients"], payload["context"], reply_to=payload["reply_to"])
     except (InvalidToken, KeyError, TypeError, ValueError, ValidationError) as error:

@@ -834,22 +834,27 @@ def test_pdf_generation_failure_rolls_back_assessment(annual_setup, monkeypatch)
 
 
 
-def test_safe_mail_retry_is_scoped_audited_and_idempotent(annual_setup, settings, mailoutbox):
+@pytest.mark.parametrize("kind", ["assessment", "annual_decision"])
+def test_safe_mail_retry_is_scoped_audited_and_idempotent(annual_setup, settings, mailoutbox, kind):
     _, reviewer, schedule, campaign = annual_setup
     settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
     member, own = member_for("annual-safe-retry", campaign)
     report(member, own, schedule, campaign, 10)
     assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
-    notice = AnnualAssessment.objects.get(member=member).notices.get()
+    if kind == "annual_decision":
+        report(member, own, schedule, campaign, 12, reviewer=reviewer)
+        notice = AnnualChangeRequest.objects.get(assessment__member=member)
+    else:
+        notice = AnnualAssessment.objects.get(member=member).notices.get()
     _, token = invitations.issue("annual-retry@example.invalid")
     verified = invitations.accept(invitations.token_digest(token), "Synthetic annual password 91!")
     member.user = verified
     member.contact_email = verified.email
     member.save(update_fields=["user", "contact_email"])
-    assert notices.schedule_one(notice.pk)
+    assert notices.schedule_one(notice.pk, kind=kind)
     notice.refresh_from_db()
     job = OutboxMessage.objects.get(pk=notice.mail_event)
-    base = reverse("member_admin:colony_batch") + f"?zustellung=1&beleg={notice.pk}"
+    base = reverse("member_admin:colony_batch") + f"?zustellung=1&art={kind}&beleg={notice.pk}"
     _, reader = account("retry-reader", READ, GENERATE)
     data = {"action": "retry", "event": str(job.pk), "reason": "Verbindung geprüft", "confirm": "on"}
 
@@ -871,7 +876,7 @@ def test_safe_mail_retry_is_scoped_audited_and_idempotent(annual_setup, settings
     assert job.state == "pending"
     assert job.attempts == 0
     assert job.manual_retries == 1
-    assert FeeAudit.objects.filter(target_kind="assessment-mail", target_id=notice.pk,
+    assert FeeAudit.objects.filter(target_kind=mail_retry.AUDIT_KIND[kind], target_id=notice.pk,
                                    action="mail-retry").count() == 1
     assert not reviewer.get(base).context["retry_allowed"]
     assert outbox.run_batch() == {"sent": 1}
@@ -879,7 +884,7 @@ def test_safe_mail_retry_is_scoped_audited_and_idempotent(annual_setup, settings
     assert reviewer.post(base, data).status_code == 302
     assert outbox.run_batch() == {}
     assert len(mailoutbox) == 1
-    assert len(mail_retry.audit_rows(notice, "assessment")) == 1
+    assert len(mail_retry.audit_rows(notice, kind)) == 1
 
 
 @pytest.mark.parametrize("state,code", [

@@ -43,7 +43,8 @@ def delivery_allowed(payload):
     member = notice.assessment.member
     return bool(colony_reminders.recipient_allowed(member)
                 and payload["recipients"] == [member.contact_email.strip().lower()]
-                and (kind == "assessment" or payload["user_id"] == str(member.user_id))
+                and (kind == "assessment" and "user_id" not in payload
+                     or payload.get("user_id") == str(member.user_id))
                 and payload["context"] == context(notice))
 
 
@@ -78,8 +79,7 @@ def schedule_one(key, *, kind="assessment"):
         "event": str(event), "kind": kind, "notice_id": notice.pk,
         "recipients": [member.contact_email.strip().lower()], "context": context(notice), "reply_to": [],
     }
-    if kind == "annual_decision":
-        payload["user_id"] = str(member.user_id)
+    payload["user_id"] = str(member.user_id)
     if not delivery_allowed(payload):
         return False
     mail.message_for(kind, payload["recipients"], payload["context"])

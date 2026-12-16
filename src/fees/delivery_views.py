@@ -51,7 +51,7 @@ def index(request, members):
                             initial={"occurred_on": timezone.localdate()})
         retry_state = mail_retry.projection(item, kind)
         retry_form = RetryForm(request.POST if retry_post else None,
-                               initial={"event": retry_state["retry_event"]})
+                               initial={"event": retry_state["retry_event"]}, auto_id="retry_%s")
         if retry_post and retry_form.is_valid():
             data = retry_form.cleaned_data.copy()
             data.pop("confirm")
