@@ -9,7 +9,6 @@ from members.models import (
     ColonyCount,
     ColonyCountRevision,
     ColonyReportingYear,
-    MemberChange,
     Membership,
     MembershipType,
 )
