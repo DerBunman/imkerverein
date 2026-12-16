@@ -1,0 +1,11 @@
+<dl class="batch-review-lines">
+  {% for line in lines %}
+    <div class="batch-review-line">
+      <dt><strong>{{ line.label }}</strong><small class="muted">{{ line.recipient }}</small><small class="muted">{{ line.calculation }}</small></dt>
+      <dd>{{ line.amount }}</dd>
+    </div>
+  {% empty %}
+    <div class="batch-review-line"><dt class="muted">{{ empty_label }}</dt><dd>—</dd></div>
+  {% endfor %}
+  <div class="batch-review-subtotal"><dt>Zwischensumme</dt><dd>{{ subtotal }}</dd></div>
+</dl>

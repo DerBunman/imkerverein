@@ -89,7 +89,9 @@ def plan(members, campaign, *, keys=None):
     snapshots = selectors.membership_snapshots(people, campaign.reference_date)
     kinds = {snapshot["membership"].membership_type_id for snapshot in snapshots.values() if snapshot["membership"]}
     versions = {version.membership_type_id: version for version in selectors.effective_periods(
-        MembershipTypeVersion.objects.filter(membership_type_id__in=kinds, approved_at__isnull=False),
+        MembershipTypeVersion.objects.filter(
+            membership_type_id__in=kinds, approved_at__isnull=False,
+        ).select_related("membership_type"),
         campaign.reference_date,
     )}
     schedule = annual.schedule_for(campaign)

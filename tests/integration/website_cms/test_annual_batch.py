@@ -12,7 +12,7 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from fees import batch
-from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
+from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection, FeeItem
 from members import reporting_clock
 from members.models import ColonyCount, ColonyReportingYear, Member, MembershipType
 from payments import balances, ledger
@@ -54,13 +54,13 @@ def member_for(name, campaign, *, passive=False):
     return member, client
 
 
-def report(member, client, schedule, campaign, count):
+def report(member, client, schedule, campaign, count, *, options=()):
     current = ColonyCount.objects.filter(member=member, reporting_year=campaign).first()
     selection = AnnualSelection.objects.filter(member=member, campaign=campaign).order_by("-number").first()
     response = client.post(reverse("accounts:colonies") + f"?jahr={campaign.pk}", {
         "action": "save", "count": count, "expected": current.current_revision_id if current else 0,
         "expected_selection": selection.pk if selection else 0, "schedule_id": schedule.pk,
-        "reason": "Synthetische Völkermeldung",
+        "reason": "Synthetische Völkermeldung", "options": list(options),
     })
     assert response.status_code == 302, response.context
     return ColonyCount.objects.get(member=member, reporting_year=campaign).current_revision
@@ -251,3 +251,34 @@ def test_local_simulated_date_enables_batch_without_changing_real_time(annual_se
     assert confirm(client, campaign, token).context["outcome"]["created"] == 1
     assert AnnualAssessment.objects.get(member=member).amount_cents == 6288
     assert timezone.localdate() == real_day
+
+
+def test_batch_review_displays_exact_required_and_optional_lines(annual_setup):
+    _, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-review", campaign)
+    passive, _ = member_for("batch-review-passive", campaign, passive=True)
+    option = FeeItem.objects.get(key="IGV_EXTRA_450")
+    report(member, own, schedule, campaign, 18, options=[option.pk])
+    response = client.post(path(campaign), {"action": "all"})
+    assert response.status_code == 200
+    review = response.context["confirmation"]
+    assert review["count"] == 2
+    assert review["required_total"] == "114,46 €"
+    assert review["optional_total"] == "4,50 €"
+    assert review["total"] == "118,96 €"
+    assert review["optional_count"] == 1
+    entries = {item["row"].member.pk: item for item in review["rows"]}
+    entry = entries[member.pk]
+    assert entry["required_total"] == "76,96 €"
+    assert entry["amount"] == "81,46 €"
+    assert [line["item"] for line in entry["optional_lines"]] == [option.pk]
+    assert any("18 × " in line["calculation"] for line in entry["required_lines"])
+    assert entries[passive.pk]["optional_lines"] == []
+    assert b"Versicherungen und Zusatzpakete" in response.content
+    assert entry["optional_lines"][0]["label"].encode() in response.content
+    assert "Keine Zusatzoptionen gewählt.".encode() in response.content
+    assert not AnnualAssessment.objects.exists()
+    assert confirm(client, campaign, review["token"]).context["outcome"]["created"] == 2
+    assessment = AnnualAssessment.objects.get(member=member, campaign=campaign)
+    assert assessment.lines == entry["row"].prepared.lines
+    assert assessment.amount_cents == 8146

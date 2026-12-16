@@ -228,3 +228,41 @@ def preview_state(schedule, data, *, valid):
             state["optional_rows"].append({**row, "selected": rate.item_id in selected})
     state["optional_rows"].sort(key=lambda row: (row["option_group"], row["label"], row["item_id"]))
     return state
+
+
+def assessment_line(line):
+    """Format the actual immutable-ready line, without consulting the live catalog."""
+    parts = []
+    if line["basis"] in {"annual", "both"}:
+        parts.append(f"{money(line['annual_cents'])} jährlich")
+    if line["basis"] in {"per_colony", "both"}:
+        unit = money(line["per_colony_cents"])
+        count = line["colony_count"]
+        parts.append(f"{count} × {unit}" if count is not None else f"{unit} je Volk (keine Meldung)")
+    return {**line, "amount": money(line["amount_cents"]), "calculation": " + ".join(parts)}
+
+
+def assessment_review(row):
+    prepared = row.prepared
+    required = [assessment_line(line) for line in prepared.lines if line["required"]]
+    optional = [assessment_line(line) for line in prepared.lines if not line["required"]]
+    required_cents = sum(line["amount_cents"] for line in required)
+    optional_cents = sum(line["amount_cents"] for line in optional)
+    return {
+        "row": row, "amount": money(prepared.total),
+        "membership_type": prepared.version.membership_type.name,
+        "required_lines": required, "optional_lines": optional,
+        "required_cents": required_cents, "optional_cents": optional_cents,
+        "required_total": money(required_cents), "optional_total": money(optional_cents),
+    }
+
+
+def assessment_review_summary(rows):
+    entries = [assessment_review(row) for row in rows]
+    return {
+        "rows": entries,
+        "required_total": money(sum(item["required_cents"] for item in entries)),
+        "optional_total": money(sum(item["optional_cents"] for item in entries)),
+        "optional_count": sum(len(item["optional_lines"]) for item in entries),
+        "total": money(sum(row.prepared.total for row in rows)),
+    }

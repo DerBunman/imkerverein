@@ -38,8 +38,7 @@ def preview(request, campaign, rows):
         raise ValidationError("Auswahl enthält nicht abrechnungsbereite Mitglieder. Bitte erneut auswählen.")
     return {
         "token": batch.confirmation(request, campaign, ready), "count": len(ready),
-        "total": presentation.money(sum(row.amount for row in ready)),
-        "rows": [{"row": row, "amount": presentation.money(row.amount)} for row in ready],
+        **presentation.assessment_review_summary(ready),
         "options": any(row.prepared.selection and row.prepared.selection.items for row in ready),
     }
 

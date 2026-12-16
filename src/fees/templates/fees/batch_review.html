@@ -1,0 +1,64 @@
+<section class="card batch-review-overview" aria-labelledby="batch-review-title">
+  <header class="batch-review-heading">
+    <div><p class="eyebrow muted">Schritt 2 · Prüfen und bestätigen</p>
+      <h2 id="batch-review-title" class="icon-label">{% include "website/components/portal_icon.html" with icon="list" only %} Abrechnung im Detail prüfen</h2>
+      <p class="muted">Die folgenden Positionen werden bei Bestätigung verbindlich abgerechnet. Änderungen seit dieser Vorschau werden übersprungen.</p>
+    </div>
+    <a class="button secondary icon-label" href="{% url 'member_admin:colony_batch_year' campaign.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zur Auswahl</a>
+  </header>
+  <div class="batch-review-metrics">
+    <div><span class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder</span><strong>{{ confirmation.count }}</strong></div>
+    <div><span class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Pflichtbeiträge</span><strong>{{ confirmation.required_total }}</strong></div>
+    <div><span class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Zusatzoptionen</span><strong>{{ confirmation.optional_total }}</strong><small>{{ confirmation.optional_count }} gewählte Position{{ confirmation.optional_count|pluralize:"en" }}</small></div>
+    <div class="batch-review-grand-total"><span class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Gesamtsumme</span><strong>{{ confirmation.total }}</strong></div>
+  </div>
+</section>
+<div class="batch-review-members">
+  {% for item in confirmation.rows %}
+  <article class="card batch-review-member" aria-labelledby="batch-member-{{ forloop.counter }}">
+    <header class="batch-review-member-header">
+      <div class="batch-review-identity">
+        <span class="batch-review-member-icon">{% include "website/components/portal_icon.html" with icon="account" only %}</span>
+        <div><h3 id="batch-member-{{ forloop.counter }}">{{ item.row.member.display_name }}</h3><small class="muted batch-review-number">{{ item.row.member.member_number }}</small></div>
+      </div>
+      <div class="batch-review-member-total"><small>Jahresbeitrag</small><strong>{{ item.amount }}</strong></div>
+    </header>
+    <div class="batch-review-facts">
+      <span class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} {{ item.membership_type }}</span>
+      <span class="icon-label">{% include "website/components/portal_icon.html" with icon="hive" only %} {% if item.row.prepared.revision %}{{ item.row.prepared.revision.count }} Völker{% else %}Keine Völkermeldung{% endif %}</span>
+      <span class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} {{ item.optional_lines|length }} Zusatzoption{{ item.optional_lines|length|pluralize:"en" }}</span>
+    </div>
+    <div class="batch-review-columns">
+      <section class="batch-review-group" aria-labelledby="batch-required-{{ forloop.counter }}">
+        <h4 id="batch-required-{{ forloop.counter }}" class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Pflichtbeiträge</h4>
+        <p class="muted">Feste und völkerabhängige Beiträge</p>
+        {% include "fees/batch_review_lines.html" with lines=item.required_lines empty_label="Keine Pflichtpositionen." subtotal=item.required_total only %}
+      </section>
+      <section class="batch-review-group batch-review-optional" aria-labelledby="batch-optional-{{ forloop.counter }}">
+        <h4 id="batch-optional-{{ forloop.counter }}" class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Versicherungen und Zusatzpakete</h4>
+        <p class="muted">Nur tatsächlich gewählte Zusatzoptionen</p>
+        {% include "fees/batch_review_lines.html" with lines=item.optional_lines empty_label="Keine Zusatzoptionen gewählt." subtotal=item.optional_total only %}
+      </section>
+    </div>
+    <footer class="batch-review-meta muted">
+      <span class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Tarif {{ item.row.prepared.schedule.year }} / Version {{ item.row.prepared.schedule.version }}</span>
+      {% if item.row.prepared.revision %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="hive" only %} Melderevision {{ item.row.prepared.revision.number }}</span>{% endif %}
+      {% if item.row.prepared.selection %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Auswahl bestätigt am {{ item.row.prepared.selection.created_at|date:"d.m.Y" }}</span>{% endif %}
+      <span class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} Fällig am {{ item.row.prepared.schedule.due_date|date:"d.m.Y" }}</span>
+    </footer>
+  </article>
+  {% endfor %}
+</div>
+<section class="card batch-review-confirm" aria-labelledby="batch-confirm-title">
+  <header class="batch-review-heading">
+    <div><h2 id="batch-confirm-title" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Verbindliche Erstellung bestätigen</h2>
+      <p class="muted">{{ confirmation.count }} Mitglieder · Nur Erstabrechnungen, keine Doppelabrechnung. Keine automatische Abbuchung.</p></div>
+    <div class="batch-review-member-total"><small>Gesamtsumme</small><strong>{{ confirmation.total }}</strong></div>
+  </header>
+  <form method="post" class="admin-form batch-review-form">
+    {% csrf_token %}<input type="hidden" name="action" value="issue"><input type="hidden" name="token" value="{{ confirmation.token }}">
+    <label class="batch-review-check"><input type="checkbox" name="confirm" required><span><strong>Forderungen verbindlich erstellen</strong><small class="muted">Die angezeigten Beitragspositionen wurden geprüft.</small></span></label>
+    {% if confirmation.options %}<label class="batch-review-check"><input type="checkbox" name="confirm_options" required><span><strong>Versicherungswünsche fachlich geprüft</strong><small class="muted">Alle gewählten Zusatzoptionen der ausgewählten Mitglieder wurden geprüft.</small></span></label>{% endif %}
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Jetzt abrechnen</button><a class="button secondary" href="{% url 'member_admin:colony_batch_year' campaign.pk %}">Abbrechen</a></div>
+  </form>
+</section>
