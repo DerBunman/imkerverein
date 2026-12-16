@@ -1,0 +1,10 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Amtszuordnung bearbeiten{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1>{{ assignment.office.name }}</h1><p>{{ assignment.member.display_name }} · seit {{ assignment.valid_from|date:"d.m.Y" }}</p></div><a class="button secondary" href="{% url 'member_admin:offices' %}">Zurück zu Ämtern</a></header>
+{% if assignment.voided_at %}<p>Dieser Eintrag wurde korrigiert: {{ assignment.void_reference }}</p>{% else %}
+<div class="portal-detail-grid">
+{% if not assignment.valid_until %}<section class="card"><h2>Amt beenden</h2><p>Ersten Tag ohne Amt und Beschluss oder Grund erfassen. Technische Rechte bleiben unverändert.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="end">{{ end_form.as_p }}<button type="submit">Amtsende erfassen</button></form></section>{% endif %}
+<section class="card"><h2>Fehleintrag korrigieren</h2><p>Nur für irrtümliche Zuordnungen. Der Eintrag bleibt in der Historie sichtbar und zählt nicht mehr zur Stichtagsliste. Eine korrekte Zuordnung kann danach neu erfasst werden.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="void">{{ void_form.as_p }}<button type="submit">Eintrag als fehlerhaft markieren</button></form></section>
+</div>{% endif %}
+{% endblock %}

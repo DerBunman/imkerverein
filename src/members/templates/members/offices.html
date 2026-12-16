@@ -1,0 +1,40 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Ämter und Funktionen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Ämter und Funktionen</h1><p class="muted">Tatsächliche Vereinsämter, unabhängig von Onlinekonto und technischen Rollen.</p></div><a class="button secondary" href="{% url 'member_admin:index' %}">Zur Mitgliederliste</a></header>
+{% if editable %}
+<div class="admin-actions portal-action-toolbar" role="group" aria-label="Amtsverwaltung">
+  <details class="portal-toolbar-details"{% if assignment_form.errors %} open{% endif %}>
+    <summary class="button icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Amt zuordnen</summary>
+    <div class="card portal-toolbar-panel"><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="assign">{{ assignment_form.as_p }}<button type="submit">Zuordnung erfassen</button></form></div>
+  </details>
+  <details class="portal-toolbar-details"{% if function_form.errors %} open{% endif %}>
+    <summary class="button secondary">Vereinsfunktion anlegen</summary>
+    <div class="card portal-toolbar-panel"><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="function">{{ function_form.as_p }}<button type="submit">Funktion anlegen</button></form></div>
+  </details>
+</div>
+{% endif %}
+<section class="card portal-list-controls">
+  <form method="get" class="admin-form portal-list-search">
+    {{ filter_form.non_field_errors }}{{ filter_form.member.errors }}{{ filter_form.member }}
+    {{ filter_form.as_of.errors }}{{ filter_form.as_of.label_tag }}{{ filter_form.as_of }}
+    {{ filter_form.history.label_tag }}{{ filter_form.history }}
+    <button type="submit">Anzeigen</button>
+    <a class="button secondary" href="{% url 'member_admin:offices' %}">Zurücksetzen</a>
+  </form>
+  <p class="muted">{{ page_obj.paginator.count }} Zuordnungen</p>
+</section>
+{% if member %}<p>Mitglied: <a href="{% url 'member_admin:detail' key=member.pk %}">{{ member.display_name }}</a> ({{ member.member_number }})</p>{% endif %}
+<p class="muted">Das Ende ist der erste Tag ohne Amt. Ein Ende der Mitgliedschaft begrenzt die Amtszeit automatisch in der Anzeige; eine Wiederaufnahme eröffnet kein früheres Amt. Vor Neubesetzung die alte Zuordnung ausdrücklich abschließen. Keine automatische Neuwahl oder Rechtevergabe.</p>
+<section class="card portal-table-card"><div class="portal-table-wrap"><table class="portal-table">
+<thead><tr><th scope="col">Amt / Funktion</th><th scope="col">Mitglied</th><th scope="col">Beginn</th><th scope="col">Ende (exklusiv)</th><th scope="col">Beschluss / Status</th>{% if editable %}<th scope="col">Aktion</th>{% endif %}</tr></thead>
+<tbody>{% for row in page_obj %}<tr>
+<td>{{ row.office.name }}<br><small class="muted">{{ row.office.get_kind_display }}</small></td>
+<td><a href="{% url 'member_admin:detail' key=row.member_id %}">{{ row.member.display_name }}</a><br><small>{{ row.member.member_number }}</small></td>
+<td>{{ row.valid_from|date:"d.m.Y" }}</td><td>{{ row.effective_until|date:"d.m.Y"|default:"Offen" }}{% if row.membership_end and row.effective_until == row.membership_end %}<br><small>Mitgliedschaftsende</small>{% endif %}</td>
+<td>{{ row.resolution_reference }}{% if row.end_reference %}<br><small>Amtsende: {{ row.end_reference }}</small>{% endif %}{% if row.voided_at %}<br><small>Korrigiert: {{ row.void_reference }}</small>{% endif %}</td>
+{% if editable %}<td>{% if not row.voided_at %}<a class="button secondary" href="{% url 'member_admin:office_change' key=row.pk %}">Bearbeiten</a>{% else %}—{% endif %}</td>{% endif %}
+</tr>{% empty %}<tr><td colspan="{% if editable %}6{% else %}5{% endif %}">Keine Amtszuordnungen gefunden.</td></tr>{% endfor %}</tbody></table></div>
+{% include "website/components/portal_pagination.html" with page=page_obj label="Amtszuordnungen" page_param="page" query_params=filter_query only %}
+</section>
+{% endblock %}

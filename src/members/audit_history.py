@@ -26,6 +26,9 @@ ACTION_LABELS = {
     "account_locked": "Onlinekonto gesperrt",
     "account_unlocked": "Onlinekonto entsperrt",
     "lifecycle": "Mitgliedschaft geändert",
+    "office_assigned": "Vereinsamt zugeordnet",
+    "office_ended": "Vereinsamt beendet",
+    "office_voided": "Amtszuordnung korrigiert",
     "lifecycle_access_revoked": "Mitgliedschaftsgebundene Zugriffe entzogen",
 }
 
@@ -203,6 +206,11 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _classification(entry, details, editable)
         elif event.action == "lifecycle":
             _lifecycle_changes(entry, details, lifecycle_by_id, editable=editable, account_read=account_read)
+        elif event.action in {"office_assigned", "office_ended", "office_voided"}:
+            _note(entry, "Amt oder Funktion", details.get("office"))
+            _note(entry, "Amtsbeginn", details.get("valid_from"))
+            _note(entry, "Amtsende", details.get("valid_until"))
+            _note(entry, "Beschluss / Grund", details.get("reference"))
         elif event.action == "lifecycle_access_revoked":
             _revoked_access(entry, details)
         else:
