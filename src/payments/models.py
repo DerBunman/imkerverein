@@ -74,6 +74,9 @@ class Payment(models.Model):
     member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="payments", null=True, blank=True)
     amount_cents = models.PositiveBigIntegerField()
     donation_cents = models.PositiveBigIntegerField(default=0)
+    received_on = models.DateField(null=True, blank=True)
+    external_reference = models.CharField(max_length=160, blank=True, default="")
+    donor_name = models.CharField(max_length=180, blank=True, default="")
     currency = models.CharField(default="EUR", max_length=3)
     method = models.CharField(max_length=12, choices=[("bank", "Überweisung"), ("cash", "Bar"), ("capture", "Provider")])
     expectation = models.OneToOneField("CaptureExpectation", null=True, blank=True, on_delete=models.PROTECT, related_name="payment")
@@ -90,6 +93,7 @@ class Payment(models.Model):
             models.CheckConstraint(condition=models.Q(donation_cents__lte=models.F("amount_cents")), name="payments_donation_within_receipt"),
             models.CheckConstraint(condition=models.Q(member__isnull=False) | models.Q(donation_cents=models.F("amount_cents"), method__in=["bank", "cash"]), name="payments_nonmember_donation_only"),
             models.CheckConstraint(condition=~models.Q(method="capture") | models.Q(donation_cents=0), name="payments_capture_no_donation"),
+            models.CheckConstraint(condition=models.Q(member__isnull=True) | models.Q(donor_name=""), name="payments_donor_without_member"),
             models.CheckConstraint(condition=(models.Q(method="capture", expectation__isnull=False) | models.Q(method__in=["bank", "cash"], expectation__isnull=True)), name="payments_payment_method"),
         ]
 

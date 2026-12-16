@@ -4,11 +4,13 @@ All callers must authorize the business action and object before invoking these
 services. No provider requests, payouts, role grants or user-facing endpoints.
 Serialize mutations for a member, and enforce source identity across members.
 """
+from dataclasses import dataclass
 from datetime import date
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.db.models import Sum
+from django.utils import timezone
 
 from members.models import Member
 
@@ -90,8 +92,45 @@ def adjust_receivable(*, receivable, source, reference, delta_cents, reason, act
     return append(ReceivableAdjustment, key, values, actor)
 
 
+@dataclass(frozen=True)
+class ReceiptDetails:
+    received_on: date | None = None
+    external_reference: str = ""
+    donor_name: str = ""
+
+
+def optional_text(value, size):
+    if not isinstance(value, str) or len(value) > size:
+        raise ValidationError("Ungültige oder zu lange Belegangabe.")
+    return value.strip()
+
+
+def receipt_details(member, details):
+    if details.received_on is not None and (
+        type(details.received_on) is not date or details.received_on > timezone.localdate()
+    ):
+        raise ValidationError("Ungültiges Zahlungsdatum.")
+    donor = optional_text(details.donor_name, 180)
+    if member is not None and donor:
+        raise ValidationError("Ein Spendername ist nur ohne Mitgliedszuordnung zulässig.")
+    return {"received_on": details.received_on, "external_reference": optional_text(details.external_reference, 160),
+            "donor_name": donor}
+
+
 @transaction.atomic
-def record_manual_payment(*, member, source, reference, amount_cents, method, reason, actor, donation_cents=0):
+def record_manual_payment(*, member, source, reference, amount_cents, method, reason, actor,
+                          donation_cents=0, details=None):
+    item, _ = create_manual_payment(
+        member=member, source=source, reference=reference, amount_cents=amount_cents, method=method,
+        reason=reason, actor=actor, donation_cents=donation_cents, details=details,
+    )
+    return item
+
+
+@transaction.atomic
+def create_manual_payment(*, member, source, reference, amount_cents, method, reason, actor,
+                          donation_cents=0, details=None):
+    """Return receipt and creation flag for an atomic initial allocation plan."""
     if member is not None:
         lock_member(member.pk)
     amount(amount_cents)
@@ -101,10 +140,13 @@ def record_manual_payment(*, member, source, reference, amount_cents, method, re
     key = identity(source, reference)
     if method not in {"bank", "cash"} or key["source"].startswith("capture:"):
         raise ValidationError("Unzulässige manuelle Zahlungsart oder Quelle.")
-    return append(Payment, key, {
-        "member_id": member.pk if member else None, "amount_cents": amount_cents, "currency": "EUR",
+    values = {
+        "member_id": member.pk if member is not None else None, "amount_cents": amount_cents, "currency": "EUR",
         "donation_cents": donation_cents, "method": method, "expectation_id": None, "reason": bounded(reason, 300),
-    }, actor)
+        **receipt_details(member, details or ReceiptDetails()),
+    }
+    item, created = Payment.objects.get_or_create(**key, defaults={**values, "actor": actor})
+    return verify_existing(item, values), created
 
 
 @transaction.atomic

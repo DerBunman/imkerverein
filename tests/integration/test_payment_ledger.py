@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Barrier
 
 import pytest
@@ -9,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from members.models import Member
-from payments import balances, captures, ledger
+from payments import balances, captures, ledger, manual
 from payments.models import Allocation, CaptureReview, Payment, Receivable, Refund
 
 pytestmark = pytest.mark.django_db
@@ -284,3 +285,43 @@ def test_nonmember_receipt_constraint(parties):
     with pytest.raises(IntegrityError), transaction.atomic():
         Payment.objects.create(source="cash-test", reference="invalid-donation", amount_cents=100,
                                donation_cents=99, method="cash", reason="Test", actor=actor)
+
+
+def test_manual_booking_receipt_date_and_atomic_initial_plan(parties):
+    actor, member, other = parties
+    first = claim(actor, member, "first", 1200)
+    second = claim(actor, member, "second", 500)
+    foreign = claim(actor, other, "foreign", 100)
+    booking = manual.Booking(
+        member=member, reference="manual-receipt", amount_cents=2000, method="cash",
+        details=ledger.ReceiptDetails(received_on=timezone.localdate(), external_reference="Beleg 1"),
+        donation_cents=200, allocations={first.pk: 1200, second.pk: 500},
+    )
+    with pytest.raises(ValidationError):
+        manual.book(actor, replace(booking, allocations={first.pk: 1200, foreign.pk: 100}))
+    assert not Payment.objects.exists()
+    with pytest.raises(ValidationError):
+        manual.book(actor, replace(booking, allocations={first.pk: 1201, second.pk: 500}))
+    assert not Payment.objects.exists()
+    assert balances.outstanding(first) == 1200
+    payment = manual.book(actor, booking)
+    assert payment.received_on == timezone.localdate()
+    assert payment.external_reference == "Beleg 1"
+    assert balances.credit(payment) == 100
+    assert manual.book(actor, booking).pk == payment.pk
+    with pytest.raises(ValidationError):
+        manual.book(actor, replace(booking, allocations={first.pk: 1200}))
+    assert payment.allocations.count() == 2
+
+
+def test_manual_booking_requires_actual_date_and_supports_named_donors(parties):
+    actor, _, _ = parties
+    booking = manual.Booking(member=None, reference="nonmember", amount_cents=1000, method="bank",
+                             details=ledger.ReceiptDetails(), donation_cents=1000)
+    with pytest.raises(ValidationError):
+        manual.book(actor, booking)
+    payment = manual.book(actor, replace(booking, details=ledger.ReceiptDetails(
+        received_on=timezone.localdate(), donor_name="Synthetischer Spender",
+    )))
+    assert payment.donor_name == "Synthetischer Spender"
+    assert payment.member_id is None
