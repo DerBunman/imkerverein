@@ -1,5 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date
+from datetime import date, timedelta
 from threading import Barrier
 
 import pytest
@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
-from fees import association_views, batch
+from fees import association_views, batch, change_requests
 from fees.models import (
     AnnualAssessment,
     AnnualChangeRequest,
@@ -585,3 +585,35 @@ def test_annual_feedback_is_own_informational_and_tracks_billing(annual_setup):
     assert response.context["change_requests"][0].feedback_status == "Nachmeldung abgerechnet"
     assert reverse("accounts:fees_own_detail", args=[2027]).encode() in response.content
     assert feedback(stranger.get(home)) == []
+
+
+def test_annual_feedback_is_bounded_and_expires_decided_history(annual_setup):
+    actor, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-feedback-history", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    now = timezone.now()
+
+    def rejected():
+        return AnnualChangeRequest.objects.create(
+            assessment=assessment, base_revision=assessment.colony_revision,
+            base_selection=assessment.selection, proposed_count=11, proposed_items=[],
+            proposed_cents=assessment.amount_cents + 176, reason="Testantrag",
+            actor=actor, status="rejected", decision_reason="Testentscheidung",
+            decided_by=actor, decided_at=now,
+        )
+
+    expired = rejected()
+    AnnualChangeRequest.objects.filter(pk=expired.pk).update(decided_at=now - timedelta(days=31))
+    assert change_requests.feedback(member) == []
+    first = rejected()
+    with CaptureQueriesContext(connection) as initial:
+        assert [item.pk for item in change_requests.feedback(member)] == [first.pk]
+    recent = [rejected() for _ in range(10)]
+    with CaptureQueriesContext(connection) as grown:
+        rows = change_requests.feedback(member)
+        assert [item.pk for item in rows] == [item.pk for item in reversed(recent[-5:])]
+        assert all(change_requests.status_label(item) == "Abgelehnt" for item in rows)
+        assert all(item.assessment.campaign_id == campaign.pk for item in rows)
+    assert len(initial) == len(grown) == 1
