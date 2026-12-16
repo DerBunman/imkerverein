@@ -62,7 +62,7 @@ def submit(request, *, field, new_value, reason, expected):
         member=member, requester=user, field=field, old_value=old, new_value=_text(value), reason=_reason(reason),
     )
     MemberChange.objects.create(member=member, actor=user, action="profile_request",
-                                details={"request": proposal.pk, "fields": [field]})
+                                details={"request": proposal.pk, "fields": [field], "reason": proposal.reason})
     return proposal
 
 
@@ -106,6 +106,6 @@ def decide(request, key, *, outcome, reason):
     proposal.save(update_fields=["outcome", "decided_by", "decided_at", "decision_reason"])
     MemberChange.objects.create(
         member=member, actor=actor, action="profile_request_" + outcome,
-        details={"request": proposal.pk, "fields": [proposal.field], "changes": changes},
+        details={"request": proposal.pk, "fields": [proposal.field], "changes": changes, "reason": reason},
     )
     return proposal

@@ -203,8 +203,15 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             if details.get("source") == "self_service":
                 _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
         elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected"}:
-            _contact_changes(entry, details, editable)
+            if event.action == "profile_request_approved":
+                _contact_changes(entry, details, editable)
+            else:
+                for field in details.get("fields", []):
+                    if field in FIELD_LABELS:
+                        _note(entry, "Beantragtes Feld", FIELD_LABELS[field])
             _note(entry, "Änderungswunsch", details.get("request"))
+            if editable:
+                _note(entry, "Begründung", details.get("reason"))
         elif event.action in {"admission", "manual_admission", "import_create"}:
             _admission_notes(entry, member, event, editable)
         elif event.action == "person_classified":

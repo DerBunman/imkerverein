@@ -6,7 +6,16 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from members import member_admin
-from members.models import Member, MemberChange, Membership, MembershipStatusPeriod, MembershipType
+from members.models import (
+    Member,
+    MemberChange,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+    ProfileChangeRequest,
+)
+
+from .helpers import account
 
 pytestmark = pytest.mark.django_db
 
@@ -132,3 +141,66 @@ def test_profile_unavailability_explains_own_binding_without_member_data(local_c
     assert page.status_code == 200
     assert b"noch keinem Mitglied zugeordnet" in page.content
     assert b"IV-inactive-profile" not in page.content
+
+
+def request_data(member, field="family_name", value="Neuer Name", **extra):
+    return {"expected": member_admin.revision(member), "field": field, "new_value": value,
+            "reason": "Synthetische Korrektur", **extra}
+
+
+def test_protected_profile_change_requires_review_and_object_scope(local_cms):
+    user, member, client = create_profile("request-owner", READ, EDIT)
+    _, other, _ = create_profile("request-other", READ, EDIT)
+    path = reverse("accounts:profile_change_request")
+    queue = reverse("member_admin:profile_requests")
+    assert client.post(path, request_data(member, member=other.pk)).status_code == 302
+    proposal = ProfileChangeRequest.objects.get()
+    assert proposal.member_id == member.pk and proposal.requester_id == user.pk
+    member.refresh_from_db()
+    assert member.family_name == "request-owner"
+    assert client.post(path, request_data(member)).status_code == 400
+    assert client.get(queue).status_code == 403
+    decision = reverse("member_admin:profile_request_decide", args=[proposal.pk])
+    data = {"outcome": "approved", "reason": "Identität geprüft"}
+    _, reader = account("request-reader", PermissionCode.MEMBERS_READ)
+    assert reader.get(queue).status_code == 403
+    assert reader.post(decision, data).status_code == 403
+    _, wrong = account("request-wrong", PermissionCode.MEMBERS_MANAGE, scope=("members", str(other.pk)))
+    assert b"Neuer Name" not in wrong.get(queue).content
+    assert wrong.post(decision, data).status_code == 403
+    manager, reviewer = account("request-manager", PermissionCode.MEMBERS_MANAGE, scope=("members", str(member.pk)))
+    assert b"Neuer Name" in reviewer.get(queue).content
+    assert reviewer.post(decision, data).status_code == 302
+    member.refresh_from_db()
+    other.refresh_from_db()
+    proposal.refresh_from_db()
+    assert member.family_name == "Neuer Name" and other.family_name == "request-other"
+    assert proposal.outcome == "approved" and proposal.decided_by_id == manager.pk
+    event = MemberChange.objects.get(member=member, action="profile_request_approved")
+    assert event.details["changes"]["family_name"] == {"before": "request-owner", "after": "Neuer Name"}
+    assert event.details["reason"] == data["reason"]
+    assert reviewer.post(decision, data).status_code == 302
+    assert MemberChange.objects.filter(member=member, action="profile_request_approved").count() == 1
+    assert b"Genehmigt" in client.get(reverse("accounts:profile")).content
+
+
+def test_stale_protected_change_can_only_be_rejected(local_cms):
+    _, member, client = create_profile("stale-request", READ, EDIT)
+    path = reverse("accounts:profile_change_request")
+    assert client.post(path, request_data(member)).status_code == 302
+    proposal = ProfileChangeRequest.objects.get()
+    _, reviewer = account("stale-reviewer", PermissionCode.MEMBERS_MANAGE)
+    member.family_name = "Zwischenzeitlich geändert"
+    member.save(update_fields=["family_name"])
+    decision = reverse("member_admin:profile_request_decide", args=[proposal.pk])
+    assert reviewer.post(decision, {"outcome": "approved", "reason": "Prüfung"}).status_code == 302
+    proposal.refresh_from_db()
+    member.refresh_from_db()
+    assert proposal.outcome == "pending" and member.family_name == "Zwischenzeitlich geändert"
+    assert reviewer.post(decision, {"outcome": "rejected", "reason": "Veralteter Antrag"}).status_code == 302
+    proposal.refresh_from_db()
+    assert proposal.outcome == "rejected"
+    assert b"Abgelehnt" in client.get(reverse("accounts:profile")).content
+    assert client.post(path, request_data(member, "member_number", "FALSCH")).status_code == 400
+    assert client.post(path, request_data(member, "birth_date", "2999-01-01")).status_code == 400
+    assert ProfileChangeRequest.objects.count() == 1

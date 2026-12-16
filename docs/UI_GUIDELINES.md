@@ -120,3 +120,5 @@ Status und kurze Aktionsbeschriftungen bleiben vollständig und werden nicht mit
 #40 Konsolidierung: keine eigene Ämterseite oder doppelte Funktionspflege. Für zusätzliche Portalrollen vorhandenen Bereich Rollen und Rechte verwenden; bei Offline-Mitgliedern Hinweis auf erforderliche Kontoaktivierung. Kompakte Filterleiste, Piktogramme und Hervorhebung angewandter Filter bleiben unverändert.
 
 #42 Persönliche Daten unter Mein Konto: vorhandenes Portal-Detailgrid für Mitgliedschaft, stabile Stammdaten, Kontaktdaten und Konto. Bearbeitbare Kontakte nur bei eigenem Schreibrecht, E-Mail-Wechsel verlinkt auf vorhandene Sicherheitsseite. Geschützte Daten ohne editierbare Felder; keine zweite Verwaltungsoberfläche.
+
+#42 Änderungswünsche im persönlichen Profil über aufklappbare Aktion und kompakte Historientabelle; Arbeitsliste innerhalb der bestehenden Mitgliederverwaltung, keine neue Hauptnavigation. Entscheidung mit Begründung; eigene Anträge nicht selbst entscheidbar. Keine zusätzliche Kartenwand in der Mitgliederübersicht.

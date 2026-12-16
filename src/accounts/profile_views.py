@@ -22,7 +22,9 @@ class OwnContactForm(forms.Form):
 
 
 class ChangeRequestForm(forms.Form):
-    expected = forms.CharField(max_length=64, widget=forms.HiddenInput)
+    expected = forms.CharField(
+        max_length=64, widget=forms.HiddenInput(attrs={"id": "id_change_expected"}),
+    )
     field = forms.ChoiceField(label="Feld")
     new_value = forms.CharField(label="Gewünschter Wert", max_length=150, required=False,
                                help_text="Geburtsdatum als JJJJ-MM-TT; leer nur für optionale Angaben.")
