@@ -269,7 +269,7 @@ def test_local_object_scope_projection_preserves_adapter_guards(local_cms, verif
     assert actual == dict.fromkeys(codes, None if verified else frozenset())
     if verified:
         assert len(batch) < len(individual), (len(batch), len(individual))
-    type_codes = (type_admin.MANAGE, type_admin.APPROVE)
+    type_codes = (type_admin.MANAGE, PermissionCode.MEMBERSHIP_TYPES_APPROVE)
     assert type_admin.scopes_many(request, *type_codes) == {
         code: type_admin.scopes(request, code) for code in type_codes
     }
