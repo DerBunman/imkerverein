@@ -12,16 +12,16 @@ Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-l
 | 06 | SMTP/outbox foundation #45/#47; templates, notifications, circulars | 01, 02; #33/#39 for circulars | v0.3.0 / v0.4.0 |
 | 07 | Public/internal events, ICS, registration | 03, 05, 06 | v0.4.0 |
 | 08 | Collective orders, campaigns, pricing, aggregation | 04, 05 | v0.5.0 |
-| 09 | Shared finance foundation #61; PayPal Sandbox, manual payments, reconciliation | #36/#39 for #61; 08, 06 for providers | v0.3.0 / v0.6.0 |
+| 09 | Shared finance foundation #61; manual payments/refunds #62; optional PayPal/provider reconciliation later | #36/#39 for #61; 08, 06 for providers | v0.3.0 / v1.2.0 |
 | 10 | Supplier/receipt/pickup, finance exports | 08, 09 | v0.6.0 |
 | 14 | Equipment inventory, loan management, equipment steward | 02, 04, 05; 06 for reminders | v0.4.0 |
-| 15 | Annual fees, association contributions and insurance; catalog/assessment v0.3.0, collection/remittance v0.6.0 | 02, 04, 05, #61; 09, 10 for financial completion | v0.3.0 / v0.6.0 |
+| 15 | Annual fees, own account, PDF, notifications, association reporting v0.3; reminders v0.4; complete remittance/export v0.6 | 02, 04, 05, #61/#62; 10 for financial completion | v0.3.0–v0.6.0 |
 | 11 | Integrated UAT, security, privacy, restore, pico resource/load test | 03–10, 14, 15, MVP parts 16/17, #141 | v0.9.0 |
 | 12 | Production readiness, low-cost pico hosting, pilot, deployment | 11, G5a for pilot / G5b for public launch | v0.9.0 / v1.0.0 |
 | 13 | Directory extensions, swarm help, mentoring, PWA, galleries, public newsletter, XLSX import/portability | 12 | v1.1+ |
 | 13 (continued) | Federation integration and reusable club instances | 12, interface and privacy approval | v1.2+ |
 | 16 | Board/member dashboards, statistics, annual workflows, search | 02, 04, 05; adapters with respective modules; 06 for reminders | v0.3–v1.0 |
-| 17 | Bank statement import, reconciliation, auditor access | 09, 10, 15; G3 before real data | v0.6 / v1.1+ |
+| 17 | Auditor access v0.6; bank statement import after go-live | 09, 10, 15; G3 before real data | v0.6 / v1.1–v1.2 |
 | 18 | Meetings, resolutions, tasks, archive and document templates | 12, 05, 06, 07 | v1.1+ |
 | 19 | Volunteer shifts, training, surveys | 12, 07, 06 | v1.2+ |
 | 20 | Knowledge/FAQ and consumables inventory | 12, 03, 14 | v1.2–v1.3+ |
@@ -35,11 +35,11 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 - #112 Verbands-Schnittstellenklärung darf frühzeitig erfolgen; #114 Adapter erst ab v1.2+ nach bestätigter Schnittstelle, Datenschutz- und Betriebsfreigabe. Datei-/manueller Fallback bei fehlender API.
 - v1.2+: #113 wiederverwendbare getrennte Vereinsinstanzen; keine Multi-Tenant-Architektur, kein öffentlicher Repository-/Lizenzwechsel ohne separate Freigabe. Bestehende MVP-Freigaben und Ressourcenbudget bleiben unverändert.
 
-- #33/#31: v0.2.0 Linkdialog für interne/externe Links und CTA-Buttons mit stabilen Referenzen; fachliche Zieladapter zusammen mit den jeweiligen Modulen (v0.3 Mitglieder/Dokumente, v0.4 Termine/Geräte, v0.5 Bestellungen, v0.6 Beitragsübersicht, v1.1+ Honigfinder). Keine zusätzlichen Epic-Abhängigkeiten für das CMS-Grundgerüst.
+- #33/#31: v0.2.0 Linkdialog für interne/externe Links und CTA-Buttons mit stabilen Referenzen; fachliche Zieladapter zusammen mit den jeweiligen Modulen (v0.3 Mitglieder/Dokumente, v0.4 Termine/Geräte, v0.5 Bestellungen, v0.3 Beitragsübersicht, v1.1+ Honigfinder). Keine zusätzlichen Epic-Abhängigkeiten für das CMS-Grundgerüst.
 
 ## Vereinsorganisation (#116)
 - EPIC-16 #117: #123 Vorstandsdashboard/Statistik, #124 Jahresablauf, #125 Suche/Benachrichtigungszentrale. #41 persönliches Dashboard, #39 Mitgliedschaftslebenszyklus und #49 Terminserien erweitern; Adapter mit dem jeweiligen Modul, keine zyklischen Abhängigkeiten.
-- EPIC-17 #118: #126 Bankumsatzimport CSV/CAMT (v0.6), #127 Kassenprüfung (Lesezugriff v0.6, erweiterte Jahresübersichten v1.1+). Bestehendes Zahlungsledger wiederverwenden, keine Bank-API oder Vollbuchhaltung.
+- EPIC-17 #118: #126 Bankumsatzimport CSV/CAMT (v1.2, nach Go-live), #127 Kassenprüfung (Lesezugriff v0.6, erweiterte Jahresübersichten v1.1+). Bestehendes Zahlungsledger wiederverwenden, keine Bank-API oder Vollbuchhaltung.
 - EPIC-18 #119: #128 Sitzungen/Beschlüsse, #129 Aufgaben/Archiv, #130 Dokumentvorlagen/PDF/Serienbriefe (v1.1+).
 - EPIC-19 #120: #131 Helferplanung/Fortbildungen, #132 unverbindliche Umfragen (v1.2+).
 - EPIC-20 #121: #133 Wissen/FAQ/offizielle Warnhinweise (v1.2+), #134 Verbrauchsmaterial (v1.3+).
@@ -106,9 +106,9 @@ CMS-Integrationstests nach Berechtigungen, Theme, Identität, Medien, News, Seit
 
 
 ## Mitglieder-Grundrolle und niedrigschwelliger Zugang (15.12.2026)
-- v0.2.0 / #34: öffentliche Downloads in der Hauptnavigation, getrennte allgemeine interne Downloads im Portal, nicht-privilegiertes Leserecht `downloads.read_internal` für aktive Mitglieder ohne MFA-Einrichtung; bestehende MFA-Pflichten und sämtliche Verwaltungsrechte bleiben unverändert. Sechste editierbare Rollenvorlage `MEMBER` („Mitglied“) ohne Amtsbezug, initial ohne Grants oder Zuordnungen; bestehende Konfiguration erhalten. Lokal vorgeführt, Integrations-/Security-CI und Kontaktformular noch offen.
+- v0.2.0 / #34: öffentliche Downloads in der Hauptnavigation, sechste editierbare Rollenvorlage `MEMBER` („Mitglied“) ohne Amtsbezug, initial ohne Grants oder Zuordnungen. Die damalige interne CMS-Downloadseite und das Leserecht `downloads.read_internal` werden durch #44 ersetzt (Owner-Entscheidung 16.12.2026); keine Datenübernahme, keine Weiterleitung. Integrations-/Security-CI und Kontaktformular noch offen.
 - v0.3.0 / #39: nach #34 und vorhandener Rollenbasis #85 echte Mitgliedschafts-/Kontobindung. Konfigurierbare, ausdrücklich aktivierte Standardrollenzuordnung bei Aufnahme und Wiederaufnahme; idempotent, auditierbar, kein implizites Recht aus Name, Amt oder Mitgliedschaftstyp. Bei Austritt/Sperre unzulässigen Zugriff und zugehörige Grants/Sitzungen entziehen, unabhängige Zuordnungen und Historie korrekt behandeln; Offline-Mitglied ohne Konto. Keine produktive Aktivierung vor Freigaben.
-- #44 bleibt separates fachliches Dokumentenmodul für persönliche und vertrauliche Dokumente mit eigener ACL/MFA-Bewertung; allgemeine Downloads nicht für diese Daten verwenden. Alle folgenden Module unterscheiden nicht-privilegierte gewöhnliche Mitgliederaktionen von administrativen/sensiblen Aktionen; MFA-Pflicht pro Recht fachlich prüfen und negative Tests ergänzen. Das vorhandene MFA-pflichtige Nachrichtenrecht bleibt bis gesonderter Entscheidung unverändert.
+- #44 ist das einzige interne Dokumentenmodul für persönliche und gemeinschaftliche Dokumente mit eigener ACL/MFA-Bewertung; öffentliche Downloads nicht für geschützte Inhalte verwenden. Alle folgenden Module unterscheiden nicht-privilegierte gewöhnliche Mitgliederaktionen von administrativen/sensiblen Aktionen; MFA-Pflicht pro Recht fachlich prüfen und negative Tests ergänzen. Das vorhandene MFA-pflichtige Nachrichtenrecht bleibt bis gesonderter Entscheidung unverändert.
 
 #34 Kontaktformular: öffentlicher Formularweg mit bestehender CMS-Kontaktseite, minimierten Feldern, Honeypot, CSRF, persistenter pseudonymer Rate-Limit-Infrastruktur und festem konfigurierbarem Testempfänger implementiert. Lokaler Mailpit-Adapter, produktiv weiterhin gesperrt. #45/#47 übernehmen zentralen Outbox-/SMTP-Anschluss; G1/G4 verlangen bestätigten Empfänger, Datenschutz-/Aufbewahrungstext und Betriebs-/Missbrauchsprüfung. Aktuelle Tests/Browser/CI und Restabnahme offen.
 
@@ -158,17 +158,17 @@ Kontakt-Konfiguration (Owner-Freigabe 15.12.2026): #45 implementiert unter Webse
 
 ## Satzungsabgleich 15.12.2026 (#39)
 - BUSINESS_RULES.md trennt die Satzung vom 17.03.2019, Auftraggeberfestlegungen (alle Typen bei Sammelbestellungen) und offene Restfragen. B01–B09 bleiben v0.9-Entscheidungsknoten für Restfragen, nicht Sperren für belegte Regeln. Keine Änderung der Graph-Abhängigkeiten, Releases oder Gates.
-- v0.3 #39/#89/#40: Aufnahmebeschluss, Minderjährigen-/Vertretungsnachweis, natürliche/juristische Personen, getrennte Konten/Mitgliedschaften, Jahresendkündigung, Endegrund/Datum, Ausschluss/Berufung, Rechte-Ruhen getrennt von Kontosperre, Amtsende/Historie; soweit noch nicht umgesetzt als Abnahmelücke dokumentieren. B01-Ausgestaltung bleibt offen.
+- v0.3 #39/#89/#40: Aufnahmebeschluss, Minderjährigen-/Vertretungsnachweis, natürliche/juristische Personen, getrennte Konten/Mitgliedschaften, Jahresendkündigung, Endegrund/Datum, Ausschluss/Berufung, Rechte-Ruhen getrennt von Kontosperre, Amtsende als Satzungsregel; operative Rollen-/Rechtehistorie über die bestehende Rollenverwaltung. Separate Amtsverwaltung und fachliche Wahlhistorie nicht Teil von #40 (Auftraggeberentscheidung 16.12.2026); verbleibende Satzungsnachweise vor betroffener Freigabe klären. B01-Ausgestaltung bleibt offen.
 - v0.3 #43/#92–96/#61: Satzungsbeiträge, Jahresgrenzen, Forderungserhalt, Kassenabschluss/Prüfbarkeit; fehlende Tarife/Stichtage weiterhin offen. v0.4 #78/#87: alle Typen ausleihberechtigt, Inventaränderungen mitteilen; v0.5 #53–65: alle Typen bestellberechtigt, auch offline, konkrete Bestell-/Zahlungsregeln offen. §9–12/§14 bei bestehenden Termin-, Dokumenten-, Amts-/Finanzmodulen und #68–72 als Abnahmepunkte berücksichtigen. Keine digitale Wahlfunktion oder neue Epic.
 - Statische Prüfung des #39-Stands: Typflags sind vorhanden; Statusmodell kennt pending/active/suspended/ended/deceased, unterscheidet Ausschluss/Auflösung nicht als eigene Statuswerte. Nachweis der Beendigungsgründe, Berufung, Beitragsrückstands-Rechte und Beschluss-/Vertretungsnachweise im bestehenden Modell/Workflow prüfen und ergänzen; keine Behauptung, dass dies bereits umgesetzt oder getestet ist.
 
 #39 Driftkorrektur: getrennte Kontostatus-/Einladungsrechte, reguläre Aufnahme nur ordentlich/passiv mit Beschlussnachweis, bekannte Typflag-Vorschläge, unbekannte ohne Vorauswahl. Keine neue Release-Reihenfolge; vollständiger IAM-Adapter, Lifecycle/Rechteentzug/Recovery-Schutz, Minderjährige/juristische Personen und Berufung bleiben offene Abnahmepunkte. Keine Laufzeitabnahme durch Dokumentations-/Codeänderung.
 
-#39 lokaler Lifecycle: historisierte Beendigungsgründe, Kündigungsfrist/Jahresgrenze, Typwechsel/Wiederaufnahme/Archivierung und Berufungsdokumentation; fällige Zugriffsbereinigung über lokalen Scheduler, technische Recovery-Autorität bleibt getrennt. Abnahme und Amts-/Vertretungs-/Profiladapter offen, keine Gate-Änderung.
+#39 lokaler Lifecycle: historisierte Beendigungsgründe, Kündigungsfrist/Jahresgrenze, Typwechsel/Wiederaufnahme/Archivierung und Berufungsdokumentation; fällige Zugriffsbereinigung über lokalen Scheduler, technische Recovery-Autorität bleibt getrennt. Abnahme und Vertretungs-/Profiladapter offen, keine Gate-Änderung.
 
 
 ### Aktueller Stand Satzungs-/Driftabgleich (#39)
-Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälligen Rechte-/Token-/Sitzungswiderruf, Recovery-Schutz, Personenart und erforderliche Vertretungsnachweise. Reguläre Aufnahme und Typwechsel verwenden die explizite stabile Satzungszuordnung eines konfigurierbaren Typs (ordentlich/fördernd), nicht dessen Namen oder Seed-Key. Ehrenverleihung, Berufungsrechtswirkung, Rechte-Ruhen bei Beitragsrückstand, Vertretungswechsel, vollständige produktive IAM-/Profil-/Amtsadapter und die Laufzeitabnahme bleiben offen. Frühere Statusabschnitte dokumentieren Zwischenstände; die neuen Migrationen und Regressionstests sind noch nicht ausgeführt. Keine Produktivfreigabe.
+Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälligen Rechte-/Token-/Sitzungswiderruf, Recovery-Schutz, Personenart und erforderliche Vertretungsnachweise. Reguläre Aufnahme und Typwechsel verwenden die explizite stabile Satzungszuordnung eines konfigurierbaren Typs (ordentlich/fördernd), nicht dessen Namen oder Seed-Key. Ehrenverleihung, Berufungsrechtswirkung, Rechte-Ruhen bei Beitragsrückstand, Vertretungswechsel, vollständige produktive IAM-/Profiladapter und die Laufzeitabnahme bleiben offen. Frühere Statusabschnitte dokumentieren Zwischenstände; die neuen Migrationen und Regressionstests sind noch nicht ausgeführt. Keine Produktivfreigabe.
 
 
 #39 Owner-Präzisierung Mitgliedsdetail: responsives erweiterbares Kartenraster für Mitgliedschaft, Onlinekonto und vorhandene Aufnahmeangaben, breite Rollen-/Stammdatenbereiche, Verlauf/Audit nebeneinander bei ausreichender Breite. EPIC-05 (Völkerhistorie/Profil/Dokumente), EPIC-15/09 (Beiträge/Zahlungen), EPIC-14 (Ausleihen), EPIC-08 (Sammelbestellungen) und EPIC-07 (Terminanmeldungen) ergänzen bei ihrem jeweiligen Release berechtigungsgefilterte mitgliedsbezogene Karten gemäß UI_GUIDELINES.md. Keine leeren Modulplatzhalter, keine vorgezogenen Fachmodule, keine Graph-/Gate-Änderung; Laufzeit-/Browserabnahme offen.
@@ -176,3 +176,55 @@ Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälli
 #39 Owner-Nacharbeit: getrennte Kontosperre/-entsperrung mit eigenem Objekt-Recht, Sitzungswiderruf und Audit. Mitgliedschaftsgebundener Lifecycle-Rechteentzug bleibt unverändert; normale Zugangssperre verändert keine noch gültigen Zuordnungen. Keine neue Graphkante/Gate-Änderung oder Produktivfreigabe.
 
 Implementierungsstand #172–#180: gestapelter lokaler Testkandidat `feature/180-performance-quality`, noch keine Abnahme. Reproduzierbare lokale Prüfungen und Query-Regressionstests ergänzt. Messwerte, Browser-/Ressourcenqualifikation und abschließende CI fehlen; Issues und Gates bleiben offen.
+
+Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die einzige operative Verwaltung zusätzlicher Portalrollen und Vereinsfunktionen (Role.office_hint). Mitgliedschaft bleibt auch ohne E-Mail/Onlinekonto vollständig abbildbar; ohne Onlinekonto keine zusätzliche technische Rolle oder Einzelrechte. Für zusätzliche Portalrollen ist zunächst ein aktiviertes, geeignetes Onlinekonto mit eindeutiger verifizierter E-Mail erforderlich; bestehende Autorisierungs-, MFA-, Delegations- und Objektprüfungen bleiben maßgeblich. Keine fiktiven Konten. Mitgliedschaftstyp und satzungsmäßige Rechte bleiben davon unberührt. Rollenname/Funktionshinweis ist weder ein Wahlbeschluss noch eine automatische Rechtevergabe. Keine separate Amtsverwaltung im MVP; tatsächliche satzungsmäßige Amts-/Wahlhistorie ggf. anhand bestätigter Anforderungen später integrieren, nicht aus technischen Grants rekonstruieren.
+
+#43/B03 (Vorstandsdemo v0.9 verbindlich nachhalten): vorläufige Meldepflicht für Ehrenmitglieder ausdrücklich bestätigen oder korrigieren; Verhältnis zu ordentlicher/fördernder Mitgliedschaft B01 berücksichtigen. Auftraggeber 16.12.2026: ordentlich und vorläufig Ehrenmitglied Pflicht, passiv keine Pflicht; Nachmeldungen durch Mitglied und berechtigte Verwaltung nach Frist möglich. Erinnerungen bei Anlage und standardmäßig sieben Tage vor Frist. B03 bleibt offen für Ehrenmitglieder/Verbandsgruppen; B04 für endgültige Stichtage und Folgeprozesse. Keine Änderung der Graph-Gates.
+
+#43 lokale Tests und UI laut Auftraggeber auf c1c3710 erfolgreich; Merge/CI bewusst zurückgestellt. #44 gestapelt auf diesem Stand: geschützte persönliche und gemeinschaftliche PDF-Dokumente, separate Berechtigungen, versionierte Entwürfe/Freigabe, Rücknahme, Audit und private Downloads. Laufzeit-, Sicherheits-, Browser- und Ressourcenabnahme offen. Keine Produktivfreigabe.
+
+#44 Owner-Nacharbeit: eigene und gemeinschaftliche Dokumente getrennt sichtbar, gezielte persönliche Uploads sofort bereitgestellt, gemeinschaftliche Freigabe unverändert. PDF-Validator erlaubt übliche anklickbare Web-/Mail-Links (Word-Export), aktive/automatische Funktionen weiterhin blockiert. Lokale Abnahme offen.
+
+#44 Owner bestätigt optische Abnahme der Völkerdiagramme auf 3b9ae5f; kumulativer lokaler Test-/CI-Nachweis weiter offen. #86 gestapelt: freiwilliges öffentliches Mitgliederprofil mit Feldfreigaben, gespeicherter Vorschau, Widerruf, isolierter Bildablage, privatem Einwilligungsaudit und gemeinsamem öffentlichem Projektor. Keine Produktivfreigabe; lokale Abnahme offen.
+
+#86 Owner-Nacharbeit: öffentliche Profilpflege ohne redundante Feldfreigabeschalter, nur globale Freigabe/Bestätigung und optionale öffentliche Werte. Bestehende Freigaben bleiben erhalten, keine automatische Übernahme privater Stammdaten. Lokale Abnahme offen.
+
+#86 optische Abnahme durch Owner auf b20e480; kumulativer Testnachweis offen. #61 auf diesem Stand gestapelt: providerneutrale Forderungs-/Zahlungsbasis, Centbeträge, idempotente Referenzen, Zuordnungen, Korrekturen, freie Guthaben, Rückbuchungen und Quarantäne für abweichende verifizierte Captures. Nur interne Fach-API; keine echten Zahlungen, keine Oberfläche bis fachlicher Adapter. Laufzeit-, Parallelitäts- und unabhängige Sicherheitsabnahme offen.
+
+#61 auf 9fc5ed4 als nächster Stapelstand; lokale Test-/Reviewnachweise nicht impliziert. #92: Beitragskatalog, getrennte Verbandsgruppen, versionierte Tarife und 2027-Entwurf aus dokumentierter Quelle. Keine Aktivierung, keine Forderungen, keine automatischen Gruppenzuweisungen. #93 baut die Bedienoberfläche und Freigabe auf diesem Modell auf; #94 die Mitgliedsabrechnung. B01–B04/B09 bleiben offen.
+
+#93 Owner-Korrektur 16.12.2026: Beitragsmatrix je vorhandenem Mitgliedschaftstyp statt separater Verbandsgruppenverwaltung, direkte Betragseingabe und optionale Checkboxen, kompakte Rahmendaten und verständliche Quellen. Alt-Gruppenpositionen nur Referenz; #94 nutzt Typmatrix, unbekannte passive/Ehren-Verbandsbeträge bleiben B02/B03. Keine Änderung der Graph-Abhängigkeiten; lokale Abnahme erneut erforderlich.
+
+#93 16.12.2026: Vorsitzender nennt sechs Standardbeiträge. fees.0004 und Beitragsmatrix aktualisiert, historische Zusatzbeiträge deaktiviert. B02/B04: formale Freigabe/Fristen bleiben offen; #94 passive Völkerfreiheit ohne künstliche Nullmeldung behandeln. Ehren-IVR und Völkerabgaben siehe MEMBERSHIP_FEES.md. Keine Änderung der Graph-Gates.
+
+#93 IVR 2027: sechs Pflichtbeiträge plus sieben freiwillige Zusatzangebote in zwei exklusiven Gruppen, Standard keine Wahl; #94 Mitgliederwahl, Offline-Erfassung, Nachweis/Änderungen; #95/#96 Verbandsmeldung/Abführung. B01/B02 Ehrenstatus/Rechtsschutz, B04 interne vs. externe Fristen. Keine Graphänderung.
+
+#93 Ehrenmitgliedschaft: vier Standardtypen, zwei Ehrenvarianten, vorhandene Identität erhalten; Vorschlag Tarifmatrix und Versicherungsberechtigung, B01/B02 IVR/DIB-Anerkennung vor Freigabe. #94 Nullbetrag, Plausibilitäts-/Nachweisprüfung und dokumentierte Typwechsel; #43 Meldegrundregel für neuen Typ nein. Keine Graphänderung.
+
+Auftraggeberentscheidung #89 (16.12.2026): separate Freigabe für Mitgliedschaftstypregeln entfällt; direkte versionierte Speicherung mit Verwaltungsrecht, Wirksamkeitsdatum, Historie/Audit und unverändertem Local-only-/MFA-Guard. Alte Entwürfe nicht aktivieren, Alt-Freigaberecht nicht aufwerten, Dashboard-Aufgaben/Arbeitsliste entfallen. Keine Änderung der Graphabhängigkeiten, B01–B09 oder G1–G5 und keine Produktionsfreigabe.
+
+## Auftraggeber-Priorisierung 16.12.2026: manuelle Finanzen und allgemeine Sammelbestellungen
+- #62 (v0.3) manuelle Überweisung/Barzahlung, Zuordnung, Guthaben, Spenden, Rückbuchungen und Erstattungsnachweis auf #61, ohne Provider.
+- #95-base (v0.3 nach #94/#62/#47/#41): persönliche Beitragsübersicht, detaillierte PDF-Abrechnung, idempotente automatische Benachrichtigung für Erst-/Korrekturabrechnung, Offline-/Fehlerfälle und offene Beiträge. #95 (v0.4) konfigurierbare Zahlungserinnerungen und vollständige manuelle Nachhaltung. #96-base (v0.3 nach #95-base): stichtagsbezogene Verbands-/Versicherungsmeldeliste, Nachmeldedifferenzen, Empfänger-/Positionssummen und separate Abführungsübersicht; #96 (v0.6) vollständige Soll/Ist-Abführung, Export und Abgleich mit #67. Keine automatische externe Übermittlung/Zahlung.
+- #53–57 (v0.5) allgemeine Sammelbestellungen: Winterfutter, Gläser, Rähmchen, Mittelwände, Imkereibedarf, zugelassene Tierarzneimittel soweit Abgabe/Bestellung im jeweiligen Fall zulässig. Frei pflegbare Artikel, Kategorien, Einheiten, Lieferanten und mehrere Produkte pro Kampagne; keine hartcodierten Warengruppen. Bestellabschluss und Abholung mit manueller Zahlung möglich. #64–67 bleiben core; Lieferantenbestellung/Kassenübersicht nutzen #62 statt Provider-Abgleich.
+- #58/#59/#60/#63 (PayPal und automatisierter Provider-Abgleich) und #126 (Bankumsatzimport CSV/CAMT) sind v1.2.0/later nach #77, kein Go-live-Blocker. #127-core bleibt v0.6 unabhängig vom Import. #68/G3 prüfen weiterhin vollständigen manuellen Finanzablauf, Berechtigungen, Dubletten, Summen, Kassenabgleich, Korrekturen und fachliche Freigabe. Spätere Provider-/Importmodule brauchen eigene Sicherheits-/UAT-/Live-Freigaben; SEPA bleibt v1.3. Keine Echtbetriebsfreigabe durch diese Umpriorisierung.
+
+## Verbindlicher Finanzhärtungsmeilenstein (Auftraggeber 16.12.2026)
+
+P0 = zwingend vor produktivem Finanzbetrieb; Entwicklungsabnahme ausschließlich synthetisch, B01–B09 und G1–G5 bleiben offen. Kein Haken allein aufgrund eines Commits. Die Teilmeilensteine sind verbindliche Abhängigkeiten, nicht bloße Wunschliste. [Abschlussnachweis #182](https://github.com/DerBunman/imkerverein/issues/182).
+
+| Phase | Arbeitspaket / Roadmap-ID | Release | Abnahmeumfang |
+|---|---|---|---|
+| 1 | #61/#62, 62-hardening | v0.3.0 | Freies Guthaben/älteste Fälligkeit, Teil- und Mehrfachzahlung, explizite Abweichung, Vorschau für Altbestände, Dublettenerkennung, Zuordnung/Rücknahme, belegte Storno/Refunds, Überzahlung nach Korrektur, kein Spendenverbrauch |
+| 2 | #93/#94, 94-hardening | v0.3.0 | Unterjährige Aufnahme, Jugend-/Ehren-/Passivregeln, Typ-/Tarif-/Versicherungskorrektur, Austritt/Tod/Ausschluss, Rückstand und Zugang zur eigenen Abrechnung, kurze eindeutige Referenzen |
+| 3 | #95-base / #95 | v0.3 / v0.4 | Konfigurierbare Bankdaten, vollständiges Beitragskonto, historische PDF-Versionen, Zustellung/Status/Wiederholung/offline, Erinnerungen vor/nach Fälligkeit |
+| 4 | #96-base / #96 | v0.3 / v0.6 | Personenbezogene Meldeliste, Ämter, Fristen, Nachmeldedifferenzen, Empfänger/Abführungsweg, Soll/Ist, Verbandsrechnung, Kreisrückvergütung, Belegkorrektur |
+| 5 | #66-cash/#67/#127-core/#124/#182 | v0.6.0 | Manuelle Bank-/Barkasse, sonstige Einnahmen/Ausgaben, Belege, Transfers, Abschluss/Wiedereröffnung, zwei Rechnungsprüfer, vollständiger Export, Integritätsprüfungen, Jahresablauf-E2E, Restore/Review |
+
+#62-hardening folgt auf #62 und #94 (bereits integrierte Abrechnungsbasis), #94-hardening darauf; #95-base setzt beide voraus. #49/#78 nach #96-base, #53 nach #95/#96-base. Vollständige Kassen-/Verbandsabnahme v0.6 nach Bestellabwicklung; kein künstlicher Zyklus. #182 ist core und direkte Voraussetzung für #68, G3 und G4. #68 bleibt zunächst synthetischer Vorführstand; nach Vorstandsbeschlüssen betroffene Finanznachweise wiederholen. Keine Vorziehung von #58–60/#63/#126 (v1.2) oder #135 (v1.3). Kein ERP/Vollbuchhaltungssystem oder neue Infrastruktur; Umfang ist nachvollziehbare manuelle Vereinsbuchführung und Abnahme nach Satzung §14.
+
+Detailkriterien in #61/#62/#93–96/#66/#67/#124/#127/#182 und BUSINESS_RULES/PAYMENT_FLOW/TEST_CONCEPT. Priorität P1 (kurzer Verwendungszweck, Jahresvorlagen, komfortable Auswertungen) ebenfalls core, spätestens zum jeweiligen Teilmeilenstein. Fachlich ungeklärte Regeln als explizite Sperre/Prüffall, keine stillen Annahmen.
+
+## UI-/UX-Konsolidierung
+
+`ui-consolidation` ist verbindlicher Core-Meilenstein in v0.9.0 und Voraussetzung für `77-prep`. Die systemweite Umsetzung der UI-Q01–11 beginnt bereits im Entwicklungsbranch; die tatsächliche Abnahme einschließlich offener Nacharbeiten erfolgt vor Produktionsvorbereitung. Siehe [UI_CONSOLIDATION.md](UI_CONSOLIDATION.md).

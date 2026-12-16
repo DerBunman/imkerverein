@@ -56,9 +56,9 @@ def page_number(request):
     return min(10000, max(1, value))
 
 
-def pagination(number, total, size, search=""):
+def pagination(number, total, size, search="", *, filters=None):
     def query(page):
-        return "?" + urlencode({"page": page, **({"q": search} if search else {})})
+        return "?" + urlencode({"page": page, **({"q": search} if search else {}), **(filters or {})})
     last = max(1, (total + size - 1) // size)
     number = min(number, last)
     links = []

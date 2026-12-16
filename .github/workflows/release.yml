@@ -33,6 +33,9 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       release: true
+    secrets:
+      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
   publish:
     needs: [authorize, validate]
     if: needs.validate.outputs.release_ready == 'true'

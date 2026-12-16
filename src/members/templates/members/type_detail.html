@@ -1,24 +1,42 @@
 {% extends "website/portal_base.html" %}
 {% block title %}{{ kind.name }} – Mitgliedschaftstyp{% endblock %}
 {% block content %}
-<p><a href="{% url 'members:types' %}">← Mitgliedschaftstypen</a></p>
-<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">Stabile Kennung: {{ kind.key }} · {% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}</p></div></header>
-<section class="card"><h2>Aktueller Regelstand</h2>{% if current %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p>Gültig ab {{ current.valid_from|date:"d.m.Y" }}</p>{% include "members/flags.html" with rows=current_flags only %}{% else %}<p>Noch keine freigegebene Regelversion.</p>{% endif %}
-{% if latest and not latest.approved_at %}<h3>Letzter gespeicherter Entwurf #{{ latest.pk }}</h3>{% include "website/components/cms_badge.html" with kind="draft" only %}{% include "members/flags.html" with rows=latest_flags only %}
-<p>Gültig ab {{ latest.valid_from|date:"d.m.Y"|default:"Offen" }} · bis {{ latest.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>
-{% if not latest_complete %}<p class="muted">Bitte zuerst die Ja/Nein-Einstellungen unten speichern.</p>{% elif can_approve and kind.is_active %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="approve">{{ approval.as_p }}<button type="submit">Regelversion freigeben</button></form>{% endif %}{% endif %}</section>
-{% if can_manage %}
-<section class="card"><h2>Bezeichnung und Status</h2><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="metadata">{{ metadata.as_p }}<p class="muted">Deaktivierte Typen stehen für neue Zuordnungen nicht zur Verfügung. Historische Zuordnungen bleiben erhalten.</p><button type="submit">Stammdaten speichern</button></form></section>
-{% if kind.is_active %}<section class="card"><h2>Neue Regelversion</h2><p class="muted">Speichert einen neuen Entwurf. Bestehende Versionen und ihre Werte bleiben erhalten.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="draft">{{ draft.as_p }}<button type="submit">Regelentwurf speichern</button></form></section>{% endif %}
+<p><a class="icon-label" href="{% url 'members:types' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">{% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}{% if kind.description %} · {{ kind.description }}{% endif %}</p></div></header>
+<section class="card">
+  <div class="admin-heading"><div><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Aktuell gültige Vereinsregeln</h2>{% if current %}<p class="muted">Gültig seit {{ current.valid_from|date:"d.m.Y" }} · Version {{ current.pk }} · gespeichert am {{ current.approved_at|date:"d.m.Y H:i" }}{% if current.valid_until %} · gültig bis {{ current.valid_until|date:"d.m.Y" }} (exklusiv){% endif %}</p>{% else %}<p class="muted">Noch keine wirksame Regelversion. Die Meldepflicht kann aus der Grundregel folgen.</p>{% endif %}</div>
+    {% if can_manage and kind.is_active %}<a class="button secondary icon-label" href="?edit=rules#rules-edit">{% include "website/components/portal_icon.html" with icon="edit" only %} Regeln bearbeiten</a>{% endif %}
+  </div>
+  {% include "members/flags.html" with rows=current_flags only %}
+  {% if current %}{% if kind.colony_reporting_default is not None and current.colony_reporting_required is not None and kind.colony_reporting_default != current.colony_reporting_required %}
+  <p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Die wirksame Völkermeldepflicht ist maßgeblich." only %} Ändere sie über „Regeln bearbeiten“, nicht über die Grundregel.</p>{% endif %}{% endif %}
+</section>
+{% if affected_count is not None %}
+<section class="card"><div class="admin-heading"><div><h2>Aktuell zugeordnete aktive Mitglieder</h2><p>{{ affected_count }} im berechtigten Umfang · Stand heute, keine Prognose für zukünftige Änderungen.</p></div><a class="button secondary icon-label" href="{% url 'member_admin:index' %}?kind={{ kind.key|urlencode }}&amp;status=active">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder anzeigen</a></div></section>
 {% endif %}
-<section class="card"><h2>Regelversionen</h2>{% for version in history %}<details><summary>Version #{{ version.pk }} · {% if version.approved_at %}Freigegeben{% else %}Entwurf{% endif %} · {{ version.created_at|date:"d.m.Y H:i" }}</summary><p>Gültig ab {{ version.valid_from|date:"d.m.Y"|default:"Offen" }} bis {{ version.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p><dl>
-<dt>Ortsvereinsbeitragsbefreiung</dt><dd>{{ version.local_fee_exempt|yesno:"Ja,Nein,—" }}</dd>
-<dt>Völkermeldung</dt><dd>{{ version.colony_reporting_required|yesno:"Ja,Nein,—" }}</dd>
-<dt>Stimmrecht</dt><dd>{{ version.voting_eligible|yesno:"Ja,Nein,—" }}</dd>
-<dt>Sammelbestellungen</dt><dd>{{ version.collective_orders_eligible|yesno:"Ja,Nein,—" }}</dd>
-<dt>Geräteausleihe</dt><dd>{{ version.equipment_loans_eligible|yesno:"Ja,Nein,—" }}</dd>
-<dt>Verbandsgruppe (Vorschlag)</dt><dd>{{ version.default_association_fee_group|default:"Offen" }}</dd></dl></details>{% empty %}<p>Keine Regelversionen vorhanden.</p>{% endfor %}
-{% if history.has_other_pages %}<nav class="admin-actions" aria-label="Versionsnavigation">{% if history.has_previous %}<a class="button secondary" href="?page={{ history.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ history.number }} von {{ history.paginator.num_pages }}</span>{% if history.has_next %}<a class="button secondary" href="?page={{ history.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}</section>
-<section class="card" id="audit"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}
-{% if audit_page.has_other_pages %}<nav class="admin-actions" aria-label="Protokollnavigation">{% if audit_page.has_previous %}<a class="button secondary" href="?page={{ history.number }}&amp;audit_page={{ audit_page.previous_page_number }}#audit">Zurück</a>{% endif %}<span>Seite {{ audit_page.number }} von {{ audit_page.paginator.num_pages }}</span>{% if audit_page.has_next %}<a class="button secondary" href="?page={{ history.number }}&amp;audit_page={{ audit_page.next_page_number }}#audit">Weiter</a>{% endif %}</nav>{% endif %}</section>
+{% if can_manage and kind.is_active and editing %}
+<section class="card" id="rules-edit">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="edit" only %} Vereinsregeln bearbeiten</h2>
+  <p class="muted">Die Änderungen gelten ab dem gewählten Datum. Das heutige Datum bedeutet sofortige Wirksamkeit. Frühere Regelstände bleiben erhalten.</p>
+  {% if scheduled %}<p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Geplante Regeln bleiben bestehen" only %} Eine sofortige Änderung ohne Enddatum gilt höchstens bis zur nächsten Planung am {{ scheduled.0.valid_from|date:"d.m.Y" }}. Hebe eine Planung bei Bedarf unten auf.</p>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=rules only %}<div class="admin-actions"><button name="action" value="save_rules" type="submit">Speichern</button><a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a></div></form>
+</section>
+{% endif %}
+<details class="card"{% if metadata.errors %} open{% endif %}><summary><strong>Stammdaten und Grundregel</strong></summary>
+  <p class="muted">Kennung: {{ kind.key }} · Die Grundregel für Völkermeldungen greift nur ohne ausdrückliche wirksame Regelversion.</p>
+  {% if can_manage %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="metadata">{% include "website/components/form_fields.html" with form=metadata only %}<p class="muted">Deaktivierte Typen stehen für neue Zuordnungen nicht zur Verfügung. Historische Zuordnungen bleiben erhalten.</p><button type="submit">Stammdaten speichern</button></form>
+  {% else %}<p>Grundregel Völkermeldepflicht: {{ kind.colony_reporting_default|yesno:"Ja,Nein,Ungeklärt" }}</p>{% endif %}
+</details>
+<details class="card"{% if scheduled or cancellation.errors %} open{% endif %}><summary><strong>Geplante Regeländerungen</strong></summary>
+{% if cancellation.errors %}{{ cancellation.errors }}{% endif %}
+{% for version in scheduled %}<p>{% include "website/components/cms_badge.html" with kind="scheduled" only %} Gültig ab {{ version.valid_from|date:"d.m.Y" }} · Version {{ version.pk }}{% if version.valid_until %} · bis {{ version.valid_until|date:"d.m.Y" }} (exklusiv){% endif %}</p>{% include "members/version_flags.html" with version=version only %}{% if can_manage %}<details><summary class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="ban" only %} Planung aufheben</summary><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="cancel_scheduled"><input type="hidden" name="expected" value="{{ revision_token }}"><input type="hidden" name="version" value="{{ version.pk }}"><p>Die Planung wird aufgehoben, nicht aus der Historie entfernt. Eine direkt vorher gültige Regel gilt während des aufgehobenen Zeitraums weiter. Weitere Planungen bleiben bestehen.</p><label for="reason-{{ version.pk }}">Grund der Aufhebung</label><input id="reason-{{ version.pk }}" name="reason" maxlength="300" required><label><input type="checkbox" name="confirm" required> Planung ausdrücklich aufheben</label><button type="submit">Planung aufheben</button></form></details>{% endif %}{% empty %}<p>Keine geplanten Änderungen.</p>{% endfor %}
+</details>
+<details class="card"{% if history.number != 1 %} open{% endif %}><summary><strong>Regelversionen und frühere Entwürfe</strong></summary>
+{% for version in history %}<details><summary>Version #{{ version.pk }} · {% if version.superseded %}Aufgehoben / ersetzt{% elif version.approved_at %}Gespeichert{% else %}Alter Entwurf (nicht wirksam){% endif %} · {{ version.created_at|date:"d.m.Y H:i" }}</summary>{% if version.approved_at %}<p>Wirksam gespeichert am {{ version.approved_at|date:"d.m.Y H:i:s" }}</p>{% endif %}<p>Gültig ab {{ version.valid_from|date:"d.m.Y"|default:"Offen" }} bis {{ version.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>{% include "members/version_flags.html" with version=version only %}</details>{% empty %}<p>Keine Regelversionen vorhanden.</p>{% endfor %}
+{% include "website/components/portal_pagination.html" with page=history page_param="page" label="Regelversionen" only %}
+</details>
+<details class="card" id="audit"{% if audit_page.number != 1 %} open{% endif %}><summary><strong>Änderungsprotokoll</strong></summary>
+{% include "website/components/audit_entries.html" with entries=audit only %}
+{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}
+</details>
 {% endblock %}

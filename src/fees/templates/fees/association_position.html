@@ -1,0 +1,16 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}{{ detail.label }} · Verbandsabgaben{% endblock %}
+{% block extra_styles %}{{ block.super }}<link rel="stylesheet" href="{% static 'fees/association_drilldown.css' %}">{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:association' %}?jahr={{ year.pk }}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zu Verbandsabgaben {{ year.pk }}</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">{{ detail.recipient }} · {{ year.pk }}</p><h1>{{ detail.label }}</h1><p class="muted">Mitgliedspositionen aus den tatsächlich erstellten Jahresabrechnungen einschließlich gebuchter Korrekturen.</p></div>
+</header>
+<div class="portal-detail-grid">
+  <section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitgliedspositionen</h2><strong>{{ page.paginator.count }}</strong></section>
+  <section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="hive" only %} Völker je Position</h2><strong>{{ detail.colonies }}</strong></section>
+  <section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Gesamtsumme</h2><strong>{{ detail.total }}</strong></section>
+</div>
+{% include "fees/association_position_content.html" %}
+{% endblock %}

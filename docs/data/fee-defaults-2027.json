@@ -1,164 +1,247 @@
 {
-  "schema_version": 1,
+  "schema_version": 4,
   "year": 2027,
   "status": "DRAFT",
   "currency": "EUR",
   "notes": [
-    "Local fee 1200 cents confirmed by project owner on 2026-12-14; effective date of increase from 500 cents unknown. Ordinary/passive applicability carried forward from 2020 rules, verify current resolution; honorary local fee exemption confirmed by project owner on 2026-12-14; no association waiver implied.",
-    "IVR values verified in 2026 schedule and reported unchanged for 2027 by Eschweiler Bienenfreunde. Verify official 2027 schedule, exact eligibility and deadlines before activation.",
-    "Recipient denotes economic beneficiary; actual remittance channel must be configured. Null means unknown; no automatic zero."
+    "Entwurf gemäß Vorsitzendenmitteilung und Projektauftraggeber vom 16.12.2026 sowie IVR-Beitragsordnung 2027, S. 1–2. Ehrenmitglieder mit Bienen erhalten vorläufig Vollmitgliedstarife ohne Ortsvereinsbeitrag; ohne Bienen vollständige Befreiung nur bei bestätigter IVR-Anerkennung. DIB-Ehrenstatus gesondert prüfen. Passive IVR-Mitglieder ohne Völker/Versicherungsschutz. Zusatzversicherungen freiwillig für ordentlich und Ehrenmitglied mit Bienen. Verband: Hauptmeldung 01.01.2027, Zahlung bis 31.03.2027 bei fristgerechter Meldung, Nachmeldungen bis 30.09.2027. Interne Fristen und formale Beschlussgrundlage noch festlegen.",
+    "Leere Beträge sind unbekannt, 0 Cent bedeutet ausdrücklich beitragsfrei. Keine automatische Null-Völkermeldung. Historische Schema-1-Quellen bleiben in Git und den eingefrorenen Migrationen erhalten."
   ],
   "sources": [
     {
-      "id": "local_owner",
-      "type": "owner_confirmation",
-      "date": "2026-12-14"
+      "id": "chairman_2026_12_16",
+      "type": "chairman_confirmation_via_project_owner",
+      "date": "2026-12-16",
+      "name": "Michael Fuchs"
     },
     {
-      "id": "local_2020",
-      "url": "https://drive.google.com/file/d/1II5z9dWY_-blXtvYv1uLO4GZfFaRJMPg/view",
-      "effective": "2020-01-01",
-      "historical_only": true
-    },
-    {
-      "id": "ivr_2026",
-      "url": "https://www.bzv-siegburg.de/wp-content/uploads/2025/10/Richtlinien-fuer-Beitraege-und-Beitragsordnung-2026_IVR2304.pdf"
-    },
-    {
-      "id": "ivr_2027_secondary",
-      "url": "https://eschweiler-bienenfreunde.de/jahresbeitrag-2025-26-27.html"
+      "id": "ivr_2027_official",
+      "type": "association_contribution_rules",
+      "file": "Richtlinien-fuer-Beitraege-und-Beitragsordnung-2027_IVR2304.pdf",
+      "pages": [
+        1,
+        2
+      ]
     }
   ],
-  "local": {
-    "annual_cents": {
-      "ORDINARY": 1200,
-      "PASSIVE": 1200,
-      "HONORARY": 0
-    },
-    "source": "local_owner",
-    "historical_2020_cents": 500,
-    "increase_effective_date": null,
-    "exemption_policy_source": "local_owner"
-  },
-  "association_groups": {
-    "FULL": {
-      "ivr": 2750,
-      "dib": 358,
-      "legal_protection": 220,
-      "igv_per_colony": 150,
-      "dib_advertising_per_colony": 26
-    },
-    "YOUTH": {
-      "ivr": 780,
-      "dib": 0,
-      "legal_protection": 220,
-      "igv_per_colony": 150,
-      "dib_advertising_per_colony": 26
-    },
-    "HONORARY_IVR_APPROVED_NO_COLONIES": {
-      "ivr": 0,
-      "dib": 0,
-      "legal_protection": 0,
-      "igv_per_colony": 0,
-      "dib_advertising_per_colony": 0
-    },
-    "HONORARY_DIB_WITH_COLONIES": {
-      "ivr": 2750,
-      "dib": 0,
-      "legal_protection": 220,
-      "igv_per_colony": 150,
-      "dib_advertising_per_colony": 26
-    },
-    "PASSIVE_IVR": {
-      "ivr": 2550,
-      "dib": 0,
-      "legal_protection": 0,
-      "igv_per_colony": 0,
-      "dib_advertising_per_colony": 0
-    },
-    "SUPPORTER": {
-      "ivr": null,
-      "dib": null,
-      "legal_protection": null,
-      "igv_per_colony": null,
-      "dib_advertising_per_colony": null
-    }
-  },
   "items": [
     {
       "key": "LOCAL_CLUB",
       "name": "Ortsvereinsbeitrag",
       "recipient": "Imkerverein Brohltal",
-      "basis": "annual"
+      "basis": "annual",
+      "amount_cents": {
+        "ORDINARY": 1200,
+        "PASSIVE": 1200,
+        "HONORARY": 0,
+        "HONORARY_NO_BEES": 0
+      }
     },
     {
       "key": "IVR",
       "name": "IVR-Mitgliedsbeitrag",
       "recipient": "Imkerverband Rheinland",
-      "basis": "annual"
+      "basis": "annual",
+      "amount_cents": {
+        "ORDINARY": 2750,
+        "PASSIVE": 2550,
+        "HONORARY": 2750,
+        "HONORARY_NO_BEES": 0
+      }
     },
     {
       "key": "DIB",
       "name": "DIB-Mitgliedsbeitrag",
       "recipient": "Deutscher Imkerbund",
-      "basis": "annual"
+      "basis": "annual",
+      "amount_cents": {
+        "ORDINARY": 358,
+        "PASSIVE": 0,
+        "HONORARY": 358,
+        "HONORARY_NO_BEES": 0
+      }
     },
     {
       "key": "LEGAL_PROTECTION",
       "name": "Rechtsschutzversicherung",
       "recipient": "Versicherung via IVR",
-      "basis": "annual"
+      "basis": "annual",
+      "amount_cents": {
+        "ORDINARY": 220,
+        "PASSIVE": 0,
+        "HONORARY": 220,
+        "HONORARY_NO_BEES": 0
+      }
     },
     {
       "key": "IGV",
       "name": "Imkerglobalversicherung",
       "recipient": "Versicherung via IVR",
-      "basis": "per_colony"
+      "basis": "per_colony",
+      "amount_cents": {
+        "ORDINARY": 150,
+        "PASSIVE": 0,
+        "HONORARY": 150,
+        "HONORARY_NO_BEES": 0
+      }
     },
     {
       "key": "DIB_ADVERTISING",
       "name": "DIB-Werbebeitrag",
       "recipient": "Deutscher Imkerbund",
-      "basis": "per_colony"
-    },
-    {
-      "key": "KIV_EXTRA",
-      "name": "Zusätzlicher Kreisverbandsbeitrag Ahrweiler (falls beschlossen)",
-      "recipient": "Kreisimkerverband Ahrweiler",
-      "basis": "annual",
-      "annual_cents": null,
-      "enabled": false
+      "basis": "per_colony",
+      "amount_cents": {
+        "ORDINARY": 26,
+        "PASSIVE": 0,
+        "HONORARY": 26,
+        "HONORARY_NO_BEES": 0
+      }
     }
   ],
-  "district_rebate": {
-    "cents": 210,
-    "included_in_ivr": true,
-    "groups": [
-      "FULL",
-      "HONORARY_DIB_WITH_COLONIES"
-    ],
-    "charge_separately": false
-  },
-  "optional_insurance": {
-    "IGV_EXTRA": {
-      "exclusive": true,
-      "annual_cents": [
-        200,
-        450
-      ]
-    },
-    "VOLUNTARY_SUPPLEMENT": {
-      "exclusive": true,
-      "annual_cents": [
-        2000,
-        3000,
-        4000,
-        6000,
-        8000
-      ]
-    }
-  },
   "reporting_date": null,
   "due_date": null,
-  "late_report_deadline": null
+  "late_report_deadline": null,
+  "optional_items": [
+    {
+      "key": "IGV_EXTRA_200",
+      "name": "IGV-Zusatz Option 1",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 200,
+      "option_group": "IGV_EXTRA",
+      "required": false,
+      "purpose": "Je Volk, besetzte Beute und Ernte 150 EUR; je Ableger 50 EUR; Inventar/Vorräte 175 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    },
+    {
+      "key": "IGV_EXTRA_450",
+      "name": "IGV-Zusatz Option 2",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 450,
+      "option_group": "IGV_EXTRA",
+      "required": false,
+      "purpose": "Je Volk, besetzte Beute und Ernte 200 EUR; je Ableger 50 EUR; Inventar/Vorräte 175 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_2000",
+      "name": "Ergänzungsversicherung Stufe I",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 2000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 5.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_3000",
+      "name": "Ergänzungsversicherung Stufe II",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 3000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 10.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_4000",
+      "name": "Ergänzungsversicherung Stufe III",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 4000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 20.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_6000",
+      "name": "Ergänzungsversicherung Stufe IV",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 6000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 30.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    },
+    {
+      "key": "VOLUNTARY_SUPPLEMENT_8000",
+      "name": "Ergänzungsversicherung Stufe V",
+      "recipient": "Versicherung via IVR",
+      "basis": "annual",
+      "annual_cents": 8000,
+      "option_group": "VOLUNTARY_SUPPLEMENT",
+      "required": false,
+      "purpose": "Schadenssumme bis 40.000 EUR.",
+      "offered_by_type": {
+        "ORDINARY": true,
+        "PASSIVE": false,
+        "HONORARY": true,
+        "HONORARY_NO_BEES": false
+      }
+    }
+  ],
+  "association_deadlines": {
+    "reporting_date": "2027-01-01",
+    "payment_due": "2027-03-31",
+    "late_report_deadline": "2027-09-30",
+    "payment_due_condition": "Mitgliedermeldung zum 01.01.2027 liegt vor"
+  },
+  "membership_types": [
+    {
+      "key": "ORDINARY",
+      "name": "Ordentliches Mitglied",
+      "colony_reporting_default": true
+    },
+    {
+      "key": "PASSIVE",
+      "name": "Passives Mitglied",
+      "colony_reporting_default": false
+    },
+    {
+      "key": "HONORARY",
+      "name": "Ehrenmitglied mit Bienen",
+      "colony_reporting_default": true
+    },
+    {
+      "key": "HONORARY_NO_BEES",
+      "name": "Ehrenmitglied ohne Bienen",
+      "colony_reporting_default": false,
+      "condition": "Anerkannte IVR-Beitragsbefreiung und keine eigenen Völker bestätigen"
+    }
+  ]
 }

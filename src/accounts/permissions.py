@@ -25,16 +25,21 @@ class PermissionCode(models.TextChoices):
     WEBSITE_MANAGE_THEME = "website.manage_theme", "Design bearbeiten"
     WEBSITE_PUBLISH_THEME = "website.publish_theme", "Design veröffentlichen"
     CONTENT_READ_INTERNAL = "content.read_internal", "Interne Nachrichten lesen"
-    DOWNLOADS_READ_INTERNAL = "downloads.read_internal", "Interne Downloads lesen"
     CONTENT_READ_BOARD = "content.read_board", "Vorstandsnachrichten lesen"
     CONTENT_EDIT = "content.edit", "Inhalte bearbeiten"
     CONTENT_PUBLISH = "content.publish", "Inhalte veröffentlichen"
+    DOCUMENTS_READ_OWN = "documents.read_own", "Eigene geschützte Dokumente lesen"
+    DOCUMENTS_READ_SHARED = "documents.read_shared", "Gemeinschaftliche geschützte Dokumente lesen"
+    DOCUMENTS_MANAGE = "documents.manage", "Geschützte Dokumente verwalten"
+    DOCUMENTS_APPROVE = "documents.approve", "Geschützte Dokumente freigeben"
     EVENTS_MANAGE = "events.manage", "Termine verwalten"
     ORDERS_MANAGE = "orders.manage", "Sammelbestellungen verwalten"
     PAYMENTS_READ = "payments.read", "Zahlungen lesen"
     PAYMENTS_MANAGE = "payments.manage", "Zahlungen verwalten"
-    FEES_MANAGE = "fees.manage", "Beiträge pflegen"
-    FEES_APPROVE = "fees.approve", "Beiträge freigeben"
+    FEES_MANAGE = "fees.catalog.manage", "Beitragskatalog und Tarife pflegen"
+    FEES_APPROVE = "fees.schedule.approve", "Jahrestarife freigeben"
+    FEES_ASSESSMENTS_GENERATE = "fees.assessments.generate", "Jahresabrechnungen erzeugen"
+    FEES_ASSESSMENTS_ADJUST = "fees.assessments.adjust", "Jahresabrechnungen korrigieren"
     EQUIPMENT_INVENTORY_MANAGE = "equipment.inventory.manage", "Gerätebestand pflegen"
     EQUIPMENT_LOAN_ISSUE = "equipment.loan.issue", "Geräte ausgeben"
     EQUIPMENT_LOAN_RETURN = "equipment.loan.return", "Geräte zurücknehmen"
@@ -68,16 +73,21 @@ CATALOG = MappingProxyType({
     PermissionCode.WEBSITE_MANAGE_THEME: PermissionRule("website", True, True),
     PermissionCode.WEBSITE_PUBLISH_THEME: PermissionRule("website", True, True),
     PermissionCode.CONTENT_READ_INTERNAL: PermissionRule("content", False, True),
-    PermissionCode.DOWNLOADS_READ_INTERNAL: PermissionRule("content", False, True),
     PermissionCode.CONTENT_READ_BOARD: PermissionRule("content", True, True),
     PermissionCode.CONTENT_EDIT: PermissionRule("content", True, True),
     PermissionCode.CONTENT_PUBLISH: PermissionRule("content", True, True),
+    PermissionCode.DOCUMENTS_READ_OWN: PermissionRule("documents", True, True),
+    PermissionCode.DOCUMENTS_READ_SHARED: PermissionRule("documents", True, True),
+    PermissionCode.DOCUMENTS_MANAGE: PermissionRule("documents", True, True),
+    PermissionCode.DOCUMENTS_APPROVE: PermissionRule("documents", True, True),
     PermissionCode.EVENTS_MANAGE: PermissionRule("events", True, True),
     PermissionCode.ORDERS_MANAGE: PermissionRule("orders", True, True),
     PermissionCode.PAYMENTS_READ: PermissionRule("payments", True, True),
     PermissionCode.PAYMENTS_MANAGE: PermissionRule("payments", True, True),
     PermissionCode.FEES_MANAGE: PermissionRule("fees", True, True),
     PermissionCode.FEES_APPROVE: PermissionRule("fees", True, True),
+    PermissionCode.FEES_ASSESSMENTS_GENERATE: PermissionRule("fees", True, True),
+    PermissionCode.FEES_ASSESSMENTS_ADJUST: PermissionRule("fees", True, True),
     PermissionCode.EQUIPMENT_INVENTORY_MANAGE: PermissionRule("equipment", True, True),
     PermissionCode.EQUIPMENT_LOAN_ISSUE: PermissionRule("equipment", True, True),
     PermissionCode.EQUIPMENT_LOAN_RETURN: PermissionRule("equipment", True, True),

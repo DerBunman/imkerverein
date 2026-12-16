@@ -1,0 +1,8 @@
+Hallo,
+
+bitte prüfe den aktuellen Stand deiner Jahresbeiträge im Mitgliederbereich:
+{{ url }}
+
+Falls du bereits überwiesen hast, kann die Zuordnung noch ausstehen. Diese Nachricht ist keine Mahnung mit Gebühren und enthält keine Zahlungsdaten.
+
+Imkerverein Brohltal

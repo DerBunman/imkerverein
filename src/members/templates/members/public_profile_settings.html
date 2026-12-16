@@ -1,0 +1,37 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Öffentliches Profil{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Öffentliches Profil</h1><p class="muted">Deine freiwillige Sichtbarkeit auf der Vereinswebsite.</p></div><a class="button secondary" href="{% url 'accounts:profile' %}">Persönliche Daten</a></header>
+<div class="portal-detail-grid">
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="edit" only %} Öffentliche Angaben</h2>
+<p>Ist dein Profil aktiviert, werden alle hier ausgefüllten Angaben und das gespeicherte Profilbild veröffentlicht. Leere Felder bleiben verborgen. Du kannst dein Profil zunächst privat speichern und in der Vorschau prüfen. Die Freigabe ist jederzeit widerrufbar; externe Kopien können nicht zurückgeholt werden.</p>
+<p class="muted">Keine private Anschrift, Mitgliedsnummer, Finanzdaten oder Angaben anderer Personen eintragen. Deine internen Stammdaten bleiben unverändert.</p>
+{% if hidden_legacy_image %}<p role="status">Ein früher gespeichertes, nicht freigegebenes Bild wird nicht automatisch veröffentlicht. Wähle es erneut aus, wenn es angezeigt werden soll.</p>{% endif %}
+<form method="post" enctype="multipart/form-data" class="admin-form public-profile-form" id="public-profile-form">{% csrf_token %}{{ form.non_field_errors }}{{ form.expected }}
+<fieldset><legend class="icon-label">{% include "website/components/portal_icon.html" with icon="globe" only %} Sichtbarkeit</legend><p>{{ form.enabled }} {{ form.enabled.label_tag }}{{ form.enabled.errors }}</p></fieldset>
+<fieldset><legend class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Profil</legend>
+<p>{{ form.name.label_tag }}{{ form.name }}{{ form.name.errors }}<small class="muted">Name in den Stammdaten: {{ member_name }}</small></p>
+<p>{{ form.locality.label_tag }}{{ form.locality }}{{ form.locality.errors }}{% if member_locality %}<small class="muted">Ort in den Stammdaten: {{ member_locality }}</small>{% endif %}</p>
+<p>{{ form.colonies.label_tag }}{{ form.colonies }}{{ form.colonies.errors }}</p>
+<p>{{ form.function.label_tag }}{{ form.function }}{{ form.function.errors }}</p>
+<p>{{ form.description.label_tag }}{{ form.description }}{{ form.description.errors }}</p>
+</fieldset>
+<fieldset><legend class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Kontakt und Honigangebot</legend>
+<p>{{ form.email.label_tag }}{{ form.email }}{{ form.email.errors }}</p>
+<p>{{ form.phone.label_tag }}{{ form.phone }}{{ form.phone.errors }}</p>
+<p>{{ form.website.label_tag }}{{ form.website }}{{ form.website.errors }}</p>
+<p>{{ form.honey.label_tag }}{{ form.honey }}{{ form.honey.errors }}</p>
+</fieldset>
+<fieldset><legend class="icon-label">{% include "website/components/portal_icon.html" with icon="image" only %} Profilbild</legend>
+<p>{{ form.upload.label_tag }}{{ form.upload }}{{ form.upload.errors }}<small class="muted">{{ form.upload.help_text }}</small></p>
+{% if preference.image_size %}<p>{{ form.remove_image }} {{ form.remove_image.label_tag }}{{ form.remove_image.errors }}</p>{% endif %}
+<p id="profile-upload-status" role="status" aria-live="polite" hidden></p><noscript><p class="muted">Ohne JavaScript bitte Bilder bis 4 MiB und 4 Megapixel auswählen.</p></noscript></fieldset><p>{{ form.confirm }} {{ form.confirm.label_tag }}{{ form.confirm.errors }}</p><button type="submit">Einstellungen speichern</button></form></section>
+<section class="card public-profile-preview"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="website" only %} Gespeicherte Vorschau</h2>
+{% if preference.enabled %}<p>{% if consent_active %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Öffentlich sichtbar" only %}{% else %}{% include "website/components/status_inline.html" with icon="lock" tone="warning" label="Nicht öffentlich – erneute Freigabe erforderlich" only %}{% endif %}</p><form method="post" action="{% url 'accounts:public_profile_withdraw' %}">{% csrf_token %}<button type="submit" class="button secondary">Öffentliche Freigabe zurücknehmen</button></form>{% else %}<p>{% include "website/components/status_inline.html" with icon="lock" tone="neutral" label="Privat" only %}</p>{% endif %}
+{% if public_profile %}<div class="public-profile-preview-card">{% include "members/public_profile_card.html" with public_profile=public_profile preview=True only %}</div>{% if consent_active %}<p><a href="{% url 'public_profiles:detail' key=public_profile.key %}">Öffentliche Ansicht öffnen</a></p>{% endif %}{% else %}<p>Noch keine Einstellungen gespeichert.</p>{% endif %}
+<p class="muted">Die hier gespeicherten öffentlichen Angaben sind unabhängig von deinen internen Stammdaten. Eine neue Völkermeldung wird erst nach erneuter Auswahl und Speicherung angezeigt.</p></section>
+</div>
+{% if consent_history %}<section class="card portal-table-card"><h2>Freigabeverlauf</h2><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th>Datum</th><th>Vorher</th><th>Nachher</th></tr></thead><tbody>{% for event in consent_history %}<tr><td>{{ event.created_at|date:"d.m.Y H:i" }}</td><td>{{ event.before.enabled|yesno:"Freigegeben,Privat" }}</td><td>{{ event.after.enabled|yesno:"Freigegeben,Privat" }}</td></tr>{% endfor %}</tbody></table></div><p class="muted">Letzte zehn Änderungen der Freigabeeinstellungen.</p></section>{% endif %}
+{% endblock %}
+{% block scripts %}<script type="module" src="{% static 'website/profile-image.js' %}"></script>{% endblock %}

@@ -5,6 +5,13 @@ on:
       prepare_artifacts:
         type: boolean
         default: false
+    secrets:
+      DOCKERHUB_USERNAME:
+        description: Docker Hub user for authenticated pulls (optional)
+        required: false
+      DOCKERHUB_TOKEN:
+        description: Read-only Docker Hub token for authenticated pulls (optional)
+        required: false
     outputs:
       release_ready:
         description: Common contextual runtime gate result
@@ -21,6 +28,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Log in to Docker Hub for authenticated pulls
+        shell: bash
+        env:
+          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
+            echo "::notice::Docker Hub credentials unavailable (fork or Dependabot run); pulling anonymously."
+            exit 0
+          fi
+          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
       - name: Clean-clone local Make workflow, persistence and recovery
         shell: bash
         run: |
@@ -217,3 +236,7 @@ jobs:
           path: ${{ runner.temp }}/runtime-images.tar.gz
           retention-days: 1
           compression-level: 0
+      - name: Remove Docker Hub credentials
+        if: ${{ always() }}
+        shell: bash
+        run: docker logout >/dev/null 2>&1 || true

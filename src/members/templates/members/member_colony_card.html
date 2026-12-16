@@ -1,0 +1,30 @@
+<section class="card member-colony-card" id="member-colonies">
+  <header class="admin-heading">
+    <div><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} Völkerbestand und Entwicklung</h2><p class="muted">Jahresmeldungen zum jeweiligen Stichtag, keine laufende Bestandszählung.</p></div>
+    <a class="button secondary icon-label" href="{% url 'member_admin:colony_member' key=member.pk %}">Völkermeldungen {% if editable %}bearbeiten{% else %}ansehen{% endif %}</a>
+  </header>
+  <div class="member-colony-metrics">
+    <div><span class="muted">Letzter gemeldeter Bestand</span>
+      {% if history.latest %}<strong>{{ history.latest.current_revision__count }}</strong><small>Stichtag {{ history.latest.current_revision__reference_date|date:"d.m.Y" }} · gemeldet {{ history.latest.current_revision__reported_at|date:"d.m.Y" }}</small>{% else %}<strong>—</strong><small>Noch keine Jahresmeldung</small>{% endif %}
+    </div>
+    <div><span class="muted">Meldejahr {{ history.current.year|stringformat:"d" }}</span>
+      {% if history.current.count is not None %}<strong>{{ history.current.count }}</strong><small>Gemeldete Völker</small>{% else %}<strong>—</strong><small>{{ history.current.status }}</small>{% endif %}
+    </div>
+    <div><span class="muted">Vorjahr {{ history.current.year|add:"-1"|stringformat:"d" }}</span>
+      <strong>{% if history.previous %}{{ history.previous.count|default_if_none:"—" }}{% else %}—{% endif %}</strong><small>{% if history.previous %}{{ history.previous.status }}{% else %}Keine Jahresmeldung{% endif %}</small>
+    </div>
+    <div><span class="muted">Veränderung zum Vorjahr</span>
+      {% if history.change is not None %}<strong>{% if history.change > 0 %}+{% endif %}{{ history.change }}</strong><small>Völker gegenüber {{ history.current.year|add:"-1"|stringformat:"d" }}{% if history.change_percent is not None %} · {% if history.change_percent > 0 %}+{% endif %}{{ history.change_percent|floatformat:1 }} %{% endif %}</small>{% else %}<strong>—</strong><small>Keine zwei vergleichbaren Jahresmeldungen</small>{% endif %}
+    </div>
+  </div>
+  {% include "members/colony_chart.html" with chart=history.chart chart_id="member-colony-trend" heading="Gemeldete Völker je Meldejahr" empty="Für die letzten zehn Kalenderjahre sind keine Jahresmeldungen vorhanden." only %}
+  <details><summary>Jahreswerte und Stichtage anzeigen</summary>
+    <div class="portal-table-wrap"><table class="portal-table">
+      <thead><tr><th scope="col">Meldejahr</th><th scope="col">Stichtag</th><th scope="col">Völker</th><th scope="col">Status</th></tr></thead>
+      <tbody>{% for row in history.rows reversed %}<tr>
+        <th scope="row">{% if row.reference_date %}<a href="{% url 'member_admin:colony_member' key=member.pk %}?jahr={{ row.year|stringformat:'d' }}">{{ row.year|stringformat:"d" }}</a>{% else %}{{ row.year|stringformat:"d" }}{% endif %}</th>
+        <td>{{ row.reference_date|date:"d.m.Y"|default:"—" }}</td><td>{{ row.count|default_if_none:"—" }}</td><td>{{ row.status }}</td>
+      </tr>{% endfor %}</tbody>
+    </table></div>
+  </details>
+</section>

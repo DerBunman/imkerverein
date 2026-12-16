@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred. Performance/code quality #172–180 in v0.3.0 precedes further member/finance feature development; final G4 resource/security qualification remains mandatory.",
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred. Performance/code quality #172–180 in v0.3.0 precedes further member/finance feature development; final G4 resource/security qualification remains mandatory. Owner 16.12.2026: manual finance and generic collective orders in MVP; PayPal/provider reconciliation and bank import after go-live, v1.2.0. Early fee notifications, PDF, own account and association reporting via 95-base/96-base; full reminder/remittance scope remains tracked. No approval gates waived. Owner 16.12.2026: verbindliche Finanzhärtung #62-hardening/#94-hardening v0.3, vollständige Zustellung/Verbandsbasis vor neuen großen Modulen, #66-cash und Abschluss #182 v0.6; #182 explizit vor #68/G3/G4. Keine P0-Finanzlücken im Echtbetrieb; keine zusätzlichen Provider-Abhängigkeiten.",
   "tasks": [
     {
       "id": "16",
@@ -499,6 +499,28 @@
       "issue": 94
     },
     {
+      "id": "95-base",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "94",
+        "62",
+        "47",
+        "41",
+        "94-hardening"
+      ],
+      "issue": 95
+    },
+    {
+      "id": "96-base",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "95-base"
+      ],
+      "issue": 96
+    },
+    {
       "id": "123-base",
       "release": "v0.3.0",
       "scope": "core",
@@ -538,7 +560,8 @@
       "depends": [
         "31",
         "39",
-        "41"
+        "41",
+        "96-base"
       ],
       "issue": 49
     },
@@ -578,7 +601,8 @@
       "scope": "core",
       "depends": [
         "39",
-        "41"
+        "41",
+        "96-base"
       ],
       "issue": 78
     },
@@ -620,7 +644,9 @@
       "depends": [
         "39",
         "41",
-        "61"
+        "61",
+        "95",
+        "96-base"
       ],
       "issue": 53
     },
@@ -663,18 +689,19 @@
     },
     {
       "id": "58",
-      "release": "v0.6.0",
-      "scope": "core",
+      "release": "v1.2.0",
+      "scope": "later",
       "depends": [
         "54",
-        "61"
+        "61",
+        "77"
       ],
       "issue": 58
     },
     {
       "id": "59",
-      "release": "v0.6.0",
-      "scope": "core",
+      "release": "v1.2.0",
+      "scope": "later",
       "depends": [
         "58",
         "61"
@@ -683,8 +710,8 @@
     },
     {
       "id": "60",
-      "release": "v0.6.0",
-      "scope": "core",
+      "release": "v1.2.0",
+      "scope": "later",
       "depends": [
         "58",
         "61"
@@ -693,19 +720,17 @@
     },
     {
       "id": "62",
-      "release": "v0.6.0",
+      "release": "v0.3.0",
       "scope": "core",
       "depends": [
-        "61",
-        "59",
-        "60"
+        "61"
       ],
       "issue": 62
     },
     {
       "id": "63",
-      "release": "v0.6.0",
-      "scope": "core",
+      "release": "v1.2.0",
+      "scope": "later",
       "depends": [
         "59",
         "60",
@@ -720,7 +745,7 @@
       "scope": "core",
       "depends": [
         "56",
-        "63"
+        "62"
       ],
       "issue": 64
     },
@@ -738,8 +763,10 @@
       "release": "v0.6.0",
       "scope": "core",
       "depends": [
-        "63",
-        "65"
+        "62",
+        "65",
+        "95",
+        "96-base"
       ],
       "issue": 66
     },
@@ -748,18 +775,18 @@
       "release": "v0.6.0",
       "scope": "core",
       "depends": [
-        "66"
+        "66",
+        "66-cash"
       ],
       "issue": 67
     },
     {
       "id": "95",
-      "release": "v0.6.0",
+      "release": "v0.4.0",
       "scope": "core",
       "depends": [
-        "94",
-        "63",
-        "47"
+        "95-base",
+        "46"
       ],
       "issue": 95
     },
@@ -768,19 +795,20 @@
       "release": "v0.6.0",
       "scope": "core",
       "depends": [
-        "95",
-        "67"
+        "96-base",
+        "67",
+        "95"
       ],
       "issue": 96
     },
     {
       "id": "126",
-      "release": "v0.6.0",
-      "scope": "core",
+      "release": "v1.2.0",
+      "scope": "later",
       "depends": [
         "62",
-        "63",
-        "95"
+        "95",
+        "77"
       ],
       "issue": 126
     },
@@ -792,7 +820,7 @@
         "66",
         "67",
         "95",
-        "126"
+        "96"
       ],
       "issue": 127
     },
@@ -890,10 +918,10 @@
         "123",
         "124",
         "125",
-        "126",
         "127-core",
         "141",
-        "180"
+        "180",
+        "182"
       ],
       "issue": 68
     },
@@ -967,12 +995,12 @@
       "release": "v0.9.0",
       "scope": "core",
       "depends": [
-        "63",
+        "62",
         "95",
         "96",
-        "126",
         "127-core",
-        "board-integration"
+        "board-integration",
+        "182"
       ]
     },
     {
@@ -987,7 +1015,8 @@
         "72",
         "141",
         "19",
-        "board-integration"
+        "board-integration",
+        "182"
       ]
     },
     {
@@ -1026,7 +1055,8 @@
       "release": "v0.9.0",
       "scope": "core",
       "depends": [
-        "73"
+        "73",
+        "ui-consolidation"
       ],
       "issue": 77
     },
@@ -1402,6 +1432,62 @@
         "B08",
         "B09"
       ]
+    },
+    {
+      "id": "62-hardening",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "62",
+        "94"
+      ],
+      "issue": 62
+    },
+    {
+      "id": "94-hardening",
+      "release": "v0.3.0",
+      "scope": "core",
+      "depends": [
+        "94",
+        "62-hardening"
+      ],
+      "issue": 94
+    },
+    {
+      "id": "66-cash",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "66",
+        "62-hardening"
+      ],
+      "issue": 66
+    },
+    {
+      "id": "182",
+      "release": "v0.6.0",
+      "scope": "core",
+      "depends": [
+        "62-hardening",
+        "94-hardening",
+        "95",
+        "96",
+        "66-cash",
+        "67",
+        "127-core",
+        "124"
+      ],
+      "issue": 182
+    },
+    {
+      "id": "ui-consolidation",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "166",
+        "94-hardening",
+        "96-base"
+      ]
     }
   ],
   "requirements": {
@@ -1448,17 +1534,17 @@
     ],
     "L-07": [
       "61",
-      "58",
-      "59",
-      "60",
       "62",
-      "63"
+      "62-hardening",
+      "182"
     ],
     "L-08": [
       "64",
       "65",
       "66",
-      "67"
+      "67",
+      "66-cash",
+      "182"
     ],
     "L-09": [
       "45",
@@ -1502,9 +1588,13 @@
       "92",
       "93",
       "94",
+      "95-base",
       "95",
+      "96-base",
       "96",
-      "61"
+      "61",
+      "94-hardening",
+      "182"
     ],
     "ORG-01": [
       "123",
@@ -1512,8 +1602,8 @@
       "125"
     ],
     "ORG-02": [
-      "126",
-      "127-core"
+      "127-core",
+      "182"
     ],
     "ORG-03": [
       "39",

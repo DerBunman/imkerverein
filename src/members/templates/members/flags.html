@@ -1,1 +1,3 @@
-<dl>{% for label, value in rows %}<dt>{{ label }}</dt><dd>{{ value|yesno:"Ja,Nein,—" }}</dd>{% endfor %}</dl>
+<div class="portal-table-wrap"><table class="portal-table"><thead><tr><th scope="col">Vereinsregel</th><th scope="col">Gilt aktuell</th></tr></thead><tbody>
+{% for label, value in rows %}<tr><th scope="row">{{ label }}</th><td>{% if value is True %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Ja" only %}{% elif value is False %}{% include "website/components/status_inline.html" with icon="ban" tone="neutral" label="Nein" only %}{% else %}{% include "website/components/status_inline.html" with icon="circle-dash" tone="warning" label="Ungeklärt" only %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div>

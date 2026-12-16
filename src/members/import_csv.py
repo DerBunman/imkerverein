@@ -14,6 +14,8 @@ MAX_BYTES = 256 * 1024
 MAX_PAYLOAD = 4 * ((MAX_BYTES + 2) // 3)
 MAX_ROWS = 500
 MAX_COLUMNS = 32
+MACHINE_MARKER = "imkerverein_csv_v1"
+FORMULA_PREFIXES = ("=", "+", "-", "@", "＝", "＋", "－", "＠")
 
 # Stable machine keys, German template labels and accepted legacy headings.
 COLUMNS = (
@@ -97,6 +99,28 @@ def _read_rows(reader, headers):
     return rows
 
 
+def spreadsheet_safe_cell(value):
+    """Quote formula prefixes and escape original apostrophes reversibly."""
+    if value.startswith(("'", "\t", "\r", "\n")) or value.lstrip().startswith(FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
+def _decode_machine_rows(headers, rows):
+    if headers[-1] != MACHINE_MARKER:
+        return headers, rows
+    decoded = []
+    for number, row in rows:
+        if row[-1] != "1":
+            raise ValidationError(f"Zeile {number}: Ungültige Exportformat-Kennung.")
+        values = [
+            cell[1:] if cell.startswith("'") and spreadsheet_safe_cell(cell[1:]) == cell else cell
+            for cell in row[:-1]
+        ]
+        decoded.append((number, values))
+    return headers[:-1], decoded
+
+
 def read_csv(upload, delimiter):
     if upload.size > MAX_BYTES:
         raise ValidationError("Die CSV darf maximal 256 KiB groß sein.")
@@ -113,6 +137,7 @@ def read_csv(upload, delimiter):
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
         headers = _read_headers(reader)
         rows = _read_rows(reader, headers)
+        headers, rows = _decode_machine_rows(headers, rows)
         return headers, rows, delimiter
     except (UnicodeError, csv.Error, StopIteration) as error:
         raise ValidationError("CSV kann nicht gelesen werden. Bitte UTF-8 und gültiges CSV verwenden.") from error
@@ -186,7 +211,7 @@ def normalize_row(row, mapping):
         if len(value) > MAX_LENGTH[key] or any(ord(char) < 32 or ord(char) == 127 for char in value):
             raise ValidationError(f"{LABELS[key]}: Wert zu lang oder unzulässige Steuerzeichen.")
         # No formula-like strings. International phone numbers remain valid.
-        if value.startswith(("=", "+", "-", "@")) and not (
+        if value.startswith(FORMULA_PREFIXES) and not (
             key in {"phone", "mobile"} and re.fullmatch(r"\+[\d ()/.-]+", value)
         ):
             raise ValidationError(f"{LABELS[key]}: Formelausdruck nicht zulässig.")

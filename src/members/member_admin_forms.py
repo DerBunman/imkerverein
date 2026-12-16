@@ -155,3 +155,33 @@ class PersonClassificationForm(forms.Form):
     representation_reference = forms.CharField(label="Zustimmungs- / Vertretungsnachweis", max_length=200,
                                                required=False)
     confirm = forms.BooleanField(label="Ich bestätige die geprüfte Zuordnung.")
+
+
+class FirstEntryForm(forms.Form):
+    expected = forms.CharField(max_length=64, widget=forms.HiddenInput)
+    first_entry_date = forms.DateField(label="Genaues Eintrittsdatum (falls bekannt)", required=False,
+                                       widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
+    first_entry_year = forms.IntegerField(label="Eintrittsjahr (wenn kein genaues Datum bekannt)", required=False,
+                                          min_value=1)
+    adjust_periods = forms.BooleanField(label="Auch den ursprünglichen Mitgliedschafts- und Statusbeginn korrigieren",
+                                       required=False, help_text="Nur bei gesichertem exaktem Datum. Historische Meldepflichten können sich ändern.")
+    historical_type = forms.ModelChoiceField(label="Damals geltender Mitgliedschaftstyp",
+                                             queryset=MembershipType.objects.none(), required=False,
+                                             help_text="Bei mehreren bisherigen Zeiträumen für die frühere Ergänzung auswählen. Keine automatische Rückdatierung des heutigen Typs.")
+    reason = forms.CharField(label="Änderungsgrund / Nachweis", max_length=300)
+    confirm = forms.BooleanField(label="Ich bestätige die Korrektur.")
+
+    def __init__(self, *args, can_adjust=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        today = timezone.localdate()
+        self.fields["first_entry_date"].widget.attrs["max"] = today.isoformat()
+        self.fields["first_entry_year"].max_value = today.year
+        self.fields["first_entry_year"].widget.attrs["max"] = today.year
+        if can_adjust:
+            self.fields["historical_type"].queryset = MembershipType.objects.filter(
+                is_active=True, statutory_class__in=("ordinary", "passive"),
+            ).order_by("name")
+            self.fields["historical_type"].label_from_instance = lambda kind: kind.name
+        else:
+            self.fields.pop("adjust_periods")
+            self.fields.pop("historical_type")

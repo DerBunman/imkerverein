@@ -42,16 +42,17 @@
   {% empty %}<p class="card muted">Keine Rollen im eigenen Vergaberahmen.</p>{% endfor %}
   </div>
 </section>
-<section id="assignments" class="admin-section" aria-labelledby="assignments-heading">
+<section id="assignments" class="admin-section" aria-labelledby="assignments-heading" data-live-list="role-people">
+  <p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
   <div class="section-heading"><div><h2 id="assignments-heading">Personen und ihre Rechte</h2><p class="muted">Eine Zeile pro Konto. Rollen und Einzelrechte im eigenen Vergaberahmen. Mitgliedsprofile sind direkt erreichbar, sofern du das Mitglied sehen darfst.</p></div></div>
   <section class="card">
-    <form method="get" action="{% url 'accounts:role_admin' %}#assignments" class="admin-form">
+    <form method="get" action="{% url 'accounts:role_admin' %}#assignments" class="admin-form portal-list-search" data-live-form>
       <label for="rights-search">Name oder E-Mail suchen</label>
-      <input id="rights-search" name="q" value="{{ query }}" maxlength="150">
-      <div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" href="{% url 'accounts:role_admin' %}#assignments">Zurücksetzen</a></div>
+      <div class="portal-filter-field">{% include "website/components/portal_icon.html" with icon="search" only %}<input type="search" id="rights-search" name="q" value="{{ query }}" maxlength="150"></div>
+      <div class="admin-actions"><button type="submit">Suchen</button><a class="button secondary" data-live-reset href="{% url 'accounts:role_admin' %}#assignments">Zurücksetzen</a></div>
     </form>
   </section>
-  <div class="card portal-table-card"><div class="portal-table-wrap" tabindex="0" aria-label="Personen und ihre Rechte">
+  <div data-live-results tabindex="-1"><p class="muted">{{ people.paginator.count }} Konten</p><div class="card portal-table-card"><div class="portal-table-wrap" tabindex="0" aria-label="Personen und ihre Rechte">
     <table class="portal-table"><thead><tr><th scope="col">Person / Konto</th><th scope="col">Rollen</th><th scope="col">Einzelrechte</th><th scope="col">Aktion</th></tr></thead><tbody>
     {% for row in account_rows %}<tr>
       <th scope="row"><strong>{% if row.member %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %}<span>{{ row.name }}</span></span>{% else %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %}<span>{{ row.name }}</span></span>{% endif %}</strong>{% if row.member %}<br><small>{% include "website/components/email_inline.html" with email=row.email only %}</small>{% else %}<br><small>Kein sichtbares Mitgliedsprofil</small>{% endif %}</th>
@@ -62,7 +63,7 @@
     </tbody></table>
     </div>
 {% include "website/components/portal_pagination.html" with page=people label="Personen und ihre Rechte" page_param="people" fragment="#assignments" query=query only %}
-  </div>
+  </div></div>
 </section>
 {% if authority.recovery %}
 <section id="delegation" class="admin-section" aria-labelledby="delegation-heading">

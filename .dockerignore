@@ -5,6 +5,8 @@
 !src/**
 !tests/
 !tests/**
+!devtools/
+!devtools/**
 !frontend/
 !frontend/package.json
 !frontend/package-lock.json

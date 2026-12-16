@@ -2,7 +2,7 @@
 from django.core.exceptions import ValidationError
 
 from config.environment import isolated_local_development
-from members import applications
+from members import applications, reporting_clock
 
 from . import cms, contact, media, portal
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
@@ -46,5 +46,6 @@ def design(request):
         "contact_form_available": contact.available(),
         "member_application_available": applications.available(),
         "temporary_preset": preset,
+        "annual_simulation_date": reporting_clock.simulated_date(),
         **portal.navigation_context(request),
     }

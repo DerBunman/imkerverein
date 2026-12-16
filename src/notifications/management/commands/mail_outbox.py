@@ -27,7 +27,8 @@ class Command(BaseCommand):
             self.stdout.write(f"Wiederhergestellte Mailaufträge zur Prüfung gesperrt: {count}")
             return
         if options["scheduled"]:
-            from members import lifecycle
+            from fees import notices, reminders
+            from members import colony_reminders, lifecycle
 
             lifecycle.process_due()
             # Production scaffold remains idle until the explicit transport gate.
@@ -35,6 +36,10 @@ class Command(BaseCommand):
                 return
             try:
                 counts = outbox.run_batch()
+                colony_reminders.schedule_due()
+                notices.schedule_due()
+                notices.schedule_decisions()
+                reminders.schedule_due()
             except Exception:
                 raise CommandError("Mailworker-Durchlauf fehlgeschlagen.") from None
             if counts:

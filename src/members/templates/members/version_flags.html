@@ -1,0 +1,8 @@
+<dl>
+<dt>Ortsvereinsbeitragsbefreiung</dt><dd>{{ version.local_fee_exempt|yesno:"Ja,Nein,—" }}</dd>
+<dt>Völkermeldung</dt><dd>{{ version.colony_reporting_required|yesno:"Ja,Nein,—" }}</dd>
+<dt>Stimmrecht</dt><dd>{{ version.voting_eligible|yesno:"Ja,Nein,—" }}</dd>
+<dt>Sammelbestellungen</dt><dd>{{ version.collective_orders_eligible|yesno:"Ja,Nein,—" }}</dd>
+<dt>Geräteausleihe</dt><dd>{{ version.equipment_loans_eligible|yesno:"Ja,Nein,—" }}</dd>
+{% if version.default_association_fee_group %}<dt>Historische Verbandsgruppe (nicht mehr verwendet)</dt><dd>{{ version.default_association_fee_group }}</dd>{% endif %}
+</dl>

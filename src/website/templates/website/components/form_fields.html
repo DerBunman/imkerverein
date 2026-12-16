@@ -1,0 +1,5 @@
+{{ form.non_field_errors }}
+{% for hidden in form.hidden_fields %}{{ hidden }}{{ hidden.errors }}{% endfor %}
+<div class="portal-form-fields">
+{% for field in form.visible_fields %}{% include "website/components/form_field.html" with field=field only %}{% endfor %}
+</div>

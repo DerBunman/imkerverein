@@ -1,0 +1,14 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1>{{ heading }}</h1><p class="muted">Vertrauliche Vereinsunterlagen und persönliche PDF-Dokumente.</p></div>{% if can_create %}<a class="button icon-label" href="{% url 'protected_docs:create' %}">{% include "website/components/portal_icon.html" with icon="file" only %} Vereinsdokument anlegen</a>{% endif %}</header>
+{% if can_create %}<p class="muted">Persönliche Dokumente direkt im jeweiligen <a href="{% url 'member_admin:index' %}">Mitgliedsprofil</a> anlegen (zusätzliches Mitgliedsrecht erforderlich).</p>{% endif %}
+<div data-live-list="protected-documents">
+<p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<section class="card portal-list-controls"><form method="get" data-live-form class="admin-form portal-list-search"><label for="document-query">Dokument suchen</label><input id="document-query" name="q" value="{{ query }}" maxlength="150" type="search"><button type="submit">Suchen</button><a class="button secondary" data-live-reset href="{{ request.path }}">Zurücksetzen</a></form></section>
+<div data-live-results tabindex="-1"><p class="muted">{{ page_obj.paginator.count }} Dokumente</p>
+<section class="card portal-table-card"><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th scope="col">Dokument</th><th scope="col">Zuordnung</th><th scope="col">Verfügbar</th>{% if administrative %}<th scope="col">Entwurf</th>{% endif %}<th scope="col">Aktion</th></tr></thead><tbody>
+{% for doc in page_obj %}<tr><th scope="row">{{ doc.title }}</th><td>{% if doc.owner_id %}{% if administrative %}{{ doc.owner.display_name }} · {{ doc.owner.member_number }}{% else %}Persönlich{% endif %}{% else %}Verein{% endif %}</td><td>{% if doc.published %}Version {{ doc.published.number }}{% else %}Nicht freigegeben{% endif %}</td>{% if administrative %}<td>{% if doc.draft_id != doc.published_id %}Version {{ doc.draft.number }}{% else %}—{% endif %}</td>{% endif %}<td>{% if administrative %}<a class="button secondary" href="{% url 'protected_docs:detail' key=doc.pk %}">Öffnen</a>{% else %}<a class="button secondary icon-label" href="{% url 'protected_docs:download' key=doc.pk %}">{% include "website/components/portal_icon.html" with icon="download" only %} PDF herunterladen</a>{% endif %}</td></tr>{% empty %}<tr><td colspan="{% if administrative %}5{% else %}4{% endif %}">Keine Dokumente vorhanden.</td></tr>{% endfor %}
+</tbody></table></div>{% include "website/components/portal_pagination.html" with page=page_obj page_param="page" label="Dokumente" query=query only %}</section>
+</div></div>
+{% endblock %}

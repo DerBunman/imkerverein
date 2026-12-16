@@ -1,11 +1,24 @@
 from datetime import timedelta
+from importlib import import_module
+from types import SimpleNamespace
 
 import pytest
-from django.test import Client
+from django.apps import apps
+from django.db import connection
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
-from accounts.models import Invitation, Role, RoleAssignment, RoleControl, RolePermission, User
+from accounts.models import (
+    DirectPermissionGrant,
+    Invitation,
+    Role,
+    RoleAssignment,
+    RoleControl,
+    RolePermission,
+    User,
+)
 from accounts.permissions import PermissionCode
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from notifications import outbox
@@ -224,3 +237,158 @@ def test_member_list_mobile_cards_share_single_invitation_selection(local_cms):
     assert f'action="{send_url(obj)}"' not in denied
     assert 'Keine Leseberechtigung' in denied
     assert 'Für Versand auswählen' not in denied
+
+
+def test_member_action_toolbar_follows_existing_permissions(local_cms):
+    actor, manager = account(
+        "action-toolbar", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS,
+        PermissionCode.MEMBERS_EXPORT, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND,
+    )
+    obj = member(actor)
+    index = reverse("member_admin:index")
+    page = manager.get(index, {"q": obj.member_number})
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert 'aria-label="Mitgliederaktionen"' in html
+    assert reverse("member_admin:manual_admission") in html
+    assert f'{reverse("member_admin:export")}?q={obj.member_number}' in html
+    assert '<details class="portal-toolbar-details" id="member-invitations">' in html
+    assert 'name="confirm" required' in html
+    assert 'form="member-batch"' in html
+    assert html.count('id="member-invitations"') == 1
+    assert html.count('id="member-batch"') == 1
+    assert html.count(f'value="{obj.pk}:invitation"') == 1
+    _, reader = account("action-toolbar-reader", PermissionCode.MEMBERS_READ)
+    denied = reader.get(index).content.decode()
+    assert 'aria-label="Mitgliederaktionen"' not in denied
+    assert 'id="member-invitations"' not in denied
+    assert 'id="member-batch"' not in denied
+    assert reverse("member_admin:manual_admission") not in denied
+    assert reverse("member_admin:export") not in denied
+    assert not Invitation.objects.exists()
+
+
+def test_account_and_invitation_filters_are_object_scoped(local_cms):
+    actor, manager = account(
+        "filter-accounts", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND, PermissionCode.MEMBERS_EXPORT,
+    )
+    first = member(actor, "first-filter@example.invalid", "IV-filter-first")
+    second = member(actor, "second-filter@example.invalid", "IV-filter-second")
+    third = member(actor, "third-filter@example.invalid", "IV-filter-third")
+    third.user = User.objects.create_user(third.contact_email)
+    third.save(update_fields=["user"])
+    for obj in (first, second):
+        assert manager.post(send_url(obj)).status_code == 302
+    Invitation.objects.filter(member_binding__member=second).update(revoked_at=timezone.now())
+    index = reverse("member_admin:index")
+
+    def keys(client, **filters):
+        page = client.get(index, filters)
+        assert page.status_code == 200
+        return {row.pk for row in page.context["page_obj"]}
+
+    assert keys(manager, account="unbound") == {first.pk, second.pk}
+    assert keys(manager, account="never_logged_in") == {third.pk}
+    assert keys(manager, account="logged_in") == set()
+    assert keys(manager, invitation="pending") == {first.pk}
+    assert keys(manager, invitation="revoked") == {second.pk}
+    assert keys(manager, invitation="none") == {third.pk}
+    _, reader = account("filter-no-account-read", PermissionCode.MEMBERS_READ)
+    assert reader.get(index, {"invitation": "pending"}).status_code == 403
+    scoped_actor, scoped = account("filter-scoped", PermissionCode.MEMBERS_READ)
+    DirectPermissionGrant.objects.create(
+        user=scoped_actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ,
+        scope_resource="members", scope_id=str(second.pk),
+    )
+    assert keys(scoped, account="unbound") == {second.pk}
+    assert keys(scoped, invitation="pending") == set()
+    assert keys(scoped, invitation="revoked") == {second.pk}
+    DirectPermissionGrant.objects.filter(user=scoped_actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ).update(
+        revoked_at=timezone.now(),
+    )
+    assert scoped.get(index, {"account": "unbound"}).status_code == 403
+    page = manager.get(index, {"q": "IV-filter", "invitation": "pending"})
+    assert b"Export ohne Kontofilter" in page.content
+    export_path = reverse("member_admin:export")
+    assert f'href="{export_path}?q=IV-filter"'.encode() in page.content
+    assert b"Versandstatus:" in page.content
+    third.user.is_active = False
+    third.user.save(update_fields=["is_active"])
+    assert keys(manager, account="blocked") == {third.pk}
+
+
+def test_latest_invitation_mail_filter_and_retention_are_scoped(local_cms):
+    actor, manager = account(
+        "mail-filter-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND,
+    )
+    first = member(actor, "mail-filter-first@example.invalid", "IV-mail-first")
+    second = member(actor, "mail-filter-second@example.invalid", "IV-mail-second")
+    third = member(actor, "mail-filter-third@example.invalid", "IV-mail-third")
+    for obj in (first, second):
+        assert manager.post(send_url(obj)).status_code == 302
+    assert outbox.run_batch() == {"sent": 2}
+    assert manager.post(send_url(first)).status_code == 302
+    latest = first.account_invitations.order_by("-created_at", "-pk").first()
+    assert latest.mail_event.state == "pending"
+    index = reverse("member_admin:index")
+
+    def keys(client, state):
+        result = client.get(index, {"mail": state})
+        assert result.status_code == 200
+        return {row.pk for row in result.context["page_obj"]}
+
+    assert keys(manager, "pending") == {first.pk}
+    assert keys(manager, "sent") == {second.pk}
+    assert keys(manager, "unknown") == set()
+    assert keys(manager, "invalid") == set()
+    assert "SMTP angenommen:".encode() in manager.get(index, {"mail": "sent"}).content
+    _, reader = account("mail-filter-denied", PermissionCode.MEMBERS_READ)
+    assert reader.get(index, {"mail": "sent"}).status_code == 403
+    scoped_actor, scoped = account("mail-filter-scoped", PermissionCode.MEMBERS_READ)
+    DirectPermissionGrant.objects.create(
+        user=scoped_actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ,
+        scope_resource="members", scope_id=str(second.pk),
+    )
+    assert keys(scoped, "pending") == set()
+    assert keys(scoped, "sent") == {second.pk}
+    # Normal outbox retention removes only the message; invitation history survives.
+    second.account_invitations.get().mail_event.delete()
+    assert second.account_invitations.get().mail_event_id is None
+    assert keys(manager, "unknown") == {second.pk}
+    assert keys(scoped, "unknown") == {second.pk}
+    assert third.pk not in keys(manager, "unknown")
+
+
+def test_existing_invitation_mail_links_backfill_without_delivery(local_cms):
+    actor, manager = account(
+        "mail-backfill-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND,
+    )
+    first = member(actor, "mail-backfill-first@example.invalid", "IV-backfill-first")
+    second = member(actor, "mail-backfill-second@example.invalid", "IV-backfill-second")
+    for obj in (first, second):
+        assert manager.post(send_url(obj)).status_code == 302
+    current = first.account_invitations.get()
+    legacy = second.account_invitations.get()
+    current_id, legacy_id = current.mail_event_id, legacy.mail_event_id
+    fallback = "synthetic-previous-key-for-migration-test"
+    old_key = salted_hmac(
+        "imkerverein.outbox.invitation.event", str(legacy.invitation_id),
+        secret=fallback, algorithm="sha256",
+    ).hexdigest()
+    OutboxMessage.objects.filter(pk=legacy_id).update(dedup_key=old_key)
+    for binding in (current, legacy):
+        binding.mail_event = None
+        binding.save(update_fields=["mail_event"])
+    migration = import_module("members.migrations.0020_invitation_mail_event")
+    with override_settings(SECRET_KEY_FALLBACKS=[fallback]):
+        migration.link_existing_events(apps, SimpleNamespace(connection=connection))
+        migration.link_existing_events(apps, SimpleNamespace(connection=connection))
+    current.refresh_from_db()
+    legacy.refresh_from_db()
+    assert current.mail_event_id == current_id
+    assert legacy.mail_event_id == legacy_id
+    assert OutboxMessage.objects.filter(state="pending").count() == 2

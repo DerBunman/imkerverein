@@ -155,7 +155,11 @@ def local_object_scopes_batch_request(request, permissions, *, resource, require
     """
     denied = {code: frozenset() for code in permissions}
     rules = _object_scope_rules(denied, resource)
-    if not rules:
+    if not rules or request.method not in {"GET", "HEAD"}:
+        return denied
+    # Without a session marker no privileged read projection can succeed.
+    # A present marker still requires the complete fresh account/MFA checks.
+    if (require_mfa or all(rule.privileged for rule in rules.values())) and not mfa.verification_marker(request):
         return denied
     user = _local_read_account(request)
     if user is None:
@@ -189,9 +193,9 @@ def _project_object_scopes(request, user, denied, rules, resource, *, require_mf
     privileged = tuple(code for code, rule in rules.items() if rule.privileged and verified)
     if privileged:
         denied.update(_privileged_object_scopes(user, privileged, resource, now))
-    for code, rule in rules.items():
-        if not rule.privileged:
-            denied[code] = _granted_object_scopes(user, code, rule, now)
+    ordinary = tuple(code for code, rule in rules.items() if not rule.privileged)
+    if ordinary:
+        denied.update(_ordinary_object_scopes(user, ordinary, resource, now))
     return denied
 
 
@@ -201,14 +205,64 @@ def _active_grants(now):
     )
 
 
-def local_collection_navigation_permissions(request, permissions):
-    """Synthetic GET/HEAD menu projection of privileged, unscoped collection grants.
+def local_owner_profile_permissions(request, permissions):
+    """Fresh, batched GET/HEAD projection of the current member's own profile.
+
+    Only owner-only, nonprivileged profile codes are accepted. Endpoint reads
+    and mutations continue to use allows_request independently.
+    """
+    from members.models import Member
+    from members.selectors import active_member
+
+    codes = {code for code in permissions if (
+        (rule := CATALOG.get(code)) is not None and rule.resource == "profile"
+        and rule.object_required and rule.owner_only and not rule.privileged
+    )}
+    user = _local_read_account(request)
+    if user is None or not codes:
+        return None, frozenset()
+    member = Member.objects.filter(user_id=user.pk).first()
+    if not active_member(member, timezone.localdate()):
+        return None, frozenset()
+    if not mfa.verified_for(request, user) and mfa.requires_mfa(user):
+        return None, frozenset()
+    eligible = _active_grants(timezone.now()) & (
+        Q(scope_resource="", scope_id="") | Q(scope_resource="profile", scope_id=str(member.pk))
+    )
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, role__is_active=True,
+        role__permissions__permission__in=codes,
+    )
+    granted = set(DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", flat=True))
+    automatic = set()
+    for code, is_automatic in roles.values_list("role__permissions__permission", "automatic_member_role"):
+        if is_automatic:
+            automatic.add(code)
+        else:
+            granted.add(code)
+    # Avoid loading automatic-role configuration/evidence when manual and
+    # direct grants already suffice, or no automatic assignment exists.
+    remaining = automatic - granted
+    if remaining:
+        scope = member_base_role.grant_scope(user, next(iter(remaining)))
+        granted.update(roles.filter(scope, role__permissions__permission__in=remaining).values_list(
+            "role__permissions__permission", flat=True,
+        ))
+    return member, frozenset(granted & codes)
+
+
+def local_collection_navigation_permissions(request, permissions, *, global_object_permissions=()):
+    """GET/HEAD menu projection of privileged global grants for explicit collections.
 
     Not an endpoint authorization API. Never reuse this result for writes.
     """
     codes = {code for code in permissions
              if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
-    if not codes:
+    codes.update(code for code in global_object_permissions if (rule := CATALOG.get(code)) is not None
+                 and rule.privileged and rule.object_required and not rule.owner_only)
+    if not codes or request.method not in {"GET", "HEAD"} or not mfa.verification_marker(request):
         return frozenset()
     user = _local_read_account(request)
     if (user is None or not bound_account_allows(user, timezone.localdate())
@@ -245,6 +299,44 @@ def _privileged_object_scopes(user, codes, resource, now):
             grants[code].add((scope_resource, key))
     for code, scope_resource, key in direct.iterator():
         grants[code].add((scope_resource, key))
+    return {code: _scope_result(values, resource) for code, values in grants.items()}
+
+
+def _ordinary_object_scopes(user, codes, resource, now):
+    """Batch safe non-owner object scopes; preserve automatic-role provenance."""
+    eligible = _active_object_grants(resource, now)
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, role__is_active=True,
+        role__permissions__permission__in=codes,
+    )
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", "scope_resource", "scope_id")
+    grants = {code: set() for code in codes}
+    for code, scope_resource, key in direct.iterator():
+        grants[code].add((scope_resource, key))
+    automatic = set()
+    for code, scope_resource, key, auto in roles.values_list(
+        "role__permissions__permission", "scope_resource", "scope_id", "automatic_member_role",
+    ).iterator():
+        if auto:
+            if code in member_base_role.SAFE_CODES:
+                automatic.add(code)
+        else:
+            grants[code].add((scope_resource, key))
+    # No automatic grant can contribute when the same code already has global
+    # access. Otherwise verify the configured base role and current member once.
+    remaining = tuple(code for code in automatic if ("", "") not in grants[code])
+    if remaining:
+        scope = member_base_role.grant_scope(user, remaining[0])
+        verified_roles = RoleAssignment.objects.filter(
+            eligible & scope, user_id=user.pk, role__is_active=True,
+            automatic_member_role=True, role__permissions__permission__in=remaining,
+        )
+        for code, scope_resource, key in verified_roles.values_list(
+            "role__permissions__permission", "scope_resource", "scope_id",
+        ).iterator():
+            grants[code].add((scope_resource, key))
     return {code: _scope_result(values, resource) for code, values in grants.items()}
 
 

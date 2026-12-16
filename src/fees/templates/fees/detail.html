@@ -1,0 +1,44 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Beitragsjahr {{ schedule.year }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fees:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Beitragsverwaltung</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Jahrestarif · Version {{ schedule.version }}</p><h1>Beitragsjahr {{ schedule.year }}</h1></div>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'fees:preview' schedule.pk %}">Beitragsvorschau</a>{% if can_manage %}{% if schedule.approved_at %}<a class="button icon-label" href="{% url 'fees:new_version' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Neue Version</a> {% endif %}<a class="button secondary icon-label" href="{% url 'fees:copy' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Kopieren</a>{% endif %}</div>
+</header>
+<section class="card fee-summary">
+  <div class="admin-heading">
+    <div>{% if schedule.approved_at %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p class="muted">Am {{ schedule.approved_at|date:"d.m.Y H:i" }} freigegeben · unveränderlicher Stand</p>{% else %}{% include "website/components/cms_badge.html" with kind="draft" only %}<p class="muted">Noch keine wirksame Abrechnung.{% if can_manage %} Beträge können unten in der Beitragsmatrix geändert und gespeichert werden.{% endif %}</p>{% endif %}</div>
+    {% if can_manage and not schedule.approved_at %}<a class="button secondary icon-label" href="{% url 'fees:edit' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Rahmendaten bearbeiten</a>{% endif %}
+  </div>
+  <dl class="fee-dates"><div><dt>Stichtag</dt><dd>{{ schedule.reporting_date|date:"d.m.Y"|default:"Offen" }}</dd></div><div><dt>Fälligkeit</dt><dd>{{ schedule.due_date|date:"d.m.Y"|default:"Offen" }}</dd></div><div><dt>Nachmeldefrist</dt><dd>{{ schedule.late_report_deadline|date:"d.m.Y"|default:"Offen" }}</dd></div></dl>
+  <details class="fee-evidence"><summary><strong>Quellen und Beschlussgrundlage</strong></summary><h3>Quellen</h3><div>{{ schedule.source_note|default:"Fehlt"|urlize|linebreaksbr }}</div><h3>Beschluss</h3><p>{{ schedule.decision|default:"Noch nicht eingetragen" }}</p></details>
+  {% if not schedule.approved_at %}
+  {% if error_count %}<details class="fee-evidence"><summary>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Freigabe blockiert" only %} · {{ error_count }} offene Prüfpunkte</summary>{% include "fees/approval_errors.html" with errors=error_details only %}{% if error_count > 50 %}<p>Weitere Prüfpunkte vorhanden.</p>{% endif %}</details>
+  {% else %}<p>{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Tarifprüfung vollständig" only %}</p>{% endif %}
+  {% if can_approve and not error_count %}<form class="admin-form" method="post" action="{% url 'fees:approve' schedule.pk %}">{% csrf_token %}{{ approval_form.as_p }}<button type="submit">Jahrestarif lokal freigeben</button></form>{% elif approval_form.errors %}{{ approval_form.errors }}{% endif %}
+  {% endif %}
+</section>
+<div class="admin-heading" id="fee-matrix"><div><h2>Beitragsmatrix</h2><p class="muted">Alle Beträge in Euro. Leer = ungeklärt, 0,00 = ausdrücklich beitragsfrei. Optionale Beiträge je Mitgliedschaftstyp zulassen.</p></div><a class="button secondary" href="{% url 'fees:catalog' 'item' %}">Beitragsarten verwalten</a></div>
+{% if matrix_error %}<section class="card">{{ matrix_error|join:" " }}</section>{% elif matrix.types %}
+{% if can_manage and not schedule.approved_at %}<form method="post" class="card fee-matrix-form">{% csrf_token %}{{ matrix_form.expected }}{{ matrix_form.shape }}{{ matrix_form.non_field_errors }}{% else %}<section class="card fee-matrix-form">{% endif %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Beitragsmatrix nach Mitgliedschaftstyp">
+  <table class="portal-table fee-matrix"><thead><tr><th scope="col">Beitragsart</th>{% for kind in matrix.types %}<th scope="col">{{ kind.name }}{% if not kind.is_active %}<small>Inaktiv</small>{% endif %}</th>{% endfor %}</tr></thead><tbody>
+  {% for row in matrix.rows %}{% ifchanged row.required %}<tr class="fee-matrix-section"><th colspan="{{ matrix.types|length|add:1 }}" scope="colgroup">{% if row.required %}Pflichtbeiträge{% else %}Optionale Beiträge{% endif %}</th></tr>{% endifchanged %}<tr>
+    <th scope="row">{{ row.label }}<small>{{ row.recipient }} · {% if row.basis == "annual" %}Jährlich{% elif row.basis == "per_colony" %}Je Volk{% else %}Jährlich + je Volk{% endif %}{% if not row.required %} · Optional{% endif %}</small>{% if not row.item.is_active and not schedule.approved_at %}<small>Beitragsart deaktiviert</small>{% endif %}{% if not row.required and row.purpose %}<details><summary class="muted">Versicherungsleistung</summary><small>{{ row.purpose }}</small></details>{% endif %}</th>
+    {% for cell in row.cells %}<td>
+      {% if can_manage and not schedule.approved_at and cell.available %}
+        {% if cell.enabled_field %}<label class="fee-option">{{ cell.enabled_field }} Zulässig</label>{{ cell.enabled_field.errors }}{% endif %}
+        {% for amount in cell.amounts %}<div class="fee-amount">{% if row.basis == "both" %}<label for="{{ amount.field.id_for_label }}">{{ amount.label }}</label>{% endif %}{{ amount.field }}{{ amount.field.errors }}</div>{% endfor %}
+      {% elif schedule.approved_at or cell.available %}
+        {% if not cell.checked %}<small>Nicht zulässig</small>{% else %}{% for amount in cell.amounts %}<div class="fee-amount">{% if row.basis == "both" %}<small>{{ amount.label }}</small>{% endif %}{{ amount.display }}</div>{% endfor %}{% endif %}
+      {% else %}<small>Nicht verfügbar</small>{% endif %}
+    </td>{% endfor %}
+  </tr>{% empty %}<tr><td colspan="{{ matrix.types|length|add:1 }}">Keine Beitragsarten vorhanden.</td></tr>{% endfor %}
+  </tbody></table>
+  </div>
+  {% if can_manage and not schedule.approved_at %}<div class="fee-matrix-actions admin-form"><label for="{{ matrix_form.reason.id_for_label }}">Grund der Änderung</label>{{ matrix_form.reason }}{{ matrix_form.reason.errors }}<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="save" only %} Beitragsmatrix speichern</button></div></form>{% else %}</section>{% endif %}
+  {% include "website/components/portal_pagination.html" with page=matrix.page page_param="page" query_params=matrix_query label="Beitragsarten" only %}
+{% else %}<section class="card"><p>Keine Mitgliedschaftstypen verfügbar. Bitte die vorhandene Mitgliedschaftstypverwaltung verwenden.</p></section>{% endif %}
+<details class="card" id="audit"{% if audit_page.number != 1 %} open{% endif %}><summary><strong>Änderungsprotokoll</strong></summary>{% include "website/components/audit_entries.html" with entries=audit only %}{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" query_params=audit_query label="Änderungen" fragment="#audit" only %}</details>
+{% endblock %}

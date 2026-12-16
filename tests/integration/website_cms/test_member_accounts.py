@@ -52,7 +52,7 @@ def test_manual_lock_unlock_keeps_membership_and_revokes_sessions_and_reset_toke
     member, user = target(actor)
     original = member.memberships.get().pk
     live = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL)
-    revoked = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.DOWNLOADS_READ_INTERNAL,
+    revoked = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.PROFILE_EDIT_OWN,
                                                   revoked_at=timezone.now())
     old_session = Client()
     old_session.force_login(user)

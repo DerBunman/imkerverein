@@ -85,10 +85,16 @@ def requires_mfa(user):
     )
 
 
-def verified_for(request, user, *, recent=False):
+def verification_marker(request):
+    """A marker is only a prerequisite, never proof of current MFA."""
     marker = request.session.get(MARKER)
+    return marker if isinstance(marker, dict) else None
+
+
+def verified_for(request, user, *, recent=False):
+    marker = verification_marker(request)
     if (
-        not isinstance(marker, dict)
+        marker is None
         or marker.get("user") != user.pk
         or marker.get("epoch") != user.mfa_epoch
         or type(marker.get("at")) is not int

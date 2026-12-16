@@ -1,0 +1,34 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Zahlung erfassen{% endblock %}
+{% block content %}
+<p><a href="{% url 'payments:index' %}" class="icon-label">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zu Finanzen</a></p>
+<header class="admin-heading"><div><h1>Zahlung erfassen</h1><p class="muted">Mitglied auswählen oder eine Spende ohne Mitgliedszuordnung erfassen.</p></div><a class="button secondary" href="{% url 'payments:donation' %}">Spende ohne Mitglied</a></header>
+<div data-live-list="payment-members">
+<p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<section class="card portal-list-controls member-list-controls" aria-label="Mitglieder suchen">
+  <form method="get" data-live-form class="admin-form portal-list-search">
+    <div class="portal-filter-field portal-filter-query{% if search %} is-filtered{% endif %}">
+      {% include "website/components/portal_icon.html" with icon="search" only %}
+      <input type="search" id="member-search" name="q" value="{{ search }}" maxlength="120" aria-label="Mitglieder suchen" placeholder="Name oder Mitgliedsnummer">
+    </div>
+    <div class="admin-actions">
+      <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="search" only %} Suchen</button>
+      <a class="button secondary icon-label" data-live-reset href="{% url 'payments:choose' %}">{% include "website/components/portal_icon.html" with icon="refresh" only %} Zurücksetzen</a>
+    </div>
+  </form>
+  <div class="member-filter-summary"><strong class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} {{ page.paginator.count }} Mitglied{{ page.paginator.count|pluralize:"er" }}</strong></div>
+</section>
+<div data-live-results tabindex="-1">
+<section class="card portal-table-card">
+  <div class="portal-table-wrap" tabindex="0" aria-label="Mitglieder">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Name / Nummer</th><th scope="col">Aktion</th></tr></thead>
+      <tbody>{% for member in page %}
+        <tr><th scope="row">{{ member.display_name }}<br><small class="muted">{{ member.member_number }}</small></th><td><a class="button secondary" href="{% url 'payments:create' member.pk %}">Zahlung erfassen</a></td></tr>
+      {% empty %}<tr><td colspan="2">{% if search %}Keine passenden Mitglieder gefunden.{% else %}Noch keine Mitglieder vorhanden.{% endif %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Mitglieder" query=search only %}
+</section>
+</div></div>
+{% endblock %}

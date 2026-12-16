@@ -14,11 +14,17 @@ STATUS_LABELS = dict(MembershipStatusPeriod._meta.get_field("status").choices)
 KIND_LABELS = dict(PERSON_KINDS)
 ACTION_LABELS = {
     "contact": "Stammdaten geändert",
+    "colony_report": "Völkermeldung erfasst",
+    "profile_request": "Stammdatenänderung beantragt",
+    "profile_request_approved": "Änderungswunsch genehmigt",
+    "profile_request_rejected": "Änderungswunsch abgelehnt",
+    "profile_request_withdrawn": "Änderungswunsch zurückgezogen",
     "import_update": "Stammdaten durch CSV-Import geändert",
     "import_create": "Mitglied durch CSV-Import angelegt",
     "admission": "Onlineantrag angenommen",
     "manual_admission": "Manuelle Aufnahme",
     "person_classified": "Personenart zugeordnet",
+    "first_entry_corrected": "Ersteintritt korrigiert",
     "invitation": "Kontoeinladung beauftragt",
     "login_reminder": "Anmeldeerinnerung beauftragt",
     "account_activation": "Onlinekonto aktiviert",
@@ -197,6 +203,44 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
         }
         if event.action in {"contact", "import_update"}:
             _contact_changes(entry, details, editable)
+            if details.get("source") == "self_service":
+                _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
+        elif event.action == "first_entry_corrected":
+            if details.get("fields"):
+                _contact_changes(entry, details, editable)
+            for field, label in (("membership_start", "Mitgliedschaft gültig ab"), ("status_start", "Status gültig ab")):
+                change = details.get("period_changes", {}).get(field)
+                if change:
+                    _delta(entry, label, change["before"], change["after"])
+            historical = details.get("period_changes", {})
+            for field, label in (("historical_membership", "Historische Typzuordnung ergänzt"),
+                                 ("historical_status", "Historischer aktiver Status ergänzt")):
+                period = historical.get(field)
+                if period:
+                    _note(entry, label, f"{period['from']} bis {period['until']} (Ende exklusiv)")
+                    if period.get("type"):
+                        _note(entry, "Damals geltender Typ", period["type"])
+            if editable:
+                _note(entry, "Grund / Nachweis", details.get("reason"))
+        elif event.action == "colony_report":
+            _note(entry, "Meldejahr", details.get("year"))
+            _note(entry, "Stichtag", details.get("reference_date"))
+            _note(entry, "Revision", details.get("revision"))
+            _delta(entry, "Völkerzahl", details.get("before"), details.get("after"))
+            _note(entry, "Herkunft", "Verwaltung" if details.get("source") == "administration" else "Mitglied")
+            if editable:
+                _note(entry, "Grund", details.get("reason"))
+        elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected",
+                              "profile_request_withdrawn"}:
+            if event.action == "profile_request_approved":
+                _contact_changes(entry, details, editable)
+            else:
+                for field in details.get("fields", []):
+                    if field in FIELD_LABELS:
+                        _note(entry, "Beantragtes Feld", FIELD_LABELS[field])
+            _note(entry, "Änderungswunsch", details.get("request"))
+            if editable:
+                _note(entry, "Begründung", details.get("reason"))
         elif event.action in {"admission", "manual_admission", "import_create"}:
             _admission_notes(entry, member, event, editable)
         elif event.action == "person_classified":

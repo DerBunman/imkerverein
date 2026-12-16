@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -12,11 +12,24 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import applications, audit_history, lifecycle, member_accounts, member_admin, member_invites
+from . import (
+    applications,
+    audit_history,
+    colony_history,
+    entry_history,
+    lifecycle,
+    member_account_filters,
+    member_accounts,
+    member_admin,
+    member_invites,
+    member_list,
+    protected_documents,
+)
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
     ContactForm,
     DecisionForm,
+    FirstEntryForm,
     ManualAdmissionForm,
     PersonClassificationForm,
 )
@@ -33,18 +46,22 @@ def index(request):
     read, manage = projection[member_admin.READ], projection[member_admin.MANAGE]
     if read is not None and manage is not None and not (read or manage):
         raise PermissionDenied
-    query = request.GET.get("q", "").strip()[:150]
+    filters = member_list.filter_params(request.GET)
+    account_filters = member_account_filters.params(request.GET)
+    account_read = projection[member_admin.ACCOUNT_READ]
+    day = timezone.localdate()
     members = member_admin.visible_from_scopes(read, manage).select_related("user")
-    if query:
-        members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
-                                 | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
-                                 | Q(organization_name__icontains=query))
-    page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
+    filtered = member_list.matching_members(
+        members, filters["q"], kind=filters["kind"], status=filters["status"], day=day,
+    )
+    filtered = member_account_filters.apply(
+        filtered, account_filters, account_read, day=day, now=timezone.now(),
+    )
+    page = Paginator(filtered, 25).get_page(request.GET.get("page"))
     rows = list(page.object_list)
     page.object_list = rows
-    snapshots = membership_snapshots(rows, timezone.localdate())
+    snapshots = membership_snapshots(rows, day)
     # Read-only projection for this list; detail and write endpoints recheck each object.
-    account_read = projection[member_admin.ACCOUNT_READ]
     invite = projection[member_admin.INVITE]
     for member in rows:
         member.snapshot = snapshots[member.pk]
@@ -58,9 +75,19 @@ def index(request):
     states = member_invites.list_states([member for member in rows if member.can_read_account], snapshots)
     for member in rows:
         member.account_state = states.get(member.pk)
-    return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
+    return render(request, "members/member_admin.html", {"page_obj": page, "query": filters["q"], "filters": filters,
+                  "filter_query": member_list.query_string(filters),
+                  "list_filter_query": member_list.query_string(filters | account_filters),
+                  "account_filters": account_filters,
+                  "account_filters_active": any(account_filters.values()),
+                  "can_filter_accounts": account_read is None or bool(account_read),
+                  "account_choices": member_account_filters.ACCOUNT_CHOICES,
+                  "invitation_choices": member_account_filters.INVITATION_CHOICES,
+                  "mail_choices": member_account_filters.MAIL_CHOICES,
+                  "kind_choices": member_list.type_choices(), "status_choices": member_list.STATUS_CHOICES,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
                   "can_admit_manually": manage is None and applications.can_review(request),
+                  "can_review_profile_requests": manage is None or bool(manage),
                   "missing_account_read": any(not row.can_read_account for row in page.object_list),
                   "missing_invite": any(not row.can_invite for row in page.object_list)})
 
@@ -132,6 +159,8 @@ def detail(request, key):
     )}
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
+        **personal_document_context(request, member),
+        "colony_history": colony_history.annual_history(member, timezone.localdate()),
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,
@@ -309,3 +338,48 @@ def person_classification(request, key):
             return redirect("member_admin:detail", key=key)
     return render(request, "members/person_classification.html", {"member": member, "form": form},
                   status=400 if request.method == "POST" else 200)
+
+
+def personal_document_context(request, member):
+    docs = protected_documents.member_documents(request, member)
+    if docs is None:
+        return {}
+    page = Paginator(docs, 5).get_page(request.GET.get("documents_page"))
+    query = request.GET.copy()
+    query.pop("documents_page", None)
+    return {
+        "personal_documents_page": page,
+        "personal_documents_query": query.urlencode(),
+        "can_create_personal_document": protected_documents.can_create(request),
+    }
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def first_entry(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if member.archived_at or not member_admin.allowed(request, member, member_admin.MANAGE):
+        raise PermissionDenied
+    periods = entry_history.initial_periods(member)
+    can_adjust = entry_history.can_adjust(request, member)
+    if request.method == "POST" and request.POST.get("adjust_periods") and not can_adjust:
+        raise PermissionDenied
+    form = FirstEntryForm(
+        request.POST if request.method == "POST" else None, can_adjust=can_adjust,
+        initial={"expected": entry_history.revision(member, periods),
+                 "first_entry_date": member.first_entry_date,
+                 "first_entry_year": member.first_entry_year if member.first_entry_date is None else None},
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            entry_history.update(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Ersteintritt gespeichert.")
+            return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-membership")
+    return render(request, "members/first_entry.html", {
+        "member": member, "form": form, "initial_membership": periods[0], "initial_status": periods[1],
+    }, status=400 if request.method == "POST" else 200)

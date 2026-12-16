@@ -1,0 +1,5 @@
+{% if changes %}
+<div class="portal-table-wrap"><table class="portal-table"><thead><tr><th scope="col">Regel</th><th scope="col">Bisher</th><th scope="col">Neu</th></tr></thead><tbody>
+{% for change in changes %}<tr><th scope="row">{{ change.label }}</th><td>{{ change.before }}</td><td><strong>{{ change.after }}</strong></td></tr>{% endfor %}
+</tbody></table></div>
+{% else %}<p>Keine abweichenden Regelwerte. Der Gültigkeitszeitraum kann sich dennoch ändern.</p>{% endif %}

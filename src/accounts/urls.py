@@ -1,7 +1,10 @@
 from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDoneView
 from django.urls import path
 
-from . import email_change_views, invitation_views, mfa_views, role_admin_views
+from fees import account_views
+from members import colony_views, public_profile_views
+
+from . import email_change_views, invitation_views, mfa_views, profile_views, role_admin_views
 from .views import (
     ClubLoginView,
     ClubLogoutView,
@@ -14,6 +17,17 @@ app_name = "accounts"
 urlpatterns = [
     path("", home, name="home"),
     path("profil/", home, {"section": "profile"}, name="profile"),
+    path("profil/oeffentlich/", public_profile_views.settings, name="public_profile"),
+    path("profil/oeffentlich/widerrufen/", public_profile_views.withdraw, name="public_profile_withdraw"),
+    path("profil/oeffentlich/bild/", public_profile_views.own_image, name="public_profile_image"),
+    path("voelker/", colony_views.own, name="colonies"),
+    path("beitraege/", account_views.index, name="fees_own"),
+    path("beitraege/<int:year>/", account_views.detail, name="fees_own_detail"),
+    path("beitraege/<int:year>/pdf/", account_views.pdf, name="fees_own_pdf"),
+    path("profil/kontakt/", profile_views.contact, name="profile_contact"),
+    path("profil/aenderungswunsch/", profile_views.change_request, name="profile_change_request"),
+    path("profil/aenderungswunsch/<int:key>/zurueckziehen/", profile_views.withdraw_request,
+         name="profile_request_withdraw"),
     path("sicherheit/", home, {"section": "security"}, name="security"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),

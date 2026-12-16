@@ -108,8 +108,6 @@ def test_read_only_page_projection_matches_object_policy(local_cms):
     assert [entry["key"] for entry in scoped.get(reverse("website:cms")).context["entries"]] == ["history"]
     assert scoped.get(path("edit", "goals")).status_code == 403
     _, publisher = account("page-projection-publish", PUBLISH_CONTENT)
-    assert cms.editable_page_keys(publisher.get(reverse("accounts:home")).wsgi_request) == tuple(
-        key for key in cms.PAGES if key != cms.INTERNAL_DOWNLOADS
-    )
+    assert cms.editable_page_keys(publisher.get(reverse("accounts:home")).wsgi_request) == tuple(cms.PAGES)
     _, unverified = account("page-projection-mfa", EDIT_CONTENT, verified=False)
     assert not cms.editable_page_keys(unverified.get(reverse("accounts:home")).wsgi_request)

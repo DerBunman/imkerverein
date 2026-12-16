@@ -1,11 +1,11 @@
 {% for entry in entries %}
-<article class="admin-row audit-row">
+<article class="admin-row audit-row portal-audit-entry">
   <div class="row-copy">
-    <strong>{{ entry.title }}</strong>
+    <strong class="icon-label">{% include "website/components/portal_icon.html" with icon="clock" only %} {{ entry.title }}</strong>
     <p class="muted"><time datetime="{{ entry.created_at|date:'c' }}">{{ entry.created_at|date:"d.m.Y H:i:s" }}</time></p>
-    <p><strong>{{ entry.actor_caption|default:"Durch" }}:</strong> {{ entry.actor }}{% if entry.target %}<br><strong>Betroffen:</strong> {{ entry.target }}{% if entry.target_number %} ({{ entry.target_number }}){% endif %}{% endif %}</p>
-    {% if entry.changes %}<dl>{% for change in entry.changes %}<dt>{{ change.label }}</dt><dd><span class="muted">Vorher:</span> {{ change.before }}<br><span class="muted">Nachher:</span> {{ change.after }}</dd>{% endfor %}</dl>{% endif %}
-    {% if entry.notes %}<dl>{% for note in entry.notes %}<dt>{{ note.label }}</dt><dd>{{ note.value }}</dd>{% endfor %}</dl>{% endif %}
+    <p class="portal-break"><strong>{{ entry.actor_caption|default:"Durch" }}:</strong> {{ entry.actor }}{% if entry.target %}<br><strong>Betroffen:</strong> {{ entry.target }}{% if entry.target_number %} ({{ entry.target_number }}){% endif %}{% endif %}</p>
+    {% if entry.changes %}<details class="portal-audit-changes"><summary class="icon-label">{% include "website/components/portal_icon.html" with icon="list" only %} {{ entry.changes|length }} Änderung{{ entry.changes|length|pluralize:"en" }} anzeigen</summary><dl class="portal-audit-fields">{% for change in entry.changes %}<div><dt>{{ change.label }}</dt><dd class="portal-change-grid"><div><span class="muted">Vorher:</span><strong>{{ change.before }}</strong></div><div><span class="muted">Nachher:</span><strong>{{ change.after }}</strong></div></dd></div>{% endfor %}</dl></details>{% endif %}
+    {% if entry.notes %}<dl class="portal-fields">{% for note in entry.notes %}<div><dt>{{ note.label }}</dt><dd>{{ note.value }}</dd></div>{% endfor %}</dl>{% endif %}
   </div>
 </article>
-{% empty %}<p class="empty-state">Keine Änderungen protokolliert.</p>{% endfor %}
+{% empty %}{% include "website/components/empty_state.html" with icon="clock" title="Keine Änderungen protokolliert." only %}{% endfor %}

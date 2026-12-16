@@ -43,6 +43,13 @@ class ClubLoginView(LimitedPostMixin, LoginView):
     identity_field = "username"
     next_page = reverse_lazy("accounts:home")
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Django supplies the request host as site_name without django.contrib.sites.
+        # Leave that key to the shared, published club identity context processor.
+        context.pop("site_name", None)
+        return context
+
     def form_valid(self, form):
         response = super().form_valid(form)
         self.request.session.pop(mfa.MARKER, None)
@@ -144,7 +151,9 @@ def home(request, section="dashboard"):
         return render(request, "accounts/security.html", {"mfa_enabled": enabled,
                       "can_change_email": email_changes.eligible_member(user) is not None})
     if section == "profile":
-        return render(request, "accounts/profile.html", {"account": user})
+        from . import profile_views
+
+        return profile_views.page(request, user)
 
     from members.models import Member
     from members.selectors import active_member, membership_snapshot
@@ -158,5 +167,5 @@ def home(request, section="dashboard"):
     from website.portal import dashboard_sections
 
     return render(request, "accounts/home.html", {
-        "dashboard_sections": dashboard_sections(request),
+        "dashboard_sections": dashboard_sections(request, member=member),
     })

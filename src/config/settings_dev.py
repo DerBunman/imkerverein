@@ -1,5 +1,6 @@
 """Explicit local-only settings; no real SMTP or payment provider."""
 import os
+from datetime import date
 
 from django.core.exceptions import ImproperlyConfigured
 
@@ -32,3 +33,13 @@ CONTACT_RECIPIENT = os.environ.get("CONTACT_RECIPIENT", "kontakt@example.invalid
 NOTIFICATION_ORIGIN = "http://localhost:8000"
 
 MEMBER_APPLICATIONS_ENABLED = True
+
+# Deliberately separate from real time (MFA, sessions, audit, mail and payments).
+raw_annual_date = os.environ.get("DEV_ANNUAL_DATE", "")
+if raw_annual_date:
+    try:
+        ANNUAL_TEST_DATE = date.fromisoformat(raw_annual_date)
+        if ANNUAL_TEST_DATE.isoformat() != raw_annual_date:
+            raise ValueError("noncanonical date")
+    except ValueError as error:
+        raise ImproperlyConfigured("DEV_ANNUAL_DATE must be YYYY-MM-DD or empty.") from error

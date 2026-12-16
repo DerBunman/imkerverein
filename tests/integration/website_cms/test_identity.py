@@ -25,6 +25,26 @@ from .helpers import (
 pytestmark = pytest.mark.django_db
 
 
+def test_login_uses_published_club_identity_instead_of_request_host(local_cms):
+    login_url = reverse("accounts:login")
+    browser = Client(HTTP_HOST="localhost:8000")
+    response = browser.get(login_url)
+    assert response.status_code == 200
+    assert response.context["site_name"] == cms.DEFAULT_IDENTITY["name"]
+    assert b"<span>Imkerverein Brohltal<small>" in response.content
+
+    _, editor = account("login-identity", EDIT_THEME, PUBLISH_THEME)
+    assert editor.post(reverse("website:identity"), identity_data(
+        name="Aktueller Verein", tagline="Aktueller Untertitel",
+    )).status_code == 302
+
+    for response in (browser.get(login_url), browser.post(login_url, {})):
+        assert response.status_code == 200
+        assert response.context["site_name"] == "Aktueller Verein"
+        assert b"<span>Aktueller Verein<small>Aktueller Untertitel</small></span>" in response.content
+        assert b"<span>localhost:8000" not in response.content
+
+
 def test_theme_image_selection_applies_directly_and_reset_preserves_identity(local_cms, tmp_path):
     with override_settings(MEDIA_ROOT=tmp_path):
         _, client = account("design-media", EDIT_THEME, PUBLISH_THEME)

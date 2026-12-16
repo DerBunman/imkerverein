@@ -243,8 +243,7 @@ def test_collection_navigation_matches_registered_policies_and_revocation(local_
 @pytest.mark.parametrize(("code", "scope"), [
     (PermissionCode.CONTENT_EDIT, ("content", "news")),
     (PermissionCode.CONTENT_PUBLISH, ("content", "home")),
-    (PermissionCode.CONTENT_EDIT, ("content", cms.INTERNAL_DOWNLOADS)),
-    (PermissionCode.DOWNLOADS_READ_INTERNAL, ("content", cms.INTERNAL_DOWNLOADS)),
+    (PermissionCode.CONTENT_EDIT, ("content", "internal-downloads")),
     (PermissionCode.CONTENT_READ_INTERNAL, ("content", "home")),
     (PermissionCode.CONTENT_READ_BOARD, ("content", "news-000000000000000000000001")),
 ])
@@ -252,7 +251,7 @@ def test_content_navigation_projection_matches_registered_policies(local_cms, co
     _, client = account("navigation-content", code, scope=scope)
     request = client.get(reverse("accounts:home")).wsgi_request
     projected = cms.content_navigation_permissions(request)
-    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("downloads", "news", "pages")}
+    assert projected == {key: portal.NAVIGATION[key].allowed(request) for key in ("news", "pages")}
 
 
 @pytest.mark.parametrize("verified", [True, False])
@@ -270,7 +269,7 @@ def test_local_object_scope_projection_preserves_adapter_guards(local_cms, verif
     assert actual == dict.fromkeys(codes, None if verified else frozenset())
     if verified:
         assert len(batch) < len(individual), (len(batch), len(individual))
-    type_codes = (type_admin.MANAGE, type_admin.APPROVE)
+    type_codes = (type_admin.MANAGE, PermissionCode.MEMBERSHIP_TYPES_APPROVE)
     assert type_admin.scopes_many(request, *type_codes) == {
         code: type_admin.scopes(request, code) for code in type_codes
     }
@@ -284,6 +283,22 @@ def test_local_object_scope_projection_preserves_adapter_guards(local_cms, verif
     request.method = "GET"
     User.objects.filter(pk=actor.pk).update(is_active=False)
     assert member_admin.scopes_many(request, *codes) == dict.fromkeys(codes, frozenset())
+
+
+def test_privileged_read_projections_without_mfa_marker_do_not_query(local_cms):
+    code = PermissionCode.MEMBERS_READ
+    _, client = account("no-marker-projection", code)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    marker = request.session.pop(mfa.MARKER)
+    with CaptureQueriesContext(connection) as captured:
+        assert member_admin.scopes_many(request, code) == {code: frozenset()}
+        assert not policy.local_collection_navigation_permissions(
+            request, (PermissionCode.MEMBERS_APPLICATIONS,),
+        )
+        assert not portal.can_manage_roles(request)
+    assert not len(captured)
+    request.session[mfa.MARKER] = marker
+    assert member_admin.scopes_many(request, code) == {code: None}
 
 
 def test_member_list_admission_button_matches_current_policy(local_cms):
@@ -393,3 +408,31 @@ def test_content_navigation_groups_board_reader_scope_without_extra_queries(loca
     DirectPermissionGrant.objects.filter(user=actor, permission=code).update(revoked_at=timezone.now())
     fresh = client.get(reverse("accounts:home")).wsgi_request
     assert not portal.NAVIGATION["internal"].allowed(fresh)
+
+
+def test_content_scope_batch_matches_fresh_checks(local_cms):
+    read = PermissionCode.CONTENT_READ_INTERNAL
+    board = PermissionCode.CONTENT_READ_BOARD
+    actor, client = account("ordinary-content-batch", read)
+    role = Role.objects.create(name="Scoped board news")
+    RolePermission.objects.create(role=role, permission=board)
+    RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_EDIT)
+    assignment = RoleAssignment.objects.create(
+        user=actor, role=role, scope_resource="content", scope_id="news-000000000000000000000001",
+    )
+    request = client.get(reverse("accounts:home")).wsgi_request
+    context = policy.AccessContext(
+        user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+    )
+    codes = (read, board, PermissionCode.CONTENT_EDIT)
+    with CaptureQueriesContext(connection) as individual:
+        expected = {code: policy.object_scopes_request(request, code, context=context) for code in codes}
+    with CaptureQueriesContext(connection) as batch:
+        actual = policy.object_scopes_batch_request(request, codes, context=context)
+    assert actual == expected
+    assert actual[read] is None
+    assert actual[board] == frozenset({"news-000000000000000000000001"})
+    assert len(batch) < len(individual)
+    assignment.revoked_at = timezone.now()
+    assignment.save(update_fields=["revoked_at"])
+    assert policy.object_scopes_batch_request(request, codes, context=context)[board] == frozenset()

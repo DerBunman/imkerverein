@@ -26,6 +26,9 @@ awk -F= '
     $1=="DJANGO_SECRET_KEY" || $1=="POSTGRES_PASSWORD" || $1=="TEST_POSTGRES_PASSWORD" {
         if (length($2)!=64 || $2 !~ /^[0-9a-f]+$/) bad=1; next
     }
+    $1=="DEV_ANNUAL_DATE" {
+        if ($2!="" && $2 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) bad=1; next
+    }
     $1=="DEV_PORT" || $1=="MAILPIT_PORT" {
         if ($2 !~ /^[0-9]+$/ || $2<1024 || $2>65535) bad=1; next
     }
@@ -80,6 +83,36 @@ backup() {
         dc up -d --wait app worker
     fi
 }
+# Match CI diagnostics: only finding metadata, never secret or matched source text.
+local_gitleaks() (
+    report_dir="$(mktemp -d)"
+    trap 'rm -rf "$report_dir"' EXIT
+    status=0
+    docker_local run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/repo:ro" -v "$report_dir:/out" \
+        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+        ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+        git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner \
+        --report-format json --report-path /out/gitleaks.json || status=$?
+    if [ -s "$report_dir/gitleaks.json" ]; then
+        python3 - "$report_dir/gitleaks.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as report:
+    findings = json.load(report)
+if not isinstance(findings, list):
+    raise SystemExit("Invalid Gitleaks report")
+fields = ("RuleID", "File", "StartLine", "EndLine", "Commit", "Fingerprint")
+for finding in findings:
+    if not isinstance(finding, dict):
+        raise SystemExit("Invalid Gitleaks finding")
+    print(json.dumps({field: finding.get(field) for field in fields}))
+PY
+    elif [ "$status" -ne 0 ]; then
+        printf '%s\n' "Gitleaks failed without a diagnostic report" >&2
+    fi
+    exit "$status"
+)
 # Networked dependency scans run in disposable containers without application env/volumes.
 local_security() {
     docker_local run --rm --entrypoint sh imkerverein-app:dev -ec '
@@ -87,41 +120,54 @@ local_security() {
         uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file /tmp/requirements-audit.txt
         pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip
     '
-    docker_local run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/repo:ro" \
-        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
-        ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
-        git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner
+    local_gitleaks
     docker_local run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \
         -v "$ROOT/frontend:/build:ro" -w /build \
         node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 \
         npm audit --package-lock-only --audit-level=high
 }
-local_images() {
+local_images() (
     # Never deploy or touch production volumes. Use dedicated local image tags.
     docker_local build --target production -t imkerverein-local-check:app .
     docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
     docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
-    report_dir="$(mktemp -d)"
+    # Image archives and the unpacked vulnerability DB can exceed a tmpfs /tmp.
+    scan_root="${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/imkerverein-scans}"
+    mkdir -p "$scan_root"
+    scan_root="$(cd "$scan_root" && pwd -P)"
+    report_dir="$(mktemp -d "$scan_root/imkerverein-scan-XXXXXX")"
+    trap 'rm -rf "$report_dir/cache" "$report_dir/scan"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     mkdir "$report_dir/cache" "$report_dir/scan" "$report_dir/reports"
     printf 'Local scan reports: %s/reports\n' "$report_dir"
     status=0
     for name in app postgres caddy; do
         docker_local save "imkerverein-local-check:$name" -o "$report_dir/scan/$name.tar"
+        json_ok=0
         for format in cyclonedx json; do
             if [ "$format" = cyclonedx ]; then output="$name.cdx.json"; else output="$name.vulnerabilities.json"; fi
-            if ! docker_local run --rm --user "$(id -u):$(id -g)" \
+            if docker_local run --rm --user "$(id -u):$(id -g)" \
                 -e HOME=/tmp -v "$report_dir/cache:/cache" -v "$report_dir/scan:/scan:ro" \
                 -v "$report_dir/reports:/reports" \
                 aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-                --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output"; then
+                --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output" &&
+                [ -s "$report_dir/reports/$output" ]; then
+                if [ "$format" = json ]; then json_ok=1; fi
+            else
+                printf 'Local Trivy scan failed: %s (%s); see %s/reports\n' "$name" "$format" "$report_dir" >&2
                 status=1
             fi
         done
-        python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+        if [ "$json_ok" -eq 1 ]; then
+            python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+        else
+            printf 'Vulnerability gate not run for %s: no successful Trivy JSON report\n' "$name" >&2
+        fi
         rm -f "$report_dir/scan/$name.tar"
     done
-    return "$status"
-}
+    exit "$status"
+)
 runtime_compose() {
     env -i HOME="$HOME" PATH="$PATH" RESOURCE_APP_IMAGE=imkerverein-local-check:app \
         RESOURCE_POSTGRES_IMAGE=imkerverein-local-check:postgres \
@@ -209,6 +255,15 @@ case "$action" in
         tc run --rm -T test
         ;;
     lint) dc run --rm --no-deps -T app ruff check src tests devtools ;;
+    lint-fix)
+        # Keep the application mounts read-only; only this explicit tool can write source files.
+        docker_local run --rm --pull never --network none \
+            --user "$(id -u):$(id -g)" --cap-drop ALL --security-opt no-new-privileges \
+            -v "$ROOT/src:/repo/src" -v "$ROOT/tests:/repo/tests" \
+            -v "$ROOT/devtools:/repo/devtools" -v "$ROOT/pyproject.toml:/repo/pyproject.toml:ro" \
+            -w /repo imkerverein-app:dev \
+            ruff check --no-cache --fix --no-unsafe-fixes src tests devtools
+        ;;
     logs) dc logs --tail=100 -f ;;
     down) dc down --remove-orphans ;;
     backup) backup ;;

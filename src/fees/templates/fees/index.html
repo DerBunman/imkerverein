@@ -1,0 +1,22 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Beitragsverwaltung{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Beitragsverwaltung</h1><p class="muted">Jahrestarife, Empfänger und fachliche Beitragsregeln. Lokaler Testbetrieb – keine Forderungen oder Zahlungen.</p></div>
+  {% if can_manage %}<a class="button" href="{% url 'fees:create' %}">+ Jahrestarif anlegen</a>{% endif %}
+</header>
+<div class="admin-actions">
+  <a class="button secondary" href="{% url 'fees:catalog' 'item' %}">Beitragsarten</a>
+  <a class="button secondary" href="{% url 'fees:catalog' 'recipient' %}">Empfänger</a>
+</div>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Jahrestarife">
+  <table class="portal-table"><thead><tr><th scope="col">Beitragsjahr</th><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Stichtag</th><th scope="col">Fälligkeit</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for schedule in page %}<tr>
+    <th scope="row">{{ schedule.year }}</th><td>{{ schedule.version }}</td>
+    <td>{% if schedule.approved_at %}{% include "website/components/cms_badge.html" with kind="approved" only %}{% else %}{% include "website/components/cms_badge.html" with kind="draft" only %}{% endif %}</td>
+    <td>{{ schedule.reporting_date|date:"d.m.Y"|default:"Offen" }}</td><td>{{ schedule.due_date|date:"d.m.Y"|default:"Offen" }}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'fees:detail' schedule.pk %}">{% if can_manage and not schedule.approved_at and schedule.matrix_mode %}Ansehen / Bearbeiten{% else %}Ansehen{% endif %}</a>{% if can_manage %} {% if schedule.approved_at and schedule.matrix_mode %}<a class="button icon-label" href="{% url 'fees:new_version' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Neue Version</a> {% endif %}<a class="button secondary icon-label" href="{% url 'fees:copy' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Kopieren</a>{% endif %}</td>
+  </tr>{% empty %}<tr><td colspan="6">Keine Jahrestarife vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Jahrestarife" only %}
+{% endblock %}

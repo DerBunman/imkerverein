@@ -8,15 +8,15 @@
     <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
     {% include "website/components/account_identity.html" with account=request.user identity_label="Angemeldet als" only %}
     <details class="portal-menu">
-      <summary>{% include "website/components/portal_icon.html" with icon="menu" only %}<span>Menü</span></summary>
+      <summary>{% include "website/components/portal_icon.html" with icon="menu" only %}<span>Menü</span>{% include "website/components/task_count.html" with count=portal_task_total only %}</summary>
       <nav class="nav" aria-label="Kontonavigation">
         <a href="{% url 'website:home' %}">{% include "website/components/portal_icon.html" with icon="external" only %}<span>Öffentliche Webseite</span></a>
         <a href="{% url 'accounts:home' %}"{% if portal_active == "dashboard" %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon="dashboard" only %}<span>Dashboard</span></a>
         {% for group in portal_groups %}
         <details class="portal-group" data-group="{{ group.key }}" open>
-          <summary>{% include "website/components/portal_icon.html" with icon=group.key only %}<span>{{ group.label }}</span>{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
+          <summary>{% include "website/components/portal_icon.html" with icon=group.key only %}<span>{{ group.label }}</span>{% include "website/components/task_count.html" with count=group.task_count only %}{% include "website/components/portal_icon.html" with icon="chevron" only %}</summary>
           {% for item in group.items %}
-          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon=item.icon only %}<span>{{ item.label }}</span></a>
+          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>{% include "website/components/portal_icon.html" with icon=item.icon only %}<span>{{ item.label }}</span>{% include "website/components/task_count.html" with count=item.task_count only %}</a>
           {% endfor %}
         </details>
         {% endfor %}
@@ -28,6 +28,7 @@
     </form>
   </aside>
   <main class="portal-main" id="main-content" tabindex="-1">
+    {% if annual_simulation_date %}<section class="card" aria-label="Lokaler Testmodus"><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Lokaler Testmodus" only %} Jahresmeldungen und Abrechnungen: simuliertes Datum <strong>{{ annual_simulation_date|date:"d.m.Y" }}</strong>. Sicherheits- und Buchungszeitstempel bleiben real.</p></section>{% endif %}
     {% if messages %}<section class="card" aria-label="Rückmeldungen">
       {% for message in messages %}
         {% if message.level == DEFAULT_MESSAGE_LEVELS.ERROR %}
@@ -45,4 +46,4 @@
   </main>
 </div>
 {% endblock %}
-{% block portal_scripts %}<script src="{% static 'website/portal.js' %}" defer></script>{% endblock %}
+{% block portal_scripts %}<script src="{% static 'website/portal.js' %}" defer></script><script src="{% static 'website/live_list.js' %}" defer></script>{% endblock %}

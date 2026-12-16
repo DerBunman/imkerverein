@@ -1,10 +1,11 @@
 from contextlib import suppress
 from pathlib import Path
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import F
+from django.db.models import F, Q
 from django.http import FileResponse, Http404, JsonResponse
 from django.shortcuts import redirect, render
 from django.urls import reverse
@@ -110,9 +111,7 @@ def editor_link_check(request, key):
     if key in {"theme", "news"}:
         raise PermissionDenied
     audience = request.POST.get("audience", "public")
-    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != (
-        "internal" if key == cms.INTERNAL_DOWNLOADS else "public"
-    )):
+    if audience not in cms.AUDIENCES or (not cms.is_news(key) and audience != "public"):
         return JsonResponse({"error": "Ungültige Sichtbarkeit."}, status=400)
     cms.require_audience(request, key, audience, write=True)
     try:
@@ -266,6 +265,13 @@ def overview(request):
     else:
         # Stable partition before pagination: every active page precedes the archive.
         entries.sort(key=lambda entry: entry["key"] in archived_keys)
+    search = request.GET.get("q", "")[:120].strip()
+    if search:
+        title_keys = set(Document.objects.filter(
+            pk__in=[entry["key"] for entry in entries], draft__payload__title__icontains=search,
+        ).values_list("pk", flat=True))
+        entries = [entry for entry in entries if search.casefold() in entry["label"].casefold()
+                   or entry["key"] in title_keys]
     page = Paginator(entries, 25).get_page(request.GET.get("page"))
     docs = {doc.pk: doc for doc in Document.objects.filter(pk__in=[entry["key"] for entry in page]).select_related("draft", "published")}
     for entry in page:
@@ -277,6 +283,9 @@ def overview(request):
     return render(request, "website/cms_overview.html", {
         "entries": page.object_list, "paging": page, "show_archive": show_archive,
         "archived_count": len(archived_keys), "can_create": cms.can_create_page(request),
+        "search": search, "filter_query": urlencode({
+            **({"archived": "1"} if show_archive else {}), **({"q": search} if search else {}),
+        }),
     })
 
 
@@ -456,9 +465,6 @@ def preview(request, key, revision_id, layout="public"):
             if image:
                 entry["image"] = {**image, "alt": candidate.get("alt", image["alt"])}
         context["entry"] = entry
-    if key == cms.INTERNAL_DOWNLOADS:
-        context["internal_content"] = True
-        return render(request, "website/internal_downloads.html", context)
     if key in {"home", "about"}:
         context.update({
             "home_page": payload if key == "home" else cms.published_payload("home", request=request),
@@ -499,9 +505,27 @@ def news_admin(request):
     search = request.GET.get("q", "")[:120].strip()
     if search:
         documents = documents.filter(draft__payload__title__icontains=search)
+    now = timezone.now()
+    status_choices = (
+        ("active", "Nicht archiviert"), ("published", "Mit veröffentlichter Fassung"),
+        ("scheduled", "Mit zukünftigem Termin"), ("draft", "Nur Entwurf"), ("archived", "Archiviert"),
+    )
+    status = request.GET.get("status", "")
+    if status not in dict(status_choices):
+        status = ""
+    active = Q(archived_at__isnull=True)
+    due = Q(scheduled__isnull=False, scheduled_for__lte=now)
+    future = Q(scheduled__isnull=False, scheduled_for__gt=now)
+    published = due | Q(published__isnull=False)
+    states = {
+        "active": active, "published": active & published, "scheduled": active & future,
+        "draft": active & ~published & ~future, "archived": ~active,
+    }
+    if status:
+        documents = documents.filter(states[status])
     page_number = news.page_number(request)
     size = 25
-    paging = news.pagination(page_number, documents.count(), size, search)
+    paging = news.pagination(page_number, documents.count(), size, search, filters={"status": status} if status else None)
     if page_number > paging["page_count"]:
         return redirect(request.path + paging["last_page_url"])
     offset = (page_number - 1) * size
@@ -510,7 +534,6 @@ def news_admin(request):
     )
     batch = list(documents[offset:offset + size])
     entries = []
-    now = timezone.now()
     for doc in batch[:size]:
         try:
             draft = cms.checked_revision(doc, doc.draft)
@@ -527,7 +550,7 @@ def news_admin(request):
         })
     return render(request, "website/news_admin.html", {
         "entries": entries, "can_create": can_create, "search": search,
-        **paging,
+        "status": status, "status_choices": status_choices, **paging,
     })
 
 

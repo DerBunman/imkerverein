@@ -34,6 +34,7 @@ ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 THEME_SLOTS = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
 THEME_FIELDS = frozenset(slot for slot, _ in THEME_SLOTS)
 MIMES = {"jpg": "image/jpeg", "png": "image/png"}
+INPUT_IMAGE_MIMES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 FILE_MIMES = {**MIMES, "pdf": "application/pdf"}
 MAX_ATTACHMENTS = 10
 
@@ -52,15 +53,23 @@ class UploadLimitMiddleware:
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             raw = request.META.get("CONTENT_LENGTH", "")
             upload = request.method == "POST" and request.path_info.startswith("/verwaltung/medien/") and request.path_info.endswith("/hochladen/")
+            protected_upload = request.method == "POST" and (
+                request.path_info.startswith("/konto/dokumente/verwaltung/")
+                or request.path_info == "/konto/profil/oeffentlich/"
+            )
             if raw:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
                 if request.path_info == "/verwaltung/mitglieder/import/":
                     # Confirmation transports the 256 KiB CSV as bounded base64.
                     limit = 448 * 1024
+                elif protected_upload:
+                    limit = MAX_INPUT + 65536
                 else:
                     limit = 32 * 1024 if request.path_info in {"/kontakt/", "/mitglied-werden/", "/mitglied-werden/bestaetigen/"} else (MAX_INPUT + 65536 if upload else 2560 * 1024)
                 if int(raw) > limit:
+                    if request.path_info == "/konto/profil/oeffentlich/":
+                        return HttpResponse(render_to_string("members/profile_upload_limit.html"), status=413)
                     if upload:
                         message = ("Die PDF-Datei überschreitet die Upload-Grenze von 4 MiB."
                                    if request.path_info.endswith("/anhaenge/hochladen/") else
@@ -73,7 +82,7 @@ class UploadLimitMiddleware:
                                 "message": message,
                             }), status=413)
                     return HttpResponse("Anfrage zu groß.", status=413)
-            elif upload or request.path_info == "/verwaltung/mitglieder/import/" or request.META.get("HTTP_TRANSFER_ENCODING"):
+            elif upload or protected_upload or request.path_info == "/verwaltung/mitglieder/import/" or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
         return self.get_response(request)
 
@@ -167,22 +176,39 @@ def validate_references(key, payload):
         raise ValidationError("Mediendatei konnte nicht geprüft werden.") from error
 
 
-def encode_image(upload):
-    if upload.size > MAX_INPUT or upload.content_type not in MIMES.values():
-        raise ValidationError("Nur JPEG/PNG bis 4 MiB sind zulässig.")
+def encode_clean_image(clean, suffix, max_output):
+    """Bound retries; downsample again if a sanitized profile image exceeds its quota."""
+    for attempt in range(8):
+        buffer = BytesIO()
+        if suffix == "png":
+            clean.save(buffer, format="PNG")
+        else:
+            clean.save(buffer, format="JPEG", quality=max(70, 86 - attempt * 4))
+        data = buffer.getvalue()
+        if data and len(data) <= max_output:
+            return suffix, clean.width, clean.height, data
+        if max_output == MAX_OUTPUT:
+            break
+        clean.thumbnail((max(1, int(clean.width * .75)), max(1, int(clean.height * .75))))
+    raise ValidationError("Das Bild konnte nicht ausreichend verkleinert werden.")
+
+
+def encode_image(upload, *, max_output=MAX_OUTPUT):
+    if upload.size > MAX_INPUT or upload.content_type not in INPUT_IMAGE_MIMES.values():
+        raise ValidationError("Nur JPEG, PNG oder WebP bis 4 MiB sind zulässig.")
     raw = upload.read(MAX_INPUT + 1)
     if not raw or len(raw) > MAX_INPUT:
         raise ValidationError("Bilddatei zu groß oder leer.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
-                if MIMES["jpg" if source.format == "JPEG" else "png"] != upload.content_type:
+            with Image.open(BytesIO(raw), formats=list(INPUT_IMAGE_MIMES)) as source:
+                if INPUT_IMAGE_MIMES.get(source.format) != upload.content_type:
                     raise ValidationError("Dateiinhalt stimmt nicht mit dem Bildtyp überein.")
                 if source.width * source.height > MAX_PIXELS or max(source.size) > 4096 or getattr(source, "is_animated", False):
                     raise ValidationError("Bildabmessungen zu groß oder Animation nicht zulässig.")
                 source.verify()
-            with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
+            with Image.open(BytesIO(raw), formats=list(INPUT_IMAGE_MIMES)) as source:
                 source.load()
                 ImageOps.exif_transpose(source, in_place=True)
                 alpha = "A" in source.getbands() or "transparency" in source.info
@@ -190,16 +216,7 @@ def encode_image(upload):
                 mode = "RGBA" if alpha else "RGB"
                 with source.convert(mode) as converted, Image.new(mode, converted.size) as clean:
                     clean.paste(converted)
-                    buffer = BytesIO()
-                    suffix = "png" if alpha else "jpg"
-                    if alpha:
-                        clean.save(buffer, format="PNG")
-                    else:
-                        clean.save(buffer, format="JPEG", quality=86)
-                    data = buffer.getvalue()
-                    if not data or len(data) > MAX_OUTPUT:
-                        raise ValidationError("Aufbereitetes Bild ist zu groß.")
-                    return suffix, clean.width, clean.height, data
+                    return encode_clean_image(clean, "png" if alpha else "jpg", max_output)
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError, Image.DecompressionBombWarning) as error:
         raise ValidationError("Ungültige oder beschädigte Bilddatei.") from error
 
@@ -360,7 +377,7 @@ def _check_upload_theme_slot(request, key, theme_slot, expected_revision, public
 def _check_upload_audience(request, key, audience):
     from . import cms
 
-    if not cms.is_news(key) and audience != ("internal" if key == cms.INTERNAL_DOWNLOADS else "public"):
+    if not cms.is_news(key) and audience != "public":
         raise ValidationError("Ungültige Mediensichtbarkeit für diese Seite.")
     if cms.is_news(key):
         cms.require_audience(request, key, audience, write=True)

@@ -1,0 +1,41 @@
+<section class="card fee-preview-summary" aria-label="Gesamtbeitrag">
+  <div><h2>Jahresbeitrag gesamt</h2>{% if rule_label %}<p class="muted" data-fee-preview-scope>{{ rule_label }} · Typregel am Tarifstichtag</p>{% elif result %}<p class="muted" data-fee-preview-scope>{{ result.evidence }}</p>{% endif %}</div>
+  <strong class="fee-preview-total" data-fee-preview-amount>{% if result %}{{ result.total }}{% else %}—{% endif %}</strong>
+</section>
+{% if show_assumption %}
+<section class="card fee-preview-assumption">
+  {{ form.assumption.label_tag }}{{ form.assumption }}<p class="muted">{{ form.assumption.help_text }} Eine Annahme gilt nur für diese Vorschau.</p>
+</section>
+{% endif %}
+{% if form.errors %}
+<section class="card fee-preview-errors" aria-label="Berechnungshinweise">
+  {{ form.non_field_errors }}
+  {% for field in form %}{% if field.errors %}<p><strong>{{ field.label }}</strong></p>{{ field.errors }}{% endif %}{% endfor %}
+</section>
+{% endif %}
+{% if scope_selected %}
+<div class="fee-preview-grid">
+  <section class="card fee-preview-positions">
+    <h2>Pflichtbeiträge</h2>
+    <p class="muted">Fest für diesen Mitgliedschaftstyp.</p>
+    {% for line in required_rows %}
+    <div class="fee-preview-row">
+      <div><strong>{{ line.label }}</strong><small class="muted">{{ line.recipient }}</small></div>
+      {% include "fees/preview_amount.html" with line=line only %}
+    </div>
+    {% empty %}<p>Keine Pflichtpositionen konfiguriert.</p>{% endfor %}
+  </section>
+  <section class="card fee-preview-positions" data-fee-preview-options>
+    <h2>Freiwillige Versicherungen</h2>
+    {% if optional_rows %}<p class="muted">Je Optionsgruppe höchstens eine Variante; standardmäßig keine Auswahl.</p>
+    {% for line in optional_rows %}
+    <label class="fee-preview-row fee-preview-option" for="fee-option-{{ line.item_id }}-{{ forloop.counter }}">
+      <span class="fee-preview-option-label"><input type="checkbox" name="options" id="fee-option-{{ line.item_id }}-{{ forloop.counter }}" value="{{ line.item_id }}" data-option-group="{{ line.option_group }}"{% if line.selected %} checked{% endif %}>
+      <span><strong>{{ line.label }}</strong>{% if line.purpose %}<small class="muted">{{ line.purpose }}</small>{% endif %}</span></span>
+      {% include "fees/preview_amount.html" with line=line only %}
+    </label>
+    {% endfor %}
+    {% else %}<p>Für diesen Mitgliedschaftstyp sind keine Zusatzversicherungen verfügbar.</p>{% endif %}
+  </section>
+</div>
+{% else %}<p class="muted">Wähle einen Mitgliedschaftstyp{% if form.association_group %} und eine Verbandsgruppe{% endif %}, um die Beitragspositionen anzuzeigen.</p>{% endif %}

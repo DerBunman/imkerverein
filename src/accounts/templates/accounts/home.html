@@ -4,6 +4,11 @@
 <header class="admin-heading"><div><h1>Dashboard</h1><p class="muted">Dein persönlicher Überblick über den Verein.</p></div></header>
 <div class="dashboard-sections">
   {% for section in dashboard_sections %}
+  {% if section.membership_summary is not None %}
+    {% include "members/club_membership_card.html" with summary=section.membership_summary only %}
+  {% elif section.colony_history is not None %}
+    {% include "members/club_colony_card.html" with history=section.colony_history only %}
+  {% else %}
   <section class="card dashboard-panel">
     <header class="section-heading"><h2>{{ section.title }}</h2>{% if section.archive_url %}<a href="{{ section.archive_url }}">{{ section.archive_label }}</a>{% endif %}</header>
     {% for item in section.items %}
@@ -12,10 +17,12 @@
       {% if item.published_at or item.detail %}<small>{{ item.published_at|date:"d.m.Y" }}{% if item.published_at and item.detail %} · {% endif %}{{ item.detail }}</small>{% endif %}
       {% if item.due_at %}<small>Fällig am {{ item.due_at|date:"d.m.Y" }}</small>{% endif %}
       {% if item.description %}<p>{{ item.description }}</p>{% endif %}</div>
+      {% if item.task_count %}{% include "website/components/task_count.html" with count=item.task_count only %}{% endif %}
       {% if item.status %}<span class="status-label">{{ item.status }}</span>{% endif %}
     </article>
     {% empty %}<p class="empty-state">{{ section.empty_message }}</p>{% endfor %}
   </section>
+  {% endif %}
   {% endfor %}
 </div>
 {% endblock %}

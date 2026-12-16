@@ -1,0 +1,6 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Öffentliche Freigabe zurücknehmen{% endblock %}
+{% block content %}
+<header class="admin-heading"><h1>Öffentliche Freigabe zurücknehmen</h1></header>
+<section class="card"><p>Du kannst eine erteilte öffentliche Freigabe jederzeit zurücknehmen, auch ohne Profilbearbeitungsrecht.</p><form method="post" action="{% url 'accounts:public_profile_withdraw' %}">{% csrf_token %}<button type="submit">Öffentliche Freigabe zurücknehmen</button></form></section>
+{% endblock %}

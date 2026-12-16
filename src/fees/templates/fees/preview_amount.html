@@ -1,0 +1,5 @@
+<span class="fee-preview-price" data-fee-preview-amount>
+  {% if line.calculation %}<small class="muted">{{ line.calculation }} = </small>{% endif %}
+  {% if line.amount %}<strong>{{ line.amount }}</strong>{% else %}<strong>—</strong>{% endif %}
+  {% if line.note %}<small class="muted">{{ line.note }}</small>{% elif not line.amount %}<small class="muted">{{ line.price }}</small>{% elif line.basis == "annual" %}<small class="muted">pro Jahr</small>{% endif %}
+</span>

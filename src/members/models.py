@@ -79,6 +79,7 @@ class MembershipType(models.Model):
         PASSIVE = "passive", "Fördernde Mitgliedschaft"
         HONORARY = "honorary", "Ehrenmitgliedschaft"
 
+    colony_reporting_default = models.BooleanField(null=True, blank=True)
     statutory_class = models.CharField(max_length=16, choices=StatutoryClass.choices, default="unclassified")
     key = models.CharField(max_length=40, unique=True, editable=False)
     name = models.CharField(max_length=120, unique=True)
@@ -107,6 +108,7 @@ class MembershipTypeVersion(models.Model):
     collective_orders_eligible = models.BooleanField(null=True, blank=True)
     equipment_loans_eligible = models.BooleanField(null=True, blank=True)
     default_association_fee_group = models.CharField(max_length=80, blank=True)
+    superseded = models.BooleanField(default=False, editable=False)
     approved_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
@@ -114,7 +116,15 @@ class MembershipTypeVersion(models.Model):
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.CheckConstraint(name="members_type_version_interval", condition=(models.Q(valid_from__isnull=True, valid_until__isnull=True) | (models.Q(valid_from__isnull=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))))),
+            models.CheckConstraint(name="members_type_version_interval", condition=(
+                models.Q(superseded=False) & (
+                    models.Q(valid_from__isnull=True, valid_until__isnull=True)
+                    | (models.Q(valid_from__isnull=False) & (
+                        models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from"))
+                    ))
+                ) | models.Q(superseded=True, approved_at__isnull=False, valid_from__isnull=False,
+                             valid_until__isnull=False, valid_until=models.F("valid_from"))
+            )),
             models.CheckConstraint(name="members_type_approval_pair", condition=(models.Q(approved_at__isnull=True, approved_by__isnull=True) | models.Q(approved_at__isnull=False, approved_by__isnull=False, valid_from__isnull=False))),
             ExclusionConstraint(name="members_type_approved_no_overlap", expressions=[
                 ("membership_type", RangeOperators.EQUAL),
@@ -243,6 +253,18 @@ class MemberImportRun(models.Model):
     changes = models.JSONField(default=list)
 
 
+class MemberExportRun(models.Model):
+    """Audit of a generated export; no search text, contacts or file contents."""
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    file_format = models.CharField(max_length=8)
+    row_count = models.PositiveIntegerField()
+    columns = models.JSONField(default=list)
+    as_of = models.DateField()
+    filtered = models.BooleanField()
+
+
 class MembershipApplication(models.Model):
     """An email-verified request, not a member, account or approved type assignment."""
 
@@ -301,6 +323,41 @@ class MemberChange(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class ProfileChangeRequest(models.Model):
+    """One protected-field proposal, resolved once by member administration."""
+
+    FIELDS = (
+        ("salutation", "Anrede"), ("given_names", "Vorname"),
+        ("family_name", "Nachname"), ("birth_date", "Geburtsdatum"),
+    )
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="profile_requests")
+    requester = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    field = models.CharField(max_length=16, choices=FIELDS)
+    old_value = models.CharField(max_length=150, blank=True)
+    new_value = models.CharField(max_length=150, blank=True)
+    reason = models.CharField(max_length=300)
+    created_at = models.DateTimeField(auto_now_add=True)
+    outcome = models.CharField(max_length=9, choices=[
+        ("pending", "Offen"), ("approved", "Genehmigt"), ("rejected", "Abgelehnt"),
+        ("withdrawn", "Zurückgezogen"),
+    ], default="pending")
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                   related_name="+", null=True, blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "field"], condition=models.Q(outcome="pending"),
+                                    name="members_profile_pending_field"),
+            models.CheckConstraint(name="members_profile_decision_pair", condition=(
+                models.Q(outcome="pending", decided_by__isnull=True, decided_at__isnull=True, decision_reason="")
+                | (models.Q(outcome__in=["approved", "rejected", "withdrawn"], decided_by__isnull=False,
+                            decided_at__isnull=False) & ~models.Q(decision_reason=""))
+            )),
+        ]
+
+
 class ApplicationDecision(models.Model):
     """One immutable decision per verified application; admission is atomic."""
 
@@ -328,6 +385,9 @@ class MemberInvitation(models.Model):
 
     member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="account_invitations")
     invitation = models.OneToOneField("accounts.Invitation", on_delete=models.PROTECT, related_name="member_binding")
+    mail_event = models.OneToOneField(
+        "notifications.OutboxMessage", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -406,3 +466,156 @@ class MemberEmailChange(models.Model):
                 revoked_at__isnull=True, completed_at__gte=models.F("created_at"), completed_at__lt=models.F("expires_at")),
                 name="members_email_completed_valid"),
         ]
+
+
+class ColonyReportingYear(models.Model):
+    """Explicit club configuration; no automatically assumed deadline."""
+
+    year = models.PositiveSmallIntegerField(primary_key=True)
+    reference_date = models.DateField()
+    opens_on = models.DateField()
+    closes_on = models.DateField()
+    notify_on_creation = models.BooleanField(default=True)
+    reminder_days = models.PositiveSmallIntegerField(default=7)
+    recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_colony_reminder_days", condition=models.Q(reminder_days__lte=30)),
+            models.CheckConstraint(name="members_colony_year_dates", condition=(
+                models.Q(year__gte=1900, year__lte=9999)
+                & models.Q(reference_date__year=models.F("year"))
+                & models.Q(closes_on__gte=models.F("opens_on"))
+            )),
+        ]
+
+
+class ColonyCount(models.Model):
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="colony_counts")
+    reporting_year = models.ForeignKey(ColonyReportingYear, on_delete=models.PROTECT, related_name="reports")
+    current_revision = models.OneToOneField(
+        "ColonyCountRevision", null=True, blank=True, on_delete=models.PROTECT, related_name="+",
+    )
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "reporting_year"], name="members_colony_one_year"),
+        ]
+
+
+class ColonyCountRevision(models.Model):
+    """Append-only through the colony service; no edit/delete endpoint."""
+
+    report = models.ForeignKey(ColonyCount, on_delete=models.PROTECT, related_name="revisions")
+    number = models.PositiveIntegerField()
+    count = models.PositiveIntegerField()
+    reference_date = models.DateField()
+    reported_at = models.DateTimeField(auto_now_add=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["report", "number"], name="members_colony_revision_unique"),
+            models.CheckConstraint(name="members_colony_revision_number", condition=models.Q(number__gte=1)),
+            models.CheckConstraint(name="members_colony_revision_reason", condition=(
+                models.Q(number=1) | ~models.Q(reason="")
+            )),
+        ]
+
+
+class ColonyReminderEvent(models.Model):
+    """Durable deduplication independent of the outbox's short retention."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="+")
+    reporting_year = models.ForeignKey(ColonyReportingYear, on_delete=models.PROTECT, related_name="+")
+    phase = models.CharField(max_length=8, choices=[("initial", "Anlage"), ("deadline", "Frist")])
+    mail_event = models.ForeignKey(
+        "notifications.OutboxMessage", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "reporting_year", "phase"],
+                                    name="members_colony_reminder_once"),
+        ]
+
+
+class ColonyYearChange(models.Model):
+    """Append-only audit of changes to the annual reporting configuration."""
+
+    reporting_year = models.ForeignKey(ColonyReportingYear, on_delete=models.PROTECT, related_name="changes")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=300)
+    before = models.JSONField()
+    after = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class ProtectedDocument(models.Model):
+    """Private, immutable audience and stable identity for a document's revisions."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    title = models.CharField(max_length=180)
+    owner = models.ForeignKey(Member, null=True, blank=True, on_delete=models.PROTECT, related_name="documents")
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    draft = models.ForeignKey("ProtectedDocumentRevision", null=True, blank=True, on_delete=models.PROTECT,
+                              related_name="+")
+    published = models.ForeignKey("ProtectedDocumentRevision", null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="+")
+    generation = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class ProtectedDocumentRevision(models.Model):
+    document = models.ForeignKey(ProtectedDocument, on_delete=models.PROTECT, related_name="revisions")
+    number = models.PositiveIntegerField()
+    payload = models.BinaryField()
+    size = models.PositiveIntegerField()
+    sha256 = models.CharField(max_length=64)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["document", "number"], name="members_private_doc_revision_unique"),
+            models.CheckConstraint(condition=models.Q(size__gte=1, size__lte=4194304),
+                                   name="members_private_doc_size"),
+        ]
+
+
+class ProtectedDocumentEvent(models.Model):
+    document = models.ForeignKey(ProtectedDocument, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=16)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PublicProfilePreference(models.Model):
+    """Self-approved public snapshot; no private member fields in the public projection."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    member = models.OneToOneField(Member, on_delete=models.PROTECT, related_name="public_preference")
+    enabled = models.BooleanField(default=False)
+    fields = models.JSONField(default=dict)
+    image = models.BinaryField(default=bytes, blank=True)
+    image_suffix = models.CharField(max_length=3, blank=True)
+    image_size = models.PositiveIntegerField(default=0)
+    consent_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    consent_status = models.ForeignKey(MembershipStatusPeriod, on_delete=models.PROTECT, related_name="+")
+    generation = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class PublicProfileEvent(models.Model):
+    preference = models.ForeignKey(PublicProfilePreference, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    changed_fields = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)

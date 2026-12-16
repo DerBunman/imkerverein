@@ -14,6 +14,12 @@ class TypeCreateForm(forms.Form):
 
 
 class MetadataForm(TypeCreateForm):
+    colony_reporting_default = forms.TypedChoiceField(
+        label="Völkermeldepflicht (Grundregel)", required=False,
+        choices=[("", "Ungeklärt"), ("yes", "Ja"), ("no", "Nein")],
+        coerce=lambda value: value == "yes", empty_value=None,
+        help_text="Gilt, sofern keine wirksame Regelversion am Stichtag greift.",
+    )
     is_active = forms.BooleanField(label="Für neue Zuordnungen aktiv", required=False)
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
 
@@ -22,16 +28,12 @@ def yes_no(value):
     return {"yes": True, "no": False}[value]
 
 
-class PolicyDraftForm(forms.Form):
+class PolicyForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    valid_from = forms.DateField(label="Gültig ab (optional im Entwurf)", required=False,
+    valid_from = forms.DateField(label="Gültig ab (heutiges Datum = sofort)",
                                  widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     valid_until = forms.DateField(label="Gültig bis (exklusiv, optional)", required=False,
                                   widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
-    default_association_fee_group = forms.CharField(
-        label="Standard-Verbandsgruppe (Vorschlag)", max_length=80, required=False,
-        help_text="Nur Vorschlagsschlüssel. Die tatsächliche Verbandsgruppe folgt mit der Finanzbasis.",
-    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -49,7 +51,8 @@ class PolicyDraftForm(forms.Form):
         return data
 
 
-class DemoApprovalForm(forms.Form):
+class CancelScheduledForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
-    confirm = forms.BooleanField(label="Regelversion ausdrücklich freigeben")
+    confirm = forms.BooleanField(label="Geplante Änderung ausdrücklich aufheben")
+    reason = forms.CharField(label="Grund der Aufhebung", max_length=300)

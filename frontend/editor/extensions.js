@@ -29,7 +29,7 @@ const ClubLink = Node.create({
     return [{ tag: 'span[data-club-link][data-club-target]', getAttrs: el => {
       const target = el.getAttribute('data-club-target') || '';
       const label = el.textContent || '';
-      if (!/^(action:account|page:(home|about|history|goals|board|join|contact|downloads|internal-downloads|imprint|privacy|page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?)|news:news-[0-9a-f]{24})$/.test(target) ||
+      if (!/^(action:account|page:(home|about|history|goals|board|join|contact|downloads|imprint|privacy|page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?)|news:news-[0-9a-f]{24})$/.test(target) ||
           !label.trim() || label.length > 120) return false;
       return { target, label, button: el.getAttribute('data-club-button') === 'true' };
     } }];

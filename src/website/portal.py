@@ -4,16 +4,36 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import date
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db.models import Sum
 from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
 from django.utils import timezone
 
-from accounts import policy, role_admin
+from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
-from members import applications, import_service, member_admin, type_admin
-from members.selectors import bound_account_allows
+from accounts.request_cache import read_cached
+from fees import access as fee_access
+from fees import account_views as fee_account
+from fees import batch as fee_batch
+from fees import change_requests as fee_changes
+from fees import manual_delivery as fee_delivery
+from fees import reminders as fee_reminders
+from members import (
+    applications,
+    colonies,
+    colony_history,
+    import_service,
+    member_admin,
+    profile,
+    profile_requests,
+    protected_documents,
+    reporting_clock,
+    type_admin,
+)
+from members.selectors import bound_account_allows, club_membership_summary
 from notifications import contact_settings
+from payments import access as payment_access
 
 from . import cms, news
 
@@ -48,6 +68,7 @@ class DashboardItem:
     due_at: date | None = None
     status: str = ""
     priority: int = 100
+    task_count: int = 0
 
 
 @dataclass(frozen=True)
@@ -58,10 +79,147 @@ class DashboardSection:
     archive_url: str = ""
     archive_label: str = ""
     priority: int = 100
+    colony_history: dict | None = None
+    membership_summary: dict | None = None
+
+
+@dataclass(frozen=True)
+class TaskSource:
+    navigation_key: str
+    title: str
+    route: str
+    count: Callable[[HttpRequest], int]
+    description: str = ""
+    query: str = ""
 
 
 NAVIGATION = {}
 DASHBOARD = {}
+TASKS = {}
+
+
+def register_task(key, source):
+    """Register a code-owned, independently authorized actionable count."""
+    if key in TASKS or source.navigation_key not in NAVIGATION:
+        raise ValueError(f"Invalid or duplicate portal task adapter: {key}")
+    TASKS[key] = source
+
+
+def member_render_scopes(request):
+    return read_cached(request, "portal-member-render-scopes", lambda: member_admin.scopes_many(
+        request, member_admin.READ, member_admin.MANAGE,
+    ))
+
+
+def render_navigation_permissions(request):
+    return read_cached(request, "portal-navigation-render-permissions", lambda: navigation_permissions(request))
+
+
+def pending_profile_count(request):
+    scope = member_render_scopes(request)[member_admin.MANAGE]
+    if scope is not None and not scope:
+        return 0
+    members = member_admin.visible_from_scopes(scope, frozenset())
+    return profile_requests.actionable(members).count()
+
+
+def pending_colony_admin_count(request):
+    scope = member_render_scopes(request)[member_admin.MANAGE]
+    if scope is not None and not scope:
+        return 0
+    members = member_admin.visible_from_scopes(scope, frozenset())
+    return colonies.overdue_years(members, reporting_clock.today()).aggregate(
+        total=Sum("missing_count", default=0),
+    )["total"]
+
+
+def pending_annual_count(request):
+    if request.method in {"GET", "HEAD"}:
+        permissions = render_navigation_permissions(request)
+        generate, adjust = permissions.get("annual-generate"), permissions.get("annual-adjust")
+    else:
+        permissions = fee_access.global_permissions(request, codes=fee_batch.CODES)
+        generate, adjust = fee_batch.GENERATE in permissions, fee_batch.ADJUST in permissions
+    if not (generate or adjust):
+        return 0
+    scopes = member_render_scopes(request)
+    if all(value is not None and not value for value in scopes.values()):
+        return 0
+    campaign = colonies.reporting_years().filter(reference_date__lte=reporting_clock.today()).first()
+    if campaign is None:
+        return 0
+    members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
+    try:
+        rows = fee_batch.plan(members, campaign)
+    except ValidationError:
+        return 0
+    return sum(bool((generate and row.status == "ready") or (adjust and row.correction_pending)) for row in rows)
+
+
+def pending_annual_change_count(request):
+    if not render_navigation_permissions(request).get("annual-adjust"):
+        return 0
+    scopes = member_render_scopes(request)
+    if all(value is not None and not value for value in scopes.values()):
+        return 0
+    members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
+    return fee_changes.pending(members).count()
+
+
+def pending_annual_delivery_count(request):
+    if not render_navigation_permissions(request).get("annual-adjust"):
+        return 0
+    scopes = member_render_scopes(request)
+    if all(value is not None and not value for value in scopes.values()):
+        return 0
+    members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
+    return fee_delivery.count(members)
+
+
+def pending_fee_reminder_count(request):
+    if request.method in {"GET", "HEAD"}:
+        allowed = render_navigation_permissions(request).get("finances-manage")
+    else:
+        allowed = payment_access.MANAGE in payment_access.global_permissions(request)
+    return fee_reminders.render_count(request) if allowed else 0
+
+
+def pending_application_count(request):
+    if member_render_scopes(request)[member_admin.MANAGE] is not None:
+        return 0
+    if request.method in {"GET", "HEAD"}:
+        allowed = render_navigation_permissions(request).get("member-applications", False)
+    else:
+        allowed = member_admin.can_decide(request)
+    return applications.pending_decisions().count() if allowed else 0
+
+
+def render_membership_allows(request):
+    return read_cached(request, "portal-membership-allows", lambda: bound_account_allows(
+        request.user, timezone.localdate(),
+    ))
+
+
+def pending_tasks(request):
+    """Share only within one read response; never use task projections to authorize writes."""
+    def load():
+        if not request.user.is_authenticated or not render_membership_allows(request):
+            return ()
+        return tuple((key, source, count) for key, source in TASKS.items()
+                     if (count := source.count(request)) > 0)
+
+    return read_cached(request, "portal-pending-tasks", load)
+
+
+def task_section(request):
+    items = tuple(
+        DashboardItem(
+            title=source.title, url=reverse(source.route) + source.query,
+            description=source.description, task_count=count,
+        )
+        for _, source, count in pending_tasks(request)
+    )
+    return DashboardSection("Offene Aufgaben", items, "", priority=0) if items else None
 
 
 def register_navigation(adapter):
@@ -102,6 +260,8 @@ def content_route(match, kind):
 
 
 def can_manage_roles(request):
+    if request.method in {"GET", "HEAD"} and not mfa.verification_marker(request):
+        return False
     try:
         role_admin.current_authority(request)
         return True
@@ -136,8 +296,17 @@ def navigation_permissions(request):
         "contact-settings": PermissionCode.WEBSITE_MANAGE_CONTACT,
         "member-applications": PermissionCode.MEMBERS_APPLICATIONS,
         "member-import": PermissionCode.MEMBERS_IMPORT,
+        "member-export": PermissionCode.MEMBERS_EXPORT,
     }
-    granted = policy.local_collection_navigation_permissions(request, codes.values())
+    granted = policy.local_collection_navigation_permissions(
+        request, codes.values(),
+        global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES + fee_batch.CODES,
+    )
+    projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
+    projected["annual-generate"] = fee_batch.GENERATE in granted
+    projected["annual-adjust"] = fee_batch.ADJUST in granted
+    projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
+    projected["finances-manage"] = payment_access.MANAGE in granted
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -152,14 +321,21 @@ def navigation_context(request):
     visible = {}
     groups = {key: [] for key, _ in GROUPS}
     active = "dashboard" if match.namespace == "accounts" and match.url_name == "home" else ""
-    restricted = not bound_account_allows(request.user, timezone.localdate())
-    projected = navigation_permissions(request) if not restricted else {}
+    restricted = not render_membership_allows(request)
+    projected = render_navigation_permissions(request) if not restricted else {}
+    tasks = pending_tasks(request) if not restricted else ()
+    task_counts = {}
+    for _, source, count in tasks:
+        task_counts[source.navigation_key] = task_counts.get(source.navigation_key, 0) + count
     for adapter in NAVIGATION.values():
         # Technical role administration is independent of membership, and still
         # requires its own existing explicit authority and MFA checks.
         if restricted and adapter.key not in {"profile", "security", "roles"}:
             continue
-        allowed = projected[adapter.key] if adapter.key in projected else adapter.allowed(request)
+        if adapter.key in {"member-admin", "colony-admin"}:
+            allowed = any(value is None or bool(value) for value in member_render_scopes(request).values())
+        else:
+            allowed = projected[adapter.key] if adapter.key in projected else adapter.allowed(request)
         if not allowed:
             continue
         visible[adapter.key] = True
@@ -171,10 +347,17 @@ def navigation_context(request):
             "icon": adapter.icon,
             "url": reverse(adapter.route, kwargs=dict(adapter.kwargs)),
             "active": selected,
+            "task_count": task_counts.get(adapter.key, 0),
         })
     return {
-        "portal_groups": [{"key": key, "label": label, "items": groups[key]}
-                          for key, label in GROUPS if groups[key]],
+        "portal_groups": [
+            {"key": key, "label": label, "items": groups[key],
+             "task_count": sum(item["task_count"] for item in groups[key])}
+            for key, label in GROUPS if groups[key]
+        ],
+        "portal_task_total": sum(task_counts[key] for key in visible if key in task_counts),
+        "profile_task_count": next((count for key, _, count in tasks if key == "profile-requests"), 0),
+        "colony_task_count": next((count for key, _, count in tasks if key == "colony-own"), 0),
         "portal_active": active,
         "show_role_admin": visible.get("roles", False),
         "show_pages": visible.get("pages", False),
@@ -182,18 +365,93 @@ def navigation_context(request):
         "show_news_admin": visible.get("news", False),
         "show_cms": any(visible.get(key) for key in ("pages", "theme", "news")),
         "show_internal_news": visible.get("internal", False),
+        "show_member_export": visible.get("member-admin", False) and projected.get("member-export", False),
     }
 
 
-def dashboard_sections(request):
-    if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
+def dashboard_sections(request, *, member=None):
+    if not request.user.is_authenticated or not render_membership_allows(request):
         return []
+    # The same response renders navigation below. Prime its grouped content
+    # scopes before news providers would separately resolve the principal.
+    if request.method in {"GET", "HEAD"}:
+        render_navigation_permissions(request)
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
+    # The dashboard already resolved its own member; skip the extra profile
+    # projection entirely for unbound accounts. The provider reauthorizes reads.
+    if member is not None:
+        if (section := profile_feedback_section(request)) is not None:
+            sections.append(section)
+        if (section := annual_feedback_section(request)) is not None:
+            sections.append(section)
+    if member is not None and member.user_id == request.user.pk:
+        today = timezone.localdate()
+        sections.append(DashboardSection("Mitglieder des Vereins", (), "", priority=9,
+                                         membership_summary=club_membership_summary(today)))
+        history = colony_history.dashboard_history(member, request.user, today)
+        if history is not None:
+            sections.append(DashboardSection("Völkerbestand des Vereins", (), "", priority=10,
+                                             colony_history=history))
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
     return [
         replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
         for section in sorted(sections, key=lambda section: section.priority)
     ]
+
+
+def colony_information_section(request):
+    year = colonies.own_task_summary(request)["unconfirmed_year"]
+    if year is None:
+        return None
+    target = reverse("accounts:colonies") + f"?jahr={year}"
+    return DashboardSection("Völkermeldungen", (
+        DashboardItem(
+            title=f"Völkermeldung {year} möglich", url=target,
+            description="Die Meldepflicht ist noch nicht bestätigt. Du kannst deine Völkerzahl bereits melden.",
+            status="Meldepflicht ungeklärt",
+        ),
+    ), "", priority=5)
+
+
+def profile_feedback_section(request):
+    member = profile.render_authorized_member(request)
+    if member is None:
+        return None
+    target = reverse("accounts:profile") + "#profile-requests"
+    items = tuple(
+        DashboardItem(
+            title=item.get_field_display(), url=target,
+            published_at=timezone.localtime(item.decided_at).date(),
+            status=item.get_outcome_display(),
+        )
+        for item in profile_requests.recent_decisions(member, request.user)
+    )
+    if not items:
+        return None
+    return DashboardSection("Rückmeldungen zu deinen Änderungswünschen", items, "",
+                            target, "Meine Änderungswünsche", priority=10)
+
+
+def annual_feedback_section(request):
+    member = profile.render_authorized_member(request)
+    if member is None:
+        return None
+    target = reverse("accounts:colonies")
+    items = tuple(
+        DashboardItem(
+            title=f"Jahresmeldung {item.assessment.campaign_id}",
+            url=target + f"?jahr={item.assessment.campaign_id}#annual-change-history",
+            status=fee_changes.status_label(item),
+            published_at=timezone.localtime(item.feedback_at).date(),
+            description=("Die korrigierte Jahresabrechnung steht unter Meine Beiträge bereit."
+                         if item.billed_at else "Die Entscheidung ist in deinen Jahresmeldungen dokumentiert."),
+        )
+        for item in fee_changes.feedback(member)
+    )
+    if not items:
+        return None
+    return DashboardSection("Rückmeldungen zu deinen Jahresmeldungen", items, "",
+                            target, "Meine Jahresmeldungen", priority=6)
 
 
 def news_section(request, *, internal):
@@ -225,8 +483,25 @@ register_navigation(NavigationAdapter(
     icon="news",
 ))
 register_navigation(NavigationAdapter(
-    "downloads", "member", "website:internal_downloads", "Downloads",
-    cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
+    "protected-docs", "member", "protected_docs:own", "Meine Dokumente",
+    protected_documents.can_read_own, route_matches("protected_docs", "own"), icon="lock",
+))
+register_navigation(NavigationAdapter(
+    "protected-docs-shared", "member", "protected_docs:shared", "Vereinsdokumente",
+    protected_documents.can_read_shared, route_matches("protected_docs", "shared"), icon="file",
+))
+register_navigation(NavigationAdapter(
+    "protected-docs-admin", "club", "protected_docs:admin_index", "Dokumente verwalten",
+    protected_documents.can_admin, route_matches("protected_docs", "admin_index", "create", "create_personal", "detail", "preview"),
+    icon="file",
+))
+register_navigation(NavigationAdapter(
+    "fees-own", "member", "accounts:fees_own", "Meine Beiträge",
+    colonies.can_read_own, route_matches("accounts", "fees_own", "fees_own_detail", "fees_own_pdf"), icon="tag",
+))
+register_navigation(NavigationAdapter(
+    "colony-own", "member", "accounts:colonies", "Meine Jahresmeldungen",
+    colonies.can_read_own, route_matches("accounts", "colonies"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
     "pages", "website", "website:cms", "Seiteninhalte",
@@ -244,15 +519,27 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "member-admin", "club", "member_admin:index", "Mitglieder",
-    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access"), icon="member",
+    member_admin.can_list, route_matches("member_admin", "index", "detail", "invite", "invite_selected", "lifecycle", "rights", "account_access", "export", "profile_requests", "profile_request_decide", "first_entry", "person_classification"), icon="member",
+))
+register_navigation(NavigationAdapter(
+    "colony-admin", "club", "member_admin:colony_index", "Jahresmeldungen",
+    member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member", "colony_year_edit", "colony_batch", "colony_batch_year"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
     "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",
-    applications.can_review, route_matches("member_application_admin", "index", "decide"), icon="member",
+    applications.can_review, route_matches("member_application_admin", "index", "decide", "resend"), icon="member",
 ))
 register_navigation(NavigationAdapter(
     "member-import", "club", "member_import:index", "Mitglieder importieren",
     import_service.can_import, route_matches("member_import", "index", "template"), icon="file",
+))
+register_navigation(NavigationAdapter(
+    "fees", "club", "fees:index", "Beitragsverwaltung",
+    fee_access.can_list, route_matches("fees", prefix=""), icon="tag",
+))
+register_navigation(NavigationAdapter(
+    "finances", "club", "payments:index", "Finanzen",
+    payment_access.can_list, route_matches("payments", prefix=""), icon="tag",
 ))
 register_navigation(NavigationAdapter(
     "membership-types", "club", "members:types", "Mitgliedschaftstypen",
@@ -275,7 +562,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
-    authenticated, route_matches("accounts", "profile"),
+    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw", "public_profile", "public_profile_withdraw", "public_profile_image"),
     icon="user",
 ))
 register_navigation(NavigationAdapter(
@@ -283,5 +570,43 @@ register_navigation(NavigationAdapter(
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
     icon="lock",
 ))
+register_task("fees-own", TaskSource(
+    "fees-own", "Offene Jahresbeiträge", "accounts:fees_own",
+    fee_account.pending_count, "Offene Beiträge und Zahlungsinformationen prüfen.",
+))
+register_task("colony-own", TaskSource(
+    "colony-own", "Völkermeldung", "accounts:colonies",
+    colonies.pending_own_count, "Offene Jahresmeldungen abgeben – auch nach Ablauf der Meldefrist.",
+))
+register_task("colony-admin", TaskSource(
+    "colony-admin", "Überfällige Völkermeldungen", "member_admin:colony_index",
+    pending_colony_admin_count, "Offene Pflichtmeldungen nachhalten oder nacherfassen.", "?status=ueberfaellig",
+))
+register_task("annual-assessments", TaskSource(
+    "colony-admin", "Jahresabrechnungen und Nachmeldungen", "member_admin:colony_batch",
+    pending_annual_count, "Offene abrechnungsbereite Meldungen und Nachmeldungen des jüngsten fälligen Meldejahres prüfen.",
+))
+register_task("annual-changes", TaskSource(
+    "colony-admin", "Änderungsanträge zu Jahresmeldungen", "member_admin:colony_batch",
+    pending_annual_change_count, "Nachträgliche Völker- und Versicherungsänderungen prüfen.", "?aenderungsantraege=1",
+))
+register_task("annual-delivery", TaskSource(
+    "colony-admin", "Offene Zustellungen zu Jahresmeldungen", "member_admin:colony_batch",
+    pending_annual_delivery_count, "Nicht eingeplante oder fehlgeschlagene Versandvorgänge prüfen.", "?zustellung=1",
+))
+register_task("fee-reminders", TaskSource(
+    "finances", "Offene Zahlungserinnerungen", "payments:fee_reminders",
+    pending_fee_reminder_count, "Offene Beitragsforderungen vor oder nach Fälligkeit nachhalten.",
+))
+register_task("profile-requests", TaskSource(
+    "member-admin", "Änderungswünsche", "member_admin:profile_requests",
+    pending_profile_count, "Geschützte Stammdaten prüfen und entscheiden.",
+))
+register_task("membership-applications", TaskSource(
+    "member-applications", "Mitgliedsanträge", "member_application_admin:index",
+    pending_application_count, "Bestätigte Mitgliedsanträge entscheiden.", "?status=offen",
+))
+register_dashboard("tasks", task_section)
+register_dashboard("colony-information", colony_information_section)
 register_dashboard("internal-news", lambda request: news_section(request, internal=True))
 register_dashboard("public-news", lambda request: news_section(request, internal=False))

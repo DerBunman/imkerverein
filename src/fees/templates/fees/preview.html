@@ -1,0 +1,23 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Beitragsvorschau {{ schedule.year }}{% endblock %}
+{% block extra_styles %}{{ block.super }}<link rel="stylesheet" href="{% static 'fees/preview.css' %}">{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fees:detail' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Jahrestarif</a></p>
+<header class="admin-heading"><div><h1>Beitragsvorschau {{ schedule.year }}</h1><p class="muted">Version {{ schedule.version }} · Simulation ohne Mitgliederdaten, Forderung oder Zahlung.</p></div></header>
+<form class="admin-form fee-preview-form" method="post" action="{% url 'fees:preview' schedule.pk %}" data-fee-preview-form>
+  {% csrf_token %}
+  <section class="card fee-preview-inputs">
+    <div>{{ form.membership_type.label_tag }}{{ form.membership_type }}</div>
+    {% if form.association_group %}<div>{{ form.association_group.label_tag }}{{ form.association_group }}</div>{% endif %}
+    <div>{{ form.colony_count.label_tag }}{{ form.colony_count }}<small class="muted">Leer = keine Meldung; 0 = keine Völker.</small></div>
+    <div class="fee-preview-controls">
+      <button type="submit">Beitrag berechnen</button>
+      <small class="muted" data-fee-preview-hint hidden>Automatische Aktualisierung</small>
+    </div>
+  </section>
+  <p class="muted fee-preview-status" role="status" data-fee-preview-status></p>
+  <div id="fee-preview-result" data-fee-preview-result>{% include "fees/preview_result.html" %}</div>
+</form>
+{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'fees/preview.js' %}" defer></script>{% endblock %}

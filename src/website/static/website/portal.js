@@ -41,9 +41,12 @@ if (portal) {
 
 // Copy only values already rendered by the authorized server response.
 if (portal) {
-  const feedback = portal.querySelector("[data-copy-feedback]");
-  for (const button of portal.querySelectorAll("[data-copy-text]")) {
-    button.hidden = false;
+  const copyReady = new WeakSet();
+  function initializeCopyButtons(root) {
+    for (const button of root.querySelectorAll("[data-copy-text]")) {
+      if (copyReady.has(button)) continue;
+      copyReady.add(button);
+      button.hidden = false;
     const label = button.getAttribute("aria-label");
     let resetTimer;
     button.addEventListener("click", async () => {
@@ -59,6 +62,7 @@ if (portal) {
       button.classList.add("is-copied");
       button.title = "Kopiert";
       button.setAttribute("aria-label", "Kopiert");
+      const feedback = portal.querySelector("[data-copy-feedback]");
       if (feedback) feedback.textContent = "In die Zwischenablage kopiert.";
       window.clearTimeout(resetTimer);
       resetTimer = window.setTimeout(() => {
@@ -68,5 +72,22 @@ if (portal) {
         if (feedback) feedback.textContent = "";
       }, 1800);
     });
+    }
   }
+  initializeCopyButtons(portal);
+  document.addEventListener("portal:list-updated", event => initializeCopyButtons(event.detail.root));
+}
+
+// Import review convenience only: validation and mutation remain server-side.
+for (const form of document.querySelectorAll('[data-import-selection]')) {
+  const controls = form.querySelector('[data-import-controls]');
+  const boxes = Array.from(form.querySelectorAll('input[name="update_rows"]:not([disabled])'));
+  if (!controls || !boxes.length) continue;
+  const count = controls.querySelector('[data-import-count]');
+  const refresh = () => { count.textContent = `${boxes.filter(box => box.checked).length} von ${boxes.length} Änderungen ausgewählt`; };
+  controls.querySelector('[data-import-all]').addEventListener('click', () => { boxes.forEach(box => { box.checked = true; }); refresh(); });
+  controls.querySelector('[data-import-none]').addEventListener('click', () => { boxes.forEach(box => { box.checked = false; }); refresh(); });
+  form.addEventListener('change', refresh);
+  controls.hidden = false;
+  refresh();
 }

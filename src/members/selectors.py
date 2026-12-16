@@ -1,5 +1,14 @@
 """Read-only domain snapshots, not authentication or authorization decisions."""
-from django.db.models import Prefetch, Q, prefetch_related_objects
+from django.db.models import (
+    Count,
+    Exists,
+    OuterRef,
+    Prefetch,
+    Q,
+    Subquery,
+    prefetch_related_objects,
+)
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from .models import (
@@ -7,6 +16,7 @@ from .models import (
     Membership,
     MembershipPolicyVersion,
     MembershipStatusPeriod,
+    MembershipType,
     MembershipTypeVersion,
 )
 
@@ -101,3 +111,23 @@ def account_login_allowed(user):
         return True
     return (user.is_staff or user.is_superuser
             or RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists())
+
+
+def club_membership_summary(day):
+    """Current active memberships by recorded type; no account or personal data."""
+    active_status = effective_periods(
+        MembershipStatusPeriod.objects.filter(member_id=OuterRef("member_id"), status="active"), day,
+    )
+    counts = effective_periods(Membership.objects.filter(
+        membership_type_id=OuterRef("pk"), member__archived_at__isnull=True,
+    ), day).filter(Exists(active_status)).order_by().values("membership_type_id").annotate(
+        total=Count("pk"),
+    ).values("total")
+    types = MembershipType.objects.annotate(
+        active_count=Coalesce(Subquery(counts), 0),
+    ).order_by("name", "pk").values("name", "is_active", "active_count")
+    rows = tuple(
+        {"name": row["name"], "count": row["active_count"]}
+        for row in types if row["is_active"] or row["active_count"]
+    )
+    return {"total": sum(row["count"] for row in rows), "types": rows, "as_of": day}

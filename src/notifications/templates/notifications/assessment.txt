@@ -1,0 +1,7 @@
+{% autoescape off %}Für das Beitragsjahr {{ year }} liegt {% if correction %}eine korrigierte{% else %}eine neue{% endif %} Jahresabrechnung vor.
+
+Bitte prüfe die Beitragspositionen, Fälligkeit und offenen Beträge im geschützten Mitgliederbereich:
+{{ url }}
+
+Imkerverein Brohltal
+{% endautoescape %}

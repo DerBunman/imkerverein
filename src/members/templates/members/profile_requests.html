@@ -1,0 +1,19 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Änderungswünsche{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="edit" only %} Änderungswünsche</h1><p class="muted">Geschützte Stammdaten prüfen. Erst die Genehmigung ändert den Datensatz.</p></div><a class="button secondary icon-label" href="{% url 'member_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zur Mitgliederliste</a></header>
+<div class="portal-metrics">{% include "website/components/metric.html" with label="Offene Änderungswünsche" value=page_obj.paginator.count icon="clock" tone="primary" only %}</div>
+<div class="portal-request-list">
+{% for item in page_obj %}
+<article class="card portal-request-card">
+<header class="admin-heading"><div><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} <a href="{% url 'member_admin:detail' key=item.member_id %}">{{ item.member.display_name }}</a></h2><p class="muted">{{ item.created_at|date:"d.m.Y H:i" }} · {{ item.get_field_display }}</p></div>{% include "website/components/status_inline.html" with icon="clock" tone="warning" label="Prüfung ausstehend" only %}</header>
+<div class="portal-change-grid"><div><span class="muted">Bisher</span><strong>{{ item.old_value|default:"Nicht angegeben" }}</strong></div><div><span class="muted">Gewünscht</span><strong>{{ item.new_value|default:"Nicht angegeben" }}</strong></div></div>
+<p class="portal-break"><strong>Begründung des Mitglieds:</strong> {{ item.reason }}</p>
+<form method="post" action="{% url 'member_admin:profile_request_decide' key=item.pk %}" class="admin-form">{% csrf_token %}
+<label for="reason-{{ item.pk }}">Begründung der Entscheidung</label><input id="reason-{{ item.pk }}" name="reason" maxlength="300" required>
+<div class="admin-actions"><button type="submit" name="outcome" value="approved" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Genehmigen</button><button type="submit" name="outcome" value="rejected" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="ban" only %} Ablehnen</button></div></form>
+</article>
+{% empty %}<section class="card">{% include "website/components/empty_state.html" with icon="check-circle" title="Keine offenen Änderungswünsche." description="Neue Anträge erscheinen hier zur Prüfung." only %}</section>{% endfor %}
+</div>
+{% include "website/components/portal_pagination.html" with page=page_obj page_param="page" label="Änderungswünsche" only %}
+{% endblock %}

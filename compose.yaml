@@ -26,6 +26,7 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings_dev
       PYTHONPATH: /app/src
       IMKERVEREIN_LOCAL_DEVELOPMENT: "1"
+      DEV_ANNUAL_DATE: "${DEV_ANNUAL_DATE:-}"
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Generate a local secret}
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       POSTGRES_HOST: db

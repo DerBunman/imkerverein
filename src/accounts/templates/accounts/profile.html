@@ -1,6 +1,54 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Persönliche Daten{% endblock %}
 {% block content %}
-<h1>Persönliche Daten</h1>
-<section class="card"><h2>Benutzerkonto</h2><dl><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></dl><p class="muted">Weitere Mitgliedsdaten werden mit der Mitgliederverwaltung verfügbar.</p></section>
+<header class="admin-heading"><div><p class="eyebrow muted">Mein Konto</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Persönliche Daten</h1><p class="muted">Deine persönlichen Daten und Kontaktdaten.</p></div></header>
+{% if member %}
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Öffentliches Profil</h2><p class="muted">Entscheide selbst, welche Angaben Besucher der Vereinswebsite sehen dürfen. Standardmäßig ist dein Profil privat.</p><a class="button secondary" href="{% url 'accounts:public_profile' %}">{% if can_edit %}Öffentliche Sichtbarkeit bearbeiten{% else %}Öffentliche Freigabe zurücknehmen{% endif %}</a></section>
+<div class="admin-actions portal-action-toolbar"><a class="button secondary icon-label portal-task-action{% if colony_task_count %} has-tasks{% endif %}" href="{% url 'accounts:colonies' %}">{% include "website/components/portal_icon.html" with icon="calendar" only %} Meine Völkermeldungen {% include "website/components/task_count.html" with count=colony_task_count only %}</a></div>
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitgliedschaft</h2>
+    <dl class="portal-fields"><div><dt>Mitgliedsnummer</dt><dd>{{ member.member_number }}</dd></div>
+    <div><dt>Mitgliedschaftstyp</dt><dd>{{ snapshot.membership.membership_type.name|default:"Nicht erfasst" }}</dd></div>
+    <div><dt>Status</dt><dd>{{ snapshot.status.get_status_display|default:"Nicht erfasst" }}</dd></div>
+    <div><dt>Mitglied seit</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% elif member.first_entry_year %}{{ member.first_entry_year }}{% else %}Nicht erfasst{% endif %}</dd></div></dl>
+  </section>
+  <section class="card">
+    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Stammdaten</h2>
+    <dl class="portal-fields"><div><dt>Name</dt><dd>{{ member.given_names }} {{ member.family_name }}</dd></div>
+    {% if member.organization_name %}<div><dt>Organisation</dt><dd>{{ member.organization_name }}</dd></div>{% endif %}
+    <div><dt>Anrede</dt><dd>{{ member.salutation|default:"Nicht erfasst" }}</dd></div>
+    {% if member.person_kind != "legal" %}<div><dt>Geburtsdatum</dt><dd>{{ member.birth_date|date:"d.m.Y"|default:"Nicht erfasst" }}</dd></div>{% endif %}</dl>
+    <p class="muted">Stabile Stammdaten werden durch die Mitgliederverwaltung geprüft.</p>
+    {% if request_form %}<details{% if request_form.errors %} open{% endif %}><summary class="button secondary">Änderung beantragen</summary>
+      <form method="post" action="{% url 'accounts:profile_change_request' %}" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=request_form only %}<button type="submit">Änderungswunsch einreichen</button></form>
+    </details>{% endif %}
+  </section>
+  <section class="card">
+    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Kontaktdaten</h2>
+    {% if can_edit %}
+    <form action="{% url 'accounts:profile_contact' %}" method="post" class="admin-form">
+      {% csrf_token %}{% include "website/components/form_fields.html" with form=contact_form only %}
+      <button type="submit">Kontaktdaten speichern</button>
+    </form>
+    {% else %}
+    <dl class="portal-fields"><div><dt>Straße</dt><dd>{{ member.street|default:"Nicht erfasst" }}</dd></div>
+    <div><dt>Postleitzahl / Ort</dt><dd>{{ member.postal_code }} {{ member.locality }}</dd></div>
+    <div><dt>Telefon</dt><dd>{{ member.phone|default:"Nicht erfasst" }}</dd></div>
+    <div><dt>Mobiltelefon</dt><dd>{{ member.mobile|default:"Nicht erfasst" }}</dd></div></dl>
+    {% endif %}
+  </section>
+  <section class="card">
+    <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Benutzerkonto</h2>
+    <dl class="portal-fields"><div><dt>Login-E-Mail</dt><dd class="portal-break">{% include "website/components/email_inline.html" with email=account.email only %}</dd></div><div><dt>Kontakt-E-Mail</dt><dd>{{ member.contact_email|default:"Nicht erfasst" }}</dd></div></dl>
+    <p class="muted">E-Mail-Änderungen werden über den gesicherten Bestätigungsprozess vorgenommen.</p>
+    <a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a>
+  </section>
+</div>
+{% if change_requests %}<section class="card portal-table-card" id="profile-requests"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="edit" only %} Meine Änderungswünsche</h2><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th>Datum</th><th>Feld</th><th>Gewünschter Wert</th><th>Status</th><th>Entscheidung</th></tr></thead><tbody>
+{% for item in change_requests %}<tr><td>{{ item.created_at|date:"d.m.Y H:i" }}</td><td>{{ item.get_field_display }}</td><td>{{ item.new_value|default:"Nicht angegeben" }}</td><td>{% if item.outcome == "pending" %}{% include "website/components/status_inline.html" with tone="warning" icon="clock" label=item.get_outcome_display only %}{% elif item.outcome == "approved" %}{% include "website/components/status_inline.html" with tone="success" icon="check-circle" label=item.get_outcome_display only %}{% elif item.outcome == "withdrawn" %}{% include "website/components/status_inline.html" with tone="neutral" icon="undo" label=item.get_outcome_display only %}{% else %}{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=item.get_outcome_display only %}{% endif %}</td><td>{% if item.outcome == "pending" and can_edit %}<form method="post" action="{% url 'accounts:profile_request_withdraw' key=item.pk %}">{% csrf_token %}<button type="submit" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="undo" only %} Zurückziehen</button></form>{% else %}{{ item.decision_reason|default:"—" }}{% if item.decided_at %}<br><small>{{ item.decided_at|date:"d.m.Y H:i" }}</small>{% endif %}{% endif %}</td></tr>{% endfor %}
+</tbody></table></div><p class="muted">Offene Wünsche zuerst, danach die letzten Entscheidungen (insgesamt maximal 20).</p></section>{% endif %}
+{% else %}
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Benutzerkonto</h2><dl class="portal-fields"><div><dt>E-Mail-Adresse</dt><dd>{{ account.email }}</dd></div></dl><p class="muted">{% if profile_unavailable_reason == "unbound" %}Dieses Onlinekonto ist noch keinem Mitglied zugeordnet.{% elif profile_unavailable_reason == "inactive" %}Für dieses Konto liegt keine aktive Mitgliedschaft vor.{% elif profile_unavailable_reason == "missing_read" %}Das Recht „Eigenes Profil lesen“ fehlt. Bitte wende dich an die Rollenverwaltung des Vereins.{% else %}Die Mitgliedsdaten sind für dieses Konto derzeit nicht verfügbar.{% endif %}</p><a class="button secondary" href="{% url 'accounts:security' %}">Passwort und Sicherheit</a></section>
+{% endif %}
 {% endblock %}

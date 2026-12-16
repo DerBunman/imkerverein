@@ -14,7 +14,7 @@ MAX_NODES = 1200
 MAX_DEPTH = 10
 MAX_CLUB_LINKS = 32
 MAX_MARKS = 5
-PAGE_TARGETS = frozenset({"home", "about", "history", "goals", "board", "join", "contact", "downloads", "internal-downloads", "imprint", "privacy"})
+PAGE_TARGETS = frozenset({"home", "about", "history", "goals", "board", "join", "contact", "downloads", "imprint", "privacy"})
 # Server-owned functional destinations: label, route, availability guard.
 # Register public functions here so editor and rendering share one allowlist.
 ACTION_TARGETS = {
@@ -272,15 +272,11 @@ def _news_url(key, request, source_audience):
     return None
 
 
-def _page_url(key, request, source_audience):
+def _page_url(key, request):
     from . import cms
 
     if key == "home":
         return reverse("website:home")
-    if key == cms.INTERNAL_DOWNLOADS:
-        if request is not None and source_audience in {"internal", "board"} and cms.internal_downloads_payload(request) is not None:
-            return reverse("website:internal_downloads")
-        return None
     if cms.published_payload(key, request=request) is None:
         return None
     return reverse("website:page", kwargs={"key": key})
@@ -296,7 +292,7 @@ def target_url(target, *, request=None, source_audience="public"):
     key = target.split(":", 1)[1]
     if target.startswith("news:"):
         return _news_url(key, request, source_audience)
-    return _page_url(key, request, source_audience)
+    return _page_url(key, request)
 
 
 def link_warnings(value, *, request=None, source_audience="public"):

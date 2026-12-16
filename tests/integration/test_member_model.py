@@ -49,7 +49,12 @@ def member(number, **kwargs):
 
 
 def test_seeds_are_draft_and_preserve_admin_configuration(kinds):
-    assert set(kinds) == {"ORDINARY", "PASSIVE", "HONORARY"}
+    assert set(kinds) == {"ORDINARY", "PASSIVE", "HONORARY", "HONORARY_NO_BEES"}
+    assert kinds["HONORARY"].name == "Ehrenmitglied mit Bienen"
+    without = kinds["HONORARY_NO_BEES"]
+    assert without.statutory_class == "honorary" and without.colony_reporting_default is False
+    assert without.versions.get().local_fee_exempt is True
+    assert without.versions.get().approved_at is None
     kind = kinds["HONORARY"]
     version = kind.versions.get()
     assert version.local_fee_exempt is True

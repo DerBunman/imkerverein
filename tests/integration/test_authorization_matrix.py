@@ -44,16 +44,21 @@ EXPECTED = {
     "website.manage_theme": ("website", True, True, False),
     "website.publish_theme": ("website", True, True, False),
     "content.read_internal": ("content", False, True, False),
-    "downloads.read_internal": ("content", False, True, False),
     "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),
     "content.publish": ("content", True, True, False),
+    "documents.read_own": ("documents", True, True, False),
+    "documents.read_shared": ("documents", True, True, False),
+    "documents.manage": ("documents", True, True, False),
+    "documents.approve": ("documents", True, True, False),
     "events.manage": ("events", True, True, False),
     "orders.manage": ("orders", True, True, False),
     "payments.read": ("payments", True, True, False),
     "payments.manage": ("payments", True, True, False),
-    "fees.manage": ("fees", True, True, False),
-    "fees.approve": ("fees", True, True, False),
+    "fees.catalog.manage": ("fees", True, True, False),
+    "fees.schedule.approve": ("fees", True, True, False),
+    "fees.assessments.generate": ("fees", True, True, False),
+    "fees.assessments.adjust": ("fees", True, True, False),
     "equipment.inventory.manage": ("equipment", True, True, False),
     "equipment.loan.issue": ("equipment", True, True, False),
     "equipment.loan.return": ("equipment", True, True, False),
@@ -208,7 +213,7 @@ def test_bound_member_requires_both_current_intervals_for_http_policy():
     from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 
     user = User.objects.create_user("bound-matrix@example.invalid")
-    code = PermissionCode.DOWNLOADS_READ_INTERNAL
+    code = PermissionCode.CONTENT_READ_INTERNAL
     DirectPermissionGrant.objects.create(user=user, permission=code)
     member = Member.objects.create(member_number="BOUND-MATRIX", given_names="Demo",
                                    family_name="Matrix", user=user)

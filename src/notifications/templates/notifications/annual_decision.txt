@@ -1,0 +1,7 @@
+{% autoescape off %}Zu deiner Jahresmeldung für {{ year }} liegt eine Entscheidung vor.
+
+Bitte prüfe die Rückmeldung im geschützten Mitgliederbereich:
+{{ url }}
+
+Imkerverein Brohltal
+{% endautoescape %}

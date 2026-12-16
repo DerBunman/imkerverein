@@ -11,9 +11,8 @@ from django.views.decorators.debug import sensitive_variables
 from accounts import invitations, role_admin
 from accounts.models import Invitation, RoleAdministration, User
 from notifications import mail, outbox
-from notifications.models import OutboxMessage
 
-from . import member_admin
+from . import member_account_filters, member_admin
 from .models import Member, MemberChange, MemberEmailChange, MemberInvitation
 from .selectors import active_member
 
@@ -121,11 +120,11 @@ def blocked_reason(member):
 
 
 def state(member):
-    binding = member.account_invitations.select_related("invitation").order_by("-created_at", "-pk").first()
+    binding = member.account_invitations.select_related("invitation", "mail_event").defer(
+        "mail_event__encrypted_payload",
+    ).order_by("-created_at", "-pk").first()
     invite = binding.invitation if binding else None
-    job = None
-    if invite:
-        job = OutboxMessage.objects.filter(dedup_key=outbox.digest(str(invite.pk), "invitation.event")).first()
+    job = binding.mail_event if binding else None
     action, reason = fresh_eligibility(member)
     from .selectors import account_login_allowed
 
@@ -153,7 +152,11 @@ def present_state(member, invite, job, enabled, action, reason, now):
     return {"label": label, "tone": tone, "icon": icon, "action": action, "invite": invite,
             "blocked_reason": reason,
             "activation": invite.accepted_at if invite and member.user_id == invite.accepted_user_id else None,
+            "invitation_label": member_account_filters.INVITATION_LABELS[
+                member_account_filters.invitation_phase(invite, now)
+            ],
             "mail_state": job.get_state_display() if job else "",
+            "mail_accepted_at": job.updated_at if job and job.state == "sent" else None,
             "button": "Anmeldeerinnerung senden" if action == "reminder" else
             ("Einladung erneut senden" if invite else "Kontoeinladung senden")}
 
@@ -200,17 +203,18 @@ def list_states(members, snapshots):
             accepted_user_id=OuterRef("user_id"), email=OuterRef("user__email"), accepted_at__isnull=False,
         )),
     ).values("pk", "duplicate_address", "claimed_address", "technical_authority", "latest_email", "accepted_email")}
-    invites = {binding.member_id: binding.invitation for binding in MemberInvitation.objects.filter(
+    bindings = {binding.member_id: binding for binding in MemberInvitation.objects.filter(
         member_id__in=keys,
-    ).select_related("invitation").order_by("member_id", "-created_at", "-pk").distinct("member_id")}
-    dedup_keys = {invite.pk: outbox.digest(str(invite.pk), "invitation.event") for invite in invites.values()}
-    jobs = {job.dedup_key: job for job in OutboxMessage.objects.filter(dedup_key__in=dedup_keys.values())}
+    ).select_related("invitation", "mail_event").defer(
+        "mail_event__encrypted_payload",
+    ).order_by("member_id", "-created_at", "-pk").distinct("member_id")}
     ready = mail.transport_ready()
     now = timezone.now()
     states = {}
     for member in members:
-        invite = invites.get(member.pk)
-        job = jobs.get(dedup_keys[invite.pk]) if invite else None
+        binding = bindings.get(member.pk)
+        invite = binding.invitation if binding else None
+        job = binding.mail_event if binding else None
         snapshot, row = snapshots[member.pk], facts[member.pk]
         status = snapshot["status"]
         enabled = bool(member.user_id and member.user.is_active and (
@@ -248,8 +252,9 @@ def send(request, key, *, expected_action=None):
         invite, token = invitations.issue(member.contact_email, member_bound=True)
     except invitations.InvitationUnavailable as error:
         raise ValidationError("Für diese Adresse ist keine Einladung möglich.") from error
-    MemberInvitation.objects.create(member=member, invitation=invite, actor=actor)
-    outbox.enqueue_member_mail(member, kind="invitation", invitation=invite, token=token)
+    binding = MemberInvitation.objects.create(member=member, invitation=invite, actor=actor)
+    binding.mail_event = outbox.enqueue_member_mail(member, kind="invitation", invitation=invite, token=token)
+    binding.save(update_fields=["mail_event"])
     MemberChange.objects.create(member=member, actor=actor, action="invitation", details={"invitation": invite.pk, "expires_at": invite.expires_at.isoformat(),
                                          "revoked_count": revoked_count})
 

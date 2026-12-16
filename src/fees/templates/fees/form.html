@@ -1,0 +1,8 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{{ back_url }}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück</a></p>
+<header class="admin-heading"><div><h1>{{ title }}</h1>{% if description %}<p class="muted">{{ description }}</p>{% endif %}</div></header>
+<form method="post" class="card admin-form">{% csrf_token %}{{ form.as_p }}<div class="admin-actions"><button type="submit">Speichern</button><a class="button secondary" href="{{ back_url }}">Abbrechen</a></div></form>
+{% if audit_page %}<details class="card" id="audit"{% if audit_page.number != 1 %} open{% endif %}><summary><strong>Änderungsprotokoll</strong></summary>{% include "website/components/audit_entries.html" with entries=audit only %}{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}</details>{% endif %}
+{% endblock %}

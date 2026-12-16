@@ -1,0 +1,14 @@
+{% extends "website/public_base.html" %}
+{% block title %}Mitglieder – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap"><h1>Mitglieder des Vereins</h1><p class="muted">Hier stellen sich Mitglieder freiwillig vor. Diese Übersicht enthält ausschließlich selbst freigegebene Profile.</p>
+<div class="news-list member-profile-list">
+  {% for public_profile in cards %}
+    <article class="card member-profile-teaser">
+      {% include "members/public_profile_card.html" with public_profile=public_profile only %}
+    </article>
+  {% empty %}<p>Zurzeit sind keine öffentlichen Mitgliederprofile vorhanden.</p>{% endfor %}
+</div>
+{% if page_obj.has_other_pages %}<nav class="actions" aria-label="Seitennavigation">{% if page_obj.has_previous %}<a class="button secondary" href="?page={{ page_obj.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ page_obj.number }} von {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a class="button secondary" href="?page={{ page_obj.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}
+</div></section>
+{% endblock %}

@@ -1,0 +1,13 @@
+Hallo,
+
+{% if initial %}die Völkermeldung für {{ year }} wurde eingerichtet.{% else %}die Frist für deine noch offene Völkermeldung {{ year }} endet in Kürze.{% endif %}
+
+Stichtag: {{ reference_date }}
+Meldebeginn: {{ opens_on }}
+Meldefrist: {{ closes_on }}
+
+Bitte melde deine Völkerzahl zum Stichtag, auch wenn sie null beträgt. Nachmeldungen sind auch nach Fristablauf möglich.
+
+Zur Völkermeldung: {{ url }}
+
+Imkerverein
