@@ -143,3 +143,50 @@ class FeeAudit(models.Model):
     reason = models.CharField(max_length=300)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AnnualSelection(models.Model):
+    """Append-only annual choice, including an explicit empty selection."""
+
+    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="annual_selections")
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    schedule = models.ForeignKey(FeeSchedule, on_delete=models.PROTECT)
+    type_version = models.ForeignKey("members.MembershipTypeVersion", on_delete=models.PROTECT)
+    colony_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True, on_delete=models.PROTECT)
+    number = models.PositiveIntegerField()
+    items = models.JSONField(default=list)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=300, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "campaign", "number"], name="fees_selection_revision_unique"),
+            models.CheckConstraint(condition=models.Q(number__gte=1), name="fees_selection_revision_positive"),
+        ]
+
+
+class AnnualAssessment(models.Model):
+    """Immutable annual base assessment; never recalculated in place."""
+
+    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="annual_assessments")
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    schedule = models.ForeignKey(FeeSchedule, on_delete=models.PROTECT)
+    type_version = models.ForeignKey("members.MembershipTypeVersion", on_delete=models.PROTECT)
+    colony_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True, on_delete=models.PROTECT)
+    selection = models.ForeignKey(AnnualSelection, null=True, blank=True, on_delete=models.PROTECT)
+    receivable = models.OneToOneField("payments.Receivable", null=True, blank=True, on_delete=models.PROTECT)
+    lines = models.JSONField(default=list)
+    amount_cents = models.PositiveBigIntegerField()
+    due_on = models.DateField()
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "campaign"], name="fees_assessment_one_year"),
+            models.CheckConstraint(condition=(
+                models.Q(amount_cents=0, receivable__isnull=True)
+                | models.Q(amount_cents__gt=0, receivable__isnull=False)
+            ), name="fees_assessment_receivable_positive"),
+        ]

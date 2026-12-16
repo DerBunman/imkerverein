@@ -486,7 +486,7 @@ class ColonyReportingYear(models.Model):
             models.CheckConstraint(name="members_colony_year_dates", condition=(
                 models.Q(year__gte=1900, year__lte=9999)
                 & models.Q(reference_date__year=models.F("year"))
-                & models.Q(opens_on__gte=models.F("reference_date"), closes_on__gte=models.F("opens_on"))
+                & models.Q(closes_on__gte=models.F("opens_on"))
             )),
         ]
 

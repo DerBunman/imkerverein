@@ -167,7 +167,7 @@ def membership_at_reference(member, year, *, administrator=False):
 
 
 def reporting_dates_allow(year, today, *, administrator=False):
-    return today >= year.reference_date and (administrator or today >= year.opens_on)
+    return today >= year.opens_on or (administrator and today >= year.reference_date)
 
 
 def may_report(member, year, *, administrator=False):
@@ -185,8 +185,8 @@ YEAR_FIELDS = {
 
 
 def validate_year_dates(year, reference_date, opens_on, closes_on, reminder_days):
-    if not 1900 <= year <= 9999 or reference_date.year != year or not reference_date <= opens_on <= closes_on:
-        raise ValidationError("Stichtag muss im Meldejahr liegen; Meldebeginn und Frist dürfen nicht davor liegen.")
+    if not 1900 <= year <= 9999 or reference_date.year != year or not opens_on <= closes_on:
+        raise ValidationError("Stichtag muss im Meldejahr liegen; die Meldefrist darf nicht vor dem Meldebeginn liegen.")
     if not 0 <= reminder_days <= 30:
         raise ValidationError("Erinnerung muss zwischen 0 und 30 Tagen liegen.")
 
