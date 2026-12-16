@@ -19,7 +19,15 @@ from fees import annual, batch, corrections, presentation
 from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
 from payments import balances
 
-from . import audit_history, colonies, colony_history, member_admin, profile, reporting_clock, type_admin
+from . import (
+    audit_history,
+    colonies,
+    colony_history,
+    member_admin,
+    profile,
+    reporting_clock,
+    type_admin,
+)
 from .models import ColonyCount
 
 
