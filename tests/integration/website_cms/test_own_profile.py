@@ -326,6 +326,6 @@ def test_decision_feedback_is_own_bounded_and_not_a_task(local_cms):
     grown, queries = get()
     assert len(feedback(grown)[0].items) == 5
     assert queries <= baseline + 1
-    assert queries <= 75
+    assert queries <= 75, (baseline, queries)
     DirectPermissionGrant.objects.filter(user=user, permission=READ).update(revoked_at=timezone.now())
     assert not feedback(client.get(home))

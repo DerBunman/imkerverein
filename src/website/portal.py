@@ -9,7 +9,7 @@ from django.http import HttpRequest
 from django.urls import ResolverMatch, reverse
 from django.utils import timezone
 
-from accounts import policy, role_admin
+from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 from members import (
@@ -180,6 +180,8 @@ def content_route(match, kind):
 
 
 def can_manage_roles(request):
+    if request.method in {"GET", "HEAD"} and not mfa.verification_marker(request):
+        return False
     try:
         role_admin.current_authority(request)
         return True
@@ -309,7 +311,7 @@ def colony_information_section(request):
 
 
 def profile_feedback_section(request):
-    member = profile.authorized_member(request, request.user)
+    member = profile.render_authorized_member(request)
     if member is None:
         return None
     target = reverse("accounts:profile") + "#profile-requests"

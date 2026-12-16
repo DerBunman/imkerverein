@@ -155,7 +155,11 @@ def local_object_scopes_batch_request(request, permissions, *, resource, require
     """
     denied = {code: frozenset() for code in permissions}
     rules = _object_scope_rules(denied, resource)
-    if not rules:
+    if not rules or request.method not in {"GET", "HEAD"}:
+        return denied
+    # Without a session marker no privileged read projection can succeed.
+    # A present marker still requires the complete fresh account/MFA checks.
+    if (require_mfa or all(rule.privileged for rule in rules.values())) and not mfa.verification_marker(request):
         return denied
     user = _local_read_account(request)
     if user is None:
@@ -208,7 +212,7 @@ def local_collection_navigation_permissions(request, permissions):
     """
     codes = {code for code in permissions
              if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
-    if not codes:
+    if not codes or request.method not in {"GET", "HEAD"} or not mfa.verification_marker(request):
         return frozenset()
     user = _local_read_account(request)
     if (user is None or not bound_account_allows(user, timezone.localdate())

@@ -286,6 +286,22 @@ def test_local_object_scope_projection_preserves_adapter_guards(local_cms, verif
     assert member_admin.scopes_many(request, *codes) == dict.fromkeys(codes, frozenset())
 
 
+def test_privileged_read_projections_without_mfa_marker_do_not_query(local_cms):
+    code = PermissionCode.MEMBERS_READ
+    _, client = account("no-marker-projection", code)
+    request = client.get(reverse("accounts:home")).wsgi_request
+    marker = request.session.pop(mfa.MARKER)
+    with CaptureQueriesContext(connection) as captured:
+        assert member_admin.scopes_many(request, code) == {code: frozenset()}
+        assert not policy.local_collection_navigation_permissions(
+            request, (PermissionCode.MEMBERS_APPLICATIONS,),
+        )
+        assert not portal.can_manage_roles(request)
+    assert not len(captured)
+    request.session[mfa.MARKER] = marker
+    assert member_admin.scopes_many(request, code) == {code: None}
+
+
 def test_member_list_admission_button_matches_current_policy(local_cms):
     actor, client = account("list-admission", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
     url = reverse("member_admin:index")

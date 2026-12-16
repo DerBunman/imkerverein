@@ -80,7 +80,7 @@ def totals(rows):
 
 
 def own_readable(request):
-    return read_cached(request, "colony-own-readable", lambda: profile.authorized_member(request, request.user))
+    return profile.render_authorized_member(request)
 
 
 def can_read_own(request):

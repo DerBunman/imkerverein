@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
+from accounts.request_cache import read_cached
 
 from . import audit_history, member_admin
 from .models import Member, MemberChange
@@ -37,6 +38,11 @@ def _member_access(request, user, *, lock=False):
 def authorized_member(request, user, *, lock=False):
     member, _ = _member_access(request, user, lock=lock)
     return member
+
+
+def render_authorized_member(request):
+    """Own-profile projection for shared navigation and dashboard rendering only."""
+    return read_cached(request, "profile-render-member", lambda: authorized_member(request, request.user))
 
 
 def can_edit_member(request, user, member):
