@@ -85,6 +85,13 @@ def _validate_dependencies(nodes):
     for key, prereq in (("39", "34"), ("45", "34")):
         if prereq not in nodes[key]["depends"]:
             raise ValueError(f"Missing explicit dependency: {key} -> {prereq}")
+    for key, prereq in (("94-hardening", "62-hardening"), ("95-base", "94-hardening"),
+                        ("67", "66-cash"), ("68", "182"), ("G3", "182"), ("G4", "182")):
+        if prereq not in nodes[key]["depends"]:
+            raise ValueError(f"Missing explicit finance hardening dependency: {key} -> {prereq}")
+    for key in ("58", "59", "60", "63", "126", "135"):
+        if nodes[key]["scope"] != "later" or "77" not in ancestors(key):
+            raise ValueError(f"Payment automation must remain post-go-live: {key}")
     _validate_board_order(nodes, ancestors)
 
 
@@ -166,6 +173,9 @@ def self_test(plan):
         lambda p: next(t for t in p["tasks"] if t["id"] == "G5b")["depends"].remove("76"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "36")["depends"].append("B01"),
         lambda p: next(t for t in p["tasks"] if t["id"] == "G1")["depends"].remove("board-integration"),
+        lambda p: next(t for t in p["tasks"] if t["id"] == "G3")["depends"].remove("182"),
+        lambda p: next(t for t in p["tasks"] if t["id"] == "95-base")["depends"].remove("94-hardening"),
+        lambda p: next(t for t in p["tasks"] if t["id"] == "126").update(scope="core"),
     ), start=1):
         candidate = copy.deepcopy(plan)
         change(candidate)
