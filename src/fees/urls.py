@@ -11,6 +11,7 @@ urlpatterns = [
     path("katalog/<str:kind>/<int:key>/", views.catalog_edit, name="catalog_edit"),
     path("<int:schedule_id>/", views.schedule_detail, name="detail"),
     path("<int:schedule_id>/kopieren/", views.schedule_create, name="copy"),
+    path("<int:schedule_id>/neue-version/", views.schedule_create, {"new_version": True}, name="new_version"),
     path("<int:schedule_id>/bearbeiten/", views.schedule_edit, name="edit"),
     path("<int:schedule_id>/freigeben/", views.schedule_approve, name="approve"),
     path("<int:schedule_id>/vorschau/", views.preview, name="preview"),

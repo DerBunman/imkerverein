@@ -15,7 +15,7 @@
     <th scope="row">{{ schedule.year }}</th><td>{{ schedule.version }}</td>
     <td>{% if schedule.approved_at %}{% include "website/components/cms_badge.html" with kind="approved" only %}{% else %}{% include "website/components/cms_badge.html" with kind="draft" only %}{% endif %}</td>
     <td>{{ schedule.reporting_date|date:"d.m.Y"|default:"Offen" }}</td><td>{{ schedule.due_date|date:"d.m.Y"|default:"Offen" }}</td>
-    <td class="table-action"><a class="button secondary" href="{% url 'fees:detail' schedule.pk %}">Ansehen</a>{% if can_manage %} <a class="button secondary icon-label" href="{% url 'fees:copy' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Kopieren</a>{% endif %}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'fees:detail' schedule.pk %}">{% if can_manage and not schedule.approved_at and schedule.matrix_mode %}Ansehen / Bearbeiten{% else %}Ansehen{% endif %}</a>{% if can_manage %} {% if schedule.approved_at and schedule.matrix_mode %}<a class="button icon-label" href="{% url 'fees:new_version' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Neue Version</a> {% endif %}<a class="button secondary icon-label" href="{% url 'fees:copy' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Kopieren</a>{% endif %}</td>
   </tr>{% empty %}<tr><td colspan="6">Keine Jahrestarife vorhanden.</td></tr>{% endfor %}</tbody></table>
 </section>
 {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Jahrestarife" only %}

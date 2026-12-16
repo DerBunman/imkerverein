@@ -4,11 +4,11 @@
 <p><a class="icon-label" href="{% url 'fees:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Beitragsverwaltung</a></p>
 <header class="admin-heading">
   <div><p class="eyebrow muted">Jahrestarif · Version {{ schedule.version }}</p><h1>Beitragsjahr {{ schedule.year }}</h1></div>
-  <div class="admin-actions"><a class="button secondary" href="{% url 'fees:preview' schedule.pk %}">Beitragsvorschau</a>{% if can_manage %}<a class="button secondary icon-label" href="{% url 'fees:copy' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Kopieren</a>{% endif %}</div>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'fees:preview' schedule.pk %}">Beitragsvorschau</a>{% if can_manage %}{% if schedule.approved_at %}<a class="button icon-label" href="{% url 'fees:new_version' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Neue Version</a> {% endif %}<a class="button secondary icon-label" href="{% url 'fees:copy' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="copy" only %} Kopieren</a>{% endif %}</div>
 </header>
 <section class="card fee-summary">
   <div class="admin-heading">
-    <div>{% if schedule.approved_at %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p class="muted">Am {{ schedule.approved_at|date:"d.m.Y H:i" }} freigegeben · unveränderlicher Stand</p>{% else %}{% include "website/components/cms_badge.html" with kind="draft" only %}<p class="muted">Noch keine wirksame Abrechnung.</p>{% endif %}</div>
+    <div>{% if schedule.approved_at %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p class="muted">Am {{ schedule.approved_at|date:"d.m.Y H:i" }} freigegeben · unveränderlicher Stand</p>{% else %}{% include "website/components/cms_badge.html" with kind="draft" only %}<p class="muted">Noch keine wirksame Abrechnung.{% if can_manage %} Beträge können unten in der Beitragsmatrix geändert und gespeichert werden.{% endif %}</p>{% endif %}</div>
     {% if can_manage and not schedule.approved_at %}<a class="button secondary icon-label" href="{% url 'fees:edit' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Rahmendaten bearbeiten</a>{% endif %}
   </div>
   <dl class="fee-dates"><div><dt>Stichtag</dt><dd>{{ schedule.reporting_date|date:"d.m.Y"|default:"Offen" }}</dd></div><div><dt>Fälligkeit</dt><dd>{{ schedule.due_date|date:"d.m.Y"|default:"Offen" }}</dd></div><div><dt>Nachmeldefrist</dt><dd>{{ schedule.late_report_deadline|date:"d.m.Y"|default:"Offen" }}</dd></div></dl>
@@ -19,7 +19,7 @@
   {% if can_approve and not error_count %}<form class="admin-form" method="post" action="{% url 'fees:approve' schedule.pk %}">{% csrf_token %}{{ approval_form.as_p }}<button type="submit">Jahrestarif lokal freigeben</button></form>{% elif approval_form.errors %}{{ approval_form.errors }}{% endif %}
   {% endif %}
 </section>
-<div class="admin-heading"><div><h2>Beitragsmatrix</h2><p class="muted">Alle Beträge in Euro. Leer = ungeklärt, 0,00 = ausdrücklich beitragsfrei. Optionale Beiträge je Mitgliedschaftstyp zulassen.</p></div><a class="button secondary" href="{% url 'fees:catalog' 'item' %}">Beitragsarten verwalten</a></div>
+<div class="admin-heading" id="fee-matrix"><div><h2>Beitragsmatrix</h2><p class="muted">Alle Beträge in Euro. Leer = ungeklärt, 0,00 = ausdrücklich beitragsfrei. Optionale Beiträge je Mitgliedschaftstyp zulassen.</p></div><a class="button secondary" href="{% url 'fees:catalog' 'item' %}">Beitragsarten verwalten</a></div>
 {% if matrix_error %}<section class="card">{{ matrix_error|join:" " }}</section>{% elif matrix.types %}
 {% if can_manage and not schedule.approved_at %}<form method="post" class="card fee-matrix-form">{% csrf_token %}{{ matrix_form.expected }}{{ matrix_form.shape }}{{ matrix_form.non_field_errors }}{% else %}<section class="card fee-matrix-form">{% endif %}
   <div class="portal-table-wrap" tabindex="0" aria-label="Beitragsmatrix nach Mitgliedschaftstyp">
