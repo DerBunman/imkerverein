@@ -12,13 +12,11 @@ from . import audit_history, member_admin, member_list
 from . import type_admin as service
 from .forms import (
     CancelScheduledForm,
-    DemoApprovalForm,
     MetadataForm,
-    PolicyDraftForm,
+    PolicyForm,
     TypeCreateForm,
 )
 from .models import MembershipType, MembershipTypeVersion
-from .selectors import approved_type_version
 
 
 @never_cache
@@ -30,10 +28,6 @@ def types(request):
     search = request.GET.get("q", "")[:120].strip()
     if search:
         kinds = kinds.filter(name__icontains=search)
-    pending_only = request.GET.get("status") == "freigabe"
-    candidates = service.approval_candidates(request)
-    if pending_only:
-        kinds = kinds.filter(pk__in=candidates.values("membership_type_id"))
     page = Paginator(service.list_projection(kinds, timezone.localdate()), 25).get_page(request.GET.get("page"))
     page.object_list = list(page.object_list)
     ids = {pk for kind in page for pk in (kind.latest_id, kind.current_id) if pk is not None}
@@ -44,9 +38,9 @@ def types(request):
     } for kind in page]
     query = request.GET.copy()
     query.pop("page", None)
+    query.pop("status", None)
     return render(request, "members/types.html", {
         "rows": rows, "page": page, "search": search, "can_create": service.can_create(request),
-        "pending_only": pending_only, "pending_approvals": service.pending_approval_count(request),
         "filter_query": query.urlencode(),
     })
 
@@ -73,7 +67,7 @@ def type_audit_entries(request, kind, events):
     actors = {event.actor_id: event.actor for event in events}
     actor_labels = audit_history.actor_labels(request, actors, reveal_account=True)
     titles = {"create": "Typ angelegt", "metadata": "Stammdaten geändert", "draft": "Entwurf gespeichert",
-              "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet",
+              "approve_demo": "Regelversion freigegeben (Altverfahren)", "save_rules": "Vereinsregeln gespeichert", "close_interval": "Gültigkeitszeitraum beendet",
               "supersede": "Regelversion am selben Tag ersetzt", "cancel_scheduled": "Geplante Regel aufgehoben",
               "restore_interval": "Vorherige Gültigkeit verlängert", "limit_interval": "Gültigkeit begrenzt"}
     labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv",
@@ -100,17 +94,13 @@ def type_audit_entries(request, kind, events):
     return result
 
 
-def draft_initial(kind, latest, current, token):
-    today = timezone.localdate()
-    # Do not silently use a scheduled future policy as today's baseline.
-    source = latest if latest and not latest.approved_at else current
-    initial = {"expected": token, "valid_from": today}
-    if source:
-        initial.update({name: ("yes" if getattr(source, name) is True else
-                               "no" if getattr(source, name) is False else "")
+def rules_initial(kind, current, token):
+    initial = {"expected": token, "valid_from": timezone.localdate()}
+    # Old drafts and future plans must never become today's baseline.
+    if current:
+        initial.update({name: ("yes" if getattr(current, name) is True else
+                               "no" if getattr(current, name) is False else "")
                         for name, _ in service.FLAGS})
-        initial.update(valid_from=today if source.approved_at else (source.valid_from or today),
-                       valid_until=None if source.approved_at else source.valid_until)
     if kind.statutory_class != "unclassified":
         for name in ("voting_eligible", "collective_orders_eligible", "equipment_loans_eligible"):
             if not initial.get(name):
@@ -133,19 +123,10 @@ def affected_members(request, kind):
     ).count()
 
 
-def policy_comparison(kind, data):
-    day = data.get("valid_from") or timezone.localdate()
-    current = approved_type_version(kind, day)
-    before = service.effective_flags(kind, current)
-    return snapshot_changes(before, data, dict(service.FLAGS))
-
-
 def detail_context(request, kind):
     can_manage = service.allowed(request, kind.key, service.MANAGE)
-    can_approve = service.allowed(request, kind.key, service.APPROVE)
-    if not (can_manage or can_approve):
+    if not can_manage:
         raise PermissionDenied
-    latest = service.latest(kind)
     current = service.current_version(kind)
     token = service.revision_token(kind)
     metadata = MetadataForm(initial={
@@ -154,25 +135,18 @@ def detail_context(request, kind):
             "no" if kind.colony_reporting_default is False else ""
         ),
     })
-    initial = draft_initial(kind, latest, current, token)
+    initial = rules_initial(kind, current, token)
     values = service.effective_flags(kind, current)
-    pending = latest if latest and not latest.approved_at else None
-    pending_actionable = bool(pending and can_approve and service.approval_candidates(request).filter(pk=pending.pk).exists())
     audit_page = Paginator(kind.audit_events.select_related("actor").order_by("-pk"), 20).get_page(request.GET.get("audit_page"))
     return {
-        "kind": kind, "can_manage": can_manage, "can_approve": can_approve,
-        "metadata": metadata, "draft": PolicyDraftForm(initial=initial), "latest": latest,
+        "kind": kind, "can_manage": can_manage,
+        "metadata": metadata, "rules": PolicyForm(initial=initial),
         "current": current, "current_flags": [(label, values[field]) for field, label in service.FLAGS],
-        "latest_flags": service.flag_rows(latest), "pending": pending,
-        "pending_actionable": pending_actionable,
-        "pending_changes": policy_comparison(kind, {**service.version_snapshot(pending), "valid_from": pending.valid_from}) if pending else [],
         "scheduled": kind.versions.filter(approved_at__isnull=False, superseded=False,
                                           valid_from__gt=timezone.localdate()).order_by("valid_from")[:20],
         "revision_token": token, "today": timezone.localdate(),
         "affected_count": affected_members(request, kind),
         "editing": request.GET.get("edit") == "rules",
-        "latest_complete": service.complete(latest),
-        "approval": DemoApprovalForm(initial={"expected": token, "version": latest.pk if latest else 0}),
         "history": Paginator(kind.versions.order_by("-pk"), 20).get_page(request.GET.get("page")),
         "audit": type_audit_entries(request, kind, audit_page), "audit_page": audit_page,
     }
@@ -183,7 +157,7 @@ def detail_context(request, kind):
 @require_http_methods(["GET", "POST"])
 def type_detail(request, key):
     # Check scopes before looking up the object or disclosing its metadata.
-    if not any(service.allowed(request, key, code) for code in (service.MANAGE, service.APPROVE)):
+    if not service.allowed(request, key, service.MANAGE):
         raise PermissionDenied
     kind = MembershipType.objects.filter(key=key).first()
     if kind is None:
@@ -192,13 +166,9 @@ def type_detail(request, key):
     if request.method == "GET":
         return render(request, "members/type_detail.html", ctx)
     actions = {
-        "edit": ("draft", PolicyDraftForm, service.MANAGE, None),
-        "preview": ("draft", PolicyDraftForm, service.MANAGE, None),
-        "save_and_approve": ("draft", PolicyDraftForm, service.MANAGE, service.save_and_approve),
-        "metadata": ("metadata", MetadataForm, service.MANAGE, service.save_metadata),
-        "draft": ("draft", PolicyDraftForm, service.MANAGE, service.save_draft),
-        "approve": ("approval", DemoApprovalForm, service.APPROVE, service.approve_demo),
-        "cancel_scheduled": ("cancellation", CancelScheduledForm, service.APPROVE, service.cancel_scheduled),
+        "save_rules": ("rules", PolicyForm, service.save_rules),
+        "metadata": ("metadata", MetadataForm, service.save_metadata),
+        "cancel_scheduled": ("cancellation", CancelScheduledForm, service.cancel_scheduled),
     }
     return handle_type_action(request, kind, ctx, actions)
 
@@ -208,33 +178,19 @@ def handle_type_action(request, kind, ctx, actions):
     if action not in actions:
         raise PermissionDenied
     key = kind.key
-    field, form_class, code, handler = actions[action]
-    if not service.allowed(request, key, code):
+    field, form_class, handler = actions[action]
+    if not service.allowed(request, key, service.MANAGE):
         raise PermissionDenied
     form = form_class(request.POST)
     if form.is_valid():
         try:
             if action == "metadata" and "colony_reporting_default" not in request.POST:
                 form.cleaned_data.pop("colony_reporting_default", None)
-            if action in {"preview", "edit"}:
-                return render_policy_preview(request, kind, ctx, form, preview=action == "preview")
             handler(request, key, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
         else:
             return redirect("members:type_detail", key=key)
     ctx[field] = form
-    ctx["editing"] = field == "draft"
+    ctx["editing"] = field == "rules"
     return render(request, "members/type_detail.html", ctx, status=400)
-
-
-def render_policy_preview(request, kind, ctx, form, *, preview):
-    data = form.cleaned_data
-    if service.revision_token(kind) != data["expected"]:
-        raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
-    if preview:
-        end = service.policy_end(kind, data["valid_from"], data["valid_until"])
-        ctx.update(preview_changes=policy_comparison(kind, data), preview_date=data["valid_from"],
-                   preview_end=end, limited_by_plan=end != data["valid_until"])
-    ctx.update(draft=form, editing=True, preview=preview)
-    return render(request, "members/type_detail.html", ctx)

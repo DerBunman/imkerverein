@@ -31,8 +31,11 @@ PAGE_SIZE = 50
 
 
 def choices(authority):
-    return [(code, label) for code, label in PermissionCode.choices
-            if code in role_admin.envelope(authority)]
+    return [
+        (code, "Mitgliedschaftstypen freigeben (veraltet, ohne Funktion)"
+         if code == PermissionCode.MEMBERSHIP_TYPES_APPROVE else label)
+        for code, label in PermissionCode.choices if code in role_admin.envelope(authority)
+    ]
 
 
 def visible_roles(authority):
