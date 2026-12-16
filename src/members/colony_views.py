@@ -307,7 +307,12 @@ def _report_page(request, member, *, administrator, editable):
         labels.update({item["id"]: item["label"] for item in state["options"]})
         if state["selection"]:
             current_option_labels = [labels.get(key, f"Tarifposition #{key}") for key in state["selection"].items]
-    requests = list(assessed.change_requests.select_related("base_revision", "base_selection").order_by("-pk")[:5]) if assessed else []
+    requests = list(change_requests.with_billing_state(
+        assessed.change_requests.select_related("base_revision", "base_selection"),
+    ).order_by("-pk")[:5]) if assessed else []
+    for item in requests:
+        item.feedback_status = change_requests.status_label(item)
+        item.billed_amount_label = presentation.money(item.billed_cents)
     pending_change = next((item for item in requests if item.status == "pending"), None)
     latest_correction = corrections.latest_for(assessed) if assessed else None
     unbilled_change = bool(assessed and (

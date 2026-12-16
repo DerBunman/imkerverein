@@ -1,18 +1,48 @@
 """Review post-assessment requests without changing historical assessments."""
 
+from datetime import timedelta
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import OuterRef, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from members import colonies, member_admin, reporting_clock
 from members.models import ColonyReportingYear, Member
 
 from . import annual, catalog, corrections, presentation
-from .models import AnnualChangeRequest, AnnualSelection
+from .models import AnnualChangeRequest, AnnualCorrection, AnnualSelection
 
 
 def pending(members):
     return AnnualChangeRequest.objects.filter(status="pending", assessment__member__in=members)
+
+
+def with_billing_state(rows):
+    correction = AnnualCorrection.objects.filter(
+        assessment_id=OuterRef("assessment_id"), colony_revision_id=OuterRef("approved_revision_id"),
+    )
+    return rows.annotate(
+        billed_at=Subquery(correction.values("created_at")[:1]),
+        billed_cents=Subquery(correction.values("amount_cents")[:1]),
+    )
+
+
+def feedback(member):
+    cutoff = timezone.now() - timedelta(days=30)
+    return list(with_billing_state(AnnualChangeRequest.objects.filter(
+        assessment__member=member, status__in=["approved", "rejected"],
+    )).filter(Q(decided_at__gte=cutoff) | Q(billed_at__gte=cutoff)
+              | Q(status="approved", billed_at__isnull=True)).annotate(
+        feedback_at=Coalesce("billed_at", "decided_at"),
+    ).select_related("assessment").order_by("-feedback_at", "-pk")[:5])
+
+
+def status_label(item):
+    if item.status == "approved":
+        return "Nachmeldung abgerechnet" if item.billed_at else "Freigegeben – Abrechnung ausstehend"
+    return item.get_status_display()
 
 
 def insurance_changed(item):

@@ -555,3 +555,33 @@ def test_after_association_deadline_request_remains_reviewable_but_not_automatic
     assert item.status == "pending"
     assert ColonyCount.objects.get(member=member).current_revision_id == initial.pk
     assert not assessment.corrections.exists()
+
+
+
+def test_annual_feedback_is_own_informational_and_tracks_billing(annual_setup):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-feedback", campaign)
+    _, stranger = member_for("annual-feedback-stranger", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    revised = report(member, own, schedule, campaign, 12, reviewer=reviewer)
+    home = reverse("accounts:home")
+
+    def feedback(response):
+        return [item for section in response.context["dashboard_sections"]
+                if section.title == "Rückmeldungen zu deinen Jahresmeldungen" for item in section.items]
+
+    items = feedback(own.get(home))
+    assert len(items) == 1
+    assert items[0].status == "Freigegeben – Abrechnung ausstehend"
+    assert items[0].task_count == 0
+    assert items[0].url.endswith("?jahr=2027#annual-change-history")
+    assert feedback(stranger.get(home)) == []
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    assert reviewer.post(detail, {"action": "adjust", "confirm": "on", "expected_revision": revised.pk,
+                                  "expected_previous": 0, "reason": "Nachmeldung geprüft"}).status_code == 302
+    assert feedback(own.get(home))[0].status == "Nachmeldung abgerechnet"
+    response = own.get(reverse("accounts:colonies") + "?jahr=2027")
+    assert response.context["change_requests"][0].feedback_status == "Nachmeldung abgerechnet"
+    assert reverse("accounts:fees_own_detail", args=[2027]).encode() in response.content
+    assert feedback(stranger.get(home)) == []

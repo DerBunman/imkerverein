@@ -358,8 +358,11 @@ def dashboard_sections(request, *, member=None):
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # The dashboard already resolved its own member; skip the extra profile
     # projection entirely for unbound accounts. The provider reauthorizes reads.
-    if member is not None and (section := profile_feedback_section(request)) is not None:
-        sections.append(section)
+    if member is not None:
+        if (section := profile_feedback_section(request)) is not None:
+            sections.append(section)
+        if (section := annual_feedback_section(request)) is not None:
+            sections.append(section)
     if member is not None and member.user_id == request.user.pk:
         today = timezone.localdate()
         sections.append(DashboardSection("Mitglieder des Vereins", (), "", priority=9,
@@ -406,6 +409,28 @@ def profile_feedback_section(request):
         return None
     return DashboardSection("Rückmeldungen zu deinen Änderungswünschen", items, "",
                             target, "Meine Änderungswünsche", priority=10)
+
+
+def annual_feedback_section(request):
+    member = profile.render_authorized_member(request)
+    if member is None:
+        return None
+    target = reverse("accounts:colonies")
+    items = tuple(
+        DashboardItem(
+            title=f"Jahresmeldung {item.assessment.campaign_id}",
+            url=target + f"?jahr={item.assessment.campaign_id}#annual-change-history",
+            status=fee_changes.status_label(item),
+            published_at=timezone.localtime(item.feedback_at).date(),
+            description=("Die korrigierte Jahresabrechnung steht unter Meine Beiträge bereit."
+                         if item.billed_at else "Die Entscheidung ist in deinen Jahresmeldungen dokumentiert."),
+        )
+        for item in fee_changes.feedback(member)
+    )
+    if not items:
+        return None
+    return DashboardSection("Rückmeldungen zu deinen Jahresmeldungen", items, "",
+                            target, "Meine Jahresmeldungen", priority=6)
 
 
 def news_section(request, *, internal):
