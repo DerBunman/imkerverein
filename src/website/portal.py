@@ -12,7 +12,14 @@ from django.utils import timezone
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
-from members import applications, import_service, member_admin, profile, profile_requests, type_admin
+from members import (
+    applications,
+    import_service,
+    member_admin,
+    profile,
+    profile_requests,
+    type_admin,
+)
 from members.selectors import bound_account_allows
 from notifications import contact_settings
 
