@@ -3,6 +3,7 @@
 {% block content %}
 <header class="admin-heading"><div><p class="eyebrow muted">Mein Konto</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Persönliche Daten</h1><p class="muted">Deine persönlichen Daten und Kontaktdaten.</p></div></header>
 {% if member %}
+{% if can_edit %}<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Öffentliches Profil</h2><p class="muted">Entscheide selbst, welche Angaben Besucher der Vereinswebsite sehen dürfen. Standardmäßig ist dein Profil privat.</p><a class="button secondary" href="{% url 'accounts:public_profile' %}">Öffentliche Sichtbarkeit bearbeiten</a></section>{% endif %}
 <div class="admin-actions portal-action-toolbar"><a class="button secondary icon-label portal-task-action{% if colony_task_count %} has-tasks{% endif %}" href="{% url 'accounts:colonies' %}">{% include "website/components/portal_icon.html" with icon="calendar" only %} Meine Völkermeldungen {% include "website/components/task_count.html" with count=colony_task_count only %}</a></div>
 <div class="portal-detail-grid">
   <section class="card">

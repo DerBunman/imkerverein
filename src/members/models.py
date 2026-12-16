@@ -594,3 +594,28 @@ class ProtectedDocumentEvent(models.Model):
     after = models.JSONField(default=dict)
     reason = models.CharField(max_length=300, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class PublicProfilePreference(models.Model):
+    """Self-approved public snapshot; no private member fields in the public projection."""
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    member = models.OneToOneField(Member, on_delete=models.PROTECT, related_name="public_preference")
+    enabled = models.BooleanField(default=False)
+    fields = models.JSONField(default=dict)
+    image = models.BinaryField(default=bytes, blank=True)
+    image_suffix = models.CharField(max_length=3, blank=True)
+    image_size = models.PositiveIntegerField(default=0)
+    consent_user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    consent_status = models.ForeignKey(MembershipStatusPeriod, on_delete=models.PROTECT, related_name="+")
+    generation = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class PublicProfileEvent(models.Model):
+    preference = models.ForeignKey(PublicProfilePreference, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    changed_fields = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)

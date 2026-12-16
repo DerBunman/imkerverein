@@ -184,3 +184,5 @@ Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die ein
 #43 lokale Tests und UI laut Auftraggeber auf c1c3710 erfolgreich; Merge/CI bewusst zurückgestellt. #44 gestapelt auf diesem Stand: geschützte persönliche und gemeinschaftliche PDF-Dokumente, separate Berechtigungen, versionierte Entwürfe/Freigabe, Rücknahme, Audit und private Downloads. Laufzeit-, Sicherheits-, Browser- und Ressourcenabnahme offen. Keine Produktivfreigabe.
 
 #44 Owner-Nacharbeit: eigene und gemeinschaftliche Dokumente getrennt sichtbar, gezielte persönliche Uploads sofort bereitgestellt, gemeinschaftliche Freigabe unverändert. PDF-Validator erlaubt übliche anklickbare Web-/Mail-Links (Word-Export), aktive/automatische Funktionen weiterhin blockiert. Lokale Abnahme offen.
+
+#44 Owner bestätigt optische Abnahme der Völkerdiagramme auf 3b9ae5f; kumulativer lokaler Test-/CI-Nachweis weiter offen. #86 gestapelt: freiwilliges öffentliches Mitgliederprofil mit Feldfreigaben, gespeicherter Vorschau, Widerruf, isolierter Bildablage, privatem Einwilligungsaudit und gemeinsamem öffentlichem Projektor. Keine Produktivfreigabe; lokale Abnahme offen.

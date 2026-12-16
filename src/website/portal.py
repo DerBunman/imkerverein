@@ -462,7 +462,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
-    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw"),
+    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw", "public_profile", "public_profile_withdraw", "public_profile_image"),
     icon="user",
 ))
 register_navigation(NavigationAdapter(

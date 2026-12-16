@@ -1,0 +1,91 @@
+from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
+
+from website.media import MIMES
+
+from . import public_profiles as service
+from .public_profile_forms import PublicProfileForm, initial_values
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def settings(request):
+    member = service.own_member(request)
+    item = service.own_preference(member)
+    initial = initial_values(item)
+    form = PublicProfileForm(request.POST, request.FILES, initial=initial) if request.method == "POST" else (
+        PublicProfileForm(initial=initial)
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            service.save(request, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Öffentliches Profil gespeichert.")
+            return redirect("accounts:public_profile")
+    return render(request, "members/public_profile_settings.html", {
+        "form": form, "member": member, "preference": item,
+        "public_profile": service.projection(item) if item else None,
+        "latest_colonies": service.latest_colonies(member),
+    }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@require_POST
+def withdraw(request):
+    service.withdraw(request)
+    messages.success(request, "Öffentliche Freigabe zurückgenommen.")
+    return redirect("accounts:public_profile")
+
+
+@never_cache
+@require_safe
+def directory(request):
+    page = Paginator(service.visible(timezone.localdate()).order_by("pk"), 20).get_page(request.GET.get("page"))
+    cards = [service.projection(item) for item in page]
+    return render(request, "members/public_profile_directory.html", {"cards": cards, "page_obj": page})
+
+
+@never_cache
+@require_safe
+def detail(request, key):
+    item = get_object_or_404(service.visible(timezone.localdate()), pk=key)
+    return render(request, "members/public_profile_detail.html", {"public_profile": service.projection(item)})
+
+
+def image_response(item):
+    if not service.projection(item)["has_image"]:
+        raise Http404
+    raw = bytes(item.image)
+    if len(raw) != item.image_size:
+        raise Http404
+    response = HttpResponse(raw, content_type=MIMES[item.image_suffix])
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@never_cache
+@require_safe
+def image(request, key):
+    item = get_object_or_404(service.visible(timezone.localdate()).defer(None), pk=key)
+    return image_response(item)
+
+
+@never_cache
+@require_safe
+def own_image(request):
+    member = service.own_member(request)
+    item = get_object_or_404(service.preferences().defer(None), member=member)
+    return image_response(item)

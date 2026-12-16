@@ -10,6 +10,7 @@
       {% if downloads_available %}<a href="{% url 'website:page' 'downloads' %}"{% if content_key == 'downloads' %} aria-current="page"{% endif %}>Downloads</a>{% endif %}
       {% public_custom_menu as custom_menu %}
       {% for key, title in custom_menu %}<a href="{% url 'website:page' key %}"{% if content_key == key %} aria-current="page"{% endif %}>{{ title }}</a>{% endfor %}
+      <a href="{% url 'public_profiles:directory' %}"{% if request.resolver_match.namespace == "public_profiles" %} aria-current="page"{% endif %}>Mitglieder</a>
       <a class="button" href="{% url 'accounts:home' %}">Mitgliederbereich</a>
     </nav>
   </div>

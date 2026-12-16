@@ -52,7 +52,10 @@ class UploadLimitMiddleware:
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             raw = request.META.get("CONTENT_LENGTH", "")
             upload = request.method == "POST" and request.path_info.startswith("/verwaltung/medien/") and request.path_info.endswith("/hochladen/")
-            protected_upload = request.method == "POST" and request.path_info.startswith("/konto/dokumente/verwaltung/")
+            protected_upload = request.method == "POST" and (
+                request.path_info.startswith("/konto/dokumente/verwaltung/")
+                or request.path_info == "/konto/profil/oeffentlich/"
+            )
             if raw:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)

@@ -1,0 +1,16 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Öffentliches Profil{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Öffentliches Profil</h1><p class="muted">Deine freiwillige Sichtbarkeit auf der Vereinswebsite.</p></div><a class="button secondary" href="{% url 'accounts:profile' %}">Persönliche Daten</a></header>
+<div class="portal-detail-grid">
+<section class="card"><h2>Freigaben</h2>
+<p>Nur ausgewählte Angaben werden veröffentlicht. Speichere zunächst mit deaktiviertem Profil und prüfe die Vorschau. Die Freigabe kann jederzeit zurückgenommen werden. Kopien durch Besucher oder externe Suchmaschinen können wir nicht zurückholen.</p>
+<p class="muted">Keine private Anschrift, Mitgliedsnummer, Finanzdaten oder Angaben anderer Personen in die freien Textfelder eintragen. Kontaktangaben werden separat eingetragen, nicht aus dem Benutzerkonto übernommen.</p>
+<dl><dt>Name</dt><dd>{{ member.display_name }}</dd><dt>Ort</dt><dd>{{ member.locality|default:"Nicht erfasst" }}</dd><dt>Letzte Völkermeldung</dt><dd>{% if latest_colonies %}{{ latest_colonies.current_revision__count }} ({{ latest_colonies.reporting_year_id|stringformat:"d" }}){% else %}Keine Meldung{% endif %}</dd></dl>
+<form method="post" enctype="multipart/form-data" class="admin-form">{% csrf_token %}{{ form.as_p }}<button type="submit">Einstellungen speichern</button></form></section>
+<section class="card"><h2>Gespeicherte Vorschau</h2>
+{% if preference.enabled %}<p>{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Freigabe erteilt" only %}</p><form method="post" action="{% url 'accounts:public_profile_withdraw' %}">{% csrf_token %}<button type="submit" class="button secondary">Öffentliche Freigabe zurücknehmen</button></form>{% else %}<p>{% include "website/components/status_inline.html" with icon="lock" tone="neutral" label="Privat" only %}</p>{% endif %}
+{% if public_profile %}<h3>{{ public_profile.title }}</h3>{% include "members/public_profile_fields.html" with public_profile=public_profile preview=True only %}{% if preference.enabled %}<p><a href="{% url 'public_profiles:detail' key=public_profile.key %}">Öffentliche Ansicht öffnen</a></p>{% endif %}{% else %}<p>Noch keine Einstellungen gespeichert.</p>{% endif %}
+<p class="muted">Name, Ort und Völkerzahl sind die bei der letzten Speicherung bestätigten Angaben; spätere Stammdatenänderungen werden nicht automatisch veröffentlicht.</p></section>
+</div>
+{% endblock %}

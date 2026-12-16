@@ -1,0 +1,5 @@
+{% extends "website/public_base.html" %}
+{% block title %}{{ public_profile.title }} – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap"><p><a href="{% url 'public_profiles:directory' %}">← Mitgliederübersicht</a></p><article class="card content-detail"><h1>{{ public_profile.title }}</h1>{% include "members/public_profile_fields.html" with public_profile=public_profile only %}<p class="muted">Freiwillig veröffentlichte Angaben des Mitglieds.</p></article></div></section>
+{% endblock %}

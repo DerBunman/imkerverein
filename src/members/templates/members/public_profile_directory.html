@@ -1,0 +1,8 @@
+{% extends "website/public_base.html" %}
+{% block title %}Mitglieder – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap"><h1>Mitglieder des Vereins</h1><p class="muted">Hier stellen sich Mitglieder freiwillig vor. Diese Übersicht enthält ausschließlich selbst freigegebene Profile.</p>
+<div class="grid">{% for public_profile in cards %}<article class="card"><h2><a href="{% url 'public_profiles:detail' key=public_profile.key %}">{{ public_profile.title }}</a></h2>{% if public_profile.has_image %}<img src="{% url 'public_profiles:image' key=public_profile.key %}" alt="Profilbild" width="120" loading="lazy">{% endif %}{% if public_profile.fields.locality %}<p>{{ public_profile.fields.locality }}</p>{% endif %}{% if public_profile.fields.honey %}<p>{{ public_profile.fields.honey|truncatechars:160 }}</p>{% endif %}<a href="{% url 'public_profiles:detail' key=public_profile.key %}">Profil ansehen</a></article>{% empty %}<p>Zurzeit sind keine öffentlichen Mitgliederprofile vorhanden.</p>{% endfor %}</div>
+{% if page_obj.has_other_pages %}<nav class="actions" aria-label="Seitennavigation">{% if page_obj.has_previous %}<a class="button secondary" href="?page={{ page_obj.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ page_obj.number }} von {{ page_obj.paginator.num_pages }}</span>{% if page_obj.has_next %}<a class="button secondary" href="?page={{ page_obj.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}
+</div></section>
+{% endblock %}
