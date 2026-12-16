@@ -3,6 +3,7 @@ from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -15,9 +16,11 @@ from accounts import mfa
 from accounts.audit_display import snapshot_changes
 from fees import access as fee_access
 from fees import annual, batch, corrections, presentation
-from fees.models import AnnualAssessment, AnnualSelection
+from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
+from payments import balances
 
 from . import audit_history, colonies, colony_history, member_admin, profile, type_admin
+from .models import ColonyCount
 
 
 def date_field(label):
@@ -146,8 +149,22 @@ def index(request):
         )
         if can_batch:
             assessed = AnnualAssessment.objects.filter(member_id=OuterRef("pk"), campaign=year)
-            rows = rows.annotate(annual_amount=Subquery(assessed.values("amount_cents")[:1]))
+            corrected = AnnualCorrection.objects.filter(
+                assessment__member_id=OuterRef("pk"), assessment__campaign=year,
+            ).order_by("-pk")
+            reported = ColonyCount.objects.filter(member_id=OuterRef("pk"), reporting_year=year)
+            rows = rows.annotate(
+                annual_id=Subquery(assessed.values("pk")[:1]),
+                annual_amount=Coalesce(Subquery(corrected.values("amount_cents")[:1]),
+                                       Subquery(assessed.values("amount_cents")[:1])),
+                annual_revision=Coalesce(Subquery(corrected.values("colony_revision_id")[:1]),
+                                         Subquery(assessed.values("colony_revision_id")[:1])),
+                current_colony_revision=Subquery(reported.values("current_revision_id")[:1]),
+            )
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
+    if can_batch:
+        for item in page:
+            item.annual_amount_label = presentation.money(item.annual_amount)
     query = request.GET.copy()
     query.pop("page", None)
     return render(request, "members/colony_index.html", {
@@ -312,9 +329,10 @@ def _report_page(request, member, *, administrator, editable):
             change = correction["change"]
             correction.update(previous_label=presentation.money(change.previous),
                               total_label=presentation.money(change.total), delta_label=presentation.money(change.delta))
-        correction["current_total"] = presentation.money(
-            correction["latest"].amount_cents if correction["latest"] else assessment.amount_cents,
-        )
+        latest = correction["latest"]
+        correction["current_total"] = presentation.money(latest.amount_cents if latest else assessment.amount_cents)
+        receivable = latest.receivable if latest else assessment.receivable
+        correction["outstanding"] = presentation.money(balances.outstanding(receivable) if receivable else 0)
         correction_page = Paginator(
             assessment.corrections.select_related("actor", "colony_revision").order_by("-pk"), 25,
         ).get_page(request.GET.get("correction_page"))

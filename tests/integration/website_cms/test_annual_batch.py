@@ -159,6 +159,7 @@ def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_se
     correction = AnnualCorrection.objects.get(assessment=assessment)
     assert correction.delta_cents == 880 and correction.amount_cents == 7168
     assert balances.outstanding(assessment.receivable) == 880
+    assert client.get(detail).context["correction"]["outstanding"] == "8,80 €"
     assert client.post(detail, payload).status_code == 302
     assert AnnualCorrection.objects.count() == ReceivableAdjustment.objects.count() == 1
     next_revision = report(member, own, schedule, campaign, 17)

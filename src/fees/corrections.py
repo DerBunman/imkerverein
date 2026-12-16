@@ -7,7 +7,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from accounts.permissions import PermissionCode
-from members import member_admin, selectors
+from members import colonies, member_admin, selectors
 from members.models import ColonyReportingYear, Member
 from payments import balances, ledger
 
@@ -59,6 +59,8 @@ def prepare(assessment, revision, selection, latest):
         raise ValidationError("Verbandliche Nachmeldefrist abgelaufen. Sonderfall fachlich klären.")
     if annual.schedule_for(assessment.campaign) != assessment.schedule:
         raise ValidationError("Tarifversion geändert. Sonderfall fachlich klären.")
+    if not colonies.membership_at_reference(assessment.member, assessment.campaign, administrator=True):
+        raise ValidationError("Mitgliedschaft am Stichtag hat sich geändert.")
     snapshot = selectors.membership_snapshot(assessment.member, assessment.campaign.reference_date)
     membership, status = snapshot["membership"], snapshot["status"]
     if not membership or not status or status.status not in {"active", "suspended"}:

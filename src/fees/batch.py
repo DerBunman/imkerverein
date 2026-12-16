@@ -179,6 +179,11 @@ def execute(request, campaign, token, *, confirm_options):
         elif row.prepared.selection and row.prepared.selection.items and not confirm_options:
             result["skipped"].append(f"{row.member.display_name}: Versicherungswahl nicht bestätigt.")
         else:
-            annual.persist_prepared(actor, row.member, campaign, row.prepared)
-            result["created"] += 1
+            try:
+                with transaction.atomic():
+                    annual.persist_prepared(actor, row.member, campaign, row.prepared)
+            except ValidationError as error:
+                result["skipped"].append(f"{row.member.display_name}: {' '.join(error.messages)}")
+            else:
+                result["created"] += 1
     return result
