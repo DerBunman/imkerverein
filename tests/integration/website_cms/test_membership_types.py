@@ -297,3 +297,29 @@ def test_immediate_policy_preserves_and_can_cancel_future_plan(ordinary):
     event = MembershipTypeAudit.objects.get(membership_type=ordinary, action="cancel_scheduled")
     assert event.details["reason"] == cancel["reason"]
     assert event.details["before"]["valid_until"] is None
+
+
+def test_separate_same_day_approval_updates_task_and_retains_prior_day(ordinary):
+    _, editor = account("types-immediate-editor", MANAGE)
+    actor, approver = account("types-immediate-approver", APPROVE)
+    today = timezone.localdate()
+    yesterday = today - timedelta(days=1)
+    historical = ordinary.versions.create(
+        valid_from=yesterday, approved_at=timezone.now(), approved_by=actor,
+        **{field: False for field, _ in type_admin.FLAGS},
+    )
+    url = detail(ordinary)
+    assert editor.post(url, draft_data(ordinary, voting_eligible="yes")).status_code == 302
+    assert approver.post(url, approval_data(ordinary)).status_code == 302
+    first = type_admin.current_version(ordinary)
+    assert editor.post(url, draft_data(ordinary, equipment_loans_eligible="yes")).status_code == 302
+    home = approver.get(reverse("accounts:home"))
+    assert type_admin.pending_approval_count(home.wsgi_request) == 1
+    assert approver.post(url, approval_data(ordinary)).status_code == 302
+    assert type_admin.pending_approval_count(approver.get(reverse("accounts:home")).wsgi_request) == 0
+    first.refresh_from_db()
+    historical.refresh_from_db()
+    assert first.superseded and first.voting_eligible
+    assert historical.valid_until == today and not historical.superseded
+    assert approved_type_version(ordinary, yesterday) == historical
+    assert type_admin.current_version(ordinary).equipment_loans_eligible

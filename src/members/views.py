@@ -230,9 +230,9 @@ def render_policy_preview(request, kind, ctx, form, *, preview):
     data = form.cleaned_data
     if service.revision_token(kind) != data["expected"]:
         raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
-    ctx.update(draft=form, editing=True, preview=preview)
     if preview:
         end = service.policy_end(kind, data["valid_from"], data["valid_until"])
         ctx.update(preview_changes=policy_comparison(kind, data), preview_date=data["valid_from"],
                    preview_end=end, limited_by_plan=end != data["valid_until"])
+    ctx.update(draft=form, editing=True, preview=preview)
     return render(request, "members/type_detail.html", ctx)

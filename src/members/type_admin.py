@@ -107,8 +107,8 @@ def approval_candidates(request):
     latest_id = MembershipTypeVersion.objects.filter(
         membership_type_id=OuterRef("membership_type_id"),
     ).order_by("-pk").values("pk")[:1]
-    # The only allowed overlap is an earlier open-ended approved interval,
-    # which the existing approval service closes at the new start.
+    # Immediate changes may replace today's effective interval; future
+    # changes may only close an earlier open-ended approved interval.
     overlaps = MembershipTypeVersion.objects.filter(
         membership_type_id=OuterRef("membership_type_id"), approved_at__isnull=False, superseded=False,
         valid_from__lt=Coalesce(OuterRef("valid_until"), Value(date.max)),
