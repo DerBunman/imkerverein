@@ -2,10 +2,12 @@
 {% block title %}Nachrichten verwalten{% endblock %}
 {% block content %}
 <p><a href="{% url 'website:cms' %}">← Webseite verwalten</a></p>
-<header class="admin-heading"><div><h1>Nachrichten verwalten</h1><p class="muted">Entwürfe, geplante und veröffentlichte Meldungen sowie Archiv.</p></div>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="news" only %} Nachrichten verwalten</h1><p class="muted">Entwürfe, geplante und veröffentlichte Meldungen sowie Archiv.</p></div>
 {% if can_create %}<form method="post" action="{% url 'website:news_create' %}">{% csrf_token %}<button type="submit">+ Nachricht anlegen</button></form>{% endif %}</header>
 {% if message %}<p class="notice">{{ message }}</p>{% endif %}
-<form method="get" class="actions"><label for="news-search">Nachrichten suchen</label><input id="news-search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button></form>
+<div data-live-list="news-admin"><p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<section class="card portal-list-controls member-list-controls"><form method="get" data-live-form class="admin-form portal-list-search"><div class="portal-filter-field">{% include "website/components/portal_icon.html" with icon="search" only %}<input type="search" id="news-search" name="q" value="{{ search }}" maxlength="120" aria-label="Nachrichten suchen" placeholder="Nachrichten suchen"></div><div class="portal-filter-field">{% include "website/components/portal_icon.html" with icon="filter" only %}<select name="status" aria-label="Veröffentlichungsstatus"><option value="">Alle Zustände</option>{% for value,label in status_choices %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div><div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="search" only %} Suchen</button><a class="button secondary icon-label" data-live-reset href="{% url 'website:news_admin' %}">{% include "website/components/portal_icon.html" with icon="refresh" only %} Zurücksetzen</a></div></form>{% if pagination_enabled %}<p class="muted">{{ total_count }} Nachrichten</p>{% endif %}</section>
+<div data-live-results tabindex="-1">
 <div class="role-grid">
 {% for entry in entries %}<article class="card role-card"><h2>{{ entry.title }}</h2>
 <div class="cms-status-stack">
@@ -26,4 +28,5 @@
 {% empty %}<p>Keine Nachrichten vorhanden.</p>{% endfor %}
 </div>
 {% include "website/components/news_pagination.html" %}
+</div></div>
 {% endblock %}

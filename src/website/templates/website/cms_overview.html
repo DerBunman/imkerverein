@@ -1,8 +1,14 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Seiteninhalte{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><h1>Seiteninhalte</h1><p class="muted">Öffentliche und interne Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div>{% if can_create %}<a class="button" href="{% url 'website:cms_page_create' %}">+ Seite anlegen</a>{% endif %}</header>
-<div class="admin-actions">{% if show_archive %}<a class="button secondary" href="{% url 'website:cms' %}">Alle Seiten anzeigen</a>{% else %}<a class="button secondary" href="{% url 'website:cms' %}?archived=1">Nur archivierte Seiten ({{ archived_count }})</a>{% endif %}</div>
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="pages" only %} Seiteninhalte</h1><p class="muted">Öffentliche und interne Seiten bearbeiten. Entwürfe werden erst nach ausdrücklicher Veröffentlichung sichtbar.</p></div>{% if can_create %}<a class="button" href="{% url 'website:cms_page_create' %}">+ Seite anlegen</a>{% endif %}</header>
+<div data-live-list="cms-pages"><p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<section class="card portal-list-controls"><form method="get" data-live-form class="admin-form portal-list-search">
+<div class="portal-filter-field">{% include "website/components/portal_icon.html" with icon="search" only %}<input type="search" id="cms-page-search" name="q" value="{{ search }}" maxlength="120" placeholder="Seitenname" aria-label="Seiten suchen"></div>
+<div class="portal-filter-field">{% include "website/components/portal_icon.html" with icon="filter" only %}<select name="archived" aria-label="Archivfilter"><option value="">Alle Seiten</option><option value="1"{% if show_archive %} selected{% endif %}>Nur archivierte Seiten</option></select></div>
+<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Filtern</button><a class="button secondary icon-label" data-live-reset href="{% url 'website:cms' %}">{% include "website/components/portal_icon.html" with icon="refresh" only %} Zurücksetzen</a></form><p class="muted">{{ paging.paginator.count }} Seiten · {{ archived_count }} archiviert</p></section>
+<div data-live-results tabindex="-1">
+<div class="admin-actions">{% if show_archive %}<a class="button secondary" data-live-reset href="{% url 'website:cms' %}{% if search %}?q={{ search|urlencode }}{% endif %}">Alle Seiten anzeigen</a>{% else %}<a class="button secondary" data-live-reset href="{% url 'website:cms' %}?archived=1{% if search %}&amp;q={{ search|urlencode }}{% endif %}">Nur archivierte Seiten ({{ archived_count }})</a>{% endif %}</div>
 <section class="card portal-table-wrap" aria-label="Bearbeitbare Seiten" tabindex="0">
   <table class="portal-table" aria-label="Bearbeitbare Seiten">
     <thead><tr><th scope="col">Seite</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
@@ -23,5 +29,6 @@
     </tbody>
   </table>
 </section>
-{% if paging.has_other_pages %}<nav class="admin-actions" aria-label="Seitennavigation">{% if paging.has_previous %}<a class="button secondary" href="?{% if show_archive %}archived=1&amp;{% endif %}page={{ paging.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ paging.number }} von {{ paging.paginator.num_pages }}</span>{% if paging.has_next %}<a class="button secondary" href="?{% if show_archive %}archived=1&amp;{% endif %}page={{ paging.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}
+{% include "website/components/portal_pagination.html" with page=paging page_param="page" label="Seiten" query_params=filter_query only %}
+</div></div>
 {% endblock %}

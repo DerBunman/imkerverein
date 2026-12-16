@@ -1,12 +1,17 @@
 {% extends "website/public_base.html" %}
+{% load static %}
+{% block scripts %}{{ block.super }}<script src="{% static 'website/live_list.js' %}" defer></script>{% endblock %}
 {% block title %}Aktuelles – {{ site_name }}{% endblock %}
 {% block content %}
 <section class="section"><div class="wrap">
   <h1>Aktuelles</h1>
-  <form method="get" class="actions news-search"><label for="news-search">Nachrichten suchen</label><input id="news-search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button></form>
+  <div data-live-list="news-public"><p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<section class="card"><form method="get" data-live-form class="actions news-search"><div class="portal-filter-field">{% include "website/components/portal_icon.html" with icon="search" only %}<input type="search" id="news-search" name="q" value="{{ search }}" maxlength="120" aria-label="Nachrichten suchen" placeholder="Nachrichten suchen"></div><div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="search" only %} Suchen</button><a class="button secondary icon-label" data-live-reset href="{% url 'website:news_list' %}">{% include "website/components/portal_icon.html" with icon="refresh" only %} Zurücksetzen</a></div></form>{% if pagination_enabled %}<p class="muted">{{ total_count }} Nachrichten</p>{% endif %}</section>
+<div data-live-results tabindex="-1">
   <div class="news-list">
     {% for entry in entries %}{% url 'website:news_detail' entry.key as detail_url %}{% include "website/components/news_teaser.html" with show_image=True archive=True %}{% empty %}<p>Keine passenden veröffentlichten Nachrichten.</p>{% endfor %}
   </div>
   {% include "website/components/news_pagination.html" %}
+</div></div>
 </div></section>
 {% endblock %}

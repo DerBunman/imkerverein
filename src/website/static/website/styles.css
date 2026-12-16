@@ -377,3 +377,11 @@ select[data-image-picker][hidden], .theme-image-choice[data-image-enhanced] > .t
   .public-profile-layout .news-header-copy { flex-basis:100%; }
   .public-profile-layout .public-profile-fields { grid-template-columns:minmax(0,1fr); }
 }
+
+/* Public news list uses the same progressive interaction, independent of portal styling. */
+[data-live-list="news-public"] [data-live-results][aria-busy="true"] { opacity:.55; }
+[data-live-list="news-public"] .portal-live-status:empty { display:none; }
+[data-live-fallback][hidden] { display:none !important; }
+[data-live-list="news-public"] .news-search .portal-filter-field { display:flex; flex:1 1 12rem; align-items:center; gap:.4rem; min-width:0; }
+[data-live-list="news-public"] .news-search input { min-width:0; width:100%; }
+[data-live-list="news-public"] .news-search .admin-actions { display:flex; flex-wrap:wrap; gap:.5rem; }
