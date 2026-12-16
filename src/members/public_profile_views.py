@@ -1,5 +1,5 @@
 from django.contrib import messages
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -20,7 +20,13 @@ from .public_profile_forms import PublicProfileForm, initial_values
 @sensitive_post_parameters()
 @require_http_methods(["GET", "HEAD", "POST"])
 def settings(request):
-    member = service.own_member(request)
+    try:
+        member = service.own_member(request)
+    except PermissionDenied:
+        if request.method == "POST":
+            raise
+        service.withdrawal_member(request)
+        return render(request, "members/public_profile_withdraw_only.html")
     item = service.own_preference(member)
     initial = initial_values(item)
     form = PublicProfileForm(request.POST, request.FILES, initial=initial) if request.method == "POST" else (
@@ -38,6 +44,8 @@ def settings(request):
         "form": form, "member": member, "preference": item,
         "public_profile": service.projection(item) if item else None,
         "latest_colonies": service.latest_colonies(member),
+        "consent_active": bool(item and service.visible(timezone.localdate()).filter(pk=item.pk).exists()),
+        "consent_history": item.events.order_by("-pk")[:10] if item else (),
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -55,6 +63,7 @@ def withdraw(request):
 def directory(request):
     page = Paginator(service.visible(timezone.localdate()).order_by("pk"), 20).get_page(request.GET.get("page"))
     cards = [service.projection(item) for item in page]
+    page.object_list = cards
     return render(request, "members/public_profile_directory.html", {"cards": cards, "page_obj": page})
 
 
@@ -87,5 +96,5 @@ def image(request, key):
 @require_safe
 def own_image(request):
     member = service.own_member(request)
-    item = get_object_or_404(service.preferences().defer(None), member=member)
+    item = get_object_or_404(service.preferences().defer(None), member=member, consent_user_id=member.user_id)
     return image_response(item)

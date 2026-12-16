@@ -10,6 +10,7 @@ from website import media
 from . import profile
 from .models import (
     ColonyCount,
+    Member,
     Membership,
     MembershipStatusPeriod,
     PublicProfileEvent,
@@ -37,7 +38,7 @@ def own_member(request, *, lock=False):
 
 
 def own_preference(member):
-    return preferences().filter(member=member).first()
+    return preferences().filter(member=member, consent_user_id=member.user_id).first()
 
 
 def latest_colonies(member):
@@ -133,6 +134,8 @@ def save_validated(request, data, encoded):
     if status is None:
         raise PermissionDenied
     existing = preferences().select_for_update().filter(member=member).first()
+    if existing is not None and existing.consent_user_id != member.user_id:
+        raise ValidationError("Die bisherige Profilzuordnung muss zuerst datenschutzgerecht geklärt werden.")
     before = snapshot(existing)
     if before["generation"] != data["expected"]:
         raise ValidationError("Die Einstellungen wurden inzwischen geändert. Bitte neu laden.")
@@ -164,15 +167,33 @@ def save_validated(request, data, encoded):
     return item
 
 
-@transaction.atomic
-def withdraw(request):
-    role_admin.lock_control()
-    member = own_member(request, lock=True)
+def withdraw_for_member(member, actor):
+    """Call under the role-control lock and locked member for explicit or lifecycle withdrawal."""
     item = preferences().select_for_update().filter(member=member, enabled=True).first()
     if item is not None:
         before = snapshot(item)
         item.enabled = False
         item.generation += 1
         item.save(update_fields=["enabled", "generation", "updated_at"])
-        PublicProfileEvent.objects.create(preference=item, actor_id=member.user_id, before=before,
+        PublicProfileEvent.objects.create(preference=item, actor=actor, before=before,
                                           after=snapshot(item), changed_fields=[])
+
+
+def withdrawal_member(request, *, lock=False):
+    """Revoking consent never depends on holding an editable-profile grant."""
+    user = mfa.current_account(request, lock=lock)
+    if (user is None or not role_admin.local_enabled()
+            or (mfa.requires_mfa(user) and not mfa.verified_for(request, user))):
+        raise PermissionDenied
+    qs = Member.objects.select_for_update() if lock else Member.objects
+    member = qs.filter(user_id=user.pk).first()
+    if member is None:
+        raise PermissionDenied
+    return member, user
+
+
+@transaction.atomic
+def withdraw(request):
+    role_admin.lock_control()
+    member, user = withdrawal_member(request, lock=True)
+    withdraw_for_member(member, user)

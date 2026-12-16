@@ -70,6 +70,9 @@ def protected_account(user):
 
 def end_access(member, event, *, scheduled=False):
     """Under RoleControl lock. Keep account identity, independent recovery authority and history."""
+    from . import public_profiles
+
+    public_profiles.withdraw_for_member(member, event.actor)
     member_invites.revoke_pending(member)
     access_details = {"event": event.pk}
     if member.user_id:
