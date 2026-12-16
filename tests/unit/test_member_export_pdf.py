@@ -1,3 +1,4 @@
+import re
 from datetime import date
 
 import pytest
@@ -12,6 +13,8 @@ from website.pdf_validation import validate_pdf
 def test_pdf_geometry_uses_readable_page_size():
     assert export_pdf._geometry(["given_names", "family_name"])[0] == A4
     assert export_pdf._geometry(list(import_csv.CONTACT_FIELDS))[0] == landscape(A4)
+    default = ["member_number", *import_csv.CONTACT_FIELDS, "entry"]
+    assert export_pdf._geometry(default)[0] == landscape(A4)
     assert export_pdf._geometry([key for key, _, _ in import_csv.COLUMNS])[0] == landscape(A3)
 
 
@@ -32,6 +35,6 @@ def test_pdf_export_is_static_and_multipage():
     content = export_pdf.document(
         columns, headers, rows, "Imkerverein Brohltal", date(2026, 12, 16), "Alle berechtigten Mitglieder",
     )
-    assert content.count(b"/Type /Page\n") > 1 or content.count(b"/Type /Page\r") > 1 or b"/Count 3" in content
+    assert len(re.findall(rb"/Type\s*/Page\b", content)) > 1
     upload = SimpleUploadedFile("mitglieder.pdf", content, content_type="application/pdf")
     assert validate_pdf(upload) == content

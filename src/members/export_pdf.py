@@ -27,10 +27,14 @@ MAX_PAGES = 100
 MAX_BYTES = 4 * 1024 * 1024
 # Readable minimum widths, including cell padding. Widen long text fields first.
 WIDTHS = {
-    "member_number": 76, "legacy_reference": 54, "salutation": 45,
-    "given_names": 65, "family_name": 76, "street": 84, "postal_code": 40,
-    "locality": 65, "phone": 78, "mobile": 78, "contact_email": 115,
-    "entry": 60, "membership_type": 82, "status": 68, "effective_from": 60,
+    "member_number": 76, "legacy_reference": 46, "salutation": 44,
+    "given_names": 62, "family_name": 66, "street": 80, "postal_code": 34,
+    "locality": 60, "phone": 70, "mobile": 70, "contact_email": 145,
+    "entry": 56, "membership_type": 85, "status": 68, "effective_from": 60,
+}
+SHORT_HEADERS = {
+    "member_number": "Mitglieds-Nr.", "membership_type": "Mitgliedschaft",
+    "entry": "Eintritt", "effective_from": "Stichtag",
 }
 PDF_LOCK = Lock()
 
@@ -167,7 +171,10 @@ def _document(columns, headers, rows, club_name, day, filter_label):
         available,
     )
     filters = _wrap(filter_label, available)
-    headings = _cells(headers, widths, BOLD)
+    headings = _cells(
+        [SHORT_HEADERS.get(key, label) for key, label in zip(columns, headers, strict=True)],
+        widths, BOLD,
+    )
     body = [_cells(row, widths, BODY) for row in rows]
     top = page_size[1] - MARGIN - 22 - 14 * len(club) - 29 - LEADING * (len(meta) + len(filters)) - 8
     pages = _paginate(body, top - _height(headings) - MARGIN - 24)
