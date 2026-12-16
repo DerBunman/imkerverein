@@ -65,7 +65,16 @@ def test_own_zero_report_revision_history_and_task(local_cms):
     campaign(actor, future)
     path = own_path(year)
     home = reverse("accounts:home")
-    assert client.get(home).context["colony_task_count"] == 1
+    page = client.get(home)
+    assert page.context["colony_task_count"] == 1
+    tasks = {item.title: item for section in page.context["dashboard_sections"]
+             if section.title == "Offene Aufgaben" for item in section.items}
+    assert tasks["Völkermeldung"].task_count == 1
+    assert tasks["Völkermeldung"].url == reverse("accounts:colonies")
+    navigation = {group["key"]: group["items"] for group in page.context["portal_groups"]}
+    own_link = next(item for item in navigation["member"] if item["url"] == reverse("accounts:colonies"))
+    assert own_link["task_count"] == 1
+    assert "club" not in navigation
     assert client.get(reverse("accounts:colonies")).context["year"].pk == year.pk
     assert client.post(path, data(-1)).status_code == 400
     assert not ColonyCount.objects.exists()
@@ -138,8 +147,14 @@ def test_unconfirmed_policy_does_not_create_task_and_queries_are_bounded(local_c
     day = timezone.localdate()
     year = campaign(actor, day)
     home = reverse("accounts:home")
-    assert client.get(home).context["colony_task_count"] == 0
+    page = client.get(home)
+    assert page.context["colony_task_count"] == 0
+    info = next(section for section in page.context["dashboard_sections"] if section.title == "Völkermeldungen")
+    assert info.items[0].status == "Meldepflicht ungeklärt"
+    assert info.items[0].url == own_path(year)
+    assert client.get(own_path(year)).context["reporting_rule"] is None
     assert client.post(own_path(year), data(7)).status_code == 302
+    assert not any(section.title == "Völkermeldungen" for section in client.get(home).context["dashboard_sections"])
     _, manager = account("colony-query-manager", MANAGE)
     index = reverse("member_admin:colony_index") + f"?jahr={year.pk}"
 
@@ -156,3 +171,35 @@ def test_unconfirmed_policy_does_not_create_task_and_queries_are_bounded(local_c
         Membership.objects.create(member=obj, membership_type=kind, valid_from=day, recorded_by=actor)
         MembershipStatusPeriod.objects.create(member=obj, status="active", valid_from=day, recorded_by=actor)
     assert measure() <= baseline + 1
+
+
+def test_colony_navigation_follows_ordinary_role_and_explicit_optional_policy(local_cms):
+    from accounts.models import Role, RoleAssignment, RolePermission
+
+    actor, member, client = create_profile("colony-ordinary-role")
+    role = Role.objects.create(name="Mitglied – Völkermeldung")
+    RolePermission.objects.bulk_create([RolePermission(role=role, permission=code) for code in (READ, EDIT)])
+    RoleAssignment.objects.create(user=actor, role=role)
+    day = timezone.localdate()
+    year = campaign(actor, day)
+    kind = member.memberships.get().membership_type
+    MembershipTypeVersion.objects.create(
+        membership_type=kind, valid_from=day, approved_at=timezone.now(), approved_by=actor,
+        colony_reporting_required=False,
+    )
+    home = reverse("accounts:home")
+    page = client.get(home)
+    assert page.context["colony_task_count"] == 0
+    assert not any(section.title == "Völkermeldungen" for section in page.context["dashboard_sections"])
+    assert any(item["url"] == reverse("accounts:colonies") for group in page.context["portal_groups"]
+               if group["key"] == "member" for item in group["items"])
+    report = client.get(own_path(year))
+    assert report.context["reporting_rule"] is False
+    assert report.context["report_form"] is not None
+    assert client.get(reverse("member_admin:colony_index")).status_code == 403
+    assert client.post(own_path(year), data(0)).status_code == 302
+    RolePermission.objects.filter(role=role, permission=READ).delete()
+    page = client.get(home)
+    assert not any(item["url"] == reverse("accounts:colonies") for group in page.context["portal_groups"]
+                   for item in group["items"])
+    assert client.get(own_path(year)).status_code == 403

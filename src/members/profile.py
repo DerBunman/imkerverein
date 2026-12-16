@@ -39,9 +39,13 @@ def authorized_member(request, user, *, lock=False):
     return member
 
 
+def can_edit_member(request, user, member):
+    return member is not None and _allows(request, user, member, PermissionCode.PROFILE_EDIT_OWN)
+
+
 def editable_member(request, user, *, lock=False):
     member = authorized_member(request, user, lock=lock)
-    if member is None or not _allows(request, user, member, PermissionCode.PROFILE_EDIT_OWN):
+    if not can_edit_member(request, user, member):
         raise PermissionDenied
     return member
 

@@ -101,7 +101,12 @@ def _report_page(request, member, *, administrator, editable):
         return render(request, "members/colony_report.html", {"error": error.messages[0]}, status=400)
     report = colonies.report_for(member, year) if year else None
     current = report.current_revision if report else None
-    allowed = bool(year and editable and colonies.may_report(member, year, administrator=administrator))
+    eligible = bool(year and colonies.may_report(member, year, administrator=administrator))
+    allowed = editable and eligible
+    reporting_rule = (
+        colonies.required_at(type(member).objects.filter(pk=member.pk), year.reference_date)
+        .values_list("report_required", flat=True).get() if year else None
+    )
     if request.method == "POST" and not allowed:
         raise PermissionDenied
     form = ReportForm(request.POST if request.method == "POST" else None, initial={
@@ -129,6 +134,7 @@ def _report_page(request, member, *, administrator, editable):
     return render(request, "members/colony_report.html", {
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed else None,
+        "reporting_rule": reporting_rule, "editable": editable, "today": timezone.localdate(),
         "page_obj": page, "filter_query": f"jahr={year.pk}" if year else "",
     }, status=400 if request.method == "POST" else 200)
 

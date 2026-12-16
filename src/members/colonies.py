@@ -1,7 +1,7 @@
 """Annual colony reporting. Missing reports are never converted to zero."""
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q, Subquery, Sum
+from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery, Sum
 from django.utils import timezone
 
 from accounts import mfa, role_admin
@@ -42,16 +42,20 @@ def _members_at(members, day, *, include_suspended=False):
     )
 
 
-def required_at(members, day):
+def _reporting_rule(member_id, day):
     versions = MembershipTypeVersion.objects.filter(
         Q(valid_until__isnull=True) | Q(valid_until__gt=day),
         Q(membership_type__memberships__valid_until__isnull=True)
         | Q(membership_type__memberships__valid_until__gt=day),
-        membership_type__memberships__member_id=OuterRef("pk"),
+        membership_type__memberships__member_id=member_id,
         membership_type__memberships__valid_from__lte=day,
-        approved_at__isnull=False, valid_from__lte=day, colony_reporting_required=True,
-    )
-    return members.annotate(report_required=Exists(versions))
+        approved_at__isnull=False, valid_from__lte=day,
+    ).order_by("pk")
+    return Subquery(versions.values("colony_reporting_required")[:1])
+
+
+def required_at(members, day):
+    return members.annotate(report_required=_reporting_rule(OuterRef("pk"), day))
 
 
 def report_for(member, year):
@@ -75,39 +79,56 @@ def totals(rows):
     )
 
 
+def own_readable(request):
+    return read_cached(request, "colony-own-readable", lambda: profile.authorized_member(request, request.user))
+
+
+def can_read_own(request):
+    return own_readable(request) is not None
+
+
 def own_editable(request):
     def load():
-        try:
-            return profile.editable_member(request, request.user)
-        except PermissionDenied:
-            return None
+        member = own_readable(request)
+        return member if profile.can_edit_member(request, request.user, member) else None
+
     return read_cached(request, "colony-own-editable", load)
 
 
-def missing_own_years(member, years):
-    # Correlate each campaign's reference date to the effective approved policy.
-    date = OuterRef("reference_date")
-    versions = MembershipTypeVersion.objects.filter(
-        Q(valid_until__isnull=True) | Q(valid_until__gt=date),
-        Q(membership_type__memberships__valid_until__isnull=True)
-        | Q(membership_type__memberships__valid_until__gt=date),
-        membership_type__memberships__member=member,
-        membership_type__memberships__valid_from__lte=date,
-        approved_at__isnull=False, valid_from__lte=date, colony_reporting_required=True,
-    )
-    statuses = effective_periods(MembershipStatusPeriod.objects.filter(member=member, status="active"), date)
+def own_unreported_years(member, years):
+    # Use the same three-state policy as the administrative overview.
+    day = OuterRef("reference_date")
+    types = effective_periods(Membership.objects.filter(member=member), day)
+    statuses = effective_periods(MembershipStatusPeriod.objects.filter(member=member, status="active"), day)
     reported = ColonyCount.objects.filter(member=member, reporting_year_id=OuterRef("pk"),
                                           current_revision__isnull=False)
-    return years.filter(Exists(versions), Exists(statuses), ~Exists(reported))
+    return years.filter(Exists(types), Exists(statuses), ~Exists(reported)).annotate(
+        report_required=_reporting_rule(member.pk, day),
+    )
+
+
+def missing_own_years(member, years):
+    return own_unreported_years(member, years).filter(report_required=True)
+
+
+def own_task_summary(request):
+    def load():
+        years = open_years(timezone.localdate())
+        if not years.exists():
+            return {"required": 0, "unconfirmed_year": None}
+        member = own_editable(request)
+        if member is None:
+            return {"required": 0, "unconfirmed_year": None}
+        return own_unreported_years(member, years).aggregate(
+            required=Count("pk", filter=Q(report_required=True)),
+            unconfirmed_year=Min("year", filter=Q(report_required__isnull=True)),
+        )
+
+    return read_cached(request, "colony-own-task-summary", load)
 
 
 def pending_own_count(request):
-    # No extra owner-policy work for installations without an open campaign.
-    years = open_years(timezone.localdate())
-    if not years.exists():
-        return 0
-    member = own_editable(request)
-    return missing_own_years(member, years).count() if member is not None else 0
+    return own_task_summary(request)["required"]
 
 
 def may_report(member, year, *, administrator=False):

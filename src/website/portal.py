@@ -294,6 +294,20 @@ def dashboard_sections(request, *, member=None):
     ]
 
 
+def colony_information_section(request):
+    year = colonies.own_task_summary(request)["unconfirmed_year"]
+    if year is None:
+        return None
+    target = reverse("accounts:colonies") + f"?jahr={year}"
+    return DashboardSection("Völkermeldungen", (
+        DashboardItem(
+            title=f"Völkermeldung {year} möglich", url=target,
+            description="Die Meldepflicht ist noch nicht bestätigt. Du kannst deine Völkerzahl bereits melden.",
+            status="Meldepflicht ungeklärt",
+        ),
+    ), "", priority=5)
+
+
 def profile_feedback_section(request):
     member = profile.authorized_member(request, request.user)
     if member is None:
@@ -346,6 +360,10 @@ register_navigation(NavigationAdapter(
     cms.can_read_downloads, route_matches("website", "internal_downloads"), icon="file",
 ))
 register_navigation(NavigationAdapter(
+    "colony-own", "member", "accounts:colonies", "Meine Völkermeldungen",
+    colonies.can_read_own, route_matches("accounts", "colonies"), icon="calendar",
+))
+register_navigation(NavigationAdapter(
     "pages", "website", "website:cms", "Seiteninhalte",
     can_manage_pages, lambda match: content_route(match, "pages"),
     icon="pages",
@@ -396,7 +414,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
-    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw", "colonies"),
+    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw"),
     icon="user",
 ))
 register_navigation(NavigationAdapter(
@@ -405,7 +423,7 @@ register_navigation(NavigationAdapter(
     icon="lock",
 ))
 register_task("colony-own", TaskSource(
-    "profile", "Völkermeldung", "accounts:colonies",
+    "colony-own", "Völkermeldung", "accounts:colonies",
     colonies.pending_own_count, "Offene erforderliche Jahresmeldungen abgeben.",
 ))
 register_task("profile-requests", TaskSource(
@@ -417,5 +435,6 @@ register_task("membership-applications", TaskSource(
     pending_application_count, "Bestätigte Mitgliedsanträge entscheiden.", "?status=offen",
 ))
 register_dashboard("tasks", task_section)
+register_dashboard("colony-information", colony_information_section)
 register_dashboard("internal-news", lambda request: news_section(request, internal=True))
 register_dashboard("public-news", lambda request: news_section(request, internal=False))
