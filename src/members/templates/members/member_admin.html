@@ -25,10 +25,9 @@
   {% endif %}
 </div>
 {% endif %}
-<section class="card portal-list-controls" aria-label="Mitglieder suchen">
+<section class="card portal-list-controls member-list-controls" aria-label="Mitglieder suchen und filtern">
   <form method="get" class="admin-form portal-list-search">
-    <label for="member-search">Mitglieder suchen</label>
-    <input id="member-search" name="q" value="{{ query }}" maxlength="150" placeholder="Name, Mitgliedsnummer oder E-Mail">
+    <input type="search" id="member-search" name="q" value="{{ query }}" maxlength="150" aria-label="Mitglieder suchen" placeholder="Name, Nummer oder E-Mail">
     <select name="kind" aria-label="Mitgliedschaftstyp">
       {% for value, label in kind_choices %}<option value="{{ value }}"{% if filters.kind == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
     </select>
@@ -48,8 +47,12 @@
     {% endif %}
     <div class="admin-actions"><button type="submit">Filtern</button><a class="button secondary" href="{% url 'member_admin:index' %}">Zurücksetzen</a></div>
   </form>
-  <p class="muted">{{ page_obj.paginator.count }} Mitglieder</p>
-  {% if account_filters_active and show_member_export %}<small class="muted">Kontofilter gelten nur für diese Liste, nicht für den Stammdatenexport.</small>{% endif %}
+  <div class="member-filter-summary">
+    <strong class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} {{ page_obj.paginator.count }} Mitglied{{ page_obj.paginator.count|pluralize:"er" }}</strong>
+    {% if account_filters_active and show_member_export %}
+    <small class="muted icon-label">{% include "website/components/portal_icon.html" with icon="info" only %}<span>Kontofilter gelten nur für diese Liste, nicht für den Stammdatenexport.</span></small>
+    {% endif %}
+  </div>
 </section>
 {% if missing_account_read or missing_invite %}
 <details class="portal-list-notice">
