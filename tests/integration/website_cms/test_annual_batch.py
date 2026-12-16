@@ -13,7 +13,15 @@ from django.utils import timezone
 from accounts import invitations
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
-from fees import association_views, batch, change_requests, mail_retry, manual_delivery, notices, statement_pdf
+from fees import (
+    association_views,
+    batch,
+    change_requests,
+    mail_retry,
+    manual_delivery,
+    notices,
+    statement_pdf,
+)
 from fees.models import (
     AnnualAssessment,
     AnnualChangeRequest,
