@@ -167,8 +167,8 @@ def execute(request, campaign, token, *, confirm_options):
     rows = plan(members, campaign, keys=keys)
     result = {"created": 0, "existing": 0, "skipped": []}
     found = {row.member.pk for row in rows}
-    if keys - found:
-        result["skipped"].append("Mitgliedschaft am Stichtag hat sich geändert.")
+    for key in sorted(keys - found):
+        result["skipped"].append(f"Mitglied {key}: Mitgliedschaft am Stichtag hat sich geändert.")
     for row in rows:
         if row.status == "issued":
             result["existing"] += 1

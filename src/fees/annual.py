@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
 from members import colonies, member_admin, profile, selectors
-from members.models import ColonyReportingYear, Member
+from members.models import ColonyCountRevision, ColonyReportingYear, Member, MembershipTypeVersion
 from payments import ledger
 
 from . import calculation, catalog, presentation
@@ -175,8 +175,8 @@ def line_snapshot(rate, value, count):
 @dataclass(frozen=True)
 class PreparedAssessment:
     schedule: FeeSchedule
-    version: object
-    revision: object
+    version: MembershipTypeVersion
+    revision: ColonyCountRevision | None
     selection: AnnualSelection | None
     lines: list
     total: int
@@ -186,6 +186,8 @@ def prepare_issue(campaign, data, revision, selection):
     if timezone.localdate() < campaign.reference_date:
         raise ValidationError("Abrechnung erst ab dem Völkerstichtag möglich.")
     schedule, kind, version, rates, required = data
+    if required and revision is None:
+        raise ValidationError("Pflichtmeldung fehlt.")
     current = matching_selection(selection, data, revision)
     if option_rates(rates) and not current:
         raise ValidationError("Versicherungswahl für den aktuellen Tarif und Meldestand fehlt.")

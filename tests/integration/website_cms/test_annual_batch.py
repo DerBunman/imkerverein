@@ -1,0 +1,198 @@
+from datetime import date
+
+import pytest
+from django.db import IntegrityError, connection, transaction
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import DirectPermissionGrant
+from accounts.permissions import PermissionCode
+from fees import batch
+from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
+from members.models import ColonyCount, ColonyReportingYear, Member, MembershipType
+from payments import balances, ledger
+from payments.models import Receivable, ReceivableAdjustment
+
+from .helpers import account
+from .test_fee_approval import complete_schedule
+from .test_own_profile import create_profile
+
+pytestmark = pytest.mark.django_db
+
+READ = PermissionCode.MEMBERS_READ
+GENERATE = PermissionCode.FEES_ASSESSMENTS_GENERATE
+ADJUST = PermissionCode.FEES_ASSESSMENTS_ADJUST
+OWN = (PermissionCode.PROFILE_READ_OWN, PermissionCode.PROFILE_EDIT_OWN)
+
+
+@pytest.fixture
+def annual_setup(local_cms, monkeypatch):
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: date(2027, 1, 2))
+    actor, client = account("batch-finance", READ, GENERATE, ADJUST)
+    schedule = complete_schedule(actor)
+    schedule.approved_at = timezone.now()
+    schedule.approved_by = actor
+    schedule.save(update_fields=["approved_at", "approved_by"])
+    campaign = ColonyReportingYear.objects.create(
+        year=2027, reference_date=date(2027, 1, 1), opens_on=date(2026, 12, 1),
+        closes_on=date(2027, 1, 15), recorded_by=actor,
+    )
+    return actor, client, schedule, campaign
+
+
+def member_for(name, campaign, *, passive=False):
+    _, member, client = create_profile(name, *OWN)
+    member.memberships.update(valid_from=campaign.reference_date)
+    member.status_periods.update(valid_from=campaign.reference_date)
+    if passive:
+        member.memberships.update(membership_type=MembershipType.objects.get(key="PASSIVE"))
+    return member, client
+
+
+def report(member, client, schedule, campaign, count):
+    current = ColonyCount.objects.filter(member=member, reporting_year=campaign).first()
+    selection = AnnualSelection.objects.filter(member=member, campaign=campaign).order_by("-number").first()
+    response = client.post(reverse("accounts:colonies") + f"?jahr={campaign.pk}", {
+        "action": "save", "count": count, "expected": current.current_revision_id if current else 0,
+        "expected_selection": selection.pk if selection else 0, "schedule_id": schedule.pk,
+        "reason": "Synthetische Völkermeldung",
+    })
+    assert response.status_code == 302, response.context
+    return ColonyCount.objects.get(member=member, reporting_year=campaign).current_revision
+
+
+def path(campaign):
+    return reverse("member_admin:colony_batch_year", args=[campaign.pk])
+
+
+def confirm(client, campaign, token, *, options=True):
+    return client.post(path(campaign), {"action": "issue", "token": token,
+                                      "confirm": "on", "confirm_options": "on" if options else ""})
+
+
+def token_for(client, campaign, **changes):
+    response = client.post(path(campaign), {"action": "all"} | changes)
+    assert response.status_code == 200
+    return response.context["confirmation"]["token"]
+
+
+def test_batch_all_replay_and_single_issue_share_one_assessment(annual_setup):
+    actor, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-ordinary", campaign)
+    passive, _ = member_for("batch-passive", campaign, passive=True)
+    missing, _ = member_for("batch-missing", campaign)
+    report(member, own, schedule, campaign, 10)
+    page = client.get(path(campaign))
+    assert page.status_code == 200
+    assert page.context["counts"]["ready"] == 2
+    assert page.context["counts"]["missing"] == 1
+    token = token_for(client, campaign)
+    assert not AnnualAssessment.objects.exists()
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    assert client.post(detail, {"action": "issue", "confirm": "on"}).status_code == 302
+    response = confirm(client, campaign, token)
+    assert response.context["outcome"] == {"created": 1, "existing": 1, "skipped": []}
+    assert AnnualAssessment.objects.filter(member=member).get().amount_cents == 6288
+    assert AnnualAssessment.objects.filter(member=passive).get().amount_cents == 3750
+    assert not AnnualAssessment.objects.filter(member=missing).exists()
+    assert confirm(client, campaign, token).context["outcome"]["existing"] == 2
+    assert AnnualAssessment.objects.count() == Receivable.objects.filter(source="annual-fee").count() == 2
+    original = AnnualAssessment.objects.get(member=member)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        AnnualAssessment.objects.create(
+            member=member, campaign=campaign, schedule=schedule, type_version=original.type_version,
+            amount_cents=0, due_on=original.due_on, actor=actor,
+        )
+
+
+def test_stale_preview_and_scoped_access(annual_setup):
+    actor, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-stale", campaign)
+    other, other_client = member_for("batch-other", campaign)
+    report(member, own, schedule, campaign, 10)
+    report(other, other_client, schedule, campaign, 12)
+    token = token_for(client, campaign)
+    report(member, own, schedule, campaign, 15)
+    result = confirm(client, campaign, token).context["outcome"]
+    assert result["created"] == 1 and len(result["skipped"]) == 1
+    assert not AnnualAssessment.objects.filter(member=member).exists()
+    assert AnnualAssessment.objects.filter(member=other).exists()
+    scoped, scoped_client = account("batch-scope", GENERATE)
+    DirectPermissionGrant.objects.create(user=scoped, permission=READ,
+                                         scope_resource="members", scope_id=str(member.pk))
+    response = scoped_client.get(path(campaign))
+    assert [item["row"].member.pk for item in response.context["rows"]] == [member.pk]
+    assert confirm(scoped_client, campaign, token).status_code == 403
+    assert scoped_client.post(path(campaign), {"action": "selected", "members": [str(other.pk)]}).status_code == 400
+    selected = token_for(scoped_client, campaign, action="selected", members=[str(member.pk)])
+    assert confirm(scoped_client, campaign, selected).context["outcome"]["created"] == 1
+    assert AnnualAssessment.objects.get(member=member).amount_cents == 7168
+    DirectPermissionGrant.objects.filter(user=actor, permission=GENERATE).update(revoked_at=timezone.now())
+    assert confirm(client, campaign, token).status_code == 403
+
+
+def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_setup):
+    actor, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-corrections", campaign)
+    initial = report(member, own, schedule, campaign, 10)
+    assert confirm(client, campaign, token_for(client, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    receipt = ledger.record_manual_payment(member=member, source="synthetic", reference="annual-correction-test",
+                                          amount_cents=6288, method="cash", reason="Test", actor=actor)
+    ledger.allocate(payment=receipt, receivable=assessment.receivable, source="synthetic", reference="paid",
+                    amount_cents=6288, reason="Test", actor=actor)
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    revised = report(member, own, schedule, campaign, 15)
+    page = client.get(detail)
+    assert page.context["correction"]["change"].delta == 880
+    assert client.get(path(campaign)).context["counts"]["corrections"] == 1
+    home = client.get(reverse("accounts:home"))
+    tasks = {item.title: item for section in home.context["dashboard_sections"] for item in section.items}
+    assert tasks["Jahresabrechnungen und Nachmeldungen"].task_count == 1
+    payload = {"action": "adjust", "confirm": "on", "expected_revision": revised.pk,
+               "expected_previous": 0, "reason": "Nachmeldung geprüft"}
+    _, reader = account("batch-no-adjust", READ, GENERATE)
+    assert reader.post(detail, payload).status_code == 403
+    assert client.post(detail, payload).status_code == 302
+    correction = AnnualCorrection.objects.get(assessment=assessment)
+    assert correction.delta_cents == 880 and correction.amount_cents == 7168
+    assert balances.outstanding(assessment.receivable) == 880
+    assert client.post(detail, payload).status_code == 302
+    assert AnnualCorrection.objects.count() == ReceivableAdjustment.objects.count() == 1
+    next_revision = report(member, own, schedule, campaign, 17)
+    assert client.post(detail, payload | {"expected_revision": next_revision.pk,
+                                         "expected_previous": correction.pk}).status_code == 302
+    latest = assessment.corrections.order_by("-pk").first()
+    assert latest.delta_cents == 352 and latest.amount_cents == 7520
+    assert balances.outstanding(assessment.receivable) == 1232
+    assessment.refresh_from_db()
+    assert assessment.amount_cents == 6288 and assessment.colony_revision_id == initial.pk
+    lower = report(member, own, schedule, campaign, 5)
+    assert client.get(detail).context["correction"]["error"]
+    assert client.post(detail, payload | {"expected_revision": lower.pk,
+                                         "expected_previous": latest.pk}).status_code == 302
+    assert AnnualCorrection.objects.count() == 2
+    assert balances.outstanding(assessment.receivable) == 1232
+
+
+def test_batch_preview_requires_grants_mfa_csrf_and_is_query_bounded(annual_setup):
+    _, client, _, campaign = annual_setup
+    _, no_mfa = account("batch-no-mfa", READ, GENERATE, verified=False)
+    _, no_generate = account("batch-no-generate", READ)
+    for denied in (Client(), no_mfa, no_generate):
+        assert denied.get(path(campaign)).status_code == 403
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = client.cookies
+    assert strict.post(path(campaign), {"action": "all"}).status_code == 403
+    member_for("batch-query-one", campaign, passive=True)
+    with CaptureQueriesContext(connection) as captured:
+        assert len(batch.plan(Member.objects.all(), campaign)) == 1
+    baseline = len(captured)
+    for index in range(12):
+        member_for(f"batch-query-{index}", campaign, passive=True)
+    with CaptureQueriesContext(connection) as captured:
+        assert len(batch.plan(Member.objects.all(), campaign)) == 13
+    assert len(captured) <= baseline
+    assert baseline <= 12

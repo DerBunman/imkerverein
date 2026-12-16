@@ -13,7 +13,6 @@ from django.views.decorators.http import require_http_methods
 
 from accounts import mfa
 from accounts.audit_display import snapshot_changes
-from accounts.permissions import PermissionCode
 from fees import access as fee_access
 from fees import annual, batch, corrections, presentation
 from fees.models import AnnualAssessment, AnnualSelection
