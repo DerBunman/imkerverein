@@ -128,7 +128,7 @@ def own_task_summary(request):
             return {"required": 0, "unconfirmed_year": None}
         return own_unreported_years(member, years).aggregate(
             required=Count("pk", filter=Q(report_required=True)),
-            unconfirmed_year=Min("year", filter=Q(report_required__isnull=True)),
+            unconfirmed_year=Min("year", filter=Q(report_required__isnull=True, closes_on__gte=timezone.localdate())),
         )
 
     return read_cached(request, "colony-own-task-summary", load)

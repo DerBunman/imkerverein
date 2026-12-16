@@ -211,6 +211,35 @@ def enqueue_email_change(change, *, token=None, old_email=None):
 
 
 @sensitive_variables()
+@transaction.atomic
+def enqueue_colony_reminder(member, year, phase, context):
+    from members import colony_reminders
+
+    event = uuid4()
+    payload = {
+        "event": str(event), "kind": "colony_reminder", "member_id": str(member.pk),
+        "year": year.pk, "phase": phase, "recipients": [member.contact_email.strip().lower()],
+        "context": context, "reply_to": [],
+    }
+    if not colony_reminders.delivery_allowed(payload):
+        raise ValidationError("Völkererinnerung nicht mehr verfügbar.")
+    mail.message_for("colony_reminder", payload["recipients"], context)
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    key = digest(f"{member.pk}:{year.pk}:{phase}", "colony.event")
+    previous = OutboxMessage.objects.filter(dedup_key=key).first()
+    if previous:
+        return previous
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
+        raise ValidationError("Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    return OutboxMessage.objects.create(
+        id=event, dedup_key=key, payload_digest=digest(key, "colony.contents"), kind="colony_reminder",
+        encrypted_payload=encode(payload), available_at=now, expires_at=now + LIFETIME,
+    )
+
+
+@sensitive_variables()
 def delivery_allowed(job, payload):
     if job.kind == "contact":
         config = contact_settings.current()
@@ -218,6 +247,10 @@ def delivery_allowed(job, payload):
             contact_settings.available() and config.revision == payload["revision"]
             and config.recipients == payload["recipients"]
         )
+    if job.kind == "colony_reminder":
+        from members import colony_reminders
+
+        return colony_reminders.delivery_allowed(payload)
     if job.kind == "application":
         from members import applications
 
@@ -303,6 +336,8 @@ def lease_valid(job):
 
 
 def _cancel_unavailable(job):
+    if job.kind == "colony_reminder":
+        return finish(job, "cancelled", "colony_unavailable")
     code = "configuration_changed" if job.kind == "contact" else (
         "application_unavailable" if job.kind == "application" else
         ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")

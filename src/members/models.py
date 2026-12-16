@@ -514,3 +514,21 @@ class ColonyCountRevision(models.Model):
                 models.Q(number=1) | ~models.Q(reason="")
             )),
         ]
+
+
+class ColonyReminderEvent(models.Model):
+    """Durable deduplication independent of the outbox's short retention."""
+
+    member = models.ForeignKey(Member, on_delete=models.PROTECT, related_name="+")
+    reporting_year = models.ForeignKey(ColonyReportingYear, on_delete=models.PROTECT, related_name="+")
+    phase = models.CharField(max_length=8, choices=[("initial", "Anlage"), ("deadline", "Frist")])
+    mail_event = models.ForeignKey(
+        "notifications.OutboxMessage", null=True, blank=True, on_delete=models.SET_NULL, related_name="+",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["member", "reporting_year", "phase"],
+                                    name="members_colony_reminder_once"),
+        ]

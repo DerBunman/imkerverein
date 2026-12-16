@@ -1,0 +1,7 @@
+<!doctype html><html lang="de"><body>
+<p>Hallo,</p>
+<p>{% if initial %}die Völkermeldung für {{ year }} wurde eingerichtet.{% else %}die Frist für deine noch offene Völkermeldung {{ year }} endet in Kürze.{% endif %}</p>
+<p>Stichtag: {{ reference_date }}<br>Meldebeginn: {{ opens_on }}<br>Meldefrist: {{ closes_on }}</p>
+<p>Bitte melde deine Völkerzahl zum Stichtag, auch wenn sie null beträgt. Nachmeldungen sind auch nach Fristablauf möglich.</p>
+<p><a href="{{ url }}">Zur Völkermeldung</a></p><p>Imkerverein</p>
+</body></html>
