@@ -1,24 +1,52 @@
 {% extends "website/portal_base.html" %}
 {% block title %}{{ kind.name }} – Mitgliedschaftstyp{% endblock %}
 {% block content %}
-<p><a href="{% url 'members:types' %}">← Mitgliedschaftstypen</a></p>
-<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">Stabile Kennung: {{ kind.key }} · {% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}</p></div></header>
-<section class="card"><h2>Aktueller Regelstand</h2><p>Grundregel Völkermeldepflicht: <strong>{{ kind.colony_reporting_default|yesno:"Ja,Nein,Ungeklärt" }}</strong>. Eine freigegebene Regelversion hat Vorrang.</p>{% if current %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p>Gültig ab {{ current.valid_from|date:"d.m.Y" }}</p>{% include "members/flags.html" with rows=current_flags only %}{% if kind.colony_reporting_default is not None and current.colony_reporting_required is not None and kind.colony_reporting_default != current.colony_reporting_required %}<p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Meldepflicht weicht von der Grundregel ab" only %} Wirksam ist {{ current.colony_reporting_required|yesno:"Ja,Nein" }} aus der freigegebenen Regelversion. Zur Änderung eine neue Regelversion speichern und freigeben.</p>{% endif %}{% else %}<p>Noch keine freigegebene Regelversion.</p>{% endif %}
-{% if latest and not latest.approved_at %}<h3>Letzter gespeicherter Entwurf #{{ latest.pk }}</h3>{% include "website/components/cms_badge.html" with kind="draft" only %}{% include "members/flags.html" with rows=latest_flags only %}
-<p>Gültig ab {{ latest.valid_from|date:"d.m.Y"|default:"Offen" }} · bis {{ latest.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>
-{% if not latest_complete %}<p class="muted">Bitte zuerst die Ja/Nein-Einstellungen unten speichern.</p>{% elif can_approve and kind.is_active %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="approve">{{ approval.as_p }}<button type="submit">Regelversion freigeben</button></form>{% endif %}{% endif %}</section>
-{% if can_manage %}
-<section class="card"><h2>Bezeichnung und Status</h2><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="metadata">{{ metadata.as_p }}<p class="muted">Deaktivierte Typen stehen für neue Zuordnungen nicht zur Verfügung. Historische Zuordnungen bleiben erhalten.</p><button type="submit">Stammdaten speichern</button></form></section>
-{% if kind.is_active %}<section class="card"><h2>Neue Regelversion</h2><p class="muted">Speichert einen neuen Entwurf. Bestehende Versionen und ihre Werte bleiben erhalten.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="draft">{{ draft.as_p }}<button type="submit">Regelentwurf speichern</button></form></section>{% endif %}
+<p><a class="icon-label" href="{% url 'members:types' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">{% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}{% if kind.description %} · {{ kind.description }}{% endif %}</p></div></header>
+<section class="card">
+  <div class="admin-heading"><div><h2>Aktuell gültige Vereinsregeln</h2>{% if current %}<p class="muted">Gültig seit {{ current.valid_from|date:"d.m.Y" }} · Version {{ current.pk }}</p>{% else %}<p class="muted">Noch keine freigegebene Regelversion. Die Meldepflicht kann aus der Grundregel folgen.</p>{% endif %}</div>
+    {% if can_manage and kind.is_active %}<a class="button secondary icon-label" href="?edit=rules#rules-edit">{% include "website/components/portal_icon.html" with icon="edit" only %} Regeln bearbeiten</a>{% endif %}
+  </div>
+  {% include "members/flags.html" with rows=current_flags only %}
+  {% if current %}{% if kind.colony_reporting_default is not None and current.colony_reporting_required is not None and kind.colony_reporting_default != current.colony_reporting_required %}
+  <p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Die freigegebene Völkermeldepflicht ist maßgeblich." only %} Ändere sie über „Regeln bearbeiten“, nicht über die Grundregel.</p>{% endif %}{% endif %}
+</section>
+{% if affected_count is not None %}
+<section class="card"><div class="admin-heading"><div><h2>Aktuell zugeordnete aktive Mitglieder</h2><p>{{ affected_count }} im berechtigten Umfang · Stand heute, keine Prognose für zukünftige Änderungen.</p></div><a class="button secondary icon-label" href="{% url 'member_admin:index' %}?kind={{ kind.key|urlencode }}&amp;status=active">{% include "website/components/portal_icon.html" with icon="member" only %} Mitglieder anzeigen</a></div></section>
 {% endif %}
-<section class="card"><h2>Regelversionen</h2>{% for version in history %}<details><summary>Version #{{ version.pk }} · {% if version.approved_at %}Freigegeben{% else %}Entwurf{% endif %} · {{ version.created_at|date:"d.m.Y H:i" }}</summary><p>Gültig ab {{ version.valid_from|date:"d.m.Y"|default:"Offen" }} bis {{ version.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p><dl>
-<dt>Ortsvereinsbeitragsbefreiung</dt><dd>{{ version.local_fee_exempt|yesno:"Ja,Nein,—" }}</dd>
-<dt>Völkermeldung</dt><dd>{{ version.colony_reporting_required|yesno:"Ja,Nein,—" }}</dd>
-<dt>Stimmrecht</dt><dd>{{ version.voting_eligible|yesno:"Ja,Nein,—" }}</dd>
-<dt>Sammelbestellungen</dt><dd>{{ version.collective_orders_eligible|yesno:"Ja,Nein,—" }}</dd>
-<dt>Geräteausleihe</dt><dd>{{ version.equipment_loans_eligible|yesno:"Ja,Nein,—" }}</dd>
-<dt>Verbandsgruppe (Vorschlag)</dt><dd>{{ version.default_association_fee_group|default:"Offen" }}</dd></dl></details>{% empty %}<p>Keine Regelversionen vorhanden.</p>{% endfor %}
-{% if history.has_other_pages %}<nav class="admin-actions" aria-label="Versionsnavigation">{% if history.has_previous %}<a class="button secondary" href="?page={{ history.previous_page_number }}">Zurück</a>{% endif %}<span>Seite {{ history.number }} von {{ history.paginator.num_pages }}</span>{% if history.has_next %}<a class="button secondary" href="?page={{ history.next_page_number }}">Weiter</a>{% endif %}</nav>{% endif %}</section>
-<section class="card" id="audit"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}
-{% if audit_page.has_other_pages %}<nav class="admin-actions" aria-label="Protokollnavigation">{% if audit_page.has_previous %}<a class="button secondary" href="?page={{ history.number }}&amp;audit_page={{ audit_page.previous_page_number }}#audit">Zurück</a>{% endif %}<span>Seite {{ audit_page.number }} von {{ audit_page.paginator.num_pages }}</span>{% if audit_page.has_next %}<a class="button secondary" href="?page={{ history.number }}&amp;audit_page={{ audit_page.next_page_number }}#audit">Weiter</a>{% endif %}</nav>{% endif %}</section>
+{% if pending %}
+<section class="card" id="pending"><h2>Ausstehende Regeländerung</h2>
+  <p>{% include "website/components/cms_badge.html" with kind="draft" only %} Noch nicht wirksam · Gültig ab {{ pending.valid_from|date:"d.m.Y"|default:"offen" }}{% if pending.valid_until %} bis {{ pending.valid_until|date:"d.m.Y" }} (exklusiv){% endif %}</p>
+  {% include "members/policy_changes.html" with changes=pending_changes only %}
+  {% if pending_actionable %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="approve">{{ approval.as_p }}<button class="portal-task-action has-tasks" type="submit">Regeländerung freigeben <span class="portal-task-count">1</span></button></form>
+  {% elif approval.errors %}{{ approval.errors }}
+  {% elif not latest_complete %}<p class="muted">Noch unvollständig. Bitte alle Regeln festlegen.</p>
+  {% elif can_approve %}<p class="muted">Der Entwurf ist derzeit nicht freigabefähig. Bitte Gültigkeitszeitraum und Überschneidungen prüfen.</p>
+  {% else %}<p class="muted">Wartet auf eine Person mit Freigaberecht.</p>{% endif %}
+</section>{% endif %}
+{% if can_manage and kind.is_active and editing %}
+<section class="card" id="rules-edit">
+  {% if preview %}<h2>Regeländerung prüfen</h2><p>Gültig ab {{ preview_date|date:"d.m.Y"|default:"noch offen" }}. Frühere Regelstände bleiben erhalten.</p>
+    {% include "members/policy_changes.html" with changes=preview_changes only %}
+    <form method="post" class="admin-form">{% csrf_token %}{% for field in draft %}{{ field.as_hidden }}{% endfor %}
+    <div class="admin-actions"><button type="submit" name="action" value="draft">Zur Freigabe speichern</button>{% if can_approve and preview_date %}<button type="submit" name="action" value="save_and_approve">Speichern und freigeben</button>{% endif %}<a class="button secondary" href="?edit=rules#rules-edit">Zurück zur Bearbeitung</a><a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a></div></form>
+  {% else %}<h2>Vereinsregeln bearbeiten</h2><p class="muted">Ändere die gewünschten Regeln und prüfe sie vor dem Speichern. Ein Gültigkeitsdatum ist zur Freigabe erforderlich. Bereits heute wirksame Versionen können frühestens am Folgetag ersetzt werden.</p>
+  <form method="post" class="admin-form">{% csrf_token %}{{ draft.as_p }}<div class="admin-actions"><button name="action" value="preview" type="submit">Änderungen prüfen</button><a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a></div></form>{% endif %}
+</section>{% endif %}
+<details class="card"{% if metadata.errors %} open{% endif %}><summary><strong>Stammdaten und Grundregel</strong></summary>
+  <p class="muted">Kennung: {{ kind.key }} · Die Grundregel für Völkermeldungen greift nur ohne ausdrückliche wirksame Regelversion.</p>
+  {% if can_manage %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="metadata">{{ metadata.as_p }}<p class="muted">Deaktivierte Typen stehen für neue Zuordnungen nicht zur Verfügung. Historische Zuordnungen bleiben erhalten.</p><button type="submit">Stammdaten speichern</button></form>
+  {% else %}<p>Grundregel Völkermeldepflicht: {{ kind.colony_reporting_default|yesno:"Ja,Nein,Ungeklärt" }}</p>{% endif %}
+</details>
+<details class="card"{% if scheduled %} open{% endif %}><summary><strong>Geplante Regeländerungen</strong></summary>
+{% for version in scheduled %}<p>{% include "website/components/cms_badge.html" with kind="scheduled" only %} Gültig ab {{ version.valid_from|date:"d.m.Y" }} · Version {{ version.pk }}{% if version.valid_until %} · bis {{ version.valid_until|date:"d.m.Y" }} (exklusiv){% endif %}</p>{% include "members/version_flags.html" with version=version only %}{% empty %}<p>Keine geplanten Änderungen.</p>{% endfor %}
+</details>
+<details class="card"{% if history.number != 1 %} open{% endif %}><summary><strong>Frühere Regelversionen und Entwürfe</strong></summary>
+{% for version in history %}<details><summary>Version #{{ version.pk }} · {% if version.approved_at %}Freigegeben{% else %}Entwurf{% endif %} · {{ version.created_at|date:"d.m.Y H:i" }}</summary><p>Gültig ab {{ version.valid_from|date:"d.m.Y"|default:"Offen" }} bis {{ version.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>{% include "members/version_flags.html" with version=version only %}</details>{% empty %}<p>Keine Regelversionen vorhanden.</p>{% endfor %}
+{% include "website/components/portal_pagination.html" with page=history page_param="page" label="Regelversionen" only %}
+</details>
+<details class="card" id="audit"{% if audit_page.number != 1 %} open{% endif %}><summary><strong>Änderungsprotokoll</strong></summary>
+{% include "website/components/audit_entries.html" with entries=audit only %}
+{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}
+</details>
 {% endblock %}

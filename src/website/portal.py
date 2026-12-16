@@ -406,7 +406,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "colony-admin", "club", "member_admin:colony_index", "Völkermeldungen",
-    member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member"), icon="calendar",
+    member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member", "colony_year_edit"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
     "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",
@@ -456,6 +456,10 @@ register_task("colony-admin", TaskSource(
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",
     pending_profile_count, "Geschützte Stammdaten prüfen und entscheiden.",
+))
+register_task("membership-type-approval", TaskSource(
+    "membership-types", "Vereinsregeln freigeben", "members:types",
+    type_admin.pending_approval_count, "Ausstehende Regeländerungen prüfen und freigeben.", "?status=freigabe",
 ))
 register_task("membership-applications", TaskSource(
     "member-applications", "Mitgliedsanträge", "member_application_admin:index",

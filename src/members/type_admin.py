@@ -1,16 +1,19 @@
 """Guarded synthetic membership-type administration; no real policy activation."""
+from datetime import date
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
+from accounts.request_cache import read_cached
 
 from .models import MembershipType, MembershipTypeAudit, MembershipTypeVersion
-from .selectors import approved_type_version
+from .selectors import approved_type_version, effective_periods
 
 MANAGE = PermissionCode.MEMBERSHIP_TYPES_MANAGE
 APPROVE = PermissionCode.MEMBERSHIP_TYPES_APPROVE
@@ -51,8 +54,12 @@ def scopes_many(request, *codes):
     return policy.local_object_scopes_batch_request(request, codes, resource=RESOURCE, require_mfa=True)
 
 
+def render_scopes(request):
+    return read_cached(request, "membership-type-render-scopes", lambda: scopes_many(request, MANAGE, APPROVE))
+
+
 def visible_types(request):
-    projection = scopes_many(request, MANAGE, APPROVE)
+    projection = render_scopes(request)
     manage, approve = projection[MANAGE], projection[APPROVE]
     kinds = MembershipType.objects.all()
     if manage is not None and approve is not None:
@@ -61,7 +68,7 @@ def visible_types(request):
 
 
 def can_list(request):
-    projection = scopes_many(request, MANAGE, APPROVE)
+    projection = render_scopes(request)
     manage, approve = projection[MANAGE], projection[APPROVE]
     if manage is None or approve is None:
         return True
@@ -75,6 +82,44 @@ def can_create(request):
 def allowed(request, key, code):
     actor = actor_for(request)
     return actor is not None and policy.allows_request(request, code, context=context(actor, key))
+
+
+def list_projection(kinds, day):
+    versions = MembershipTypeVersion.objects.filter(membership_type_id=OuterRef("pk"))
+    return kinds.annotate(
+        latest_id=Subquery(versions.order_by("-pk").values("pk")[:1]),
+        current_id=Subquery(effective_periods(versions.filter(approved_at__isnull=False), day)
+                            .order_by("pk").values("pk")[:1]),
+    )
+
+
+def approval_candidates(request):
+    scope = render_scopes(request)[APPROVE]
+    drafts = MembershipTypeVersion.objects.filter(
+        approved_at__isnull=True, membership_type__is_active=True,
+        valid_from__gte=timezone.localdate(),
+        **{f"{field}__isnull": False for field, _ in FLAGS},
+    )
+    if scope is not None:
+        if not scope:
+            return drafts.none()
+        drafts = drafts.filter(membership_type__key__in=scope)
+    latest_id = MembershipTypeVersion.objects.filter(
+        membership_type_id=OuterRef("membership_type_id"),
+    ).order_by("-pk").values("pk")[:1]
+    # The only allowed overlap is an earlier open-ended approved interval,
+    # which the existing approval service closes at the new start.
+    blocked = MembershipTypeVersion.objects.filter(
+        membership_type_id=OuterRef("membership_type_id"), approved_at__isnull=False,
+        valid_from__lt=Coalesce(OuterRef("valid_until"), Value(date.max)),
+    ).filter(
+        Q(valid_until__isnull=True) | Q(valid_until__gt=OuterRef("valid_from")),
+    ).exclude(valid_until__isnull=True, valid_from__lt=OuterRef("valid_from"))
+    return drafts.filter(pk=Subquery(latest_id)).filter(~Exists(blocked))
+
+
+def pending_approval_count(request):
+    return read_cached(request, "membership-type-pending-approval", lambda: approval_candidates(request).count())
 
 
 def latest(kind):
@@ -184,6 +229,7 @@ def save_draft(request, key, data):
         **{field: data[field] for field, _ in FLAGS},
     )
     audit(kind, actor, "draft", {"version": version.pk, "before": before, "after": version_snapshot(version)})
+    return version
 
 
 @transaction.atomic
@@ -221,6 +267,16 @@ def approve_demo(request, key, data):
     audit(kind, actor, "approve_demo", {"version": version.pk, "before": {"approved": False}, "after": {"approved": True}})
 
 
+@transaction.atomic
+def save_and_approve(request, key, data):
+    if not allowed(request, key, APPROVE):
+        raise PermissionDenied
+    version = save_draft(request, key, data)
+    approve_demo(request, key, {
+        "expected": revision_token(version.membership_type), "version": version.pk, "confirm": True,
+    })
+
+
 def current_version(kind):
     return approved_type_version(kind, timezone.localdate())
 
@@ -233,3 +289,10 @@ def flag_rows(version):
     if version is None:
         return []
     return [(label, getattr(version, name)) for name, label in FLAGS]
+
+
+def effective_flags(kind, version):
+    values = {field: getattr(version, field, None) for field, _ in FLAGS}
+    if values["colony_reporting_required"] is None:
+        values["colony_reporting_required"] = kind.colony_reporting_default
+    return values

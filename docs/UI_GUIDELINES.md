@@ -135,3 +135,6 @@ Bei jeder neuen Funktion und jedem Statuswechsel prüfen, ob eine konkrete Perso
 Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt enthaltene Überschriften den gemeinsamen Innenabstand (mobil kompakter). Tabellenkörper und Pagination bleiben bündig; keine modulspezifischen Padding-Korrekturen.
 
 #43 Überfällige Pflichtmeldungen bleiben in eigener Navigation und Dashboard offen. Verwaltungsaufgabe umfasst fehlende überfällige Meldungen im verwaltbaren Objekt-Scope und führt direkt zur bearbeitbaren Liste. Fristablauf ist Warnstatus, kein Schreibverbot.
+
+
+#43/#89 Präzisierung Mitgliedschaftstypen (16.12.2026): wirksame Regeln oben in kompakter Status-Tabelle, Grundregel/Stammdaten, Historie und Audit einklappbar. Regeländerung über kontextuellen Bearbeiten-Link, serverseitige Vorher-/Nachher-Vorschau ohne Schreibaktion, anschließend Entwurf oder atomare Speicherung und Freigabe nur mit beiden bestehenden Rechten. Freigabefähige aktuelle Entwürfe als berechtigte Aufgabe im Dashboard und Navigationszähler mit gefilterter Arbeitsliste. Heute bereits begonnene freigegebene Intervalle bleiben unverändert; neuer Beginn frühestens am Folgetag. Aktuelle aktive Mitgliederzahl und Link nur im vorhandenen Mitglieds-Lese-/Verwaltungsumfang; keine Prognose zukünftiger Zuordnungen.

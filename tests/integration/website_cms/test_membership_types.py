@@ -182,3 +182,45 @@ def test_statutory_class_cannot_be_reinterpreted(ordinary):
     assert client.post(detail(kind), metadata_data(kind, statutory_class="honorary")).status_code == 400
     kind.refresh_from_db()
     assert kind.statutory_class == "ordinary"
+
+
+def test_rule_preview_and_combined_approval_are_permission_bound(ordinary):
+    _, editor = account("types-preview-editor", MANAGE)
+    actor, both = account("types-preview-both", MANAGE, APPROVE)
+    url = detail(ordinary)
+    payload = draft_data(ordinary, action="preview", colony_reporting_required="yes")
+    original_count = ordinary.versions.count()
+    page = editor.post(url, payload)
+    assert page.status_code == 200 and page.context["preview"]
+    assert ordinary.versions.count() == original_count
+    assert editor.post(url, {**payload, "action": "save_and_approve"}).status_code == 403
+    assert ordinary.versions.count() == original_count
+    assert both.post(url, {**payload, "action": "save_and_approve"}).status_code == 302
+    current = type_admin.current_version(ordinary)
+    assert current.colony_reporting_required is True
+    assert current.created_by_id == actor.pk and current.approved_by_id == actor.pk
+    assert both.post(url, {**payload, "action": "save_and_approve"}).status_code == 400
+    assert ordinary.versions.count() == original_count + 1
+    # Same-day replacement is not allowed; the whole combined transaction rolls back.
+    assert both.post(url, draft_data(ordinary, action="save_and_approve")).status_code == 400
+    assert ordinary.versions.count() == original_count + 1
+
+
+def test_pending_policy_task_and_filtered_worklist(ordinary):
+    _, editor = account("types-task-editor", MANAGE)
+    actor, approver = account("types-task-approver", APPROVE, scope=("membership_types", ordinary.key))
+    home = reverse("accounts:home")
+    url = detail(ordinary)
+    assert editor.post(url, draft_data(ordinary)).status_code == 302
+    page = approver.get(home)
+    tasks = {item.title: item.task_count for section in page.context["dashboard_sections"]
+             if section.title == "Offene Aufgaben" for item in section.items}
+    assert tasks["Vereinsregeln freigeben"] == 1
+    assert type_admin.pending_approval_count(page.wsgi_request) == 1
+    filtered = approver.get(reverse("members:types"), {"status": "freigabe"})
+    assert [row["kind"].pk for row in filtered.context["rows"]] == [ordinary.pk]
+    assert editor.get(reverse("members:types"), {"status": "freigabe"}).context["rows"] == []
+    assert approver.post(url, approval_data(ordinary)).status_code == 302
+    assert type_admin.pending_approval_count(approver.get(home).wsgi_request) == 0
+    DirectPermissionGrant.objects.filter(user=actor, permission=APPROVE).update(revoked_at=timezone.now())
+    assert approver.get(url).status_code == 403
