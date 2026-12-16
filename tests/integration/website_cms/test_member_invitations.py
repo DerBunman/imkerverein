@@ -1,9 +1,14 @@
 from datetime import timedelta
+from importlib import import_module
+from types import SimpleNamespace
 
 import pytest
-from django.test import Client
+from django.apps import apps
+from django.db import connection
+from django.test import Client, override_settings
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from accounts.models import (
     DirectPermissionGrant,
@@ -355,3 +360,35 @@ def test_latest_invitation_mail_filter_and_retention_are_scoped(local_cms):
     assert keys(manager, "unknown") == {second.pk}
     assert keys(scoped, "unknown") == {second.pk}
     assert third.pk not in keys(manager, "unknown")
+
+
+def test_existing_invitation_mail_links_backfill_without_delivery(local_cms):
+    actor, manager = account(
+        "mail-backfill-manager", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND,
+    )
+    first = member(actor, "mail-backfill-first@example.invalid", "IV-backfill-first")
+    second = member(actor, "mail-backfill-second@example.invalid", "IV-backfill-second")
+    for obj in (first, second):
+        assert manager.post(send_url(obj)).status_code == 302
+    current = first.account_invitations.get()
+    legacy = second.account_invitations.get()
+    current_id, legacy_id = current.mail_event_id, legacy.mail_event_id
+    fallback = "synthetic-previous-key-for-migration-test"
+    old_key = salted_hmac(
+        "imkerverein.outbox.invitation.event", str(legacy.invitation_id),
+        secret=fallback, algorithm="sha256",
+    ).hexdigest()
+    OutboxMessage.objects.filter(pk=legacy_id).update(dedup_key=old_key)
+    for binding in (current, legacy):
+        binding.mail_event = None
+        binding.save(update_fields=["mail_event"])
+    migration = import_module("members.migrations.0020_invitation_mail_event")
+    with override_settings(SECRET_KEY_FALLBACKS=[fallback]):
+        migration.link_existing_events(apps, SimpleNamespace(connection=connection))
+        migration.link_existing_events(apps, SimpleNamespace(connection=connection))
+    current.refresh_from_db()
+    legacy.refresh_from_db()
+    assert current.mail_event_id == current_id
+    assert legacy.mail_event_id == legacy_id
+    assert OutboxMessage.objects.filter(state="pending").count() == 2
