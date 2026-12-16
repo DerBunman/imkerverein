@@ -156,3 +156,5 @@ Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt 
 #44: Dashboard-Karte „Mitglieder des Vereins“ vor dem Völkerbestand, mit Gesamtzahl aktiver Mitgliedschaften und Aufteilung nach den tatsächlich konfigurierten Typen. Stichtag heute, Offline-Mitglieder einbezogen; aktive Typen auch mit Null anzeigen. Deaktivierte Typen mit noch aktiven Zuordnungen bleiben sichtbar. Keine Namen, keine Kontodaten, keine Vermischung mit zusätzlichen Ehrenauszeichnungen oder Rollen. Vorhandenes responsives Kennzahlenraster wiederverwenden.
 
 #44: Mitgliederdetail zeigt Gültigkeitsbeginn von aktuellem Typ und Status. Ersteintrittskorrektur erlaubt bei komplexer Historie die ausdrücklich bestätigte Ergänzung einer früheren aktiven Mitgliedschaft mit damaligem Typ. Jahresmeldeseite unterscheidet fehlende berechtigende Mitgliedschaft von ungeklärter Regel.
+
+#44: Völkerdiagramme verbinden vorhandene Messpunkte über fehlende Jahre gestrichelt; keine interpolierten Werte oder zusätzlichen Datenpunkte. Aufeinanderfolgende gemeldete Werte inklusive echter Null bleiben durchgezogen. Gilt für alle gemeinsamen Jahresdiagramme.

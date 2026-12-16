@@ -330,7 +330,10 @@ def test_member_and_club_colony_history_keep_gaps_and_scope(local_cms):
     assert history["latest"]["current_revision__count"] == 9
     assert history["current"]["count"] == 9 and history["change"] == 9
     assert history["previous"]["count"] == 0 and history["change_percent"] is None
-    assert len(history["chart"]["segments"]) == 1
+    assert len(history["chart"]["segments"]) == 2
+    assert [segment["gap"] for segment in history["chart"]["segments"]] == [True, False]
+    assert history["chart"]["points"][1]["value"] is None
+    assert b'member-colony-line--gap' in response.content
     assert history["chart"]["points"][2]["y"] == 132
     assert "Völkerbestand und Entwicklung" in response.content.decode()
     with CaptureQueriesContext(connection) as individual_queries:
@@ -416,3 +419,21 @@ def test_board_reporting_progress_uses_confirmed_required_members(local_cms):
     assert "50 %" in page.content.decode()
     pending = manager.get(index, {"jahr": year.pk, "status": "fehlend"})
     assert [member.pk for member in pending.context["page_obj"]] == [second.pk]
+
+
+def test_colony_chart_connects_only_real_points_across_missing_years():
+    from members.colony_history import chart_geometry
+
+    rows = [{"year": year, "count": count} for year, count in (
+        (2022, None), (2023, 44), (2024, None), (2025, None), (2026, 29), (2027, 0), (2028, None),
+    )]
+    chart = chart_geometry(rows)
+    assert [segment["gap"] for segment in chart["segments"]] == [True, False]
+    first, second = chart["segments"]
+    assert first["x1"] == chart["points"][1]["x"]
+    assert first["x2"] == chart["points"][4]["x"]
+    assert second["x2"] == chart["points"][5]["x"]
+    assert second["y2"] == 132
+    assert all(point["y"] is None for point in chart["points"] if point["value"] is None)
+    assert chart_geometry([{"year": 2026, "count": None}]) is None
+    assert chart_geometry([{"year": 2026, "count": 0}])["segments"] == []

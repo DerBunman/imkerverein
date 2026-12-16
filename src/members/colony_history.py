@@ -123,7 +123,7 @@ def club_history(today, *, members=None):
 
 
 def chart_geometry(rows, *, field="count"):
-    """Integer SVG coordinates; missing values break the line, true zero is plotted."""
+    """Connect reported points; dashed segments indicate missing intervening years."""
     counts = [row[field] for row in rows if row[field] is not None]
     if not counts:
         return None
@@ -135,10 +135,11 @@ def chart_geometry(rows, *, field="count"):
         y = 132 - round(98 * value / maximum) if value is not None else None
         points.append({"year": row["year"], "value": value, "x": x, "y": y,
                        "label_y": y - 10 if y is not None else None})
+    reported = [point for point in points if point["y"] is not None]
     segments = [
-        {"x1": left["x"], "y1": left["y"], "x2": right["x"], "y2": right["y"]}
-        for left, right in zip(points, points[1:], strict=False)
-        if left["y"] is not None and right["y"] is not None
+        {"x1": left["x"], "y1": left["y"], "x2": right["x"], "y2": right["y"],
+         "gap": right["year"] - left["year"] > 1}
+        for left, right in zip(reported, reported[1:], strict=False)
     ]
     return {"points": points, "segments": segments, "maximum": maximum}
 

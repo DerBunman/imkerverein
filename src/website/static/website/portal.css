@@ -419,6 +419,7 @@
 .member-colony-axis,.member-colony-gridline { stroke:var(--line); stroke-width:1; }
 .member-colony-gridline { stroke-dasharray:4 4; }
 .member-colony-line { stroke:currentColor; stroke-width:2.5; fill:none; }
+.member-colony-line--gap { stroke-dasharray:6 5; opacity:.65; }
 .member-colony-point { fill:currentColor; }
 .member-colony-axis-label { fill:var(--muted); font-size:11px; }
 .member-colony-value { fill:var(--ink); font-size:12px; font-weight:650; }
