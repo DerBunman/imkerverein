@@ -1,4 +1,6 @@
-<div class="portal-form-field{% if field.field.widget.input_type == 'checkbox' %} portal-field-check{% endif %}">
-{% if field.field.widget.input_type == 'checkbox' %}<label for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>{% else %}{{ field.label_tag }}{{ field }}{% endif %}
+<div class="portal-form-field{% if field.field.widget.input_type == 'checkbox' and not field.use_fieldset %} portal-field-check{% endif %}">
+{% if field.use_fieldset %}<fieldset><legend>{{ field.label }}</legend>{{ field }}</fieldset>
+{% elif field.field.widget.input_type == 'checkbox' %}<label for="{{ field.id_for_label }}">{{ field }} {{ field.label }}</label>
+{% else %}{{ field.label_tag }}{{ field }}{% endif %}
 {{ field.errors }}{% if field.help_text %}<p class="muted portal-field-help">{{ field.help_text }}</p>{% endif %}
 </div>

@@ -34,6 +34,8 @@
     const result = root.querySelector("[data-live-results]");
     result?.setAttribute("aria-busy", String(pending));
     if (result) result.inert = pending;
+    const actions = root.querySelector("[data-live-action-panel]");
+    if (actions) actions.inert = pending;
     const status = root.querySelector("[data-live-status]");
     if (status) status.textContent = message;
   }
@@ -59,8 +61,15 @@
       const fragment = Array.from(parsed.querySelectorAll("[data-live-list]")).find(
         (item) => item.dataset.liveList === root.dataset.liveList,
       );
-      if (!fragment || fragment.querySelector("script, iframe, object, embed, form[method=post]")) {
+      if (!fragment || fragment.querySelector("script, iframe, object, embed")) {
         throw new Error("Unexpected list fragment");
+      }
+      const postForms = fragment.querySelectorAll("form[method=post]");
+      if (postForms.length && (!root.hasAttribute("data-live-actions") ||
+          !fragment.hasAttribute("data-live-actions") || Array.from(postForms).some(form =>
+            new URL(form.getAttribute("action") || url, url).origin !== window.location.origin ||
+            !form.querySelector("input[name=csrfmiddlewaretoken]")))) {
+        throw new Error("Unexpected action forms");
       }
       if (version !== state.version || !root.isConnected) return;
       const active = document.activeElement;
@@ -85,6 +94,8 @@
       if (version !== state.version || error.name === "AbortError") return;
       // Do not continue to display stale protected rows after failed or denied reads.
       root.querySelector("[data-live-results]")?.replaceChildren();
+      root.querySelector("[data-live-action-panel]")?.replaceChildren();
+      document.dispatchEvent(new CustomEvent("portal:list-failed", {detail: {root}}));
       mark(root, false, "Die Liste konnte nicht aktualisiert werden. Bitte regulär laden.");
       const fallback = root.querySelector("[data-live-fallback]");
       if (fallback) {
