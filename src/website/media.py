@@ -34,6 +34,7 @@ ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 THEME_SLOTS = (("logo", "Logo"), ("favicon", "Favicon"), ("hero", "Titelbild"))
 THEME_FIELDS = frozenset(slot for slot, _ in THEME_SLOTS)
 MIMES = {"jpg": "image/jpeg", "png": "image/png"}
+INPUT_IMAGE_MIMES = {"JPEG": "image/jpeg", "PNG": "image/png", "WEBP": "image/webp"}
 FILE_MIMES = {**MIMES, "pdf": "application/pdf"}
 MAX_ATTACHMENTS = 10
 
@@ -174,21 +175,21 @@ def validate_references(key, payload):
 
 
 def encode_image(upload):
-    if upload.size > MAX_INPUT or upload.content_type not in MIMES.values():
-        raise ValidationError("Nur JPEG/PNG bis 4 MiB sind zulässig.")
+    if upload.size > MAX_INPUT or upload.content_type not in INPUT_IMAGE_MIMES.values():
+        raise ValidationError("Nur JPEG, PNG oder WebP bis 4 MiB sind zulässig.")
     raw = upload.read(MAX_INPUT + 1)
     if not raw or len(raw) > MAX_INPUT:
         raise ValidationError("Bilddatei zu groß oder leer.")
     try:
         with warnings.catch_warnings():
             warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
-                if MIMES["jpg" if source.format == "JPEG" else "png"] != upload.content_type:
+            with Image.open(BytesIO(raw), formats=list(INPUT_IMAGE_MIMES)) as source:
+                if INPUT_IMAGE_MIMES.get(source.format) != upload.content_type:
                     raise ValidationError("Dateiinhalt stimmt nicht mit dem Bildtyp überein.")
                 if source.width * source.height > MAX_PIXELS or max(source.size) > 4096 or getattr(source, "is_animated", False):
                     raise ValidationError("Bildabmessungen zu groß oder Animation nicht zulässig.")
                 source.verify()
-            with Image.open(BytesIO(raw), formats=["JPEG", "PNG"]) as source:
+            with Image.open(BytesIO(raw), formats=list(INPUT_IMAGE_MIMES)) as source:
                 source.load()
                 ImageOps.exif_transpose(source, in_place=True)
                 alpha = "A" in source.getbands() or "transparency" in source.info

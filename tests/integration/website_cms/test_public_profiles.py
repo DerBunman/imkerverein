@@ -153,3 +153,28 @@ def test_public_directory_projection_has_bounded_queries_and_no_image_bytes(loca
     assert len(cards) == len(captured) == 1
     assert '"members_publicprofilepreference"."image"' not in captured[0]["sql"]
     assert cards[0]["title"] == member.display_name
+
+
+def test_public_profile_accepts_static_webp_and_rejects_animation_and_mime_forgery(local_cms):
+    _, member, owner = create_profile("public-webp-owner", READ, EDIT)
+    stream = BytesIO()
+    with Image.new("RGB", (2048, 1365), "green") as first:
+        first.save(stream, format="WEBP")
+        animation = BytesIO()
+        with Image.new("RGB", first.size, "blue") as second:
+            first.save(animation, format="WEBP", save_all=True, append_images=[second], duration=100, loop=0)
+    raw = stream.getvalue()
+    for data, mime in ((raw, "image/png"), (animation.getvalue(), "image/webp")):
+        upload = SimpleUploadedFile("test.webp", data, content_type=mime)
+        assert owner.post(settings_url(), payload(share_image="on", upload=upload)).status_code == 400
+    assert not PublicProfilePreference.objects.filter(member=member).exists()
+    upload = SimpleUploadedFile("test.webp", raw, content_type="image/webp")
+    response = owner.post(settings_url(), payload(enabled="on", confirm="on", share_image="on", upload=upload))
+    assert response.status_code == 302
+    item = PublicProfilePreference.objects.get(member=member)
+    assert item.image_suffix == "jpg" and item.image_size <= 512 * 1024
+    with Image.open(BytesIO(bytes(item.image))) as result:
+        assert result.format == "JPEG" and max(result.size) <= 1600
+        assert not result.getexif()
+    response = Client().get(public_url("image", item))
+    assert response.status_code == 200 and response["Content-Type"] == "image/jpeg"

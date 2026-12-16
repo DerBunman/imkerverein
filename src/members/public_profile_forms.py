@@ -22,8 +22,8 @@ class PublicProfileForm(forms.Form):
     share_website = forms.BooleanField(label="Website freigeben", required=False)
     website = forms.URLField(label="Website (HTTP/HTTPS)", max_length=250, required=False, assume_scheme="https")
     share_image = forms.BooleanField(label="Profilbild freigeben", required=False)
-    upload = forms.FileField(label="Eigenes Profilbild (JPEG/PNG)", required=False,
-                             widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png"}))
+    upload = forms.FileField(label="Eigenes Profilbild (JPEG/PNG/WebP)", required=False,
+                             widget=forms.FileInput(attrs={"accept": "image/jpeg,image/png,image/webp"}))
     remove_image = forms.BooleanField(label="Gespeichertes Bild entfernen", required=False)
     confirm = forms.BooleanField(label="Ich stimme der Veröffentlichung der ausgewählten Angaben im Internet ausdrücklich zu.",
                                  required=False)
