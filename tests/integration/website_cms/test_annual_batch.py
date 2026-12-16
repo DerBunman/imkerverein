@@ -3,6 +3,7 @@ from datetime import date, timedelta
 from threading import Barrier
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
@@ -12,7 +13,7 @@ from django.utils import timezone
 from accounts import invitations
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
-from fees import association_views, batch, change_requests, manual_delivery, notices
+from fees import association_views, batch, change_requests, manual_delivery, notices, statement_pdf
 from fees.models import (
     AnnualAssessment,
     AnnualChangeRequest,
@@ -810,3 +811,22 @@ def test_archived_statement_bytes_remain_unchanged_after_payments_and_correction
     assert legacy.status_code == 200
     assert "Rekonstruktion" in legacy["Content-Disposition"]
     assert not AssessmentDocument.objects.filter(notice=notice).exists()
+
+
+
+def test_pdf_generation_failure_rolls_back_assessment(annual_setup, monkeypatch):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-archive-failure", campaign)
+    report(member, own, schedule, campaign, 10)
+    token = token_for(reviewer, campaign)
+
+    def fail(*args, **kwargs):
+        raise ValidationError("Synthetischer PDF-Fehler")
+
+    monkeypatch.setattr(statement_pdf, "document", fail)
+    result = confirm(reviewer, campaign, token).context["outcome"]
+    assert result["created"] == 0
+    assert len(result["skipped"]) == 1
+    assert not AnnualAssessment.objects.filter(member=member).exists()
+    assert not Receivable.objects.filter(member=member).exists()
+    assert not AssessmentDocument.objects.filter(notice__assessment__member=member).exists()

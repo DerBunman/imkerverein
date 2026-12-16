@@ -47,9 +47,14 @@ def detail(request, year):
     current = latest or assessment
     history = Paginator(assessment.corrections.order_by("-pk"), 25).get_page(request.GET.get("page"))
     entries = list(history)
-    archived = statement_pdf.archived_revisions(assessment, [0, *[entry.pk for entry in entries], latest.pk if latest else 0])
+    current_revision = latest.pk if latest else 0
+    revisions = [0, current_revision, *[entry.pk for entry in entries]]
+    states = {revision: "archived" if document_id else "missing" if required else "legacy"
+              for revision, required, document_id in assessment.notices.filter(
+                  revision__in=revisions,
+              ).values_list("revision", "document_required", "document__pk")}
     for entry in entries:
-        entry.archived_pdf = entry.pk in archived
+        entry.pdf_state = states.get(entry.pk, "legacy")
         entry.delta_label = presentation.money(entry.delta_cents)
         entry.total_label = presentation.money(entry.amount_cents)
     required = [presentation.assessment_line(line) for line in current.lines if line["required"]]
@@ -63,7 +68,7 @@ def detail(request, year):
         "total": presentation.money(current.amount_cents),
         "open": presentation.money(balances.outstanding(current.receivable) if current.receivable_id else 0),
         "original": presentation.money(assessment.amount_cents),
-        "base_archived": 0 in archived, "current_archived": (latest.pk if latest else 0) in archived,
+        "base_pdf_state": states.get(0, "legacy"), "current_pdf_state": states.get(current_revision, "legacy"),
     })
 
 
