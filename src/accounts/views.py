@@ -43,6 +43,13 @@ class ClubLoginView(LimitedPostMixin, LoginView):
     identity_field = "username"
     next_page = reverse_lazy("accounts:home")
 
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        # Django supplies the request host as site_name without django.contrib.sites.
+        # Leave that key to the shared, published club identity context processor.
+        context.pop("site_name", None)
+        return context
+
     def form_valid(self, form):
         response = super().form_valid(form)
         self.request.session.pop(mfa.MARKER, None)
