@@ -12,7 +12,6 @@ from .models import (
     ColonyCount,
     Member,
     Membership,
-    MembershipStatusPeriod,
     PublicProfileEvent,
     PublicProfilePreference,
 )

@@ -11,7 +11,12 @@ from PIL import Image
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
-from members.models import ColonyCount, ColonyCountRevision, ColonyReportingYear, PublicProfilePreference
+from members.models import (
+    ColonyCount,
+    ColonyCountRevision,
+    ColonyReportingYear,
+    PublicProfilePreference,
+)
 
 from .helpers import account
 from .test_own_profile import create_profile
