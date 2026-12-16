@@ -253,6 +253,24 @@ def test_explicit_allocation_changes_are_atomic_and_replay_safe(local_cms):
     path, data = action("move", allocation=allocation.pk, target=claims[1].pk)
     assert client.post(path, data | {"amount": "6.00"}).status_code == 400
     assert balances.releasable(allocation) == 500
+    competing = ledger.record_manual_payment(
+        member=member, source="allocation-test", reference="competing", amount_cents=300,
+        method="cash", reason="Test", actor=actor,
+    )
+    competing_allocation = ledger.allocate(
+        payment=competing, receivable=claims[1], source="allocation-test", reference="competing",
+        amount_cents=300, reason="Test", actor=actor,
+    )
+    assert client.post(path, data).status_code == 400
+    assert balances.releasable(allocation) == 500
+    assert not allocation.releases.exists()
+    assert balances.outstanding(claims[0]) == 500
+    ledger.release(allocation=competing_allocation, source="allocation-test", reference="competing-release",
+                   amount_cents=300, reason="Test", actor=actor)
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = client.cookies
+    assert strict.post(path, data).status_code == 403
+    assert client.post(path, data | {"token": "invalid"}).status_code == 400
     assert client.post(path, data).status_code == 302
     assert client.post(path, data).status_code == 302
     assert balances.outstanding(claims[0]) == 1000
