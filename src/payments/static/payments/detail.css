@@ -1,0 +1,27 @@
+/* Receipt details use the shared portal palette, cards, icons and tables. */
+.receipt-detail { display:grid; gap:1rem; min-width:0; }
+.receipt-detail > .admin-heading { margin:0; }
+.receipt-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.75rem; }
+.portal-main .receipt-metric { margin:0; padding:.9rem 1rem; min-width:0; }
+.portal-main .receipt-metric h2 { font-size:.85rem; margin:0; color:var(--muted); }
+.receipt-metric h2 .portal-icon { color:var(--primary); }
+.receipt-metric strong { display:block; font-size:clamp(1.35rem,2.4vw,1.8rem); line-height:1.35; margin:.3rem 0; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; color:var(--primary); }
+.receipt-metric small { display:block; color:var(--muted); font-size:.78rem; }
+.portal-main .receipt-primary { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
+.portal-main .receipt-primary h2,.receipt-primary h2 .portal-icon,.receipt-primary strong,.receipt-primary small { color:inherit; }
+.receipt-info-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:1rem; align-items:start; }
+.portal-main .receipt-info,.portal-main .receipt-history { margin:0; min-width:0; }
+.receipt-info h2 { margin:0 0 .85rem; }
+.receipt-info h2 .portal-icon,.receipt-history h2 .portal-icon { color:var(--primary); }
+.receipt-fields { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,10rem),1fr)); gap:.85rem 1rem; margin:0; }
+.receipt-fields > div { min-width:0; border-top:1px solid var(--line); padding-top:.65rem; }
+.receipt-fields .receipt-wide { grid-column:1 / -1; }
+.receipt-fields dt { color:var(--muted); font-size:.83rem; font-weight:550; }
+.receipt-fields dd { margin:.25rem 0 0; font-weight:600; overflow-wrap:anywhere; }
+.receipt-fields dd small { display:block; font-size:.8rem; font-weight:400; }
+.receipt-history h2 small { font-size:.8rem; font-weight:500; }
+.receipt-history .receipt-money { text-align:right; font-variant-numeric:tabular-nums; }
+.receipt-empty { display:flex; align-items:center; gap:.9rem; padding:1rem 1.2rem; border-top:1px solid var(--line); }
+.receipt-empty > span { display:grid; place-items:center; flex:0 0 2.5rem; height:2.5rem; background:var(--paper); color:var(--primary); border:1px solid var(--line); border-radius:var(--radius); }
+.receipt-empty p { margin:.25rem 0 0; font-size:.88rem; }
+@media(max-width:480px) { .receipt-fields { grid-template-columns:minmax(0,1fr); } .receipt-empty { padding:.85rem; } }

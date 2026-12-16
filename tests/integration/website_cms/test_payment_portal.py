@@ -175,3 +175,45 @@ def test_manual_portal_payment_without_explicit_allocation_is_automatically_assi
     assert balances.member_totals(member)["credit"] == 0
     assert client.post(path, data).status_code == 302
     assert Allocation.objects.filter(source="auto-credit").count() == 1
+
+
+def test_payment_detail_shows_net_amounts_and_preserves_history(local_cms):
+    actor, client = account("receipt-detail", MANAGE)
+    _, reader = account("receipt-detail-reader", READ)
+    _, denied = account("receipt-detail-denied", PermissionCode.MEMBERS_READ)
+    member = Member.objects.create(member_number="FIN-DETAIL", given_names="Demo", family_name="Beleg")
+    payment = ledger.record_manual_payment(
+        member=member, source="test", reference="detail", amount_cents=2000, donation_cents=500,
+        method="cash", reason="Testbeleg", actor=actor,
+    )
+    path = reverse("payments:detail", args=[payment.pk])
+    empty = client.get(path)
+    assert empty.status_code == 200
+    assert empty.context["credit"] == "15,00 €"
+    assert empty.context["assigned"] == "0,00 €"
+    assert b"Keine Zuordnungen." in empty.content
+    assert "Keine Rückbuchungen.".encode() in empty.content
+    fee = ledger.issue_receivable(
+        member=member, source="test", reference="detail-fee", amount_cents=1000,
+        description="Jahresbeitrag", due_on=timezone.localdate(), actor=actor,
+    )
+    allocation = ledger.allocate(
+        payment=payment, receivable=fee, source="auto-credit", reference="detail-assignment",
+        amount_cents=1000, reason="Automatik", actor=actor,
+    )
+    ledger.release(
+        allocation=allocation, source="test", reference="detail-release",
+        amount_cents=300, reason="Korrektur", actor=actor,
+    )
+    response = reader.get(path)
+    assert response.status_code == 200
+    assert response.context["assigned"] == "7,00 €"
+    assert response.context["credit"] == "8,00 €"
+    assert response.context["donation"] == "5,00 €"
+    assert response.context["refunded"] == "0,00 €"
+    assert response.context["allocation_page"][0].released_label == "3,00 €"
+    assert response.context["allocation_page"][0].effective_label == "7,00 €"
+    assert b"Automatisch verrechnet" in response.content
+    assert denied.get(path).status_code == 403
+    assert client.post(path).status_code == 405
+    assert Allocation.objects.filter(payment=payment).count() == 1

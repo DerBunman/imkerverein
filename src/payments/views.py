@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_safe
 from members.models import Member
 
 from . import access, balances, forms
-from .models import Payment, Receivable
+from .models import AllocationRelease, Payment, Receivable
 
 
 def money(cents):
@@ -85,19 +85,31 @@ def create(request, member_id=None):
 @require_safe
 def detail(request, payment_id):
     access.require(request)
-    payment = get_object_or_404(Payment.objects.select_related("member", "actor"), pk=payment_id)
-    allocations = Paginator(payment.allocations.select_related("receivable", "actor").order_by("-pk"), 25)
+    payment = get_object_or_404(balances.payment_rows(Payment.objects.select_related("member", "actor")), pk=payment_id)
+    rows = payment.allocations.select_related("receivable", "actor").annotate(
+        released_total=balances.sum_for_key(AllocationRelease, "allocation_id"),
+    ).order_by("-pk")
+    allocations = Paginator(rows, 25)
     refunds = Paginator(payment.refunds.select_related("actor").order_by("-pk"), 25)
     allocation_page = allocations.get_page(request.GET.get("allocation_page"))
     refund_page = refunds.get_page(request.GET.get("refund_page"))
     for item in allocation_page:
         item.amount_label = money(item.amount_cents)
+        item.released_label = money(item.released_total)
+        item.effective_label = money(item.amount_cents - item.released_total)
+        item.automatic = item.source == "auto-credit"
+        item.manual = item.source == f"manual:{payment.pk}"
     for item in refund_page:
         item.amount_label = money(item.amount_cents)
         item.donation_label = money(item.donation_cents)
     return render(request, "payments/detail.html", {
         "payment": payment, "amount": money(payment.amount_cents),
-        "credit": money(balances.credit(payment)), "donation": money(balances.donation(payment)),
+        "credit": money(payment.credit_cents),
+        "assigned": money(payment.assignment_total - payment.release_total),
+        "refunded": money(payment.refund_total),
+        "donation": money(payment.donation_cents - payment.donation_refund_total),
         "original_donation": money(payment.donation_cents), "allocation_page": allocation_page,
         "refund_page": refund_page,
+        "allocation_query": f"refund_page={refund_page.number}",
+        "refund_query": f"allocation_page={allocation_page.number}",
     })
