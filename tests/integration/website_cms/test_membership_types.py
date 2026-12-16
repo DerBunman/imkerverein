@@ -2,7 +2,9 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -193,6 +195,9 @@ def test_rule_preview_and_combined_approval_are_permission_bound(ordinary):
     page = editor.post(url, payload)
     assert page.status_code == 200 and page.context["preview"]
     assert ordinary.versions.count() == original_count
+    edited = editor.post(url, {**payload, "action": "edit"})
+    assert edited.status_code == 200 and not edited.context["preview"]
+    assert edited.context["draft"]["colony_reporting_required"].value() == "yes"
     assert editor.post(url, {**payload, "action": "save_and_approve"}).status_code == 403
     assert ordinary.versions.count() == original_count
     assert both.post(url, {**payload, "action": "save_and_approve"}).status_code == 302
@@ -224,3 +229,28 @@ def test_pending_policy_task_and_filtered_worklist(ordinary):
     assert type_admin.pending_approval_count(approver.get(home).wsgi_request) == 0
     DirectPermissionGrant.objects.filter(user=actor, permission=APPROVE).update(revoked_at=timezone.now())
     assert approver.get(url).status_code == 403
+
+
+def test_policy_worklist_query_growth_and_future_rules(ordinary):
+    actor, client = account("types-query", MANAGE, APPROVE)
+    today = timezone.localdate()
+    tomorrow = today + timedelta(days=1)
+    assert client.post(detail(ordinary), draft_data(ordinary, valid_from=tomorrow.isoformat())).status_code == 302
+    assert client.post(detail(ordinary), approval_data(ordinary)).status_code == 302
+    page = client.get(detail(ordinary))
+    assert page.context["current"] is None
+    assert page.context["current_flags"][1][1] is True
+    assert page.context["draft"].initial["colony_reporting_required"] == "yes"
+    assert len(page.context["scheduled"]) == 1
+    url = reverse("members:types")
+    with CaptureQueriesContext(connection) as small:
+        assert client.get(url).status_code == 200
+    for index in range(20):
+        kind = MembershipType.objects.create(key=f"QUERY-{index}", name=f"Testtyp {index}")
+        kind.versions.create(created_by=actor, valid_from=today, **{field: True for field, _ in type_admin.FLAGS})
+    with CaptureQueriesContext(connection) as large:
+        result = client.get(url)
+    assert result.status_code == 200
+    assert result.context["pending_approvals"] == 20
+    assert len(large) <= len(small) + 1
+    assert client.get(url, {"status": "freigabe"}).context["page"].paginator.count == 20

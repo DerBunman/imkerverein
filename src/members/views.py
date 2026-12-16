@@ -185,16 +185,22 @@ def type_detail(request, key):
     ctx = detail_context(request, kind)
     if request.method == "GET":
         return render(request, "members/type_detail.html", ctx)
-    action = request.POST.get("action")
     actions = {
+        "edit": ("draft", PolicyDraftForm, service.MANAGE, None),
         "preview": ("draft", PolicyDraftForm, service.MANAGE, None),
         "save_and_approve": ("draft", PolicyDraftForm, service.MANAGE, service.save_and_approve),
         "metadata": ("metadata", MetadataForm, service.MANAGE, service.save_metadata),
         "draft": ("draft", PolicyDraftForm, service.MANAGE, service.save_draft),
         "approve": ("approval", DemoApprovalForm, service.APPROVE, service.approve_demo),
     }
+    return handle_type_action(request, kind, ctx, actions)
+
+
+def handle_type_action(request, kind, ctx, actions):
+    action = request.POST.get("action")
     if action not in actions:
         raise PermissionDenied
+    key = kind.key
     field, form_class, code, handler = actions[action]
     if not service.allowed(request, key, code):
         raise PermissionDenied
@@ -203,13 +209,8 @@ def type_detail(request, key):
         try:
             if action == "metadata" and "colony_reporting_default" not in request.POST:
                 form.cleaned_data.pop("colony_reporting_default", None)
-            if action == "preview":
-                if service.revision_token(kind) != form.cleaned_data["expected"]:
-                    raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
-                ctx.update(draft=form, preview=True, editing=True,
-                           preview_changes=policy_comparison(kind, form.cleaned_data),
-                           preview_date=form.cleaned_data["valid_from"])
-                return render(request, "members/type_detail.html", ctx)
+            if action in {"preview", "edit"}:
+                return render_policy_preview(request, kind, ctx, form, preview=action == "preview")
             handler(request, key, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
@@ -218,3 +219,14 @@ def type_detail(request, key):
     ctx[field] = form
     ctx["editing"] = field == "draft"
     return render(request, "members/type_detail.html", ctx, status=400)
+
+
+def render_policy_preview(request, kind, ctx, form, *, preview):
+    data = form.cleaned_data
+    if service.revision_token(kind) != data["expected"]:
+        raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
+    ctx.update(draft=form, editing=True, preview=preview)
+    if preview:
+        ctx.update(preview_changes=policy_comparison(kind, data), preview_date=data["valid_from"],
+                   preview_end=data["valid_until"])
+    return render(request, "members/type_detail.html", ctx)

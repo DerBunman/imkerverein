@@ -26,10 +26,10 @@
 </section>{% endif %}
 {% if can_manage and kind.is_active and editing %}
 <section class="card" id="rules-edit">
-  {% if preview %}<h2>Regeländerung prüfen</h2><p>Gültig ab {{ preview_date|date:"d.m.Y"|default:"noch offen" }}. Frühere Regelstände bleiben erhalten.</p>
+  {% if preview %}<h2>Regeländerung prüfen</h2><p>Gültig ab {{ preview_date|date:"d.m.Y"|default:"noch offen" }}{% if preview_end %} bis {{ preview_end|date:"d.m.Y" }} (exklusiv){% else %} ohne festgelegtes Ende{% endif %}. Frühere Regelstände bleiben erhalten.</p>
     {% include "members/policy_changes.html" with changes=preview_changes only %}
     <form method="post" class="admin-form">{% csrf_token %}{% for field in draft %}{{ field.as_hidden }}{% endfor %}
-    <div class="admin-actions"><button type="submit" name="action" value="draft">Zur Freigabe speichern</button>{% if can_approve and preview_date %}<button type="submit" name="action" value="save_and_approve">Speichern und freigeben</button>{% endif %}<a class="button secondary" href="?edit=rules#rules-edit">Zurück zur Bearbeitung</a><a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a></div></form>
+    <div class="admin-actions"><button type="submit" name="action" value="draft">Zur Freigabe speichern</button>{% if can_approve and preview_date %}<button type="submit" name="action" value="save_and_approve">Speichern und freigeben</button>{% endif %}<button class="secondary" type="submit" name="action" value="edit">Zurück zur Bearbeitung</button><a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a></div></form>
   {% else %}<h2>Vereinsregeln bearbeiten</h2><p class="muted">Ändere die gewünschten Regeln und prüfe sie vor dem Speichern. Ein Gültigkeitsdatum ist zur Freigabe erforderlich. Bereits heute wirksame Versionen können frühestens am Folgetag ersetzt werden.</p>
   <form method="post" class="admin-form">{% csrf_token %}{{ draft.as_p }}<div class="admin-actions"><button name="action" value="preview" type="submit">Änderungen prüfen</button><a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a></div></form>{% endif %}
 </section>{% endif %}
