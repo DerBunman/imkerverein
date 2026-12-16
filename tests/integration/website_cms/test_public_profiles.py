@@ -59,14 +59,10 @@ def test_public_profile_consent_private_preview_and_each_field(local_cms):
     )
     count.save(update_fields=["current_revision"])
     fields = {
-        "share_name": "on", "share_locality": "on", "share_colonies": "on",
-        "share_email": "on", "email": "honey@example.invalid",
-        "share_phone": "on", "phone": "0123456789",
-        "share_function": "on", "function": "Eigene Funktion",
-        "share_honey": "on", "honey": "Frühtracht",
-        "share_description": "on", "description": "Synthetische Beschreibung",
-        "share_website": "on", "website": "https://example.invalid/honig",
-        "share_image": "on",
+        "name": member.display_name, "locality": member.locality, "colonies": f"0 Völker ({today.year})",
+        "email": "honey@example.invalid", "phone": "0123456789",
+        "function": "Eigene Funktion", "honey": "Frühtracht",
+        "description": "Synthetische Beschreibung", "website": "https://example.invalid/honig",
     }
     anonymous = Client()
     assert member.display_name.encode() not in anonymous.get(public_url("directory")).content
@@ -98,7 +94,7 @@ def test_public_profile_consent_private_preview_and_each_field(local_cms):
     image_response = anonymous.get(photo)
     assert image_response.status_code == 200 and "no-store" in image_response["Cache-Control"]
     assert anonymous.get(photo, HTTP_IF_NONE_MATCH='"old"').status_code == 200
-    assert owner.post(settings_url(), payload(item, enabled="on", confirm="on", share_name="on")).status_code == 302
+    assert owner.post(settings_url(), payload(item, enabled="on", confirm="on", name=member.display_name, remove_image="on")).status_code == 302
     item.refresh_from_db()
     assert list(item.fields) == ["name"]
     assert anonymous.get(photo).status_code == 404
@@ -120,12 +116,12 @@ def test_public_profile_owner_scope_invalid_upload_and_withdraw_without_edit(loc
     user, member, owner = create_profile("public-owner-acl", READ, EDIT)
     _, administrator = account("public-admin-acl", PermissionCode.MEMBERS_MANAGE)
     _, other, stranger = create_profile("public-other-acl", READ, EDIT)
-    assert administrator.post(settings_url(), payload(enabled="on", confirm="on", share_name="on")).status_code == 403
-    assert Client().post(settings_url(), payload(enabled="on", confirm="on", share_name="on")).status_code == 403
+    assert administrator.post(settings_url(), payload(enabled="on", confirm="on", name="Öffentlicher Testname")).status_code == 403
+    assert Client().post(settings_url(), payload(enabled="on", confirm="on", name="Öffentlicher Testname")).status_code == 403
     invalid = SimpleUploadedFile("bad.png", b"not a png", content_type="image/png")
-    assert owner.post(settings_url(), payload(share_image="on", upload=invalid)).status_code == 400
-    assert owner.post(settings_url(), payload(share_website="on", website="ftp://example.invalid")).status_code == 400
-    assert owner.post(settings_url(), payload(enabled="on", confirm="on", share_name="on",
+    assert owner.post(settings_url(), payload(upload=invalid)).status_code == 400
+    assert owner.post(settings_url(), payload(website="ftp://example.invalid")).status_code == 400
+    assert owner.post(settings_url(), payload(enabled="on", confirm="on", name="Öffentlicher Testname",
                                                member_id=other.pk)).status_code == 302
     item = PublicProfilePreference.objects.get(member=member)
     assert not PublicProfilePreference.objects.filter(member=other).exists()
@@ -134,7 +130,7 @@ def test_public_profile_owner_scope_invalid_upload_and_withdraw_without_edit(loc
     grant = DirectPermissionGrant.objects.get(user=user, permission=EDIT)
     grant.revoked_at = timezone.now()
     grant.save(update_fields=["revoked_at"])
-    assert owner.post(settings_url(), payload(item, enabled="on", confirm="on", share_name="on")).status_code == 403
+    assert owner.post(settings_url(), payload(item, enabled="on", confirm="on", name="Öffentlicher Testname")).status_code == 403
     assert owner.get(settings_url()).status_code == 200
     assert owner.post(reverse("accounts:public_profile_withdraw")).status_code == 302
     assert Client().get(public_url("detail", item)).status_code == 404
@@ -142,7 +138,7 @@ def test_public_profile_owner_scope_invalid_upload_and_withdraw_without_edit(loc
 
 def test_public_visibility_requires_same_active_membership_period(local_cms):
     _, member, owner = create_profile("public-status", READ, EDIT)
-    assert owner.post(settings_url(), payload(enabled="on", confirm="on", share_name="on")).status_code == 302
+    assert owner.post(settings_url(), payload(enabled="on", confirm="on", name="Öffentlicher Testname")).status_code == 302
     item = PublicProfilePreference.objects.get(member=member)
     status = member.status_periods.get()
     status.status = "suspended"
@@ -161,12 +157,12 @@ def test_public_directory_projection_has_bounded_queries_and_no_image_bytes(loca
     from members.public_profiles import projection, visible
 
     _, member, owner = create_profile("public-list-query", READ, EDIT)
-    assert owner.post(settings_url(), payload(enabled="on", confirm="on", share_name="on")).status_code == 302
+    assert owner.post(settings_url(), payload(enabled="on", confirm="on", name="Öffentlicher Testname")).status_code == 302
     with CaptureQueriesContext(connection) as captured:
         cards = [projection(item) for item in visible(timezone.localdate()).order_by("pk")[:20]]
     assert len(cards) == len(captured) == 1
     assert '"members_publicprofilepreference"."image"' not in captured[0]["sql"]
-    assert cards[0]["title"] == member.display_name
+    assert cards[0]["title"] == "Öffentlicher Testname"
 
 
 def test_public_profile_accepts_static_webp_and_rejects_animation_and_mime_forgery(local_cms):
@@ -180,10 +176,10 @@ def test_public_profile_accepts_static_webp_and_rejects_animation_and_mime_forge
     raw = stream.getvalue()
     for data, mime in ((raw, "image/png"), (animation.getvalue(), "image/webp")):
         upload = SimpleUploadedFile("test.webp", data, content_type=mime)
-        assert owner.post(settings_url(), payload(share_image="on", upload=upload)).status_code == 400
+        assert owner.post(settings_url(), payload(upload=upload)).status_code == 400
     assert not PublicProfilePreference.objects.filter(member=member).exists()
     upload = SimpleUploadedFile("test.webp", raw, content_type="image/webp")
-    response = owner.post(settings_url(), payload(enabled="on", confirm="on", share_image="on", upload=upload))
+    response = owner.post(settings_url(), payload(enabled="on", confirm="on", upload=upload))
     assert response.status_code == 302
     item = PublicProfilePreference.objects.get(member=member)
     assert item.image_suffix == "jpg" and item.image_size <= 512 * 1024
@@ -202,7 +198,7 @@ def test_profile_image_server_reduces_dense_image_and_reports_request_limit(loca
     raw = stream.getvalue()
     assert 512 * 1024 < len(raw) <= 4 * 1024 * 1024
     upload = SimpleUploadedFile("dense.png", raw, content_type="image/png")
-    assert owner.post(settings_url(), payload(share_image="on", upload=upload)).status_code == 302
+    assert owner.post(settings_url(), payload(upload=upload)).status_code == 302
     item = PublicProfilePreference.objects.get(member=member)
     assert 0 < item.image_size <= 512 * 1024
     oversized = SimpleUploadedFile("large.png", b"x" * (4 * 1024 * 1024 + 65537), content_type="image/png")
@@ -211,3 +207,28 @@ def test_profile_image_server_reduces_dense_image_and_reports_request_limit(loca
     assert "automatische Bildverkleinerung" in response.content.decode()
     item.refresh_from_db()
     assert item.generation == 1
+
+
+def test_public_profile_form_has_no_redundant_field_permissions_and_keeps_legacy_data_private(local_cms):
+    _, member, owner = create_profile("public-profile-simple-form", READ, EDIT)
+    page = owner.get(settings_url())
+    assert page.status_code == 200
+    form = page.context["form"]
+    assert not any(name.startswith("share_") for name in form.fields)
+    assert form.initial["name"] == form.initial["locality"] == ""
+    assert owner.post(settings_url(), payload(name="Imker im Brohltal", phone="12345", upload=image_file())).status_code == 302
+    item = PublicProfilePreference.objects.get(member=member)
+    assert item.fields == {"name": "Imker im Brohltal", "phone": "12345", "image": True}
+    # Simulate a previously uploaded but not shared image from the old UI.
+    item.fields = {"name": "Imker im Brohltal", "phone": "12345"}
+    item.save(update_fields=["fields"])
+    page = owner.get(settings_url())
+    assert page.context["hidden_legacy_image"]
+    assert page.context["form"].initial["phone"] == "12345"
+    assert owner.post(settings_url(), payload(item, enabled="on", confirm="on", name="Imker im Brohltal")).status_code == 302
+    item.refresh_from_db()
+    assert item.fields == {"name": "Imker im Brohltal"}
+    assert item.image_size == 0
+    assert Client().get(public_url("image", item)).status_code == 404
+    assert owner.post(settings_url(), payload(item, enabled="on", confirm="on", colonies="99 Völker (2000)")).status_code == 400
+    assert Client().get(public_url("detail", item)).status_code == 200

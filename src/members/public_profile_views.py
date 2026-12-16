@@ -29,9 +29,14 @@ def settings(request):
         return render(request, "members/public_profile_withdraw_only.html")
     item = service.own_preference(member)
     initial = initial_values(item)
-    form = PublicProfileForm(request.POST, request.FILES, initial=initial) if request.method == "POST" else (
-        PublicProfileForm(initial=initial)
-    )
+    colony_value = service.colony_label(member)
+    if initial["colonies"] and initial["colonies"] != colony_value:
+        # Keep the existing public snapshot until the next explicit save.
+        initial["colonies"] = ""
+    if request.method == "POST":
+        form = PublicProfileForm(request.POST, request.FILES, initial=initial, colony_value=colony_value)
+    else:
+        form = PublicProfileForm(initial=initial, colony_value=colony_value)
     if request.method == "POST" and form.is_valid():
         try:
             service.save(request, form.cleaned_data)
@@ -43,7 +48,8 @@ def settings(request):
     return render(request, "members/public_profile_settings.html", {
         "form": form, "member": member, "preference": item,
         "public_profile": service.projection(item) if item else None,
-        "latest_colonies": service.latest_colonies(member),
+        "member_name": member.display_name, "member_locality": member.locality,
+        "hidden_legacy_image": bool(item and item.image_size and not item.fields.get("image")),
         "consent_active": bool(item and service.visible(timezone.localdate()).filter(pk=item.pk).exists()),
         "consent_history": item.events.order_by("-pk")[:10] if item else (),
     }, status=400 if request.method == "POST" else 200)

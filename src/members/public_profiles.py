@@ -22,7 +22,7 @@ LABELS = {
     "phone": "Öffentliche Telefonnummer", "colonies": "Völkerzahl", "function": "Funktion im Verein",
     "honey": "Honigangebot", "description": "Beschreibung", "website": "Website", "image": "Profilbild",
 }
-TEXT_FIELDS = ("email", "phone", "function", "honey", "description", "website")
+TEXT_FIELDS = ("name", "locality", "email", "phone", "function", "honey", "description", "website")
 MAX_IMAGE = 512 * 1024
 MAX_STORAGE = 64 * 1024 * 1024
 
@@ -83,20 +83,21 @@ def snapshot(preference):
             "generation": preference.generation}
 
 
+def colony_label(member):
+    latest = latest_colonies(member)
+    if latest is None:
+        return ""
+    return f'{latest["current_revision__count"]} Völker ({latest["reporting_year_id"]})'
+
+
 def selected_fields(member, data, image_size):
-    values = {}
-    if data.get("share_name") and member.display_name:
-        values["name"] = member.display_name
-    if data.get("share_locality") and member.locality:
-        values["locality"] = member.locality
-    if data.get("share_colonies"):
-        latest = latest_colonies(member)
-        if latest is not None:
-            values["colonies"] = f'{latest["current_revision__count"]} Völker ({latest["reporting_year_id"]})'
-    for field in TEXT_FIELDS:
-        if data.get("share_" + field) and data.get(field):
-            values[field] = data[field]
-    if data.get("share_image") and image_size:
+    values = {field: data[field] for field in TEXT_FIELDS if data.get(field)}
+    colonies = data.get("colonies")
+    if colonies:
+        if colonies != colony_label(member):
+            raise ValidationError("Die letzte Völkermeldung wurde geändert. Bitte Profil neu laden.")
+        values["colonies"] = colonies
+    if image_size:
         values["image"] = True
     return values
 
@@ -116,6 +117,10 @@ def image_values(data, existing, encoded):
         if used + len(raw) > MAX_STORAGE:
             raise ValidationError("Das Kontingent für Profilbilder ist ausgeschöpft.")
         return raw, suffix, len(raw)
+    # Legacy images saved without field consent must not become public implicitly.
+    # Require a fresh upload instead; remove the hidden bytes on explicit save.
+    if existing and existing.image_size and existing.fields.get("image") is not True:
+        return b"", "", 0
     return None, existing.image_suffix if existing else "", existing.image_size if existing else 0
 
 
@@ -142,7 +147,7 @@ def save_validated(request, data, encoded):
     fields = selected_fields(member, data, size)
     enabled = bool(data.get("enabled"))
     if enabled and (not fields or not data.get("confirm")):
-        raise ValidationError("Mindestens ein Feld auswählen und die öffentliche Freigabe ausdrücklich bestätigen.")
+        raise ValidationError("Mindestens eine öffentliche Angabe oder ein Profilbild hinterlegen und die Veröffentlichung bestätigen.")
     old_fields = existing.fields if existing else {}
     changed = sorted(key for key in set(old_fields) | set(fields) if old_fields.get(key) != fields.get(key))
     if raw is not None and "image" not in changed:
