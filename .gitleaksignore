@@ -13,3 +13,7 @@
 
 # Historical false positive: public Go module checksum (golang.org/x/sys v0.49.0 go.sum hash) in the Caddy security patch; not a credential.
 a2cf6283934cccc43a641b2796b69e6157cd79c2:deploy/images/caddy-security.patch:generic-api-key:94
+
+# Verified historical false positive in CI 49925982230: public Debian Kerberos
+# package names in a CVE regression test, not a credential. Exact fingerprint only.
+f10a1ef9e19c45332b678a20bd002f2903077acb:deploy/ci/test_vulnerability_gate.py:generic-api-key:123
