@@ -7,7 +7,7 @@ Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-l
 | 01 | Repo foundation, Django, PostgreSQL, local Compose/Make, CI/GHCR and resource budget | 00 technical review | v0.1.0 |
 | 02 | Identity, editable roles, granular direct grants, invites, MFA | 01 | v0.1.0 |
 | 03 | Design, CMS, public website, migration, independent portal shell #166 | 01, 02 | v0.2.0 |
-| 04 | Member data, configurable membership types (three seeded), flags and history, import, approval, exports | 02 | v0.3.0 |
+| 04 | Member data, configurable membership types (four seeded, three statutory classes), flags and history, import, approval, exports | 02 | v0.3.0 |
 | 05 | Portal, profile opt-in and field visibility, colony count revisions, documents | 04 | v0.3.0 |
 | 06 | SMTP/outbox foundation #45/#47; templates, notifications, circulars | 01, 02; #33/#39 for circulars | v0.3.0 / v0.4.0 |
 | 07 | Public/internal events, ICS, registration | 03, 05, 06 | v0.4.0 |
@@ -21,16 +21,32 @@ Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-l
 | 13 | Directory extensions, swarm help, mentoring, PWA, galleries, public newsletter, XLSX import/portability | 12 | v1.1+ |
 | 13 (continued) | Federation integration and reusable club instances | 12, interface and privacy approval | v1.2+ |
 | 16 | Board/member dashboards, statistics, annual workflows, search | 02, 04, 05; adapters with respective modules; 06 for reminders | v0.3–v1.0 |
-| 17 | Auditor access v0.6; bank statement import after go-live | 09, 10, 15; G3 before real data | v0.6 / v1.1–v1.2 |
+| 17 | Auditor access v0.6; bank statement import after go-live | 09, 10, 15; G3 before real data | v0.6 / v1.1+ audit extensions / v1.2 bank import |
 | 18 | Meetings, resolutions, tasks, archive and document templates | 12, 05, 06, 07 | v1.1+ |
 | 19 | Volunteer shifts, training, surveys | 12, 07, 06 | v1.2+ |
 | 20 | Knowledge/FAQ and consumables inventory | 12, 03, 14 | v1.2–v1.3+ |
 | 21 | SEPA mandates, file export and returns | 12, 15, 17; separate approval | v1.3+ |
 
-Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Payment provider mock/sandbox design can start before orders merge but integration must wait. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; issue release targets must mirror roadmap.json; partial milestones are not whole-epic dependencies.
+Parallel lanes after EPIC-02: website (03), members (04/05), communications (06). Orders after stable member model. Manual finance is core; provider integration, reconciliation and bank import remain post-go-live v1.2. Synthetic foundation tests do not require provider credentials. Each issue has acceptance criteria and explicit dependencies; no autonomous production changes. Native GitHub milestones/labels are desirable; issue release targets must mirror roadmap.json; partial milestones are not whole-epic dependencies.
+
+## Aktueller Integrationsstand – 17.12.2026
+
+Bezugsstand: main nach PR #183, Entwicklungsbranch `feature/158-ci-deduplication`. Ältere datierte Einträge unten sind Entwicklungsprotokoll, keine aktuellen Statusmeldungen. Issues dokumentieren Fortschritt und offene Abnahmen; der Graph bleibt die Soll-Reihenfolge und kein Erledigungsnachweis.
+
+| Bereich | Im Code integriert / vorhanden | Weiter offen |
+|---|---|---|
+| #36–39/#89, #45/#47 | Konfigurierbare Typen mit vier Standarddatensätzen (Migration 0031), CSV-Import, Antrags-/Mitgliederverwaltung, Einladungen/Kontostatus, Mail-Outbox | Formale Satzungs-/Datenschutzentscheidungen, Live-Mail erst nach Freigabe |
+| #40–44/#86 | Mitgliederexport, Portal und Profiländerungen, Völkermeldung, geschützte Dokumente, freiwilliges öffentliches Profil; gemeinsame Aufgaben-/Dashboard-Infrastruktur | Vollständige fachliche, Browser-, Rechte- und Datenschutzabnahme; weitere Moduladapter |
+| #172–180 | Performance-/Qualitätsimplementierung über PR #181 integriert; lokale Messwerte siehe unten | Repräsentativer authentifizierter Lastmix, Browser, unabhängige und integrierte Qualifikation |
+| #61/#62/#92–94, 62-hardening/94-hardening | Manueller Ledger, Zahlung/Zuordnung/Korrektur/Rückbuchung, Tarifmatrix, Jahresabrechnung, Typ-/Völker-/Versicherungsregeln und Korrekturpfade | Fachliche B01–B04/B09-Restfragen, kombinierte Invarianten-/Parallelitäts- und Abnahmenachweise |
+| 95-base/#95, 96-base/#96 | Eigenes Beitragskonto, PDF-/Zustellpfade, Zahlungspolitik/Erinnerungen, Verbandsübersicht, CSV und Abführungsnachweise vorhanden; Implementierung im v0.3-Stack vorgezogen | Vollständiger Jahresablauf, Offline-/Versand-/Korrekturszenarien, umfassender Soll/Ist-Abgleich, Kassen-/Exportintegration und #182 |
+| #123-base/#124-base | Gemeinsame rollen-/objektbezogene Aufgaben- und Dashboard-Grundlage; Völker-/Beitragsjahresabläufe teilweise vorhanden | Vollständige fachliche Auswertung, Jahresablauf und spätere Moduladapter |
+| #158 | Entwicklungs-CI-Deduplizierung auf diesem Branch; vollständige native Tests/Policy einmal, gebaute Images mit gezieltem Smoke; Release zusätzlich vollständige Container-Suite | Reale CI-Dauer/Minuten messen, Cache-/Renovate-Evaluation bleibt optional; #141 unverändert |
+
+Der volle vorausgehende CI-Lauf 49919251635 absolvierte 734 Tests (3 übersprungen); Runtime-Scan war wegen CVE-Befunden nicht vollständig grün. Die spätere kontextgebundene CVE-Korrektur ist keine neue vollständige Laufzeitqualifikation. Keine automatische Abnahme, kein neues Release oder produktive Aktivierung. #182 und G1–G5 bleiben verbindlich. Nächste fachliche Schritte folgen der bestehenden Graph-Reihenfolge: vollständige Abnahme 95-base/96-base, danach Ereignisse/Geräte (#49/#78) und allgemeine Sammelbestellungen (#53 nach #95/96-base), Kasse/Audit/Finanzabschluss #182 vor integriertem G4.
 
 ## Scope-Erweiterung (#108)
-- v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden. #31-core (gemergter Unterbau) vor #33, #166 folgt auf #31-core/#33/#85; vollständige #31-Integration einschließlich der neuen Bedienlogik erst nach #33 und #166; kein Zyklus. #48 nach #33.
+- v0.2.0: #33 WYSIWYG für News und Seiten, Redaktion und Publikation getrennt, Versionen, sichere Medien; #31 pflegbare Vereinsidentität und Rechtstexte. Editor in v0.4.0 für Rundschreiben (#48) wiederverwenden: Auswahl aller zulässigen Mitglieder oder mehrerer zulässiger Rollen (ODER, dedupliziert); keine fiktiven Konten für Offline-Mitglieder, Empfänger- und Versandprüfung. #31-core (gemergter Unterbau) vor #33, #166 folgt auf #31-core/#33/#85; vollständige #31-Integration einschließlich der neuen Bedienlogik erst nach #33 und #166; kein Zyklus. #48 nach #33.
 - v1.1+: #109 Galerien, #110 öffentlicher Opt-in-Newsletter, #111 XLSX-Import und Datenportabilität. Vorhandene #79 Honigfinder und #82 Marktplatz nicht duplizieren.
 - #112 Verbands-Schnittstellenklärung darf frühzeitig erfolgen; #114 Adapter erst ab v1.2+ nach bestätigter Schnittstelle, Datenschutz- und Betriebsfreigabe. Datei-/manueller Fallback bei fehlender API.
 - v1.2+: #113 wiederverwendbare getrennte Vereinsinstanzen; keine Multi-Tenant-Architektur, kein öffentlicher Repository-/Lizenzwechsel ohne separate Freigabe. Bestehende MVP-Freigaben und Ressourcenbudget bleiben unverändert.
@@ -175,7 +191,7 @@ Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälli
 
 #39 Owner-Nacharbeit: getrennte Kontosperre/-entsperrung mit eigenem Objekt-Recht, Sitzungswiderruf und Audit. Mitgliedschaftsgebundener Lifecycle-Rechteentzug bleibt unverändert; normale Zugangssperre verändert keine noch gültigen Zuordnungen. Keine neue Graphkante/Gate-Änderung oder Produktivfreigabe.
 
-Implementierungsstand #172–#180: gestapelter lokaler Testkandidat `feature/180-performance-quality`, noch keine Abnahme. Reproduzierbare lokale Prüfungen und Query-Regressionstests ergänzt. Messwerte, Browser-/Ressourcenqualifikation und abschließende CI fehlen; Issues und Gates bleiben offen.
+Implementierungsstand #172–#180 (17.12.2026): PR #181 auf main integriert. Lokaler Nachweis auf Integrationskandidat: 538 Tests bestanden, 3 übersprungen; Query-Summe 1062 → 286 (−73,1 %), sechs gemessene Routen warm p95 <100 ms, Ruff-Analyse 1208 → 1135. Das ist kein repräsentativer Host-/Browser-Lastnachweis; Browser-Wasserfall, authentifizierter Lastmix und abschließende #180/#68/#141-Qualifikation bleiben offen. Implementierungsreihenfolge erfüllt; keine fachliche Abnahme oder Gate-Freigabe.
 
 Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die einzige operative Verwaltung zusätzlicher Portalrollen und Vereinsfunktionen (Role.office_hint). Mitgliedschaft bleibt auch ohne E-Mail/Onlinekonto vollständig abbildbar; ohne Onlinekonto keine zusätzliche technische Rolle oder Einzelrechte. Für zusätzliche Portalrollen ist zunächst ein aktiviertes, geeignetes Onlinekonto mit eindeutiger verifizierter E-Mail erforderlich; bestehende Autorisierungs-, MFA-, Delegations- und Objektprüfungen bleiben maßgeblich. Keine fiktiven Konten. Mitgliedschaftstyp und satzungsmäßige Rechte bleiben davon unberührt. Rollenname/Funktionshinweis ist weder ein Wahlbeschluss noch eine automatische Rechtevergabe. Keine separate Amtsverwaltung im MVP; tatsächliche satzungsmäßige Amts-/Wahlhistorie ggf. anhand bestätigter Anforderungen später integrieren, nicht aus technischen Grants rekonstruieren.
 
@@ -205,7 +221,7 @@ Auftraggeberentscheidung #89 (16.12.2026): separate Freigabe für Mitgliedschaft
 
 ## Auftraggeber-Priorisierung 16.12.2026: manuelle Finanzen und allgemeine Sammelbestellungen
 - #62 (v0.3) manuelle Überweisung/Barzahlung, Zuordnung, Guthaben, Spenden, Rückbuchungen und Erstattungsnachweis auf #61, ohne Provider.
-- #95-base (v0.3 nach #94/#62/#47/#41): persönliche Beitragsübersicht, detaillierte PDF-Abrechnung, idempotente automatische Benachrichtigung für Erst-/Korrekturabrechnung, Offline-/Fehlerfälle und offene Beiträge. #95 (v0.4) konfigurierbare Zahlungserinnerungen und vollständige manuelle Nachhaltung. #96-base (v0.3 nach #95-base): stichtagsbezogene Verbands-/Versicherungsmeldeliste, Nachmeldedifferenzen, Empfänger-/Positionssummen und separate Abführungsübersicht; #96 (v0.6) vollständige Soll/Ist-Abführung, Export und Abgleich mit #67. Keine automatische externe Übermittlung/Zahlung.
+- #95-base (v0.3 nach #94/#62/#47/#41/94-hardening): persönliche Beitragsübersicht, detaillierte PDF-Abrechnung, idempotente automatische Benachrichtigung für Erst-/Korrekturabrechnung, Offline-/Fehlerfälle und offene Beiträge. #95 (v0.4) konfigurierbare Zahlungserinnerungen und vollständige manuelle Nachhaltung. #96-base (v0.3 nach #95-base): stichtagsbezogene Verbands-/Versicherungsmeldeliste, Nachmeldedifferenzen, Empfänger-/Positionssummen und separate Abführungsübersicht; #96 (v0.6) vollständige Soll/Ist-Abführung, Export und Abgleich mit #67. Keine automatische externe Übermittlung/Zahlung.
 - #53–57 (v0.5) allgemeine Sammelbestellungen: Winterfutter, Gläser, Rähmchen, Mittelwände, Imkereibedarf, zugelassene Tierarzneimittel soweit Abgabe/Bestellung im jeweiligen Fall zulässig. Frei pflegbare Artikel, Kategorien, Einheiten, Lieferanten und mehrere Produkte pro Kampagne; keine hartcodierten Warengruppen. Bestellabschluss und Abholung mit manueller Zahlung möglich. #64–67 bleiben core; Lieferantenbestellung/Kassenübersicht nutzen #62 statt Provider-Abgleich.
 - #58/#59/#60/#63 (PayPal und automatisierter Provider-Abgleich) und #126 (Bankumsatzimport CSV/CAMT) sind v1.2.0/later nach #77, kein Go-live-Blocker. #127-core bleibt v0.6 unabhängig vom Import. #68/G3 prüfen weiterhin vollständigen manuellen Finanzablauf, Berechtigungen, Dubletten, Summen, Kassenabgleich, Korrekturen und fachliche Freigabe. Spätere Provider-/Importmodule brauchen eigene Sicherheits-/UAT-/Live-Freigaben; SEPA bleibt v1.3. Keine Echtbetriebsfreigabe durch diese Umpriorisierung.
 

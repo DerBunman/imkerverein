@@ -26,10 +26,21 @@
     },
     {
       "key": "HONORARY",
-      "label": "Ehrenmitglied",
+      "label": "Ehrenmitglied mit Bienen",
       "local_fee_exempt": true,
       "active": true,
       "colony_reporting_required": null,
+      "voting_eligible": null,
+      "collective_orders_eligible": null,
+      "equipment_loans_eligible": null,
+      "default_association_fee_group": null
+    },
+    {
+      "key": "HONORARY_NO_BEES",
+      "label": "Ehrenmitglied ohne Bienen",
+      "local_fee_exempt": true,
+      "active": true,
+      "colony_reporting_required": false,
       "voting_eligible": null,
       "collective_orders_eligible": null,
       "equipment_loans_eligible": null,
@@ -39,6 +50,7 @@
   "notes": [
     "Local fee exemption for honorary members confirmed by project owner 2026-12-14; does not exempt external fees.",
     "Null flags require explicit policy decision. No automatic authorization, public visibility or voting rights.",
-    "Editable records; seed only absent keys, never overwrite admin changes. Approved effective dates and policies versioned."
+    "Editable records; seed only absent keys, never overwrite admin changes. Approved effective dates and policies versioned.",
+    "Migration 0031 preserves existing customized names and memberships. HONORARY_NO_BEES defaults to no colony reporting and local fee exemption; the four-type draft is not proof of IVR recognition or the unresolved B01 decisions. Other null values in this catalog denote draft policy, not the current effective version of an individual database record."
   ]
 }
