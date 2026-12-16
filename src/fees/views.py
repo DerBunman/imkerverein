@@ -278,17 +278,15 @@ def preview(request, schedule_id):
     access.require_permissions(request, *access.READ_CODES)
     schedule = get_object_or_404(FeeSchedule, pk=schedule_id)
     form = forms.PreviewForm(schedule, request.POST if request.method == "POST" else None)
-    result = None
-    if request.method == "POST" and form.is_valid():
-        try:
-            result = presentation.simulate(schedule, form.cleaned_data)
-        except ValidationError as error:
-            domain_error(form, error)
+    valid = form.is_valid()
+    state = presentation.preview_state(schedule, getattr(form, "cleaned_data", {}), valid=valid)
+    if error := state.pop("error", None):
+        domain_error(form, error)
     live_preview = request.method == "POST" and request.headers.get("X-Fee-Preview") == "1"
     template = "fees/preview_result.html" if live_preview else "fees/preview.html"
     response = render(request, template, {
-        "schedule": schedule, "form": form, "result": result, "live_preview": live_preview,
-    }, status=400 if request.method == "POST" and result is None else 200)
+        "schedule": schedule, "form": form, "live_preview": live_preview, **state,
+    }, status=400 if request.method == "POST" and state["result"] is None else 200)
     if live_preview:
         response["X-Fee-Preview"] = "1"
     return response

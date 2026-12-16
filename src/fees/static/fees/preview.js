@@ -14,7 +14,7 @@ if (form && result && status && window.fetch && window.AbortController) {
     window.clearTimeout(timer);
     controller?.abort();
     revision += 1;
-    result.replaceChildren();
+    result.setAttribute("data-stale", "");
     result.setAttribute("aria-busy", "false");
     return revision;
   }
@@ -47,7 +47,11 @@ if (form && result && status && window.fetch && window.AbortController) {
       const html = await response.text();
       if (expected !== revision) return;
       const parsed = new DOMParser().parseFromString(html, "text/html");
+      const focusId = result.contains(document.activeElement) ? document.activeElement.id : "";
       result.replaceChildren(...parsed.body.childNodes);
+      result.removeAttribute("data-stale");
+      result.removeAttribute("data-scope-changing");
+      if (focusId) document.getElementById(focusId)?.focus({preventScroll: true});
       status.textContent = response.ok
         ? "Beitragsvorschau aktualisiert."
         : "Bitte die Hinweise zur Berechnung beachten.";
@@ -60,7 +64,26 @@ if (form && result && status && window.fetch && window.AbortController) {
     }
   }
 
-  function scheduleCalculation() {
+  function scheduleCalculation(event) {
+    const target = event.target;
+    if (target.name === "membership_type" || target.name === "association_group") {
+      result.setAttribute("data-scope-changing", "");
+      for (const option of result.querySelectorAll('input[name="options"]')) {
+        option.checked = false;
+        option.disabled = true;
+      }
+      const assumption = result.querySelector('[name="assumption"]');
+      if (assumption) {
+        assumption.value = "";
+        assumption.disabled = true;
+      }
+    } else if (target.name === "options" && target.checked && target.dataset.optionGroup) {
+      for (const option of result.querySelectorAll('input[name="options"]')) {
+        if (option !== target && option.dataset.optionGroup === target.dataset.optionGroup) {
+          option.checked = false;
+        }
+      }
+    }
     const expected = invalidate();
     if (nativeFallback) return;
     status.textContent = "Beitrag wird aktualisiert …";

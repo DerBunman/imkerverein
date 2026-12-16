@@ -126,10 +126,10 @@ class PreviewForm(forms.Form):
         help_text="Leer bedeutet keine Meldung. Eine ausdrückliche Null ist davon verschieden.",
     )
     assumption = forms.TypedChoiceField(
-        label="Annahme zur Ortsvereinsbefreiung (nur Simulation)",
+        label="Ortsvereinsbefreiung für diese Simulation",
         choices=[("", "Keine Annahme"), ("yes", "Befreit"), ("no", "Nicht befreit")],
         coerce=lambda value: value == "yes", empty_value=None, required=False,
-        help_text="Nur wenn keine bestätigte Typregel am Stichtag vorliegt.",
+        help_text="Für diesen Typ fehlt eine gültige Befreiungsregel am Tarifstichtag.",
     )
     options = NamedMultipleChoiceField(
         label="Freiwillige Versicherungen", queryset=FeeItem.objects.none(), required=False,

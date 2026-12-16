@@ -97,6 +97,10 @@ def rate_rows(schedule, search):
 
 def preview_exemption(schedule, kind, assumption):
     version = approved_type_version(kind, schedule.reporting_date) if schedule.reporting_date else None
+    return exemption_from_version(version, assumption)
+
+
+def exemption_from_version(version, assumption):
     if version is None or version.local_fee_exempt is None:
         if assumption is None:
             raise ValidationError("Ortsvereinsbefreiung ungeklärt. Für die Simulation eine Annahme wählen.")
@@ -106,13 +110,19 @@ def preview_exemption(schedule, kind, assumption):
     return version.local_fee_exempt, f"Bestätigte Typregel #{version.pk} am Tarifstichtag."
 
 
-def selected_rates(schedule, kind, group, options):
+def preview_rates(schedule, kind, group):
     scope = Q(membership_type=kind)
     if not schedule.matrix_mode:
         scope |= Q(association_group=group)
     rates = list(schedule.rates.filter(scope).select_related("item__recipient").order_by("pk")[:1001])
     if len(rates) > 1000:
         raise ValidationError("Zu viele Tarifpositionen.")
+    return rates
+
+
+def selected_rates(schedule, kind, group, options, *, rates=None):
+    if rates is None:
+        rates = preview_rates(schedule, kind, group)
     if schedule.approved_at is None:
         items = FeeItem.objects.filter(is_active=True).filter(Q(required=True) | Q(pk__in=options))
         errors = validation.validate_rates(
@@ -127,7 +137,7 @@ def selected_rates(schedule, kind, group, options):
 
 
 def preview_line(rate, amount, colony_count):
-    line = {"label": rate.label, "recipient": rate.recipient_name, "amount": money(amount)}
+    line = {"rate_id": rate.pk, "label": rate.label, "recipient": rate.recipient_name, "amount": money(amount)}
     if rate.basis in {"per_colony", "both"}:
         unit = money(rate.per_colony_cents)
         if colony_count is None:
@@ -141,11 +151,11 @@ def preview_line(rate, amount, colony_count):
     return line
 
 
-def simulate(schedule, data):
+def simulate(schedule, data, *, rates=None, rule=None):
     kind, group = data["membership_type"], data.get("association_group")
     selected = tuple(option.pk for option in data["options"])
-    exemption, evidence = preview_exemption(schedule, kind, data["assumption"])
-    rates = selected_rates(schedule, kind, group, selected)
+    exemption, evidence = rule if rule is not None else preview_exemption(schedule, kind, data["assumption"])
+    rates = selected_rates(schedule, kind, group, selected, rates=rates)
     lines = calculation.preview(
         rates, membership_type_id=kind.pk, association_group_id=group.pk if group else None,
         colony_count=data["colony_count"], local_fee_exempt=exemption, selected_items=selected,
@@ -155,3 +165,66 @@ def simulate(schedule, data):
         "lines": [preview_line(rate, amount, data["colony_count"]) for rate, amount in lines],
         "total": money(sum(amount for _, amount in lines)), "evidence": evidence,
     }
+
+
+def tariff_price(rate):
+    parts = []
+    if rate.basis in {"annual", "both"}:
+        parts.append(f"{rate_amount(rate, 'annual')} / Jahr")
+    if rate.basis in {"per_colony", "both"}:
+        parts.append(f"{rate_amount(rate, 'per_colony')} / Volk")
+    return " + ".join(parts)
+
+
+def preview_row(rate, data, exemption, calculated):
+    line = calculated.get(rate.pk)
+    if line is None:
+        try:
+            amount = calculation.line_amount(rate, data.get("colony_count"), local_fee_exempt=exemption)
+        except ValidationError:
+            line = {"label": rate.label, "recipient": rate.recipient_name, "amount": None}
+        else:
+            line = preview_line(rate, amount, data.get("colony_count"))
+    return {
+        **line, "item_id": rate.item_id, "option_group": rate.option_group,
+        "price": tariff_price(rate), "purpose": rate.purpose,
+    }
+
+
+def preview_state(schedule, data, *, valid):
+    """Render the selected scope and compute its total from the same bounded tariff set."""
+    state = {"result": None, "required_rows": [], "optional_rows": [], "show_assumption": False,
+             "rule_label": "", "scope_selected": False}
+    kind, group = data.get("membership_type"), data.get("association_group")
+    if kind is None or (not schedule.matrix_mode and group is None):
+        return state
+    state["scope_selected"] = True
+    version = approved_type_version(kind, schedule.reporting_date) if schedule.reporting_date else None
+    known = version is not None and version.local_fee_exempt is not None
+    state["show_assumption"] = not known
+    exemption = version.local_fee_exempt if known else data.get("assumption")
+    if known:
+        state["rule_label"] = "Vom Ortsvereinsbeitrag befreit" if exemption else "Ortsvereinsbeitrag regulär"
+    try:
+        rates = preview_rates(schedule, kind, group)
+    except ValidationError as error:
+        state["error"] = error
+        return state
+    if valid:
+        try:
+            rule = exemption_from_version(version, data.get("assumption"))
+            state["result"] = simulate(schedule, data, rates=rates, rule=rule)
+        except ValidationError as error:
+            state["error"] = error
+    calculated = {line["rate_id"]: line for line in (state["result"] or {}).get("lines", [])}
+    selected = {option.pk for option in data.get("options", ())}
+    for rate in rates:
+        if not rate.enabled:
+            continue
+        row = preview_row(rate, data, exemption, calculated)
+        if rate.required:
+            state["required_rows"].append(row)
+        else:
+            state["optional_rows"].append({**row, "selected": rate.item_id in selected})
+    state["optional_rows"].sort(key=lambda row: (row["option_group"], row["label"], row["item_id"]))
+    return state

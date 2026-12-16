@@ -1,0 +1,26 @@
+.portal-main .fee-preview-form { max-width:none; }
+.fee-preview-inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.65rem 1rem; align-items:start; }
+.fee-preview-inputs label,.fee-preview-inputs small { display:block; }
+.fee-preview-controls { align-self:center; display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem; }
+.fee-preview-status { min-height:1.2em; margin:.3rem 0; font-size:.85rem; }
+.fee-preview-summary { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem 1rem; margin-bottom:.75rem; }
+.fee-preview-summary h2,.fee-preview-positions h2 { margin:0; }
+.fee-preview-summary p,.fee-preview-positions > p { margin:.25rem 0 .5rem; }
+.fee-preview-total { font-size:clamp(1.6rem,3vw,2.2rem); color:var(--primary); font-variant-numeric:tabular-nums; }
+.fee-preview-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:.75rem; align-items:start; }
+.portal-main .fee-preview-form .card { margin-block:0 .65rem; }
+.fee-preview-row { display:flex; justify-content:space-between; gap:.5rem 1rem; align-items:center; padding:.45rem 0; border-top:1px solid var(--line); }
+.fee-preview-row > div,.fee-preview-option-label { min-width:0; overflow-wrap:anywhere; }
+.fee-preview-row small { display:block; font-size:.78rem; font-weight:normal; }
+.fee-preview-price { flex-shrink:0; text-align:right; font-variant-numeric:tabular-nums; }
+.fee-preview-option { cursor:pointer; font-weight:normal; }
+.fee-preview-option-label { display:flex; gap:.5rem; align-items:flex-start; }
+.fee-preview-option-label input { flex-shrink:0; margin-top:.22rem; }
+.fee-preview-errors p { margin:.25rem 0; }
+[data-fee-preview-result][data-stale] [data-fee-preview-amount] { visibility:hidden; }
+[data-fee-preview-result][data-scope-changing] .fee-preview-grid,
+[data-fee-preview-result][data-scope-changing] .fee-preview-assumption { visibility:hidden; }
+@media(max-width:420px) {
+  .fee-preview-row { flex-wrap:wrap; }
+  .fee-preview-price { margin-left:auto; }
+}
