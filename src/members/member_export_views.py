@@ -40,8 +40,6 @@ class MemberExportForm(forms.Form):
 @sensitive_post_parameters()
 @require_http_methods(["GET", "HEAD", "POST"])
 def index(request):
-    actor = member_export.authorized_actor(request)
-    member_export.authorized_members(request)
     form = MemberExportForm(
         request.POST if request.method == "POST" else None,
         initial={"q": member_list.normalized_query(request.GET.get("q", ""))},
@@ -56,6 +54,8 @@ def index(request):
             response["Content-Disposition"] = 'attachment; filename="mitglieder.csv"'
             response["X-Content-Type-Options"] = "nosniff"
             return response
+    actor = member_export.authorized_actor(request)
+    member_export.authorized_members(request)
     return render(request, "members/member_export.html", {
         "form": form,
         "query": form["q"].value() or "",

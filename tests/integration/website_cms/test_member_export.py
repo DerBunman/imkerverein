@@ -2,6 +2,7 @@ import csv
 import io
 
 import pytest
+from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
 from django.test import Client
@@ -12,7 +13,7 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from members import import_csv, import_service, member_export
-from members.models import Member, MemberExportRun
+from members.models import Member, MemberExportRun, Membership, MembershipStatusPeriod, MembershipType
 
 from .helpers import account
 
@@ -88,29 +89,46 @@ def test_csv_roundtrip_and_formula_protection(local_cms):
     assert exported_rows(response)[0]["street"] == "'=1+1"
     assert import_csv.spreadsheet_safe_cell("  =1+1") == "'  =1+1"
     assert Member.objects.count() == 3
+    response = client.post(path, export_data(q="IV-0003"))
+    headers, records, _ = import_csv.read_csv(SimpleUploadedFile("export.csv", response.content), "auto")
+    mapping = import_csv.resolve_mapping(headers, {})
+    with pytest.raises(ValidationError, match="Formelausdruck"):
+        import_csv.normalize_row(records[0][1], mapping)
 
 
 def test_export_before_pagination_and_bounded_query_growth(local_cms):
-    _, client = account("export-query", PermissionCode.MEMBERS_EXPORT, PermissionCode.MEMBERS_READ)
+    actor, client = account("export-query", PermissionCode.MEMBERS_EXPORT, PermissionCode.MEMBERS_READ)
     path = reverse("member_admin:export")
-    for number in range(5):
-        create_member(f"IV-{number:03}", "Treffer")
-    data = export_data(q="Treffer", columns=["member_number", "membership_type", "status"])
-    with CaptureQueriesContext(connection) as small:
-        response = client.post(path, data)
-    assert response.status_code == 200
-    assert len(exported_rows(response)) == 5
-    Member.objects.bulk_create([
-        Member(member_number=f"IV-{number:03}", given_names="Treffer", family_name="Biene")
-        for number in range(5, 100)
-    ])
+    day = timezone.localdate()
+    kind = MembershipType.objects.get(key="ORDINARY")
     create_member("IV-other", "Andere")
-    with CaptureQueriesContext(connection) as large:
-        response = client.post(path, data)
-    assert response.status_code == 200
-    assert len(exported_rows(response)) == 100
-    assert len(large) == len(small)
-    assert len(large) <= 65
+    data = export_data(q="Treffer", columns=["member_number", "membership_type", "status"])
+    counts = []
+    previous = 0
+    for size in (5, 25, 100):
+        members = Member.objects.bulk_create([
+            Member(member_number=f"IV-{number:03}", given_names="Treffer", family_name="Biene")
+            for number in range(previous, size)
+        ])
+        Membership.objects.bulk_create([
+            Membership(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
+            for member in members
+        ])
+        MembershipStatusPeriod.objects.bulk_create([
+            MembershipStatusPeriod(member=member, status="active", valid_from=day, recorded_by=actor)
+            for member in members
+        ])
+        with CaptureQueriesContext(connection) as captured:
+            response = client.post(path, data)
+        assert response.status_code == 200
+        rows = exported_rows(response)
+        assert len(rows) == size
+        assert {row["status"] for row in rows} == {"active"}
+        assert {row["membership_type"] for row in rows} == {"ORDINARY"}
+        counts.append(len(captured))
+        previous = size
+    assert len(set(counts)) == 1
+    assert max(counts) <= 65
     run = MemberExportRun.objects.latest("pk")
     assert run.row_count == 100
     assert "effective_from" in run.columns
@@ -126,4 +144,12 @@ def test_export_rejects_unlisted_columns_and_excess_rows(local_cms):
         for number in range(501)
     ])
     assert client.post(path, export_data(selection="all")).status_code == 400
+    assert not MemberExportRun.objects.exists()
+
+
+def test_export_post_requires_csrf(local_cms):
+    create_member("IV-1")
+    _, client = account("export-csrf", PermissionCode.MEMBERS_EXPORT, PermissionCode.MEMBERS_READ)
+    client.handler.enforce_csrf_checks = True
+    assert client.post(reverse("member_admin:export"), export_data()).status_code == 403
     assert not MemberExportRun.objects.exists()
