@@ -43,13 +43,31 @@ def bounded(query):
 
 def plans(member_ids):
     """Two bounded reads; no per-payment or per-claim queries."""
+    return _plans(member_ids)
+
+
+def preview_new_payment(member, received_on, cents):
+    """Read-only projection with a virtual receipt, ordered like a new payment."""
+    ledger.amount(cents)
+    return _plans([member.pk], pending=(member.pk, received_on, cents)).get(member.pk, [])
+
+
+def _plans(member_ids, *, pending=None):
     credits = defaultdict(deque)
-    for member_id, payment_id, cents in bounded(available_payments().filter(
+    inserted = False
+    for member_id, payment_id, cents, received_on in bounded(available_payments().filter(
         member_id__in=member_ids,
     ).order_by("member_id", F("received_on").asc(nulls_last=True), "created_at", "pk").values_list(
-        "member_id", "pk", "credit_cents",
+        "member_id", "pk", "credit_cents", "received_on",
     )):
+        if pending and member_id == pending[0] and not inserted and (
+            received_on is None or received_on > pending[1]
+        ):
+            credits[member_id].append((0, pending[2]))
+            inserted = True
         credits[member_id].append((payment_id, cents))
+    if pending and not inserted:
+        credits[pending[0]].append((0, pending[2]))
     result = defaultdict(list)
     for member_id, receivable_id, outstanding in bounded(open_receivables().filter(
         member_id__in=credits.keys(),

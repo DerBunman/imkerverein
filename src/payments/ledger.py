@@ -132,16 +132,30 @@ def record_manual_payment(*, member, source, reference, amount_cents, method, re
     return item
 
 
+def validate_manual_amount(member, amount_cents, donation_cents):
+    amount(amount_cents)
+    amount(donation_cents, zero=True)
+    if donation_cents > amount_cents or (member is None and donation_cents != amount_cents):
+        raise ValidationError("Spendenanteil ungültig; ohne Mitglied ist nur eine reine Spende zulässig.")
+
+
+def validate_allocation_capacity(cents, available, outstanding):
+    if cents > min(available, outstanding):
+        raise ValidationError("Zuordnung übersteigt Guthaben oder offenen Forderungsbetrag.")
+
+
+def validate_release_capacity(cents, releasable):
+    if cents > releasable:
+        raise ValidationError("Rücknahme übersteigt die noch wirksame Zuordnung.")
+
+
 @transaction.atomic
 def create_manual_payment(*, member, source, reference, amount_cents, method, reason, actor,
                           donation_cents=0, details=None):
     """Return receipt and creation flag for an atomic initial allocation plan."""
     if member is not None:
         lock_member(member.pk)
-    amount(amount_cents)
-    amount(donation_cents, zero=True)
-    if donation_cents > amount_cents or (member is None and donation_cents != amount_cents):
-        raise ValidationError("Spendenanteil ungültig; ohne Mitglied ist nur eine reine Spende zulässig.")
+    validate_manual_amount(member, amount_cents, donation_cents)
     key = identity(source, reference)
     if method not in {"bank", "cash"} or key["source"].startswith("capture:"):
         raise ValidationError("Unzulässige manuelle Zahlungsart oder Quelle.")
@@ -166,8 +180,7 @@ def allocate(*, payment, receivable, source, reference, amount_cents, reason, ac
     item = existing(Allocation, key, values)
     if item:
         return item
-    if amount_cents > min(balances.credit(payment), balances.outstanding(receivable)):
-        raise ValidationError("Zuordnung übersteigt Guthaben oder offenen Forderungsbetrag.")
+    validate_allocation_capacity(amount_cents, balances.credit(payment), balances.outstanding(receivable))
     return append(Allocation, key, values, actor)
 
 
@@ -183,8 +196,7 @@ def release(*, allocation, source, reference, amount_cents, reason, actor):
     item = existing(AllocationRelease, key, values)
     if item:
         return item
-    if amount_cents > balances.releasable(allocation):
-        raise ValidationError("Rücknahme übersteigt die noch wirksame Zuordnung.")
+    validate_release_capacity(amount_cents, balances.releasable(allocation))
     return append(AllocationRelease, key, values, actor)
 
 

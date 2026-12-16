@@ -44,6 +44,22 @@ def require_manual(payment):
         raise ValidationError("Nur manuelle Zahlungen eines Mitglieds können hier zugeordnet werden.")
 
 
+def resolve_targets(payment, action, data):
+    allocation = None
+    target = None
+    if action in {"release", "move"}:
+        allocation = Allocation.objects.filter(payment=payment, pk=data["allocation"]).select_related("payment", "receivable").first()
+        if allocation is None:
+            raise ValidationError("Zuordnung gehört nicht zu diesem Zahlungseingang.")
+    if action in {"allocate", "move"}:
+        target = Receivable.objects.filter(member_id=payment.member_id, pk=data["target"]).first()
+        if target is None:
+            raise ValidationError("Forderung gehört nicht zu diesem Mitglied.")
+    if action == "move" and allocation.receivable_id == target.pk:
+        raise ValidationError("Bitte eine andere Zielforderung auswählen.")
+    return allocation, target
+
+
 @transaction.atomic
 def execute(request, payment_id, action, data):
     if action not in ACTIONS:
@@ -61,18 +77,7 @@ def execute(request, payment_id, action, data):
     source = f"manual-{action}"
     cents = ledger.amount(data["amount_cents"])
     reason = ledger.bounded(data["reason"], 300)
-    allocation = None
-    target = None
-    if action in {"release", "move"}:
-        allocation = Allocation.objects.filter(payment=payment, pk=data["allocation"]).select_related("payment").first()
-        if allocation is None:
-            raise ValidationError("Zuordnung gehört nicht zu diesem Zahlungseingang.")
-    if action in {"allocate", "move"}:
-        target = Receivable.objects.filter(member_id=payment.member_id, pk=data["target"]).first()
-        if target is None:
-            raise ValidationError("Forderung gehört nicht zu diesem Mitglied.")
-    if action == "move" and allocation.receivable_id == target.pk:
-        raise ValidationError("Bitte eine andere Zielforderung auswählen.")
+    allocation, target = resolve_targets(payment, action, data)
     if allocation is not None:
         ledger.release(allocation=allocation, source=source, reference=reference,
                        amount_cents=cents, reason=reason, actor=actor)
