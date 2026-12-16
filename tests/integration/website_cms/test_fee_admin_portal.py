@@ -88,6 +88,51 @@ def test_catalog_edit_and_copy_preserve_audit_and_draft(local_cms):
     assert not copied.decision
 
 
+def test_schedule_actions_distinguish_edit_copy_and_new_version(local_cms):
+    actor, client = account("fee-ui-actions", MANAGE)
+    _, approver = account("fee-ui-actions-approver", APPROVE)
+    schedule = seeded()
+    edit_link = url("detail", schedule) + "#fee-matrix"
+    version_link = url("new_version", schedule)
+    copy_link = url("copy", schedule)
+    html = client.get(url("index")).content.decode()
+    assert edit_link in html and copy_link in html
+    assert version_link not in html
+    assert 'id="fee-matrix"' in client.get(url("detail", schedule)).content.decode()
+    assert client.get(version_link).status_code == 403
+    assert client.post(version_link, {"reason": "Verboten"}).status_code == 403
+    assert client.post(copy_link, {"year": schedule.year, "reason": "Falsches Jahr"}).status_code == 400
+    assert FeeSchedule.objects.filter(year=schedule.year).count() == 1
+    schedule.approved_at = timezone.now()
+    schedule.approved_by = actor
+    schedule.save(update_fields=["approved_at", "approved_by"])
+    html = client.get(url("index")).content.decode()
+    assert edit_link not in html and version_link in html and copy_link in html
+    html = approver.get(url("index")).content.decode()
+    assert edit_link not in html and version_link not in html and copy_link not in html
+    assert approver.get(version_link).status_code == 403
+    assert approver.post(version_link, {"reason": "Verboten"}).status_code == 403
+    assert client.get(version_link).status_code == 200
+    assert client.post(version_link, {"reason": ""}).status_code == 400
+    response = client.post(version_link, {"reason": "Korrektur", "year": 2031})
+    draft = FeeSchedule.objects.get(year=schedule.year, version=schedule.version + 1)
+    assert response.status_code == 302 and response.url == url("detail", draft)
+    assert draft.approved_at is None and draft.reporting_date is None
+    assert draft.rates.count() == schedule.rates.filter(scope="type").count()
+    assert not FeeSchedule.objects.filter(year=2031).exists()
+    schedule.refresh_from_db()
+    assert schedule.approved_at is not None
+    event = FeeAudit.objects.get(target_kind="schedule", target_id=draft.pk, action="create")
+    assert event.actor == actor and event.after["copy_from"] == schedule.pk
+    assert event.reason == "Korrektur"
+    legacy = FeeSchedule.objects.create(
+        year=2025, version=1, matrix_mode=False, approved_at=timezone.now(), approved_by=actor,
+    )
+    legacy_link = url("new_version", legacy)
+    assert legacy_link not in client.get(url("index")).content.decode()
+    assert client.post(legacy_link, {"reason": "Alttarif"}).status_code == 403
+
+
 def matrix_payload(response):
     form = response.context["matrix_form"]
     data = {"reason": "Tarifänderung"}

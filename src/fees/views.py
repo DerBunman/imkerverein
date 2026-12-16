@@ -43,29 +43,51 @@ def form_page(request, form, context):
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
-def schedule_create(request, schedule_id=None):
+def schedule_create(request, schedule_id=None, *, new_version=False):
     access.require_permissions(request, access.MANAGE)
     original = get_object_or_404(FeeSchedule, pk=schedule_id) if schedule_id else None
-    form = forms.ScheduleCreateForm(
-        request.POST if request.method == "POST" else None,
-        initial={"year": min(original.year + 1, 9999)} if original else {},
-    )
+    if new_version and (original is None or original.approved_at is None or not original.matrix_mode):
+        raise PermissionDenied
+    data = request.POST if request.method == "POST" else None
+    if new_version:
+        form = forms.ReasonForm(data)
+    else:
+        form = forms.ScheduleCreateForm(
+            data, initial={"year": min(original.year + 1, 9999)} if original else {},
+        )
     if request.method == "POST" and form.is_valid():
-        try:
-            schedule = catalog.create_schedule(
-                request, form.cleaned_data["year"], copy_from=schedule_id, reason=form.cleaned_data["reason"],
-            )
-        except ValidationError as error:
-            domain_error(form, error)
+        year = original.year if new_version else form.cleaned_data["year"]
+        if original and not new_version and year == original.year:
+            form.add_error("year", "Zum Kopieren bitte ein anderes Beitragsjahr wählen.")
         else:
-            return redirect("fees:detail", schedule_id=schedule.pk)
-    return form_page(request, form, {
-        "title": "Jahrestarif kopieren" if original else "Jahrestarif anlegen",
-        "back_url": reverse("fees:detail", args=[schedule_id]) if original else reverse("fees:index"),
-        "description": (
+            try:
+                schedule = catalog.create_schedule(
+                    request, year, copy_from=schedule_id, reason=form.cleaned_data["reason"],
+                )
+            except ValidationError as error:
+                domain_error(form, error)
+            else:
+                return redirect("fees:detail", schedule_id=schedule.pk)
+    if new_version:
+        title = f"Neue Tarifversion für {original.year}"
+        description = (
+            f"Vorlage Version {original.version}. Ein neuer Entwurf für dasselbe Beitragsjahr. "
+            "Beträge werden kopiert; Stichtage, Fälligkeit, Beschluss und Freigabe müssen neu geprüft werden. "
+            "Der freigegebene Stand bleibt unverändert."
+        )
+    elif original:
+        title = "Jahrestarif kopieren"
+        description = (
             f"Vorlage {original.year}, Version {original.version}. Beträge werden kopiert, "
             "Stichtage, Fälligkeit, Beschluss und Freigabe müssen neu geprüft werden."
-        ) if original else "Ein neuer, nicht freigegebener Entwurf.",
+        )
+    else:
+        title = "Jahrestarif anlegen"
+        description = "Ein neuer, nicht freigegebener Entwurf."
+    return form_page(request, form, {
+        "title": title,
+        "back_url": reverse("fees:detail", args=[schedule_id]) if original else reverse("fees:index"),
+        "description": description,
     })
 
 
