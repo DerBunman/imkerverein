@@ -316,7 +316,7 @@ def test_approval_exemption_errors_identify_type_date_and_authorized_links(local
     assert response.status_code == 200
     assert response.context["error_count"] == 2
     details = {entry["url"]: entry["message"] for entry in response.context["error_details"]}
-    assert missing.name in details[missing_url] and "Keine freigegebene" in details[missing_url]
+    assert missing.name in details[missing_url] and "Keine gespeicherte" in details[missing_url]
     assert unset.name in details[unset_url] and "legt die Ortsvereinsbefreiung nicht fest" in details[unset_url]
     assert all("01.01.2027" in message for message in details.values())
     assert f'href="{missing_url}"' in response.content.decode()
@@ -332,6 +332,13 @@ def test_approval_exemption_errors_identify_type_date_and_authorized_links(local
     assert all(not entry["url"] and entry["needs_type_permission"] for entry in response.context["error_details"])
     DirectPermissionGrant.objects.create(
         user=limited, permission=PermissionCode.MEMBERSHIP_TYPES_APPROVE,
+        scope_resource="membership_types", scope_id=missing.key,
+    )
+    response = limited_client.get(path)
+    assert all(not entry["url"] and entry["needs_type_permission"] for entry in response.context["error_details"])
+    assert limited_client.get(missing_url).status_code == 403
+    DirectPermissionGrant.objects.create(
+        user=limited, permission=PermissionCode.MEMBERSHIP_TYPES_MANAGE,
         scope_resource="membership_types", scope_id=missing.key,
     )
     response = limited_client.get(path)

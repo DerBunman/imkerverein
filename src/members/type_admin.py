@@ -1,11 +1,9 @@
 """Guarded synthetic membership-type administration; no real policy activation."""
-from datetime import date
 from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import Exists, OuterRef, Q, Subquery, Value
-from django.db.models.functions import Coalesce
+from django.db.models import OuterRef, Q, Subquery
 from django.utils import timezone
 
 from accounts import mfa, policy, role_admin
@@ -16,7 +14,6 @@ from .models import MembershipType, MembershipTypeAudit, MembershipTypeVersion
 from .selectors import approved_type_version, effective_periods
 
 MANAGE = PermissionCode.MEMBERSHIP_TYPES_MANAGE
-APPROVE = PermissionCode.MEMBERSHIP_TYPES_APPROVE
 RESOURCE = "membership_types"
 FLAGS = (
     ("local_fee_exempt", "Vom Ortsvereinsbeitrag befreit"),
@@ -55,24 +52,22 @@ def scopes_many(request, *codes):
 
 
 def render_scopes(request):
-    return read_cached(request, "membership-type-render-scopes", lambda: scopes_many(request, MANAGE, APPROVE))
+    return read_cached(request, "membership-type-render-scopes", lambda: scopes_many(request, MANAGE))
 
 
 def visible_types(request):
-    projection = render_scopes(request)
-    manage, approve = projection[MANAGE], projection[APPROVE]
+    manage = render_scopes(request)[MANAGE]
     kinds = MembershipType.objects.all()
-    if manage is not None and approve is not None:
-        kinds = kinds.filter(key__in=manage | approve)
+    if manage is not None:
+        kinds = kinds.filter(key__in=manage)
     return kinds.order_by("-is_active", "name", "pk")
 
 
 def can_list(request):
-    projection = render_scopes(request)
-    manage, approve = projection[MANAGE], projection[APPROVE]
-    if manage is None or approve is None:
+    manage = render_scopes(request)[MANAGE]
+    if manage is None:
         return True
-    return bool(manage or approve) and MembershipType.objects.filter(key__in=manage | approve).exists()
+    return bool(manage) and MembershipType.objects.filter(key__in=manage).exists()
 
 
 def can_create(request):
@@ -91,41 +86,6 @@ def list_projection(kinds, day):
         current_id=Subquery(effective_periods(versions.filter(approved_at__isnull=False), day)
                             .order_by("pk").values("pk")[:1]),
     )
-
-
-def approval_candidates(request):
-    scope = render_scopes(request)[APPROVE]
-    drafts = MembershipTypeVersion.objects.filter(
-        approved_at__isnull=True, membership_type__is_active=True,
-        valid_from__gte=timezone.localdate(),
-        **{f"{field}__isnull": False for field, _ in FLAGS},
-    )
-    if scope is not None:
-        if not scope:
-            return drafts.none()
-        drafts = drafts.filter(membership_type__key__in=scope)
-    latest_id = MembershipTypeVersion.objects.filter(
-        membership_type_id=OuterRef("membership_type_id"),
-    ).order_by("-pk").values("pk")[:1]
-    # Immediate changes may replace today's effective interval; future
-    # changes may only close an earlier open-ended approved interval.
-    overlaps = MembershipTypeVersion.objects.filter(
-        membership_type_id=OuterRef("membership_type_id"), approved_at__isnull=False, superseded=False,
-        valid_from__lt=Coalesce(OuterRef("valid_until"), Value(date.max)),
-    ).filter(
-        Q(valid_until__isnull=True) | Q(valid_until__gt=OuterRef("valid_from")),
-    )
-    blocked_future = overlaps.exclude(valid_until__isnull=True, valid_from__lt=OuterRef("valid_from"))
-    blocked_today = overlaps.exclude(valid_from__lte=timezone.localdate())
-    today = timezone.localdate()
-    return drafts.filter(pk=Subquery(latest_id)).filter(
-        Q(valid_from=today) & ~Exists(blocked_today)
-        | Q(valid_from__gt=today) & ~Exists(blocked_future),
-    )
-
-
-def pending_approval_count(request):
-    return read_cached(request, "membership-type-pending-approval", lambda: approval_candidates(request).count())
 
 
 def latest(kind):
@@ -221,24 +181,6 @@ def save_metadata(request, key, data):
     audit(kind, actor, "metadata", {"before": before, "after": snapshot(kind)})
 
 
-@transaction.atomic
-def save_draft(request, key, data):
-    actor, kind = lock_type(request, key, MANAGE, data["expected"])
-    if not kind.is_active:
-        raise ValidationError("Inaktiven Typ zuerst wieder aktivieren.")
-    if any(type(data.get(field)) is not bool for field, _ in FLAGS):
-        raise ValidationError("Für jede Regel Ja oder Nein auswählen.")
-    before = version_snapshot(latest(kind))
-    end = policy_end(kind, data["valid_from"], data["valid_until"])
-    version = MembershipTypeVersion.objects.create(
-        membership_type=kind, created_by=actor, valid_from=data["valid_from"],
-        valid_until=end,
-        **{field: data[field] for field, _ in FLAGS},
-    )
-    audit(kind, actor, "draft", {"version": version.pk, "before": before, "after": version_snapshot(version)})
-    return version
-
-
 def policy_end(kind, start, end):
     """Preserve approved future plans when applying a rule immediately."""
     if start != timezone.localdate():
@@ -278,7 +220,7 @@ def replace_overlapping(kind, actor, version):
 
 @transaction.atomic
 def cancel_scheduled(request, key, data):
-    actor, kind = lock_type(request, key, APPROVE, data["expected"])
+    actor, kind = lock_type(request, key, MANAGE, data["expected"])
     version = kind.versions.select_for_update().filter(
         pk=data["version"], approved_at__isnull=False, superseded=False,
         valid_from__gt=timezone.localdate(),
@@ -313,39 +255,31 @@ def cancel_scheduled(request, key, data):
 
 
 @transaction.atomic
-def approve_demo(request, key, data):
-    actor, kind = lock_type(request, key, APPROVE, data["expected"])
-    version = latest(kind)
-    if not data["confirm"]:
-        raise ValidationError("Die Freigabe muss ausdrücklich bestätigt werden.")
-    if not kind.is_active or version is None or version.pk != data["version"] or version.approved_at:
-        raise ValidationError("Nur der aktuelle, noch nicht freigegebene Entwurf ist zulässig.")
-    if not complete(version):
-        raise ValidationError("Bitte zuerst eine vollständige Regelversion mit Ja/Nein speichern.")
-    if not version.valid_from or version.valid_from < timezone.localdate():
-        raise ValidationError("Für die Freigabe ist ein heutiges oder zukünftiges Gültigkeitsdatum erforderlich.")
-    end = policy_end(kind, version.valid_from, version.valid_until)
-    if end != version.valid_until:
-        before = version_snapshot(version)
-        version.valid_until = end
-        version.save(update_fields=["valid_until"])
-        audit(kind, actor, "limit_interval", {"version": version.pk, "before": before,
-                                             "after": version_snapshot(version)})
+def save_rules(request, key, data):
+    actor, kind = lock_type(request, key, MANAGE, data["expected"])
+    if not kind.is_active:
+        raise ValidationError("Inaktiven Typ zuerst wieder aktivieren.")
+    if any(type(data.get(field)) is not bool for field, _ in FLAGS):
+        raise ValidationError("Für jede Regel Ja oder Nein auswählen.")
+    start, end = data["valid_from"], data["valid_until"]
+    if not start or start < timezone.localdate():
+        raise ValidationError("Ein heutiges oder zukünftiges Gültigkeitsdatum ist erforderlich.")
+    if end and end <= start:
+        raise ValidationError("Das Ende muss nach dem Beginn liegen.")
+    previous = approved_type_version(kind, start)
+    before = {**version_snapshot(previous), **effective_flags(kind, previous)}
+    end = policy_end(kind, start, end)
+    version = MembershipTypeVersion.objects.create(
+        membership_type=kind, created_by=actor, valid_from=start, valid_until=end,
+        **{field: data[field] for field, _ in FLAGS},
+    )
     replace_overlapping(kind, actor, version)
     version.approved_at = timezone.now()
     version.approved_by = actor
     version.save(update_fields=["approved_at", "approved_by"])
-    audit(kind, actor, "approve_demo", {"version": version.pk, "before": {"approved": False}, "after": {"approved": True}})
-
-
-@transaction.atomic
-def save_and_approve(request, key, data):
-    if not allowed(request, key, APPROVE):
-        raise PermissionDenied
-    version = save_draft(request, key, data)
-    approve_demo(request, key, {
-        "expected": revision_token(version.membership_type), "version": version.pk, "confirm": True,
-    })
+    audit(kind, actor, "save_rules", {"version": version.pk, "before": before,
+                                     "after": version_snapshot(version)})
+    return version
 
 
 def current_version(kind):

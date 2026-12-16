@@ -84,7 +84,7 @@ def exemption_issues(schedule, rates, type_ids):
         day = schedule.reporting_date.strftime("%d.%m.%Y")
         if flag is None:
             if rate.membership_type_id not in flags:
-                reason = "Keine freigegebene, am Stichtag gültige Typregel vorhanden."
+                reason = "Keine gespeicherte, am Stichtag gültige Typregel vorhanden."
             else:
                 reason = "Die gültige Typregel legt die Ortsvereinsbefreiung nicht fest."
             message = f"{label}: Befreiungsregel ungeklärt (Stichtag {day}). {reason}"

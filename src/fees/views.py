@@ -84,7 +84,7 @@ def approval_error_details(request, issues):
     scopes = {}
     if any(issue.type_key for issue in issues):
         scopes = (type_admin.render_scopes(request) if request.method in {"GET", "HEAD"}
-                  else type_admin.scopes_many(request, type_admin.MANAGE, type_admin.APPROVE))
+                  else type_admin.scopes_many(request, type_admin.MANAGE))
     for issue in issues:
         key = issue.type_key
         can_open = key and any(scope is None or key in scope for scope in scopes.values())
