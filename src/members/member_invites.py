@@ -13,7 +13,7 @@ from accounts.models import Invitation, RoleAdministration, User
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
 
-from . import member_admin
+from . import member_account_filters, member_admin
 from .models import Member, MemberChange, MemberEmailChange, MemberInvitation
 from .selectors import active_member
 
@@ -153,6 +153,9 @@ def present_state(member, invite, job, enabled, action, reason, now):
     return {"label": label, "tone": tone, "icon": icon, "action": action, "invite": invite,
             "blocked_reason": reason,
             "activation": invite.accepted_at if invite and member.user_id == invite.accepted_user_id else None,
+            "invitation_label": member_account_filters.INVITATION_LABELS[
+                member_account_filters.invitation_phase(invite, now)
+            ],
             "mail_state": job.get_state_display() if job else "",
             "button": "Anmeldeerinnerung senden" if action == "reminder" else
             ("Einladung erneut senden" if invite else "Kontoeinladung senden")}

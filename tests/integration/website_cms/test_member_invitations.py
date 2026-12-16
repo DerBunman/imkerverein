@@ -5,7 +5,15 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import Invitation, Role, RoleAssignment, RoleControl, RolePermission, User
+from accounts.models import (
+    DirectPermissionGrant,
+    Invitation,
+    Role,
+    RoleAssignment,
+    RoleControl,
+    RolePermission,
+    User,
+)
 from accounts.permissions import PermissionCode
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from notifications import outbox
@@ -254,3 +262,53 @@ def test_member_action_toolbar_follows_existing_permissions(local_cms):
     assert reverse("member_admin:manual_admission") not in denied
     assert reverse("member_admin:export") not in denied
     assert not Invitation.objects.exists()
+
+
+def test_account_and_invitation_filters_are_object_scoped(local_cms):
+    actor, manager = account(
+        "filter-accounts", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBER_ACCOUNTS_READ,
+        PermissionCode.MEMBER_INVITATIONS_SEND, PermissionCode.MEMBERS_EXPORT,
+    )
+    first = member(actor, "first-filter@example.invalid", "IV-filter-first")
+    second = member(actor, "second-filter@example.invalid", "IV-filter-second")
+    third = member(actor, "third-filter@example.invalid", "IV-filter-third")
+    third.user = User.objects.create_user(third.contact_email)
+    third.save(update_fields=["user"])
+    for obj in (first, second):
+        assert manager.post(send_url(obj)).status_code == 302
+    Invitation.objects.filter(member_binding__member=second).update(revoked_at=timezone.now())
+    index = reverse("member_admin:index")
+
+    def keys(client, **filters):
+        page = client.get(index, filters)
+        assert page.status_code == 200
+        return {row.pk for row in page.context["page_obj"]}
+
+    assert keys(manager, account="unbound") == {first.pk, second.pk}
+    assert keys(manager, account="never_logged_in") == {third.pk}
+    assert keys(manager, account="logged_in") == set()
+    assert keys(manager, invitation="pending") == {first.pk}
+    assert keys(manager, invitation="revoked") == {second.pk}
+    assert keys(manager, invitation="none") == {third.pk}
+    _, reader = account("filter-no-account-read", PermissionCode.MEMBERS_READ)
+    assert reader.get(index, {"invitation": "pending"}).status_code == 403
+    scoped_actor, scoped = account("filter-scoped", PermissionCode.MEMBERS_READ)
+    DirectPermissionGrant.objects.create(
+        user=scoped_actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ,
+        scope_resource="members", scope_id=str(second.pk),
+    )
+    assert keys(scoped, account="unbound") == {second.pk}
+    assert keys(scoped, invitation="pending") == set()
+    assert keys(scoped, invitation="revoked") == {second.pk}
+    DirectPermissionGrant.objects.filter(user=scoped_actor, permission=PermissionCode.MEMBER_ACCOUNTS_READ).update(
+        revoked_at=timezone.now(),
+    )
+    assert scoped.get(index, {"account": "unbound"}).status_code == 403
+    page = manager.get(index, {"q": "IV-filter", "invitation": "pending"})
+    assert b"Export ohne Kontofilter" in page.content
+    export_path = reverse("member_admin:export")
+    assert f'href="{export_path}?q=IV-filter"'.encode() in page.content
+    assert b"Versandstatus:" in page.content
+    third.user.is_active = False
+    third.user.save(update_fields=["is_active"])
+    assert keys(manager, account="blocked") == {third.pk}
