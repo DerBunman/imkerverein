@@ -344,3 +344,53 @@ def test_approval_exemption_errors_identify_type_date_and_authorized_links(local
     response = limited_client.get(path)
     assert {entry["url"] for entry in response.context["error_details"]} == {"", missing_url}
     assert limited_client.get(unset_url).status_code == 403
+
+def test_live_preview_matches_normal_post_and_explains_colony_rates(local_cms):
+    _, client = account("fee-ui-live-preview", APPROVE)
+    schedule = seeded()
+    path = url("preview", schedule)
+    data = {"membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "colony_count": 14, "assumption": "no"}
+    normal = client.post(path, data)
+    live = client.post(path, data, headers={"X-Fee-Preview": "1"})
+    assert normal.status_code == live.status_code == 200
+    assert live.headers["X-Fee-Preview"] == "1"
+    assert "no-store" in live.headers["Cache-Control"]
+    assert live.context["result"] == normal.context["result"]
+    assert live.context["result"]["total"] == "69,92 €"
+    html = live.content.decode()
+    assert "14 × 1,50 € = " in html and "21,00 €" in html
+    assert "14 × 0,26 € = " in html and "3,64 €" in html
+    assert "<html" not in html and "data-fee-preview-form" not in html
+    invalid = client.post(path, data | {"colony_count": ""}, headers={"X-Fee-Preview": "1"})
+    assert invalid.status_code == 400
+    assert invalid.headers["X-Fee-Preview"] == "1"
+    assert invalid.context["result"] is None
+    assert "Völkermeldung fehlt" in invalid.content.decode()
+    assert "69,92 €" not in invalid.content.decode()
+    zero = client.post(path, data | {"colony_count": 0}, headers={"X-Fee-Preview": "1"})
+    assert zero.status_code == 200
+    assert "0 × 1,50 € = " in zero.content.decode()
+    assert not FeeAudit.objects.exists() and not Receivable.objects.exists()
+    schedule.refresh_from_db()
+    assert schedule.approved_at is None
+
+
+def test_live_preview_requires_permissions_mfa_and_csrf(local_cms):
+    _, authorized = account("fee-ui-live-authorized", APPROVE)
+    _, outsider = account("fee-ui-live-outsider")
+    _, no_mfa = account("fee-ui-live-no-mfa", APPROVE, verified=False)
+    path = url("preview", seeded())
+    data = {"membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+            "colony_count": 14, "assumption": "no"}
+    for client in (Client(), outsider, no_mfa):
+        assert client.post(path, data, headers={"X-Fee-Preview": "1"}).status_code == 403
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = authorized.cookies
+    assert strict.post(path, data, headers={"X-Fee-Preview": "1"}).status_code == 403
+    page = strict.get(path)
+    assert page.status_code == 200
+    assert "data-fee-preview-form" in page.content.decode()
+    token = strict.cookies["csrftoken"].value
+    assert strict.post(path, data | {"csrfmiddlewaretoken": token},
+                       headers={"X-Fee-Preview": "1"}).status_code == 200

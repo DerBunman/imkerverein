@@ -126,6 +126,21 @@ def selected_rates(schedule, kind, group, options):
     return rates
 
 
+def preview_line(rate, amount, colony_count):
+    line = {"label": rate.label, "recipient": rate.recipient_name, "amount": money(amount)}
+    if rate.basis in {"per_colony", "both"}:
+        unit = money(rate.per_colony_cents)
+        if colony_count is None:
+            # A zero unit price can be calculated without a reported colony count.
+            line["note"] = f"{unit} je Volk (Völkerzahl nicht angegeben)"
+        else:
+            expression = f"{colony_count} × {unit}"
+            if rate.basis == "both":
+                expression = f"{money(rate.annual_cents)} + {expression}"
+            line["calculation"] = expression
+    return line
+
+
 def simulate(schedule, data):
     kind, group = data["membership_type"], data.get("association_group")
     selected = tuple(option.pk for option in data["options"])
@@ -137,7 +152,6 @@ def simulate(schedule, data):
         matrix_mode=schedule.matrix_mode,
     )
     return {
-        "lines": [{"label": rate.label, "recipient": rate.recipient_name, "amount": money(amount)}
-                  for rate, amount in lines],
+        "lines": [preview_line(rate, amount, data["colony_count"]) for rate, amount in lines],
         "total": money(sum(amount for _, amount in lines)), "evidence": evidence,
     }

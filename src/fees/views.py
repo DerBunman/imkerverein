@@ -284,5 +284,11 @@ def preview(request, schedule_id):
             result = presentation.simulate(schedule, form.cleaned_data)
         except ValidationError as error:
             domain_error(form, error)
-    return render(request, "fees/preview.html", {"schedule": schedule, "form": form, "result": result},
-                  status=400 if request.method == "POST" and result is None else 200)
+    live_preview = request.method == "POST" and request.headers.get("X-Fee-Preview") == "1"
+    template = "fees/preview_result.html" if live_preview else "fees/preview.html"
+    response = render(request, template, {
+        "schedule": schedule, "form": form, "result": result, "live_preview": live_preview,
+    }, status=400 if request.method == "POST" and result is None else 200)
+    if live_preview:
+        response["X-Fee-Preview"] = "1"
+    return response

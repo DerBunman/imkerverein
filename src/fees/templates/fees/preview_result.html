@@ -1,0 +1,17 @@
+{% if result %}
+<section class="card"><h2>Berechnete Positionen</h2><p>{{ result.evidence }}</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Berechnete Beitragspositionen">
+    <table class="portal-table"><thead><tr><th scope="col">Beitrag</th><th scope="col">Empfänger</th><th scope="col">Betrag</th></tr></thead>
+      <tbody>{% for line in result.lines %}
+        <tr><th scope="row">{{ line.label }}</th><td>{{ line.recipient }}</td><td>{% if line.calculation %}<span class="muted">{{ line.calculation }} = </span>{% endif %}<strong>{{ line.amount }}</strong>{% if line.note %}<br><small class="muted">{{ line.note }}</small>{% endif %}</td></tr>
+      {% endfor %}</tbody>
+      <tfoot><tr><th scope="row" colspan="2">Gesamt</th><td><strong>{{ result.total }}</strong></td></tr></tfoot>
+    </table>
+  </div>
+</section>
+{% elif live_preview and form.errors %}
+<section class="card"><h2>Beitrag noch nicht berechenbar</h2>
+  {{ form.non_field_errors }}
+  {% for field in form %}{% if field.errors %}<p><strong>{{ field.label }}</strong></p>{{ field.errors }}{% endif %}{% endfor %}
+</section>
+{% endif %}
