@@ -1055,7 +1055,8 @@
       "release": "v0.9.0",
       "scope": "core",
       "depends": [
-        "73"
+        "73",
+        "ui-consolidation"
       ],
       "issue": 77
     },
@@ -1477,6 +1478,16 @@
         "124"
       ],
       "issue": 182
+    },
+    {
+      "id": "ui-consolidation",
+      "release": "v0.9.0",
+      "scope": "core",
+      "depends": [
+        "166",
+        "94-hardening",
+        "96-base"
+      ]
     }
   ],
   "requirements": {

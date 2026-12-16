@@ -77,3 +77,17 @@ if (portal) {
   initializeCopyButtons(portal);
   document.addEventListener("portal:list-updated", event => initializeCopyButtons(event.detail.root));
 }
+
+// Import review convenience only: validation and mutation remain server-side.
+for (const form of document.querySelectorAll('[data-import-selection]')) {
+  const controls = form.querySelector('[data-import-controls]');
+  const boxes = Array.from(form.querySelectorAll('input[name="update_rows"]:not([disabled])'));
+  if (!controls || !boxes.length) continue;
+  const count = controls.querySelector('[data-import-count]');
+  const refresh = () => { count.textContent = `${boxes.filter(box => box.checked).length} von ${boxes.length} Änderungen ausgewählt`; };
+  controls.querySelector('[data-import-all]').addEventListener('click', () => { boxes.forEach(box => { box.checked = true; }); refresh(); });
+  controls.querySelector('[data-import-none]').addEventListener('click', () => { boxes.forEach(box => { box.checked = false; }); refresh(); });
+  form.addEventListener('change', refresh);
+  controls.hidden = false;
+  refresh();
+}

@@ -224,3 +224,7 @@ P0 = zwingend vor produktivem Finanzbetrieb; Entwicklungsabnahme ausschließlich
 #62-hardening folgt auf #62 und #94 (bereits integrierte Abrechnungsbasis), #94-hardening darauf; #95-base setzt beide voraus. #49/#78 nach #96-base, #53 nach #95/#96-base. Vollständige Kassen-/Verbandsabnahme v0.6 nach Bestellabwicklung; kein künstlicher Zyklus. #182 ist core und direkte Voraussetzung für #68, G3 und G4. #68 bleibt zunächst synthetischer Vorführstand; nach Vorstandsbeschlüssen betroffene Finanznachweise wiederholen. Keine Vorziehung von #58–60/#63/#126 (v1.2) oder #135 (v1.3). Kein ERP/Vollbuchhaltungssystem oder neue Infrastruktur; Umfang ist nachvollziehbare manuelle Vereinsbuchführung und Abnahme nach Satzung §14.
 
 Detailkriterien in #61/#62/#93–96/#66/#67/#124/#127/#182 und BUSINESS_RULES/PAYMENT_FLOW/TEST_CONCEPT. Priorität P1 (kurzer Verwendungszweck, Jahresvorlagen, komfortable Auswertungen) ebenfalls core, spätestens zum jeweiligen Teilmeilenstein. Fachlich ungeklärte Regeln als explizite Sperre/Prüffall, keine stillen Annahmen.
+
+## UI-/UX-Konsolidierung
+
+`ui-consolidation` ist verbindlicher Core-Meilenstein in v0.9.0 und Voraussetzung für `77-prep`. Die systemweite Umsetzung der UI-Q01–11 beginnt bereits im Entwicklungsbranch; die tatsächliche Abnahme einschließlich offener Nacharbeiten erfolgt vor Produktionsvorbereitung. Siehe [UI_CONSOLIDATION.md](UI_CONSOLIDATION.md).
