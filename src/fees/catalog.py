@@ -167,6 +167,8 @@ def save_rate(request, schedule_id, expected, data, *, reason, key=None):
     apply_fields(rate, data, RATE_FIELDS)
     if not rate.item_id:
         raise ValidationError("Beitragsart fehlt.")
+    if schedule.matrix_mode and (rate.membership_type_id is None or rate.association_group_id is not None):
+        raise ValidationError("Der Tarif verwendet ausschließlich vorhandene Mitgliedschaftstypen.")
     copy_item_terms(rate)
     checked_save(rate)
     schedule.generation += 1

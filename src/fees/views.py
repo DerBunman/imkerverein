@@ -7,7 +7,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_safe
 
-from . import access, approval, catalog, forms, presentation
+from . import access, approval, catalog, forms, matrix, matrix_forms, presentation
 from .models import FeeAudit, FeeSchedule
 
 
@@ -86,19 +86,53 @@ def schedule_context(request, schedule, granted):
         "schedule": schedule, "can_manage": access.MANAGE in granted,
         "can_approve": access.APPROVE in granted, "errors": errors[:50], "error_count": len(errors),
         "audit_page": audit_page, "audit": audit, "audit_query": filter_query(request, "audit_page"),
-        **rate_page(request, schedule),
+        **(rate_page(request, schedule) if not schedule.matrix_mode else {}),
     }
 
 
+def matrix_context(request, schedule, bound=None):
+    try:
+        projection = matrix.project(schedule, request.GET.get("page"))
+    except ValidationError as error:
+        return {"matrix_error": error.messages}
+    form = bound or matrix_forms.MatrixForm(projection, schedule)
+    return {"matrix": form.projection, "matrix_form": form,
+            "matrix_query": filter_query(request)}
+
+
+def detail_response(request, schedule, granted, *, approval_form=None, bound=None, status=200):
+    context = schedule_context(request, schedule, granted)
+    context["approval_form"] = approval_form or forms.ApprovalForm(initial={"expected": schedule.generation})
+    if schedule.matrix_mode:
+        context.update(matrix_context(request, schedule, bound))
+    template = "fees/detail.html" if schedule.matrix_mode else "fees/legacy_detail.html"
+    return render(request, template, context, status=status)
+
+
 @never_cache
-@require_safe
+@csrf_protect
+@require_http_methods(["GET", "HEAD", "POST"])
 def schedule_detail(request, schedule_id):
     granted = access.require_permissions(request, *access.READ_CODES)
     schedule = get_object_or_404(FeeSchedule, pk=schedule_id)
-    return render(request, "fees/detail.html", {
-        **schedule_context(request, schedule, granted),
-        "approval_form": forms.ApprovalForm(initial={"expected": schedule.generation}),
-    })
+    if request.method != "POST":
+        return detail_response(request, schedule, granted)
+    if access.MANAGE not in granted or schedule.approved_at or not schedule.matrix_mode:
+        raise PermissionDenied
+    try:
+        projection = matrix.project(schedule, request.GET.get("page"))
+    except ValidationError:
+        return detail_response(request, schedule, granted, status=400)
+    form = matrix_forms.MatrixForm(projection, schedule, request.POST)
+    if form.is_valid():
+        try:
+            matrix.save_matrix(request, schedule.pk, form.cleaned_data["expected"],
+                               projection["page"].number, form.cleaned_data)
+        except ValidationError as error:
+            domain_error(form, error)
+        else:
+            return redirect(request.path + ("?" + request.GET.urlencode() if request.GET else ""))
+    return detail_response(request, schedule, granted, bound=form, status=400)
 
 
 @never_cache
@@ -143,9 +177,7 @@ def schedule_approve(request, schedule_id):
             domain_error(form, error)
         else:
             return redirect("fees:detail", schedule_id=schedule.pk)
-    return render(request, "fees/detail.html", {
-        **schedule_context(request, schedule, granted), "approval_form": form,
-    }, status=400)
+    return detail_response(request, schedule, granted, approval_form=form, status=400)
 
 
 @never_cache
@@ -154,30 +186,17 @@ def schedule_approve(request, schedule_id):
 def rate_edit(request, schedule_id, rate_id=None):
     access.require_permissions(request, access.MANAGE)
     schedule = get_object_or_404(FeeSchedule, pk=schedule_id)
-    if schedule.approved_at is not None:
+    if schedule.approved_at is not None or not schedule.matrix_mode:
         raise PermissionDenied
-    rate = get_object_or_404(schedule.rates, pk=rate_id) if rate_id else None
-    form = forms.RateForm(
-        request.POST if request.method == "POST" else None, rate=rate,
-        initial=forms.rate_initial(schedule, rate),
-    )
-    if request.method == "POST" and form.is_valid():
-        try:
-            catalog.save_rate(request, schedule.pk, form.cleaned_data["expected"], form.rate_data(),
-                              key=rate_id, reason=form.cleaned_data["reason"])
-        except ValidationError as error:
-            domain_error(form, error)
-        else:
-            return redirect("fees:detail", schedule_id=schedule.pk)
-    return form_page(request, form, {
-        "title": "Tarifposition bearbeiten" if rate else "Tarifposition anlegen",
-        "back_url": reverse("fees:detail", args=[schedule.pk]),
-        "description": "Nur Beträge passend zur Berechnungsbasis eintragen. Genau einen Geltungsbereich auswählen.",
-    })
+    if rate_id:
+        get_object_or_404(matrix.matrix_rates(schedule), pk=rate_id)
+    if request.method == "POST":
+        raise PermissionDenied
+    return redirect("fees:detail", schedule_id=schedule.pk)
 
 
 def catalog_model(kind):
-    if kind not in catalog.CATALOG_MODELS:
+    if kind not in presentation.CATALOG_LABELS:
         raise Http404
     return catalog.CATALOG_MODELS[kind]
 
@@ -221,7 +240,7 @@ def catalog_edit(request, kind, key=None):
     if request.method == "POST" and form.is_valid():
         data = form.cleaned_data
         try:
-            catalog.save_catalog(request, kind, {field: data[field] for field in fields},
+            catalog.save_catalog(request, kind, {field: ("type" if field == "scope" else data[field]) for field in fields},
                                  key=key, expected=data["expected"], reason=data["reason"])
         except ValidationError as error:
             domain_error(form, error)

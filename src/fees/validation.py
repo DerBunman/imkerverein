@@ -93,6 +93,8 @@ def readiness_errors(schedule):
     rates = list(queryset.select_related("item__recipient").order_by("pk")[:1001])
     if len(rates) > 1000:
         return [*errors, "Zu viele Tarifpositionen."]
+    if schedule.matrix_mode and not scopes["type"]:
+        errors.append("Keine Mitgliedschaftstypen verfügbar.")
     if not any(item.key == "LOCAL_CLUB" for item in items):
         errors.append("Ortsvereinsbeitrag fehlt.")
     errors.extend(validate_rates(items, rates, scopes, matrix_mode=schedule.matrix_mode))

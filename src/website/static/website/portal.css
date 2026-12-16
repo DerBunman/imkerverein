@@ -438,3 +438,26 @@
 .public-profile-preview-card .public-profile-layout { flex-wrap:wrap; }
 .public-profile-preview-card .news-teaser-media { flex-basis:min(10rem,100%); }
 .public-profile-preview-card .news-header-copy { flex-basis:100%; }
+
+/* Annual fee matrix: use the existing portal colors, controls and table. */
+.fee-summary .admin-heading { margin-bottom:.65rem; }
+.fee-dates { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.8rem; margin:.6rem 0; }
+.fee-dates dt { color:var(--muted); font-size:.85rem; }
+.fee-dates dd { font-weight:650; margin:.15rem 0 0; }
+.fee-evidence { margin-top:.75rem; overflow-wrap:anywhere; }
+.fee-evidence > summary { cursor:pointer; }
+.portal-main .fee-matrix-form { padding:0; min-width:0; }
+.fee-matrix { min-width:36rem; }
+.fee-matrix th:first-child { min-width:12rem; }
+.fee-matrix td { min-width:8rem; }
+.fee-matrix .fee-amount { margin:.25rem 0; max-width:9rem; }
+.fee-matrix .fee-amount input { min-width:6rem; width:100%; text-align:right; font-variant-numeric:tabular-nums; }
+.fee-option { display:flex; align-items:center; gap:.3rem; font-size:.85rem; }
+.fee-matrix-actions { padding:1rem; border-top:1px solid var(--line); }
+.fee-matrix-actions textarea { max-width:38rem; }
+.fee-search-row { display:flex; gap:.5rem; align-items:center; max-width:34rem; margin:.35rem 0 .75rem; }
+.fee-search-row input { flex:1; min-width:0; }
+@media(max-width:600px) {
+  .fee-dates { grid-template-columns:1fr; gap:.35rem; }
+  .fee-dates > div { display:flex; justify-content:space-between; }
+}
