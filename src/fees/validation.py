@@ -5,7 +5,7 @@ from members.models import Membership, MembershipType, MembershipTypeVersion
 from members.selectors import effective_periods
 
 from .calculation import known_amounts
-from .models import AssociationFeeGroup, FeeItem
+from .models import AssociationFeeGroup, FeeItem, MemberFeeGroup
 
 
 def required_scopes(schedule):
@@ -14,6 +14,8 @@ def required_scopes(schedule):
     if schedule.reporting_date:
         current = effective_periods(Membership.objects.all(), schedule.reporting_date)
         types = MembershipType.objects.filter(Q(is_active=True) | Q(pk__in=current.values("membership_type_id")))
+        assigned = effective_periods(MemberFeeGroup.objects.all(), schedule.reporting_date)
+        groups = AssociationFeeGroup.objects.filter(Q(is_active=True) | Q(pk__in=assigned.values("group_id")))
     return {"type": dict(types.values_list("pk", "name")), "group": dict(groups.values_list("pk", "name"))}
 
 
@@ -39,8 +41,11 @@ def validate_rates(items, rates, scopes):
         item = rate.item
         if not item.is_active or not item.recipient.is_active or rate_scope_id(rate) not in scopes[rate.scope]:
             errors.append(f"{rate.label}: ungültiger oder deaktivierter Geltungsbereich.")
-        terms = (item.name, item.recipient.name, item.basis, item.scope, item.required, item.option_group)
-        if terms != (rate.label, rate.recipient_name, rate.basis, rate.scope, rate.required, rate.option_group):
+        terms = (item.name, item.recipient_id, item.recipient.name, item.purpose,
+                 item.basis, item.scope, item.required, item.option_group)
+        snapshot = (rate.label, rate.recipient_id, rate.recipient_name, rate.purpose,
+                    rate.basis, rate.scope, rate.required, rate.option_group)
+        if terms != snapshot:
             errors.append(f"{rate.label}: Katalogdaten wurden geändert; Tarifposition erneut prüfen.")
         if not known_amounts(rate):
             errors.append(f"{rate.label}: Betrag ungeklärt.")

@@ -107,8 +107,8 @@ def seed(apps, schema_editor):
         rates.create(schedule=schedule, item=item, membership_type=type_map.get(kind),
                      association_group=group_map.get(group), annual_cents=annual,
                      per_colony_cents=colony, enabled=enabled, source_note=note,
-                     label=item.name, recipient_name=recipient_map[next(row[2] for row in ITEMS if row[0] == key)].name,
-                     basis=item.basis, scope=item.scope, required=item.required, option_group=item.option_group)
+                     label=item.name, recipient_id=item.recipient_id, recipient_name=item.recipient.name,
+                     purpose=item.purpose, basis=item.basis, scope=item.scope, required=item.required, option_group=item.option_group)
 
 
 class Migration(migrations.Migration):

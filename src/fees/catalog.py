@@ -141,7 +141,9 @@ def save_schedule(request, schedule_id, expected, data, *, reason):
 def copy_item_terms(rate):
     item = rate.item
     rate.label = item.name
+    rate.recipient = item.recipient
     rate.recipient_name = item.recipient.name
+    rate.purpose = item.purpose
     rate.basis, rate.scope = item.basis, item.scope
     rate.required, rate.option_group = item.required, item.option_group
     if rate.enabled and (not item.is_active or not item.recipient.is_active):
@@ -158,7 +160,8 @@ def save_rate(request, schedule_id, expected, data, *, reason, key=None):
         raise ValidationError("Tarifposition nicht gefunden.")
     if not rate.pk and schedule.rates.count() >= 1000:
         raise ValidationError("Zu viele Tarifpositionen.")
-    fields = (*RATE_FIELDS, "label", "recipient_name", "basis", "scope", "required", "option_group")
+    fields = (*RATE_FIELDS, "label", "recipient", "recipient_name", "purpose",
+              "basis", "scope", "required", "option_group")
     before = snapshot(rate, fields) if rate.pk else {}
     apply_fields(rate, data, RATE_FIELDS)
     if not rate.item_id:

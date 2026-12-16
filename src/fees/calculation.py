@@ -50,6 +50,8 @@ def applicable_rates(rates, *, membership_type_id, association_group_id, selecte
         result.append(rate)
     if selected != found:
         raise ValidationError("Gewählte Option ist für diese Beitragsgruppe nicht verfügbar.")
+    if sum(rate.item.key == "LOCAL_CLUB" for rate in result) != 1:
+        raise ValidationError("Genau eine Ortsvereinsposition ist erforderlich.")
     return result
 
 

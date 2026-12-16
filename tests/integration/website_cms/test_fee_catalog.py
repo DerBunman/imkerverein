@@ -1,0 +1,185 @@
+from datetime import date
+
+import pytest
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError, connection, transaction
+from django.test import RequestFactory
+from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
+
+from accounts.models import DirectPermissionGrant
+from accounts.permissions import PermissionCode
+from fees import calculation, catalog, validation
+from fees.models import (
+    AssociationFeeGroup,
+    FeeAudit,
+    FeeRecipient,
+    FeeSchedule,
+    MemberFeeGroup,
+)
+from members.models import Member, MembershipType, MembershipTypeVersion
+
+from .helpers import account
+
+pytestmark = pytest.mark.django_db
+
+MANAGE = PermissionCode.FEES_MANAGE
+
+
+def request_for(user, client):
+    request = RequestFactory().post("/")
+    request.user, request.session = user, client.session
+    return request
+
+
+def seeded():
+    return FeeSchedule.objects.get(year=2027, version=1)
+
+
+def choices(kind="ORDINARY", group="FULL"):
+    return {"membership_type_id": MembershipType.objects.get(key=kind).pk,
+            "association_group_id": AssociationFeeGroup.objects.get(key=group).pk}
+
+
+def demo_rates(schedule):
+    return list(schedule.rates.select_related("item").order_by("pk"))
+
+
+def test_seed_is_draft_and_preserves_unknowns_and_reference_amounts():
+    schedule = seeded()
+    assert schedule.approved_at is None and schedule.created_by_id is None
+    assert schedule.reporting_date is schedule.due_date is schedule.late_report_deadline is None
+    assert not FeeSchedule.objects.filter(year=2020).exists()
+    assert not MemberFeeGroup.objects.exists()
+    assert schedule.rates.count() == 41
+    assert schedule.rates.filter(association_group__key="SUPPORTER", annual_cents=None,
+                                 per_colony_cents=None).count() == 5
+    assert not schedule.rates.filter(item__key="KIV_EXTRA", enabled=True).exists()
+    assert not schedule.rates.filter(item__option_group__gt="", enabled=True).exists()
+    lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False)
+    assert sum(value for _, value in lines) == 6288
+    honorary = calculation.preview(demo_rates(schedule), **choices("HONORARY"),
+                                    colony_count=10, local_fee_exempt=True)
+    assert sum(value for _, value in honorary) == 5088
+    assert next(value for rate, value in honorary if rate.item.key == "LOCAL_CLUB") == 0
+    with pytest.raises(ValidationError):
+        calculation.preview(demo_rates(schedule), **choices(), colony_count=None, local_fee_exempt=False)
+    zero = calculation.preview(demo_rates(schedule), **choices(), colony_count=0, local_fee_exempt=False)
+    assert sum(value for _, value in zero) == 4528
+    with pytest.raises(ValidationError):
+        calculation.preview(demo_rates(schedule), **choices(group="SUPPORTER"),
+                            colony_count=10, local_fee_exempt=False)
+    errors = validation.readiness_errors(schedule)
+    assert any("Stichtag" in error for error in errors)
+    assert any("Betrag ungeklärt" in error for error in errors)
+
+
+def test_optional_insurance_variants_are_exclusive():
+    schedule = seeded()
+    group = AssociationFeeGroup.objects.get(key="FULL")
+    options = list(schedule.rates.filter(item__option_group="IGV_EXTRA").order_by("pk"))
+    for rate in options:
+        rate.association_group = group
+        rate.enabled = True
+        rate.save(update_fields=["association_group", "enabled"])
+    lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10,
+                                local_fee_exempt=False, selected_items=[options[0].item_id])
+    assert sum(value for _, value in lines) == 6488
+    with pytest.raises(ValidationError):
+        calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False,
+                            selected_items=[rate.item_id for rate in options])
+    with pytest.raises(ValidationError):
+        calculation.preview(demo_rates(schedule), **choices(group="YOUTH"), colony_count=10,
+                            local_fee_exempt=False, selected_items=[options[0].item_id])
+
+
+def test_catalog_writes_require_global_permission_mfa_and_fresh_grant(local_cms):
+    manager, client = account("fee-manager", MANAGE)
+    viewer, viewer_client = account("fee-viewer", PermissionCode.FEES_APPROVE)
+    scoped, scoped_client = account("fee-scoped", MANAGE, scope=("fees", "1"))
+    unverified, unverified_client = account("fee-no-mfa", MANAGE, verified=False)
+    data = {"name": "Synthetischer Empfänger", "is_active": True}
+    for user, denied_client in ((viewer, viewer_client), (scoped, scoped_client),
+                                (unverified, unverified_client)):
+        with pytest.raises(PermissionDenied):
+            catalog.save_catalog(request_for(user, denied_client), "recipient", data, reason="Test")
+    request = request_for(manager, client)
+    recipient = catalog.save_catalog(request, "recipient", data, reason="Test")
+    assert recipient.generation == 1
+    assert FeeAudit.objects.filter(actor=manager, target_kind="recipient", target_id=recipient.pk).exists()
+    with pytest.raises(ValidationError):
+        catalog.save_catalog(request, "recipient", {"name": "Veraltet"}, key=recipient.pk,
+                             expected=0, reason="Test")
+    grant = DirectPermissionGrant.objects.get(user=manager, permission=MANAGE)
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    with pytest.raises(PermissionDenied):
+        catalog.save_catalog(request, "recipient", data, reason="Test")
+    assert not FeeRecipient.objects.filter(name="Veraltet").exists()
+
+
+def test_version_copy_rate_snapshot_and_approved_schedule_guard(local_cms):
+    user, client = account("fee-version", MANAGE)
+    request = request_for(user, client)
+    original = seeded()
+    copied = catalog.create_schedule(request, 2028, copy_from=original.pk, reason="Vorlage")
+    assert copied.rates.count() == original.rates.count()
+    assert copied.approved_at is copied.reporting_date is None
+    rate = copied.rates.get(item__key="LOCAL_CLUB", membership_type__key="ORDINARY")
+    old_name = rate.recipient_name
+    original_recipient = rate.recipient
+    catalog.save_catalog(request, "recipient", {"name": "Neuer Empfängername"}, key=original_recipient.pk,
+                         expected=original_recipient.generation, reason="Testumbenennung")
+    rate.refresh_from_db()
+    assert rate.recipient_name == old_name
+    rate = catalog.save_rate(request, copied.pk, copied.generation, {"annual_cents": 1500},
+                             key=rate.pk, reason="Testtarif")
+    assert rate.annual_cents == 1500 and rate.recipient_name == "Neuer Empfängername"
+    assert original.rates.get(item__key="LOCAL_CLUB", membership_type__key="ORDINARY").annual_cents == 1200
+    with pytest.raises(ValidationError):
+        catalog.save_rate(request, copied.pk, copied.generation, {"annual_cents": 1600},
+                          key=rate.pk, reason="Veraltet")
+    copied.refresh_from_db()
+    copied.approved_at, copied.approved_by = timezone.now(), user
+    copied.save(update_fields=["approved_at", "approved_by"])
+    with pytest.raises(ValidationError):
+        catalog.save_rate(request, copied.pk, copied.generation, {"annual_cents": 1600},
+                          key=rate.pk, reason="Nicht zulässig")
+    audit = FeeAudit.objects.get(target_kind="rate", target_id=rate.pk)
+    assert audit.before["annual_cents"] == 1200 and audit.after["annual_cents"] == 1500
+
+
+def test_readiness_blocks_exemption_conflict_and_missing_required_rate(local_cms):
+    actor, _ = account("fee-policy", MANAGE)
+    schedule = seeded()
+    day = date(2027, 1, 1)
+    schedule.reporting_date = day
+    schedule.save(update_fields=["reporting_date"])
+    kind = MembershipType.objects.get(key="HONORARY")
+    MembershipTypeVersion.objects.create(membership_type=kind, local_fee_exempt=True, valid_from=day,
+                                        approved_at=timezone.now(), approved_by=actor)
+    rate = schedule.rates.get(item__key="LOCAL_CLUB", membership_type=kind)
+    rate.annual_cents = 1200
+    rate.save(update_fields=["annual_cents"])
+    schedule.rates.filter(item__key="IVR", association_group__key="FULL").update(enabled=False)
+    with CaptureQueriesContext(connection) as captured:
+        errors = validation.readiness_errors(schedule)
+    assert len(captured) <= 6
+    assert any("widerspricht Ortsvereinsbefreiung" in error for error in errors)
+    assert any("IVR-Mitgliedsbeitrag / Vollmitglied: Pflichtposition fehlt" in error for error in errors)
+
+
+def test_group_history_is_independent_and_cannot_overlap(local_cms):
+    actor, _ = account("fee-group", MANAGE)
+    member = Member.objects.create(member_number="F-001", given_names="Demo", family_name="Gruppe")
+    first = AssociationFeeGroup.objects.get(key="FULL")
+    second = AssociationFeeGroup.objects.get(key="YOUTH")
+    MemberFeeGroup.objects.create(member=member, group=first, valid_from=date(2027, 1, 1),
+                                  valid_until=date(2028, 1, 1), evidence="Test", actor=actor)
+    with pytest.raises(IntegrityError), transaction.atomic():
+        MemberFeeGroup.objects.create(member=member, group=second, valid_from=date(2027, 12, 31),
+                                      evidence="Überlappung", actor=actor)
+    MemberFeeGroup.objects.create(member=member, group=second, valid_from=date(2028, 1, 1),
+                                  evidence="Testwechsel", actor=actor)
+    assert member.fee_groups.count() == 2
+    assert not member.memberships.exists()
