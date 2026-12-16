@@ -23,6 +23,7 @@ urlpatterns = [
     path("voelker/", colony_views.own, name="colonies"),
     path("beitraege/", account_views.index, name="fees_own"),
     path("beitraege/<int:year>/", account_views.detail, name="fees_own_detail"),
+    path("beitraege/<int:year>/pdf/", account_views.pdf, name="fees_own_pdf"),
     path("profil/kontakt/", profile_views.contact, name="profile_contact"),
     path("profil/aenderungswunsch/", profile_views.change_request, name="profile_change_request"),
     path("profil/aenderungswunsch/<int:key>/zurueckziehen/", profile_views.withdraw_request,

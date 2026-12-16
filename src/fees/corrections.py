@@ -11,7 +11,7 @@ from members.models import ColonyReportingYear, Member
 from payments import balances, ledger
 
 from . import annual, catalog
-from .models import AnnualAssessment, AnnualCorrection
+from .models import AnnualAssessment, AnnualCorrection, AssessmentNotice
 
 ADJUST = PermissionCode.FEES_ASSESSMENTS_ADJUST
 
@@ -136,8 +136,10 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
         )
     elif change.delta < 0:
         raise ValidationError("Keine zu korrigierende Forderung vorhanden.")
-    return AnnualCorrection.objects.create(
+    correction = AnnualCorrection.objects.create(
         assessment=assessment, colony_revision=revision, selection=selection, receivable=receivable,
         adjustment=adjustment, lines=change.lines, previous_cents=change.previous, amount_cents=change.total,
         delta_cents=change.delta, reason=reason, actor=actor,
     )
+    AssessmentNotice.objects.create(assessment=assessment, revision=correction.pk)
+    return correction

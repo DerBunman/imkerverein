@@ -18,6 +18,7 @@ SUBJECTS = {
     "invitation": "Einladung zum Mitgliederbereich",
     "reminder": "Dein Zugang zum Mitgliederbereich",
     "colony_reminder": "Völkermeldung – Imkerverein",
+    "assessment": "Jahresabrechnung – Imkerverein",
     "email_change": "Neue E-Mail-Adresse bestätigen",
     "email_change_notice": "Deine Login-Adresse wurde geändert",
 }

@@ -12,7 +12,7 @@ from members.models import ColonyCountRevision, ColonyReportingYear, Member, Mem
 from payments import ledger
 
 from . import calculation, catalog, presentation
-from .models import AnnualAssessment, AnnualSelection, FeeSchedule
+from .models import AnnualAssessment, AnnualSelection, AssessmentNotice, FeeSchedule
 
 
 def schedule_for(campaign):
@@ -214,11 +214,13 @@ def persist_prepared(actor, member, campaign, prepared):
         member=member, source="annual-fee", reference=f"{campaign.pk}:{member.pk}", amount_cents=total,
         description=f"Jahresbeitrag {campaign.pk}", due_on=due_on, actor=actor,
     ) if total else None
-    return AnnualAssessment.objects.create(
+    assessment = AnnualAssessment.objects.create(
         member=member, campaign=campaign, schedule=prepared.schedule, type_version=prepared.version,
         colony_revision=prepared.revision, selection=prepared.selection, receivable=receipt,
         lines=prepared.lines, amount_cents=total, due_on=due_on, actor=actor,
     )
+    AssessmentNotice.objects.create(assessment=assessment)
+    return assessment
 
 
 @transaction.atomic

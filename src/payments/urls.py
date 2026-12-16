@@ -1,6 +1,6 @@
 from django.urls import path
 
-from fees import association_views
+from fees import account_views, association_views
 
 from . import views
 
@@ -8,6 +8,7 @@ app_name = "payments"
 urlpatterns = [
     path("", views.index, name="index"),
     path("verbandsabgaben/", association_views.index, name="association"),
+    path("abrechnung/<int:assessment_id>/pdf/", account_views.admin_pdf, name="assessment_pdf"),
     path("erfassen/", views.choose, name="choose"),
     path("erfassen/spende/", views.create, name="donation"),
     path("erfassen/<uuid:member_id>/", views.create, name="create"),

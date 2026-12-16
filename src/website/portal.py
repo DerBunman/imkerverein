@@ -14,6 +14,7 @@ from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 from fees import access as fee_access
+from fees import account_views as fee_account
 from fees import batch as fee_batch
 from members import (
     applications,
@@ -439,7 +440,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "fees-own", "member", "accounts:fees_own", "Meine Beiträge",
-    colonies.can_read_own, route_matches("accounts", "fees_own", "fees_own_detail"), icon="tag",
+    colonies.can_read_own, route_matches("accounts", "fees_own", "fees_own_detail", "fees_own_pdf"), icon="tag",
 ))
 register_navigation(NavigationAdapter(
     "colony-own", "member", "accounts:colonies", "Meine Jahresmeldungen",
@@ -511,6 +512,10 @@ register_navigation(NavigationAdapter(
     "security", "account", "accounts:security", "Passwort und Sicherheit",
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
     icon="lock",
+))
+register_task("fees-own", TaskSource(
+    "fees-own", "Offene Jahresbeiträge", "accounts:fees_own",
+    fee_account.pending_count, "Offene Beiträge und Zahlungsinformationen prüfen.",
 ))
 register_task("colony-own", TaskSource(
     "colony-own", "Völkermeldung", "accounts:colonies",

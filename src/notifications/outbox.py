@@ -241,6 +241,10 @@ def enqueue_colony_reminder(member, year, phase, context):
 
 @sensitive_variables()
 def delivery_allowed(job, payload):
+    if job.kind == "assessment":
+        from fees import notices
+
+        return notices.delivery_allowed(payload)
     if job.kind == "contact":
         config = contact_settings.current()
         return (
@@ -336,6 +340,8 @@ def lease_valid(job):
 
 
 def _cancel_unavailable(job):
+    if job.kind == "assessment":
+        return finish(job, "cancelled", "assessment_unavailable")
     if job.kind == "colony_reminder":
         return finish(job, "cancelled", "colony_unavailable")
     code = "configuration_changed" if job.kind == "contact" else (

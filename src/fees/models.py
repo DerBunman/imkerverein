@@ -217,3 +217,17 @@ class AnnualCorrection(models.Model):
             ),
             models.CheckConstraint(condition=~models.Q(reason=""), name="fees_correction_reason"),
         ]
+
+
+class AssessmentNotice(models.Model):
+    """Durable one-event-per-revision record; outbox payload retention is independent."""
+
+    assessment = models.ForeignKey(AnnualAssessment, on_delete=models.PROTECT, related_name="notices")
+    revision = models.PositiveBigIntegerField(default=0)
+    mail_event = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["assessment", "revision"], name="fees_notice_revision_unique"),
+        ]

@@ -1,16 +1,17 @@
 """Own contribution account; never accepts a member identifier from the browser."""
 
-from django.core.exceptions import PermissionDenied
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
 from members import profile
-from payments import balances
+from payments import access, balances
 from payments.models import Receivable
 
-from . import presentation
+from . import presentation, statement_pdf
 from .models import AnnualAssessment
 
 
@@ -54,3 +55,43 @@ def detail(request, year):
         "open": presentation.money(balances.outstanding(current.receivable) if current.receivable_id else 0),
         "original": presentation.money(assessment.amount_cents),
     })
+
+
+def pending_count(request):
+    member = profile.render_authorized_member(request)
+    if member is None:
+        return 0
+    return balances.receivable_rows(Receivable.objects.filter(
+        member=member, source__in=["annual-fee", "annual-correction"],
+    )).filter(open_cents__gt=0).count()
+
+
+def statement_response(assessment):
+    latest = assessment.corrections.select_related("receivable", "colony_revision").order_by("-pk").first()
+    try:
+        content = statement_pdf.document(assessment, latest)
+    except ValidationError as error:
+        return HttpResponse(" ".join(error.messages), status=400, content_type="text/plain")
+    response = HttpResponse(content, content_type="application/pdf")
+    response["Content-Disposition"] = f'attachment; filename="Jahresabrechnung-{assessment.campaign_id}.pdf"'
+    return response
+
+
+@never_cache
+@require_safe
+def pdf(request, year):
+    member = own_member(request)
+    return statement_response(get_object_or_404(
+        AnnualAssessment.objects.select_related("member", "schedule", "receivable", "colony_revision"),
+        member=member, campaign_id=year,
+    ))
+
+
+@never_cache
+@require_safe
+def admin_pdf(request, assessment_id):
+    access.require(request)
+    return statement_response(get_object_or_404(
+        AnnualAssessment.objects.select_related("member", "schedule", "receivable", "colony_revision"),
+        pk=assessment_id,
+    ))
