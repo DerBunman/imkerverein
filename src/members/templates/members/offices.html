@@ -4,9 +4,9 @@
 <header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Ämter und Funktionen</h1><p class="muted">Tatsächliche Vereinsämter, unabhängig von Onlinekonto und technischen Rollen.</p></div><a class="button secondary" href="{% url 'member_admin:index' %}">Zur Mitgliederliste</a></header>
 {% if editable %}
 <div class="admin-actions portal-action-toolbar" role="group" aria-label="Amtsverwaltung">
-  <details class="portal-toolbar-details"{% if assignment_form.errors %} open{% endif %}>
+  <details class="portal-toolbar-details"{% if assignment_form.errors or member %} open{% endif %}>
     <summary class="button icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Amt zuordnen</summary>
-    <div class="card portal-toolbar-panel"><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="assign">{{ assignment_form.as_p }}<button type="submit">Zuordnung erfassen</button></form></div>
+    <div class="card portal-toolbar-panel"><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="assign">{{ assignment_form.as_p }}<datalist id="office-member-options">{% for option in member_options %}<option value="{{ option.member_number }}">{{ option.display_name }}</option>{% endfor %}</datalist><button type="submit">Zuordnung erfassen</button></form></div>
   </details>
   <details class="portal-toolbar-details"{% if function_form.errors %} open{% endif %}>
     <summary class="button secondary">Vereinsfunktion anlegen</summary>
@@ -40,7 +40,7 @@
 <td>{{ row.office.name }}<br><small class="muted">{{ row.office.get_kind_display }}</small></td>
 <td><a href="{% url 'member_admin:detail' key=row.member_id %}">{{ row.member.display_name }}</a><br><small>{{ row.member.member_number }}</small></td>
 <td>{{ row.valid_from|date:"d.m.Y" }}</td><td>{{ row.effective_until|date:"d.m.Y"|default:"Offen" }}{% if row.membership_end and row.effective_until == row.membership_end %}<br><small>Mitgliedschaftsende</small>{% endif %}</td>
-<td>{{ row.resolution_reference }}{% if row.end_reference %}<br><small>Amtsende: {{ row.end_reference }}</small>{% endif %}{% if row.voided_at %}<br><small>Korrigiert: {{ row.void_reference }}</small>{% endif %}</td>
+<td>{{ row.resolution_reference }}{% if row.end_reference %}<br><small>Amtsende: {{ row.end_reference }}</small>{% endif %}{% if row.voided_at %}<br><small>Korrigiert: {{ row.void_reference }}</small>{% elif not row.start_membership_valid or not row.start_status_valid %}<br><small>Klärfall: Mitgliedschaft am Amtsbeginn nicht mehr nachgewiesen.</small>{% endif %}</td>
 {% if editable %}<td>{% if not row.voided_at %}<a class="button secondary" href="{% url 'member_admin:office_change' key=row.pk %}">Bearbeiten</a>{% else %}—{% endif %}</td>{% endif %}
 </tr>{% empty %}<tr><td colspan="{% if editable %}6{% else %}5{% endif %}">Keine Amtszuordnungen gefunden.</td></tr>{% endfor %}</tbody></table></div>
 {% include "website/components/portal_pagination.html" with page=page_obj label="Amtszuordnungen" page_param="page" query_params=filter_query only %}

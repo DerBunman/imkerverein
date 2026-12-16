@@ -135,3 +135,23 @@ def test_office_exports_are_scoped_and_separate_from_member_import(local_cms):
     assert scoped.post(export_path, {**data, "member": second.pk}).status_code == 404
     assert scoped.post(export_path, {**data, "history": "on"}).status_code == 400
     assert MemberExportRun.objects.filter(actor=scoped_actor, row_count=1).count() == 2
+
+
+def test_retroactive_membership_correction_excludes_invalid_office_start(local_cms):
+    actor, client = account("office-correction", PermissionCode.MEMBERS_MANAGE,
+                            PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    today = timezone.localdate()
+    yesterday = today - timedelta(days=1)
+    member = create_member(actor, "IV-office-correction", yesterday)
+    office = ClubOffice.objects.get(key="SECRETARY")
+    path = reverse("member_admin:offices")
+    assert client.post(path, {"action": "assign", "office": office.pk,
+                              "member_number": member.member_number,
+                              "day": yesterday, "reference": "Wahlprotokoll"}).status_code == 302
+    assert client.get(path).context["page_obj"].paginator.count == 1
+    member.status_periods.update(valid_from=today)
+    assert client.get(path).context["page_obj"].paginator.count == 0
+    history = client.get(path, {"history": "on"})
+    assert history.context["page_obj"].paginator.count == 1
+    assert not list(history.context["page_obj"])[0].start_status_valid
+    assert "Klärfall".encode() in history.content

@@ -3,7 +3,7 @@ from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.db.models.functions import Least
 from django.utils import timezone
 
@@ -11,10 +11,18 @@ from accounts import role_admin
 from accounts.permissions import PermissionCode
 
 from . import member_admin
-from .models import ClubOffice, Member, MemberChange, MembershipStatusPeriod, OfficeAssignment
-from .selectors import membership_snapshot
+from .models import (
+    ClubOffice,
+    Member,
+    MemberChange,
+    Membership,
+    MembershipStatusPeriod,
+    OfficeAssignment,
+)
+from .selectors import effective_periods, membership_snapshot
 
 END_STATES = ("ended", "excluded", "deceased", "dissolved")
+MAX_OFFICES = 100
 
 
 def scopes(request):
@@ -42,16 +50,27 @@ def assignments(members, *, day=None, history=False, kind=""):
         member_id=OuterRef("member_id"), superseded=False, status__in=END_STATES,
         valid_from__gte=OuterRef("valid_from"),
     ).order_by("valid_from", "pk").values("valid_from")[:1]
+    start_memberships = effective_periods(Membership.objects.filter(
+        member_id=OuterRef("member_id"), superseded=False,
+    ), OuterRef("valid_from"))
+    start_statuses = effective_periods(MembershipStatusPeriod.objects.filter(
+        member_id=OuterRef("member_id"), superseded=False, status__in=("active", "suspended"),
+    ), OuterRef("valid_from"))
     result = OfficeAssignment.objects.filter(member__in=members).select_related(
         "member", "office",
     ).annotate(
         membership_end=Subquery(terminal),
         effective_until=Least("valid_until", "membership_end"),
+        start_membership_valid=Exists(start_memberships),
+        start_status_valid=Exists(start_statuses),
     )
     if kind:
         result = result.filter(office__kind=kind)
     if not history:
-        result = result.filter(voided_at__isnull=True, valid_from__lte=day).filter(
+        result = result.filter(
+            voided_at__isnull=True, valid_from__lte=day,
+            start_membership_valid=True, start_status_valid=True,
+        ).filter(
             Q(effective_until__isnull=True) | Q(effective_until__gt=day),
         )
     return result.order_by("office__kind", "office__name", "-valid_from", "pk")
@@ -76,6 +95,8 @@ def _reference(value):
 def create_function(request, name, multiple_holders):
     _writer(request)
     name = name.strip()
+    if ClubOffice.objects.count() >= MAX_OFFICES:
+        raise ValidationError("Maximal 100 Amts- und Funktionsbezeichnungen möglich.")
     if not name or len(name) > 120 or ClubOffice.objects.filter(name__iexact=name).exists():
         raise ValidationError("Bitte eine neue, eindeutige Funktionsbezeichnung angeben.")
     try:

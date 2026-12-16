@@ -44,7 +44,10 @@ class FunctionForm(forms.Form):
 
 
 class AssignmentForm(forms.Form):
-    member_number = forms.CharField(label="Mitgliedsnummer", max_length=40)
+    member_number = forms.CharField(
+        label="Mitgliedsnummer", max_length=40,
+        widget=forms.TextInput(attrs={"list": "office-member-options", "autocomplete": "off"}),
+    )
     office = forms.ModelChoiceField(label="Amt oder Funktion", queryset=ClubOffice.objects.order_by("kind", "name"))
     day = date_field("Amtsbeginn")
     reference = forms.CharField(label="Beschlussreferenz", max_length=200)
@@ -112,9 +115,14 @@ def index(request):
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     query = request.GET.copy()
     query.pop("page", None)
+    member_options = (
+        list(office_admin.visible_members(projection).order_by("family_name", "given_names", "pk")[:500])
+        if editable else []
+    )
     return render(request, "members/offices.html", {
         "filter_form": filter_form, "page_obj": page, "filter_query": query.urlencode(),
         "editable": editable, "function_form": function_form, "assignment_form": assignment_form,
+        "member_options": member_options,
         "member": member, "history": history, "as_of": day, "kind": kind, "filter_valid": valid,
     }, status=400 if request.method == "POST" or not valid else 200)
 
