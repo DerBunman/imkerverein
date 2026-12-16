@@ -39,6 +39,10 @@ Jeder Agent bietet dem Owner lokale Tests mit kopierbarem Befehl an und fragt vo
 
 Vor Merge zusätzlich: explizite menschliche CI-Freigabe, erforderliche unabhängige CI am aktuellen Merge-Kandidaten, fachlicher/technischer Review und dokumentierte Restpunkte. Release/Produktion bleiben separat nach RELEASE_GATES freigabepflichtig.
 
+### Verbindliche visuelle Abnahme (UI-Q01–UI-Q10)
+
+Für jede neue oder wesentlich geänderte Benutzeroberfläche ist die visuelle Definition of Done in UI_GUIDELINES.md zusätzlich verbindlich. Vor Implementierung Referenzansichten und gemeinsame Komponenten identifizieren; vor CI-Freigabe tatsächliche lokale Browseransichten in relevanten Zuständen auf Desktop und Mobilgeräten prüfen, offensichtliche Mängel beheben und Evidenz dokumentieren. Technisch grüne Tests oder eine reine Template-Prüfung ersetzen keine visuelle Abnahme. Ist ein Browserlauf nicht möglich, genaue manuelle Prüfschritte an den Owner übergeben und den Abnahmepunkt bis zur Rückmeldung oder ausdrücklichen Owner-Abnahme offen halten. Keine zusätzlichen CI-Jobs, keine geschwächten Qualitäts-, Sicherheits- oder Freigabegates.
+
 ## Abschlussbericht je Arbeitspaket
 
 Issue, Branch, Base und exakter Head-SHA; Änderung und Wiederverwendung; Performance (gemessen vs erwartet), Qualität und Sicherheits-/Audit-Auswirkungen; je Test exakter Befehl, Ergebnis/Skip-Grund/nicht ausgeführt; lokale manuelle Abnahme, CI-Status, offene Risiken und nächster kopierbarer Befehl. Keine erfundenen Testnachweise oder automatische Selbstfreigabe.
