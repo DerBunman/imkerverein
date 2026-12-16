@@ -97,3 +97,31 @@ def test_finance_list_query_growth(local_cms):
     for number in range(1, 15):
         book(number)
     assert queries() <= baseline
+
+
+def test_payment_member_picker_lists_all_and_filters_across_pages(local_cms):
+    _, client = account("finance-picker", MANAGE)
+    _, reader = account("finance-picker-reader", READ)
+    path = reverse("payments:choose")
+    members = Member.objects.bulk_create([
+        Member(member_number=f"PICK-{index:02}", given_names="Demo", family_name=f"Biene {index:02}")
+        for index in range(27)
+    ])
+    outsider = Member.objects.create(member_number="PICK-OTHER", given_names="Andere", family_name="Zander")
+    assert reader.get(path).status_code == 403
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.context["page"].paginator.count == 28
+    assert list(response.context["page"].object_list) == members[:25]
+    assert b"28 Mitglieder" in response.content
+    assert reverse("payments:create", args=[members[0].pk]).encode() in response.content
+    response = client.get(path, {"q": "biene", "page": 2})
+    assert response.context["page"].paginator.count == 27
+    assert list(response.context["page"].object_list) == members[25:]
+    assert b"q=biene&amp;page=1" in response.content
+    response = client.get(path, {"q": "PICK-OTHER"})
+    assert list(response.context["page"].object_list) == [outsider]
+    response = client.get(path, {"q": "unbekannt"})
+    assert response.context["page"].paginator.count == 0
+    assert b"Keine passenden Mitglieder gefunden." in response.content
+    assert client.get(path, {"q": ""}).context["page"].paginator.count == 28

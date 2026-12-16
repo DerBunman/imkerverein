@@ -36,12 +36,12 @@ def index(request):
 def choose(request):
     access.require(request, manage=True)
     search = request.GET.get("q", "")[:120].strip()
-    rows = Member.objects.none()
+    rows = Member.objects.order_by("family_name", "given_names", "pk")
     if search:
-        rows = Member.objects.filter(
+        rows = rows.filter(
             Q(member_number__icontains=search) | Q(given_names__icontains=search)
             | Q(family_name__icontains=search) | Q(organization_name__icontains=search),
-        ).order_by("family_name", "given_names", "pk")
+        )
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     return render(request, "payments/choose.html", {"page": page, "search": search})
 
