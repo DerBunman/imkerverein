@@ -126,32 +126,48 @@ local_security() {
         node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 \
         npm audit --package-lock-only --audit-level=high
 }
-local_images() {
+local_images() (
     # Never deploy or touch production volumes. Use dedicated local image tags.
     docker_local build --target production -t imkerverein-local-check:app .
     docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
     docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
-    report_dir="$(mktemp -d)"
+    # Image archives and the unpacked vulnerability DB can exceed a tmpfs /tmp.
+    scan_root="${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/imkerverein-scans}"
+    mkdir -p "$scan_root"
+    scan_root="$(cd "$scan_root" && pwd -P)"
+    report_dir="$(mktemp -d "$scan_root/imkerverein-scan-XXXXXX")"
+    trap 'rm -rf "$report_dir/cache" "$report_dir/scan"' EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     mkdir "$report_dir/cache" "$report_dir/scan" "$report_dir/reports"
     printf 'Local scan reports: %s/reports\n' "$report_dir"
     status=0
     for name in app postgres caddy; do
         docker_local save "imkerverein-local-check:$name" -o "$report_dir/scan/$name.tar"
+        json_ok=0
         for format in cyclonedx json; do
             if [ "$format" = cyclonedx ]; then output="$name.cdx.json"; else output="$name.vulnerabilities.json"; fi
-            if ! docker_local run --rm --user "$(id -u):$(id -g)" \
+            if docker_local run --rm --user "$(id -u):$(id -g)" \
                 -e HOME=/tmp -v "$report_dir/cache:/cache" -v "$report_dir/scan:/scan:ro" \
                 -v "$report_dir/reports:/reports" \
                 aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
-                --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output"; then
+                --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output" &&
+                [ -s "$report_dir/reports/$output" ]; then
+                if [ "$format" = json ]; then json_ok=1; fi
+            else
+                printf 'Local Trivy scan failed: %s (%s); see %s/reports\n' "$name" "$format" "$report_dir" >&2
                 status=1
             fi
         done
-        python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+        if [ "$json_ok" -eq 1 ]; then
+            python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+        else
+            printf 'Vulnerability gate not run for %s: no successful Trivy JSON report\n' "$name" >&2
+        fi
         rm -f "$report_dir/scan/$name.tar"
     done
-    return "$status"
-}
+    exit "$status"
+)
 runtime_compose() {
     env -i HOME="$HOME" PATH="$PATH" RESOURCE_APP_IMAGE=imkerverein-local-check:app \
         RESOURCE_POSTGRES_IMAGE=imkerverein-local-check:postgres \
