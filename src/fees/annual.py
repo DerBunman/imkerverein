@@ -1,5 +1,7 @@
 """Shared annual declaration and assessment; approved tariffs only."""
 
+from dataclasses import dataclass
+
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -28,16 +30,21 @@ def latest_selection(member, campaign):
 def terms(member, campaign):
     schedule = schedule_for(campaign)
     snapshot = selectors.membership_snapshot(member, campaign.reference_date)
+    kind = snapshot["membership"].membership_type if snapshot["membership"] else None
+    version = selectors.approved_type_version(kind, campaign.reference_date) if kind else None
+    rates = presentation.preview_rates(schedule, kind, None) if schedule and kind else []
+    return terms_from_snapshot(schedule, snapshot, version, rates)
+
+
+def terms_from_snapshot(schedule, snapshot, version, rates):
     membership, status = snapshot["membership"], snapshot["status"]
     if schedule is None:
         raise ValidationError("Kein freigegebener Jahrestarif mit passendem Meldestichtag vorhanden.")
     if not membership or not status or status.status not in {"active", "suspended"}:
         raise ValidationError("Mitgliedschaft am Stichtag nicht abrechenbar.")
     kind = membership.membership_type
-    version = selectors.approved_type_version(kind, campaign.reference_date)
     if version is None or version.local_fee_exempt is None:
         raise ValidationError("Ortsvereinsbefreiung am Stichtag ungeklärt.")
-    rates = presentation.preview_rates(schedule, kind, None)
     rule = version.colony_reporting_required
     if rule is None:
         rule = kind.colony_reporting_default
@@ -54,6 +61,8 @@ def calculate(terms_data, count, items):
     schedule, kind, version, rates, required = terms_data
     if required and count is None:
         raise ValidationError("Pflichtmeldung fehlt.")
+    if count and not required and (kind.statutory_class == "passive" or version.local_fee_exempt):
+        raise ValidationError("Positive Völkerzahl widerspricht dem nichtimkernden Mitgliedschaftstyp.")
     return calculation.preview(
         rates, membership_type_id=kind.pk, colony_count=count,
         local_fee_exempt=version.local_fee_exempt, selected_items=items, matrix_mode=True,
@@ -165,6 +174,52 @@ def line_snapshot(rate, value, count):
     }
 
 
+@dataclass(frozen=True)
+class PreparedAssessment:
+    schedule: FeeSchedule
+    version: object
+    revision: object
+    selection: AnnualSelection | None
+    lines: list
+    total: int
+
+
+def prepare_issue(campaign, data, revision, selection):
+    if timezone.localdate() < campaign.reference_date:
+        raise ValidationError("Abrechnung erst ab dem Völkerstichtag möglich.")
+    schedule, kind, version, rates, required = data
+    current = matching_selection(selection, data, revision)
+    if option_rates(rates) and not current:
+        raise ValidationError("Versicherungswahl für den aktuellen Tarif und Meldestand fehlt.")
+    if schedule.due_date is None:
+        raise ValidationError("Fälligkeit fehlt.")
+    count = revision.count if revision else None
+    items = selection.items if current else []
+    lines = [line_snapshot(rate, value, count) for rate, value in calculate(data, count, items)]
+    total = sum(line["amount_cents"] for line in lines)
+    if total > ledger.MAX_CENTS:
+        raise ValidationError("Beitragsbetrag außerhalb des zulässigen Bereichs.")
+    # No external waiver evidence exists yet. Do not silently issue a zero honorary tariff.
+    if kind.statutory_class == "honorary" and not required and version.local_fee_exempt and total == 0:
+        raise ValidationError("Völkerfreiheit und externe Beitragsbefreiung müssen gesondert nachgewiesen werden.")
+    return PreparedAssessment(schedule, version, revision, selection if current else None, lines, total)
+
+
+def persist_prepared(actor, member, campaign, prepared):
+    """Trusted internal writer: caller holds control, member and campaign locks."""
+    total = prepared.total
+    due_on = prepared.schedule.due_date
+    receipt = ledger.issue_receivable(
+        member=member, source="annual-fee", reference=f"{campaign.pk}:{member.pk}", amount_cents=total,
+        description=f"Jahresbeitrag {campaign.pk}", due_on=due_on, actor=actor,
+    ) if total else None
+    return AnnualAssessment.objects.create(
+        member=member, campaign=campaign, schedule=prepared.schedule, type_version=prepared.version,
+        colony_revision=prepared.revision, selection=prepared.selection, receivable=receipt,
+        lines=prepared.lines, amount_cents=total, due_on=due_on, actor=actor,
+    )
+
+
 @transaction.atomic
 def issue(request, member, campaign, *, confirm_options=False):
     actor = catalog.locked_actor(request, permission=PermissionCode.FEES_ASSESSMENTS_GENERATE)
@@ -176,28 +231,11 @@ def issue(request, member, campaign, *, confirm_options=False):
     existing = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
     if existing:
         return existing
-    if timezone.localdate() < campaign.reference_date:
-        raise ValidationError("Abrechnung erst ab dem Völkerstichtag möglich.")
+    if not colonies.membership_at_reference(member, campaign, administrator=True):
+        raise ValidationError("Mitgliedschaft am Stichtag nicht abrechenbar.")
     data = terms(member, campaign)
-    schedule, _, version, rates, _ = data
     revision, selection = current_data(member, campaign)
-    current = matching_selection(selection, data, revision)
-    if option_rates(rates) and not current:
-        raise ValidationError("Versicherungswahl für den aktuellen Tarif und Meldestand fehlt.")
-    items = selection.items if current else []
-    if items and not confirm_options:
+    prepared = prepare_issue(campaign, data, revision, selection)
+    if prepared.selection and prepared.selection.items and not confirm_options:
         raise ValidationError("Gewählte Versicherungen vor Abrechnung fachlich bestätigen.")
-    if schedule.due_date is None:
-        raise ValidationError("Fälligkeit fehlt.")
-    count = revision.count if revision else None
-    lines = [line_snapshot(rate, value, count) for rate, value in calculate(data, count, items)]
-    total = sum(line["amount_cents"] for line in lines)
-    receipt = ledger.issue_receivable(
-        member=member, source="annual-fee", reference=f"{campaign.pk}:{member.pk}", amount_cents=total,
-        description=f"Jahresbeitrag {campaign.pk}", due_on=schedule.due_date, actor=actor,
-    ) if total else None
-    return AnnualAssessment.objects.create(
-        member=member, campaign=campaign, schedule=schedule, type_version=version,
-        colony_revision=revision, selection=selection if current else None, receivable=receipt,
-        lines=lines, amount_cents=total, due_on=schedule.due_date, actor=actor,
-    )
+    return persist_prepared(actor, member, campaign, prepared)
