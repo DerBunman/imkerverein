@@ -4,13 +4,23 @@ All callers must authorize the business action and object before invoking these
 services. No provider requests, payouts, role grants or user-facing endpoints.
 Serialize mutations for a member, and enforce source identity across members.
 """
+from datetime import date
+
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.db.models import Sum
 
 from members.models import Member
 
 from . import balances
-from .models import Allocation, AllocationRelease, Payment, Receivable, ReceivableAdjustment, Refund
+from .models import (
+    Allocation,
+    AllocationRelease,
+    Payment,
+    Receivable,
+    ReceivableAdjustment,
+    Refund,
+)
 
 MAX_CENTS = 10**12
 
@@ -56,6 +66,8 @@ def append(model, key, values, actor):
 @transaction.atomic
 def issue_receivable(*, member, source, reference, amount_cents, description, due_on, actor):
     lock_member(member.pk)
+    if type(due_on) is not date:
+        raise ValidationError("Ungültiges Fälligkeitsdatum.")
     return append(Receivable, identity(source, reference), {
         "member_id": member.pk, "amount_cents": amount(amount_cents, zero=True),
         "description": bounded(description, 180), "due_on": due_on, "currency": "EUR",
@@ -81,9 +93,10 @@ def adjust_receivable(*, receivable, source, reference, delta_cents, reason, act
 @transaction.atomic
 def record_manual_payment(*, member, source, reference, amount_cents, method, reason, actor):
     lock_member(member.pk)
-    if method not in {"bank", "cash"} or source.startswith("capture:"):
+    key = identity(source, reference)
+    if method not in {"bank", "cash"} or key["source"].startswith("capture:"):
         raise ValidationError("Unzulässige manuelle Zahlungsart oder Quelle.")
-    return append(Payment, identity(source, reference), {
+    return append(Payment, key, {
         "member_id": member.pk, "amount_cents": amount(amount_cents), "currency": "EUR",
         "method": method, "expectation_id": None, "reason": bounded(reason, 300),
     }, actor)
@@ -109,6 +122,8 @@ def allocate(*, payment, receivable, source, reference, amount_cents, reason, ac
 def release(*, allocation, source, reference, amount_cents, reason, actor):
     lock_member(allocation.payment.member_id)
     key = identity(source, reference)
+    if key["source"].startswith("refund:"):
+        raise ValidationError("Reservierte Rückbuchungsquelle.")
     values = {"allocation_id": allocation.pk, "refund_id": None,
               "amount_cents": amount(amount_cents), "reason": bounded(reason, 300)}
     item = existing(AllocationRelease, key, values)
@@ -126,19 +141,49 @@ def refund_values(payment, amount_cents, kind, reason):
             "kind": kind, "reason": bounded(reason, 300)}
 
 
-@transaction.atomic
-def record_refund(*, payment, source, reference, amount_cents, kind, reason, actor):
-    """Record already evidenced money leaving the club, never initiate a transfer.
+def release_plan(releases):
+    if releases is None:
+        return {}
+    if not isinstance(releases, dict) or len(releases) > 100:
+        raise ValidationError("Maximal 100 explizite Zuordnungsrücknahmen je Buchung.")
+    if any(type(key) is not int or key < 1 for key in releases):
+        raise ValidationError("Ungültige Zuordnungsreferenz.")
+    return {key: amount(value) for key, value in releases.items()}
 
-    Release selected allocations explicitly first when the receipt is allocated.
-    This keeps the correction decision with the authorized business caller.
+
+def validate_release_plan(payment, plan, refund_amount):
+    if plan:
+        rows = payment.allocations.filter(pk__in=plan).annotate(released=Sum("releases__amount_cents", default=0))
+        available = {row.pk: row.amount_cents - row.released for row in rows}
+        if set(available) != set(plan) or any(value > available[key] for key, value in plan.items()):
+            raise ValidationError("Unzulässige Zuordnungsrücknahme für diese Zahlung.")
+    total = sum(plan.values())
+    if total > refund_amount or refund_amount > balances.credit(payment) + total:
+        raise ValidationError("Rückbuchung und Zuordnungsrücknahmen überschreiten den verfügbaren Betrag.")
+
+
+@transaction.atomic
+def record_refund(*, payment, source, reference, amount_cents, kind, reason, actor, releases=None):
+    """Record an evidenced refund and explicit allocation releases atomically.
+
+    Never initiate a transfer. Releases maps allocation PK to positive cents;
+    the caller chooses which receivables reopen. Empty means free credit only.
     """
     lock_member(payment.member_id)
     key = identity(source, reference)
     values = refund_values(payment, amount_cents, kind, reason)
+    plan = release_plan(releases)
     item = existing(Refund, key, values)
     if item:
+        if dict(item.releases.values_list("allocation_id", "amount_cents")) != plan:
+            raise ValidationError("Rückbuchungsreferenz wurde bereits anders verwendet.")
         return item
-    if amount_cents > balances.credit(payment):
-        raise ValidationError("Rückbuchung übersteigt das freie Guthaben. Zuerst Zuordnungen korrigieren.")
-    return append(Refund, key, values, actor)
+    validate_release_plan(payment, plan, amount_cents)
+    item = append(Refund, key, values, actor)
+    AllocationRelease.objects.bulk_create([
+        AllocationRelease(source=f"refund:{item.pk}", reference=str(allocation_id),
+                          allocation_id=allocation_id, refund=item, amount_cents=value,
+                          reason=reason, actor=actor)
+        for allocation_id, value in plan.items()
+    ])
+    return item

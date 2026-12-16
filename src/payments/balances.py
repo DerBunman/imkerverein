@@ -1,7 +1,10 @@
 """Read-only derived amounts. No stored paid flags or mutable totals."""
-from django.db.models import Sum
+from django.db.models import BigIntegerField, OuterRef, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 
-from .models import Allocation, AllocationRelease, Receivable
+from members.models import Member
+
+from .models import Allocation, AllocationRelease, Payment, Receivable, ReceivableAdjustment, Refund
 
 
 def total(queryset, field="amount_cents"):
@@ -32,15 +35,25 @@ def releasable(allocation):
     return allocation.amount_cents - total(allocation.releases)
 
 
+def sum_for_member(model, member_field, amount_field="amount_cents"):
+    rows = model.objects.filter(**{member_field: OuterRef("pk")}).order_by().values(member_field)
+    totals = rows.annotate(result=Sum(amount_field)).values("result")
+    return Coalesce(Subquery(totals, output_field=BigIntegerField()), Value(0), output_field=BigIntegerField())
+
+
 def member_totals(member):
-    """Fixed number of aggregates regardless of history size; caller owns read authorization."""
-    receivables = Receivable.objects.filter(member=member)
-    adjustments = total(receivables.values("adjustments__delta_cents"), "adjustments__delta_cents")
-    allocations = total(Allocation.objects.filter(payment__member=member))
-    releases = total(AllocationRelease.objects.filter(allocation__payment__member=member))
-    net_assigned = allocations - releases
-    billed = total(receivables) + adjustments
-    received = total(member.payments)
-    refunded = total(member.payments.values("refunds__amount_cents"), "refunds__amount_cents")
-    return {"billed": billed, "received": received, "refunded": refunded, "assigned": net_assigned,
-            "outstanding": billed - net_assigned, "credit": received - refunded - net_assigned}
+    """Single SQL snapshot; no fan-out joins or per-row queries. Authorize before use."""
+    result = Member.objects.filter(pk=member.pk).annotate(
+        billed_base=sum_for_member(Receivable, "member_id"),
+        adjustments_total=sum_for_member(ReceivableAdjustment, "receivable__member_id", "delta_cents"),
+        allocated_total=sum_for_member(Allocation, "payment__member_id"),
+        released_total=sum_for_member(AllocationRelease, "allocation__payment__member_id"),
+        received_total=sum_for_member(Payment, "member_id"),
+        refunded_total=sum_for_member(Refund, "payment__member_id"),
+    ).values("billed_base", "adjustments_total", "allocated_total", "released_total",
+             "received_total", "refunded_total").get()
+    billed = result["billed_base"] + result["adjustments_total"]
+    assigned_total = result["allocated_total"] - result["released_total"]
+    received, refunded = result["received_total"], result["refunded_total"]
+    return {"billed": billed, "received": received, "refunded": refunded, "assigned": assigned_total,
+            "outstanding": billed - assigned_total, "credit": received - refunded - assigned_total}
