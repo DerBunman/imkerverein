@@ -511,3 +511,24 @@
 [data-batch-tools][hidden],[data-batch-row][hidden] { display:none !important; }
 [data-batch-tools] [role=status] { font-size:.85rem; color:var(--muted); }
 .portal-filter-field input[type=date] { min-width:0; max-width:100%; }
+
+.portal-progress-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,9rem),1fr)); gap:.65rem; margin-top:.85rem; }
+.portal-progress-facts > div { border:1px solid var(--line); border-radius:var(--radius); padding:.65rem; min-width:0; }
+.portal-progress-facts strong { display:block; font-size:1.35rem; font-variant-numeric:tabular-nums; color:var(--primary); }
+.portal-progress-facts small { display:block; color:var(--muted); }
+.colony-progress-card progress { width:100%; }
+.portal-request-list { display:grid; gap:.75rem; }
+.portal-main .portal-request-card { margin:0; }
+.portal-request-card .admin-heading { margin:0; }
+.portal-request-card .admin-heading h2 { margin:0; }
+.portal-main .portal-request-card .admin-form { max-width:none; }
+.portal-change-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.65rem; }
+.portal-change-grid > div { border:1px solid var(--line); border-radius:var(--radius); padding:.65rem .8rem; min-width:0; background:var(--paper); overflow-wrap:anywhere; }
+.portal-change-grid span,.portal-change-grid strong { display:block; }
+.portal-change-grid > div:last-child { border-inline-start:3px solid var(--primary); }
+.portal-audit-entry .row-copy { width:100%; min-width:0; }
+.portal-audit-changes { margin:.65rem 0; }
+.portal-audit-fields > div { margin:.5rem 0; }
+.portal-audit-fields dt { font-weight:650; }
+.portal-audit-fields dd { margin:.25rem 0 0; }
+@media(max-width:480px) { .portal-change-grid { grid-template-columns:minmax(0,1fr); } }

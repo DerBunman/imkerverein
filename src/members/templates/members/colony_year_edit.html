@@ -1,10 +1,10 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Meldejahr {{ year.pk }} bearbeiten{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Meldejahr {{ year.pk }} bearbeiten</h1><p class="muted">Bestehende Meldungen bleiben erhalten. Nachmeldungen bleiben möglich.</p></div><a class="button secondary" href="{% url 'member_admin:colony_index' %}?jahr={{ year.pk }}">Zur Übersicht</a></header>
-<section class="card"><h2>Meldefrist und Erinnerungen</h2>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} Meldejahr {{ year.pk }} bearbeiten</h1><p class="muted">Bestehende Meldungen bleiben erhalten. Nachmeldungen bleiben möglich.</p></div><a class="button secondary" href="{% url 'member_admin:colony_index' %}?jahr={{ year.pk }}">Zur Übersicht</a></header>
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} Meldefrist und Erinnerungen</h2>
 <p class="muted">Bereits vorgemerkte oder versandte Erinnerungen werden nicht erneut eingeplant. Noch nicht versandte Erinnerungen mit veralteten Angaben können abgebrochen werden.</p>
-<form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}<button type="submit">Änderungen speichern</button></form></section>
+<form method="post" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Änderungen speichern</button></form></section>
 <section class="card"><h2>Änderungsprotokoll</h2>
 {% include "website/components/audit_entries.html" with entries=entries only %}
 {% include "website/components/portal_pagination.html" with page=audit_page page_param="page" label="Änderungen" only %}

@@ -1,11 +1,11 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Passwort und Sicherheit{% endblock %}
 {% block content %}
-<h1>Passwort und Sicherheit</h1>
+<h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Passwort und Sicherheit</h1>
 {% if can_change_email %}<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} E-Mail-Adresse</h2><p>{{ request.user.email }}</p><p>Die neue Adresse muss bestätigt werden. Bis dahin bleibt deine bisherige Anmeldung unverändert.</p><a class="button secondary icon-label" href="{% url 'accounts:email_change' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} E-Mail ändern</a></section>{% endif %}
-<section class="card"><h2>Passwort</h2><p>Für ein neues Passwort kannst du die bestehende Funktion zur Passwortzurücksetzung nutzen.</p><a class="button secondary" href="{% url 'accounts:password_reset' %}">Passwort zurücksetzen</a></section>
+<section class="card"><h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="lock" only %} Passwort</h2><p>Für ein neues Passwort kannst du die bestehende Funktion zur Passwortzurücksetzung nutzen.</p><a class="button secondary" href="{% url 'accounts:password_reset' %}">Passwort zurücksetzen</a></section>
 <section class="card">
-<h2>Zwei-Faktor-Authentifizierung</h2>
+<h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Zwei-Faktor-Authentifizierung</h2>
 {% if mfa_enabled %}
 <p>Aktiviert.</p>
 <p><a href="{% url 'accounts:mfa_setup' %}?next={% url 'accounts:security' %}">Authenticator ersetzen</a></p>
