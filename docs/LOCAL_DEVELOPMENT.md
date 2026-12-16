@@ -358,3 +358,5 @@ Migration 0028 nach `make update`: sofortige Freigabe zweimal am selben Tag prü
 #93 fees.0005: offizielle Zusatzversicherungen 2027, freiwillig, keine Vorauswahl. Lokale Tests von Vorschau, Ausschluss gleicher Optionsgruppe und Bestandserhalt erforderlich. make update && make check; keine CI/Testausführung hier.
 
 #93 members.0031 / fees.0006: vier Typen und Tarifvorschlag. Lokale Migration, Tests, Typ-/Matrixanzeige, Vorschau und Meldepflicht prüfen. Keine CI oder lokale Testausführung hier.
+
+#89 direkter Speicherkandidat auf der gestapelten #93-Basis ce706f1eced10ac95f564af3386e4b1aee3842ed: nach make update als Typ-Verwalter mit nur membership_types.manage Regeln bearbeiten und direkt speichern; sofortige und zukünftige Änderung, alte Historie, Planung aufheben, keine Freigabeaufgaben. Alte Entwürfe bleiben nicht wirksam; Altcode ohne Verwaltung darf nichts ändern. Kein Schemawechsel. make check und vor endgültiger Abnahme make check-all / bestehender QUALITY_BASE; lokale Browserprüfung und Laufzeittests noch ausstehend.

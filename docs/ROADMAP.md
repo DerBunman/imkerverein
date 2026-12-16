@@ -200,3 +200,5 @@ Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die ein
 #93 IVR 2027: sechs Pflichtbeiträge plus sieben freiwillige Zusatzangebote in zwei exklusiven Gruppen, Standard keine Wahl; #94 Mitgliederwahl, Offline-Erfassung, Nachweis/Änderungen; #95/#96 Verbandsmeldung/Abführung. B01/B02 Ehrenstatus/Rechtsschutz, B04 interne vs. externe Fristen. Keine Graphänderung.
 
 #93 Ehrenmitgliedschaft: vier Standardtypen, zwei Ehrenvarianten, vorhandene Identität erhalten; Vorschlag Tarifmatrix und Versicherungsberechtigung, B01/B02 IVR/DIB-Anerkennung vor Freigabe. #94 Nullbetrag, Plausibilitäts-/Nachweisprüfung und dokumentierte Typwechsel; #43 Meldegrundregel für neuen Typ nein. Keine Graphänderung.
+
+Auftraggeberentscheidung #89 (16.12.2026): separate Freigabe für Mitgliedschaftstypregeln entfällt; direkte versionierte Speicherung mit Verwaltungsrecht, Wirksamkeitsdatum, Historie/Audit und unverändertem Local-only-/MFA-Guard. Alte Entwürfe nicht aktivieren, Alt-Freigaberecht nicht aufwerten, Dashboard-Aufgaben/Arbeitsliste entfallen. Keine Änderung der Graphabhängigkeiten, B01–B09 oder G1–G5 und keine Produktionsfreigabe.
