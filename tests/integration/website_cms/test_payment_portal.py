@@ -437,3 +437,33 @@ def test_finance_filters_totals_and_live_list_permission(local_cms):
     assert client.get(url, {"from": "2027-01-02", "to": "2027-01-01"}).context["error"]
     assert client.get(url, {"status": "refunded"}).context["page"].paginator.count == 0
     assert Client().get(url, headers={"X-Requested-With": "XMLHttpRequest"}).status_code == 403
+
+
+def test_old_refund_token_cannot_survive_member_correction_roundtrip(local_cms):
+    actor, client = account("stale-refund-manager", MANAGE)
+    first = Member.objects.create(member_number="STALE-A", given_names="Demo", family_name="A")
+    second = Member.objects.create(member_number="STALE-B", given_names="Demo", family_name="B")
+    payment = ledger.record_manual_payment(
+        member=first, source="stale", reference="receipt", amount_cents=1000,
+        method="bank", reason="Test", actor=actor,
+    )
+    refund_path = reverse("payments:refund", args=[payment.pk])
+    data = {"token": client.get(refund_path).context["form"].initial["token"],
+            "kind": "refund", "occurred_on": timezone.localdate().isoformat(),
+            "external_reference": "R-1", "amount": "1.00", "reason": "Test", "confirm": "on"}
+
+    for member in (second, first):
+        path = reverse("payments:member_correction_confirm", args=[payment.pk, member.pk])
+        token = client.get(path).context["form"].initial["token"]
+        assert client.post(path, {"token": token, "reason": "Korrektur", "confirm": "on"}).status_code == 302
+        assert client.post(refund_path, data).status_code == 400
+        assert not payment.refunds.exists()
+
+    payment.refresh_from_db()
+    assert payment.member_id == first.pk
+    assert payment.member_corrections.count() == 2
+    assert balances.member_totals(first)["credit"] == 1000
+    assert balances.member_totals(second)["credit"] == 0
+    data["token"] = client.get(refund_path).context["form"].initial["token"]
+    assert client.post(refund_path, data).status_code == 302
+    assert balances.credit(payment) == 900

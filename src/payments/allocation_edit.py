@@ -12,13 +12,18 @@ from members import member_admin
 from . import access, ledger
 from .models import Allocation, Payment, Receivable
 
-SALT = "payments.allocation.edit.v1"
+SALT = "payments.allocation.edit.v2"
 ACTIONS = ("allocate", "release", "move")
+
+
+def owner_version(payment):
+    return [str(payment.member_id), payment.member_corrections.order_by("-pk").values_list("pk", flat=True).first()]
 
 
 def token_for(actor, payment, action):
     return signing.dumps({
         "actor": str(actor.pk), "payment": payment.pk, "action": action, "operation": uuid4().hex,
+        "owner": owner_version(payment),
     }, salt=SALT)
 
 
@@ -29,6 +34,8 @@ def reference_for(actor, payment, action, token):
         raise ValidationError("Buchungsformular ungültig oder abgelaufen. Bitte neu öffnen.") from error
     if (data["actor"], data["payment"], data["action"]) != (str(actor.pk), payment.pk, action):
         raise PermissionDenied
+    if data["owner"] != owner_version(payment):
+        raise ValidationError("Mitgliedszuordnung inzwischen geändert. Bitte Formular neu öffnen.")
     return data["operation"]
 
 
@@ -49,6 +56,7 @@ def execute(request, payment_id, action, data):
     payment = Payment.objects.get(pk=payment_id)
     require_manual(payment)
     ledger.lock_member(payment.member_id)
+    ledger.check_payment_owner(payment)
     reference = reference_for(actor, payment, action, data["token"])
     source = f"manual-{action}"
     cents = ledger.amount(data["amount_cents"])

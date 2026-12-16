@@ -20,6 +20,11 @@ def execute(request, payment_id, data):
     payment = Payment.objects.get(pk=payment_id)
     if payment.method not in {"bank", "cash"}:
         raise ValidationError("Provider-Zahlungen sind hier nicht rückbuchbar.")
+    if payment.member_id is not None:
+        ledger.lock_member(payment.member_id)
+        ledger.check_payment_owner(payment)
+    else:
+        payment = Payment.objects.select_for_update().get(pk=payment.pk)
     reference = allocation_edit.reference_for(actor, payment, "refund", data["token"])
     if not data["confirm"] or data["occurred_on"] is None:
         raise ValidationError("Tatsächlichen Geldabfluss bestätigen und Datum angeben.")

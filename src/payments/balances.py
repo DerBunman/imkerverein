@@ -51,20 +51,24 @@ def member_totals(member):
     result = Member.objects.filter(pk=member.pk).annotate(
         billed_base=sum_for_key(Receivable, "member_id"),
         adjustments_total=sum_for_key(ReceivableAdjustment, "receivable__member_id", "delta_cents"),
-        allocated_total=sum_for_key(Allocation, "payment__member_id"),
-        released_total=sum_for_key(AllocationRelease, "allocation__payment__member_id"),
+        allocated_total=sum_for_key(Allocation, "receivable__member_id"),
+        released_total=sum_for_key(AllocationRelease, "allocation__receivable__member_id"),
+        payment_allocated=sum_for_key(Allocation, "payment__member_id"),
+        payment_released=sum_for_key(AllocationRelease, "allocation__payment__member_id"),
         received_total=sum_for_key(Payment, "member_id"),
         refunded_total=sum_for_key(Refund, "payment__member_id"),
         donations_total=sum_for_key(Payment, "member_id", "donation_cents"),
         donations_refunded=sum_for_key(Refund, "payment__member_id", "donation_cents"),
     ).values("billed_base", "adjustments_total", "allocated_total", "released_total",
-             "received_total", "refunded_total", "donations_total", "donations_refunded").get()
+             "received_total", "refunded_total", "donations_total", "donations_refunded",
+             "payment_allocated", "payment_released").get()
     billed = result["billed_base"] + result["adjustments_total"]
     assigned_total = result["allocated_total"] - result["released_total"]
     received, refunded = result["received_total"], result["refunded_total"]
     donation_total = result["donations_total"] - result["donations_refunded"]
+    payment_assigned = result["payment_allocated"] - result["payment_released"]
     return {"billed": billed, "received": received, "refunded": refunded, "assigned": assigned_total,
-            "outstanding": billed - assigned_total, "credit": received - refunded - assigned_total - donation_total}
+            "outstanding": billed - assigned_total, "credit": received - refunded - payment_assigned - donation_total}
 
 
 def receivable_rows(rows):

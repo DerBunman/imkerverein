@@ -26,7 +26,11 @@ def plan(payment):
     ).filter(amount_cents__gt=F("released_total")).order_by("pk")[:MAX_RELEASES + 1])
     if len(rows) > MAX_RELEASES:
         raise ValidationError("Zu viele Zuordnungen. Bitte Finanzbestand fachlich prüfen.")
-    if any(row.receivable_id is None for row in rows):
+    if payment.allocations.filter(amount_cents__gt=0).exclude(
+        receivable__member_id=payment.member_id,
+    ).annotate(released_total=balances.sum_for_key(AllocationRelease, "allocation_id")).filter(
+        amount_cents__gt=F("released_total"),
+    ).exists():
         raise ValidationError("Ungültige Zuordnung.")
     return [[row.pk, row.amount_cents - row.released_total] for row in rows]
 
