@@ -30,6 +30,13 @@ def authorized_member(request, user, *, lock=False):
     return member if _allows(request, user, member, PermissionCode.PROFILE_READ_OWN) else None
 
 
+def editable_member(request, user, *, lock=False):
+    member = authorized_member(request, user, lock=lock)
+    if member is None or not _allows(request, user, member, PermissionCode.PROFILE_EDIT_OWN):
+        raise PermissionDenied
+    return member
+
+
 def projection(request, user):
     member = authorized_member(request, user)
     if member is None:
@@ -45,9 +52,7 @@ def projection(request, user):
 def update_contact(request, data):
     role_admin.lock_control()
     user = mfa.current_account(request, lock=True)
-    member = authorized_member(request, user, lock=True)
-    if member is None or not _allows(request, user, member, PermissionCode.PROFILE_EDIT_OWN):
-        raise PermissionDenied
+    member = editable_member(request, user, lock=True)
     if member_admin.revision(member) != data["expected"]:
         raise ValidationError("Die Stammdaten wurden inzwischen geändert. Bitte neu laden.")
     # Only these five fields can be changed through the self-service endpoint.

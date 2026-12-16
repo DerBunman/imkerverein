@@ -48,10 +48,8 @@ def contact(request):
     user = mfa.current_account(request)
     if user is None:
         raise PermissionDenied
-    projection = profile.projection(request, user)
-    if not projection.get("can_edit"):
-        raise PermissionDenied
-    form = _form(projection["member"], request.POST)
+    member = profile.editable_member(request, user)
+    form = _form(member, request.POST)
     if form.is_valid():
         try:
             profile.update_contact(request, form.cleaned_data)
@@ -60,4 +58,7 @@ def contact(request):
         else:
             messages.success(request, "Kontaktdaten gespeichert.")
             return redirect("accounts:profile")
+    projection = profile.projection(request, user)
+    if not projection.get("can_edit"):
+        raise PermissionDenied
     return _render(request, user, projection, form=form, status=400)

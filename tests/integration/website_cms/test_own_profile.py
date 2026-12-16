@@ -32,9 +32,9 @@ def create_profile(name, *codes):
     return user, member, client
 
 
-def contact_data(member, **extra):
+def contact_data(obj, **extra):
     return {
-        "expected": member_admin.revision(member), "street": "Neue Straße 2", "postal_code": "01234",
+        "expected": member_admin.revision(obj), "street": "Neue Straße 2", "postal_code": "01234",
         "locality": "Musterort", "phone": "+49 1234", "mobile": "", **extra,
     }
 
@@ -94,3 +94,21 @@ def test_profile_permissions_revocation_and_csrf(local_cms):
     assert Client().post(action, contact_data(member)).status_code == 403
     assert client.get(action).status_code == 405
     assert not MemberChange.objects.filter(member=member).exists()
+
+
+def test_profile_object_scope_is_bound_to_the_actual_member(local_cms):
+    user, member, client = create_profile("scoped-profile")
+    _, other, _ = create_profile("scoped-other")
+    for code in (READ, EDIT):
+        DirectPermissionGrant.objects.create(
+            user=user, permission=code, scope_resource="profile", scope_id=str(other.pk),
+        )
+    path = reverse("accounts:profile")
+    action = reverse("accounts:profile_contact")
+    assert b"IV-scoped-profile" not in client.get(path).content
+    assert client.post(action, contact_data(member, member=other.pk)).status_code == 403
+    DirectPermissionGrant.objects.filter(user=user).update(scope_id=str(member.pk))
+    assert b"IV-scoped-profile" in client.get(path).content
+    assert client.post(action, contact_data(member)).status_code == 302
+    other.refresh_from_db()
+    assert other.street == "Alte Straße 1"
