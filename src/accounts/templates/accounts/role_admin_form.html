@@ -3,14 +3,14 @@
 {% block content %}
 <div class="admin-form">
   <p><a href="{% url 'accounts:role_admin' %}">← Zur Rollenverwaltung</a></p>
-  <h1>{{ heading }}</h1>
+  <h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} {{ heading }}</h1>
   <p class="muted">Nur lokaler Testbetrieb. {% if step_up_required %}Änderungen der Verwaltungsdelegation erfordern eine in den letzten 30 Minuten bestätigte MFA. <a href="{% url 'accounts:mfa_challenge' %}">MFA erneut bestätigen</a>.{% else %}Eine gültige MFA-bestätigte Anmeldung genügt.{% endif %}</p>
   <form method="post" class="card">
     <p class="muted">Rechte aus dem festen Katalog. {% if recovery_business_grants %}Recovery-Administratoren dürfen auch eigene fachliche Rechte verwalten.{% else %}Keine eigene Rechtevergabe.{% endif %} Eine Vereinsfunktion erzeugt keine Rechte.</p>
     {% if no_targets %}<p class="notice" role="status">{{ target_hint }}</p>{% endif %}
     {% if show_base_role_options %}<section aria-label="Verfügbare Grundrollen"><h2>Welche Rollen sind geeignet?</h2><p>Nur aktive Rollen mit mindestens einem nicht privilegierten Recht können automatisch zugewiesen werden. Verwaltungsrechte müssen separat vergeben werden.</p>{% for option in base_role_options %}<div class="admin-row"><div class="row-copy"><strong>{{ option.role.name }}</strong><p>{% if option.eligible %}Als Grundrolle auswählbar{% else %}{{ option.reason }}{% endif %}</p></div><a class="button secondary icon-label" href="{% url 'accounts:role_edit' role_id=option.role.pk %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Bearbeiten</a></div>{% empty %}<p>Keine Rollen vorhanden.</p>{% endfor %}<p><a href="{% url 'accounts:role_create' %}">Neue Rolle anlegen</a></p></section>{% endif %}
     {% csrf_token %}
-    {{ form.as_p }}
+    {% include "website/components/form_fields.html" with form=form only %}
     <div class="admin-actions"><button type="submit"{% if no_targets %} disabled{% endif %}>Speichern</button><a class="button secondary" href="{% url 'accounts:role_admin' %}">Abbrechen</a></div>
   </form>
 </div>
