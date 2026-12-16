@@ -34,10 +34,6 @@ class PolicyDraftForm(forms.Form):
                                  widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     valid_until = forms.DateField(label="Gültig bis (exklusiv, optional)", required=False,
                                   widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
-    default_association_fee_group = forms.CharField(
-        label="Standard-Verbandsgruppe (Vorschlag)", max_length=80, required=False,
-        help_text="Nur Vorschlagsschlüssel. Die tatsächliche Verbandsgruppe folgt mit der Finanzbasis.",
-    )
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

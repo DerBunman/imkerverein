@@ -32,7 +32,7 @@ class MatrixForm(VersionedForm):
             if row["basis"] not in {basis, "both"}:
                 continue
             cents = getattr(rate, basis + "_cents") if rate else None
-            value = None if cents is None else Decimal(cents) / 100
+            value = None if cents is None else f"{Decimal(cents) / 100:.2f}".replace(".", ",")
             amount = {"label": suffix, "display": "Offen" if cents is None else presentation.money(cents)}
             if cell["available"]:
                 name = prefix + "_" + basis

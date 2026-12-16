@@ -232,7 +232,7 @@ def save_draft(request, key, data):
     end = policy_end(kind, data["valid_from"], data["valid_until"])
     version = MembershipTypeVersion.objects.create(
         membership_type=kind, created_by=actor, valid_from=data["valid_from"],
-        valid_until=end, default_association_fee_group=data["default_association_fee_group"],
+        valid_until=end,
         **{field: data[field] for field, _ in FLAGS},
     )
     audit(kind, actor, "draft", {"version": version.pk, "before": before, "after": version_snapshot(version)})

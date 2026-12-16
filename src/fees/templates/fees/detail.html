@@ -24,7 +24,7 @@
 {% if can_manage and not schedule.approved_at %}<form method="post" class="card fee-matrix-form">{% csrf_token %}{{ matrix_form.expected }}{{ matrix_form.shape }}{{ matrix_form.non_field_errors }}{% else %}<section class="card fee-matrix-form">{% endif %}
   <div class="portal-table-wrap" tabindex="0" aria-label="Beitragsmatrix nach Mitgliedschaftstyp">
   <table class="portal-table fee-matrix"><thead><tr><th scope="col">Beitragsart</th>{% for kind in matrix.types %}<th scope="col">{{ kind.name }}{% if not kind.is_active %}<small>Inaktiv</small>{% endif %}</th>{% endfor %}</tr></thead><tbody>
-  {% for row in matrix.rows %}<tr>
+  {% for row in matrix.rows %}{% ifchanged row.required %}<tr class="fee-matrix-section"><th colspan="{{ matrix.types|length|add:1 }}" scope="colgroup">{% if row.required %}Pflichtbeiträge{% else %}Optionale Beiträge{% endif %}</th></tr>{% endifchanged %}<tr>
     <th scope="row">{{ row.label }}<small>{{ row.recipient }} · {% if row.basis == "annual" %}Jährlich{% elif row.basis == "per_colony" %}Je Volk{% else %}Jährlich + je Volk{% endif %}{% if not row.required %} · Optional{% endif %}</small>{% if not row.item.is_active and not schedule.approved_at %}<small>Beitragsart deaktiviert</small>{% endif %}</th>
     {% for cell in row.cells %}<td>
       {% if can_manage and not schedule.approved_at and cell.available %}

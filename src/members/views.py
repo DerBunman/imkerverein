@@ -78,7 +78,7 @@ def type_audit_entries(request, kind, events):
               "restore_interval": "Vorherige Gültigkeit verlängert", "limit_interval": "Gültigkeit begrenzt"}
     labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv",
               "statutory_class": "Satzungsklasse", "colony_reporting_default": "Völkermeldepflicht (Grundregel)", "valid_from": "Gültig ab", "valid_until": "Gültig bis",
-              "default_association_fee_group": "Verbandsgruppe", "approved": "Freigegeben", "superseded": "Aufgehoben / ersetzt", **dict(service.FLAGS)}
+              "default_association_fee_group": "Historische Verbandsgruppe", "approved": "Freigegeben", "superseded": "Aufgehoben / ersetzt", **dict(service.FLAGS)}
     result = []
     for event in events:
         details = event.details
@@ -110,8 +110,7 @@ def draft_initial(kind, latest, current, token):
                                "no" if getattr(source, name) is False else "")
                         for name, _ in service.FLAGS})
         initial.update(valid_from=today if source.approved_at else (source.valid_from or today),
-                       valid_until=None if source.approved_at else source.valid_until,
-                       default_association_fee_group=source.default_association_fee_group)
+                       valid_until=None if source.approved_at else source.valid_until)
     if kind.statutory_class != "unclassified":
         for name in ("voting_eligible", "collective_orders_eligible", "equipment_loans_eligible"):
             if not initial.get(name):
@@ -138,10 +137,7 @@ def policy_comparison(kind, data):
     day = data.get("valid_from") or timezone.localdate()
     current = approved_type_version(kind, day)
     before = service.effective_flags(kind, current)
-    before["default_association_fee_group"] = current.default_association_fee_group if current else ""
-    return snapshot_changes(before, data, {
-        **dict(service.FLAGS), "default_association_fee_group": "Verbandsgruppe (Vorschlag)",
-    })
+    return snapshot_changes(before, data, dict(service.FLAGS))
 
 
 def detail_context(request, kind):

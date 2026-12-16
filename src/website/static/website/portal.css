@@ -461,3 +461,5 @@
   .fee-dates { grid-template-columns:1fr; gap:.35rem; }
   .fee-dates > div { display:flex; justify-content:space-between; }
 }
+
+.fee-matrix .fee-matrix-section th { background:var(--paper); color:var(--muted); font-size:.85rem; padding:.45rem 1rem; }

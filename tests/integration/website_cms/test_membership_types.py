@@ -38,7 +38,6 @@ def draft_data(kind, **changes):
     return {
         "action": "draft", "expected": type_admin.revision_token(kind),
         "valid_from": timezone.localdate().isoformat(), "valid_until": "",
-        "default_association_fee_group": "",
         **{field: "no" for field, _ in type_admin.FLAGS}, **changes,
     }
 
