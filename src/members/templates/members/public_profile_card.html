@@ -1,0 +1,9 @@
+<div class="news-header public-profile-layout">
+  {% if public_profile.has_image %}
+    <div class="news-teaser-media"><img src="{% if preview %}{% url 'accounts:public_profile_image' %}{% else %}{% url 'public_profiles:image' key=public_profile.key %}{% endif %}" alt="Profilbild" loading="lazy" decoding="async"></div>
+  {% endif %}
+  <div class="news-header-copy">
+    {% if preview %}<h3>{{ public_profile.title }}</h3>{% elif detail %}<h1>{{ public_profile.title }}</h1>{% else %}<h2><a href="{% url 'public_profiles:detail' key=public_profile.key %}">{{ public_profile.title }}</a></h2>{% endif %}
+    {% include "members/public_profile_fields.html" with public_profile=public_profile only %}
+  </div>
+</div>

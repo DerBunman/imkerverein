@@ -4,15 +4,8 @@
 <section class="section"><div class="wrap"><h1>Mitglieder des Vereins</h1><p class="muted">Hier stellen sich Mitglieder freiwillig vor. Diese Übersicht enthält ausschließlich selbst freigegebene Profile.</p>
 <div class="news-list member-profile-list">
   {% for public_profile in cards %}
-    {% url 'public_profiles:detail' key=public_profile.key as detail_url %}
     <article class="card member-profile-teaser">
-      <div class="news-header">
-        {% if public_profile.has_image %}<div class="news-teaser-media"><img src="{% url 'public_profiles:image' key=public_profile.key %}" alt="Profilbild" loading="lazy" decoding="async"></div>{% endif %}
-        <div class="news-header-copy">
-          <h2><a href="{{ detail_url }}">{{ public_profile.title }}</a></h2>
-          {% include "members/public_profile_fields.html" with public_profile=public_profile hide_image=True only %}
-        </div>
-      </div>
+      {% include "members/public_profile_card.html" with public_profile=public_profile only %}
     </article>
   {% empty %}<p>Zurzeit sind keine öffentlichen Mitgliederprofile vorhanden.</p>{% endfor %}
 </div>

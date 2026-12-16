@@ -1,11 +1,10 @@
-{% if public_profile.has_image and not hide_image %}<p>{% if preview %}<img src="{% url 'accounts:public_profile_image' %}" alt="Profilbild" width="160" loading="lazy">{% else %}<img src="{% url 'public_profiles:image' key=public_profile.key %}" alt="Profilbild" width="160" loading="lazy">{% endif %}</p>{% endif %}
 <dl class="public-profile-fields">
-{% if public_profile.fields.locality %}<div><dt>Ort</dt><dd>{{ public_profile.fields.locality }}</dd></div>{% endif %}
-{% if public_profile.fields.email %}<div><dt>E-Mail</dt><dd>{{ public_profile.fields.email }}</dd></div>{% endif %}
-{% if public_profile.fields.phone %}<div><dt>Telefon</dt><dd>{{ public_profile.fields.phone }}</dd></div>{% endif %}
-{% if public_profile.fields.colonies %}<div><dt>Völkerzahl</dt><dd>{{ public_profile.fields.colonies }}</dd></div>{% endif %}
-{% if public_profile.fields.function %}<div><dt>Funktion (eigene Angabe)</dt><dd>{{ public_profile.fields.function }}</dd></div>{% endif %}
-{% if public_profile.fields.honey %}<div class="public-profile-wide"><dt>Honigangebot</dt><dd>{{ public_profile.fields.honey|linebreaksbr }}</dd></div>{% endif %}
-{% if public_profile.fields.description %}<div class="public-profile-wide"><dt>Beschreibung</dt><dd>{{ public_profile.fields.description|linebreaksbr }}</dd></div>{% endif %}
-{% if public_profile.fields.website %}<div><dt>Website</dt><dd><a href="{{ public_profile.fields.website }}" rel="nofollow noreferrer">{{ public_profile.fields.website }}</a></dd></div>{% endif %}
+{% if public_profile.fields.locality %}<div><dt>{% include "website/components/portal_icon.html" with icon="map-pin" only %}<span>Ort</span></dt><dd>{{ public_profile.fields.locality }}</dd></div>{% endif %}
+{% if public_profile.fields.email %}<div><dt>{% include "website/components/portal_icon.html" with icon="mail" only %}<span>E-Mail</span></dt><dd>{{ public_profile.fields.email }}</dd></div>{% endif %}
+{% if public_profile.fields.phone %}<div><dt>{% include "website/components/portal_icon.html" with icon="phone" only %}<span>Telefon</span></dt><dd>{{ public_profile.fields.phone }}</dd></div>{% endif %}
+{% if public_profile.fields.colonies %}<div><dt>{% include "website/components/portal_icon.html" with icon="hive" only %}<span>Völkerzahl</span></dt><dd>{{ public_profile.fields.colonies }}</dd></div>{% endif %}
+{% if public_profile.fields.function %}<div><dt>{% include "website/components/portal_icon.html" with icon="award" only %}<span>Funktion (eigene Angabe)</span></dt><dd>{{ public_profile.fields.function }}</dd></div>{% endif %}
+{% if public_profile.fields.honey %}<div class="public-profile-wide"><dt>{% include "website/components/portal_icon.html" with icon="honey" only %}<span>Honigangebot</span></dt><dd>{{ public_profile.fields.honey|linebreaksbr }}</dd></div>{% endif %}
+{% if public_profile.fields.description %}<div class="public-profile-wide"><dt>{% include "website/components/portal_icon.html" with icon="paragraph" only %}<span>Beschreibung</span></dt><dd>{{ public_profile.fields.description|linebreaksbr }}</dd></div>{% endif %}
+{% if public_profile.fields.website %}<div><dt>{% include "website/components/portal_icon.html" with icon="globe" only %}<span>Website</span></dt><dd><a href="{{ public_profile.fields.website }}" rel="nofollow noreferrer">{{ public_profile.fields.website }}</a></dd></div>{% endif %}
 </dl>

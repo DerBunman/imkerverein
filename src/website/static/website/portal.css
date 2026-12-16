@@ -427,3 +427,14 @@
 .member-colony-card details { margin-top:.75rem; }
 
 .colony-report-progress { display:block; width:100%; height:.75rem; accent-color:currentColor; }
+
+/* Public profile editing and preview in the portal's existing palette. */
+.public-profile-form fieldset { min-width:0; border:1px solid var(--line); border-radius:var(--radius); padding:.75rem 1rem; margin:1rem 0; }
+.public-profile-form legend { font-weight:650; padding:0 .4rem; }
+.public-profile-form legend .portal-icon { width:1.1rem; height:1.1rem; }
+.public-profile-form fieldset > p:first-of-type { margin-top:.4rem; }
+.public-profile-form fieldset > p:last-of-type { margin-bottom:.3rem; }
+.public-profile-preview-card { margin:1rem 0; border-block:1px solid var(--line); padding-block:1rem; }
+.public-profile-preview-card .public-profile-layout { flex-wrap:wrap; }
+.public-profile-preview-card .news-teaser-media { flex-basis:min(10rem,100%); }
+.public-profile-preview-card .news-header-copy { flex-basis:100%; }

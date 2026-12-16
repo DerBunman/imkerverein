@@ -86,6 +86,12 @@ def test_public_profile_consent_private_preview_and_each_field(local_cms):
     assert 'class="news-teaser-media"' in overview
     assert photo in overview and detail in overview and member.display_name in overview
     assert overview.count(photo) == 1
+    for icon in ("map-pin", "phone", "mail", "hive", "award", "honey", "paragraph", "globe"):
+        assert f'data-portal-icon="{icon}"' in overview
+        assert f'data-portal-icon="{icon}"' in body
+    preview = owner.get(settings_url()).content.decode()
+    assert 'class="public-profile-preview-card"' in preview
+    assert 'data-portal-icon="honey"' in preview
     for value in ("honey@example.invalid", "0123456789", "Eigene Funktion", "Frühtracht",
                   "Synthetische Beschreibung", "https://example.invalid/honig", f"0 Völker ({today.year})"):
         assert value in body and value in overview
