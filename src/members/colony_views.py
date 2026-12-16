@@ -4,6 +4,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
@@ -11,7 +12,7 @@ from django.views.decorators.http import require_http_methods
 
 from accounts import mfa
 
-from . import colonies, member_admin, profile
+from . import audit_history, colonies, member_admin, profile
 
 
 def date_field(label):
@@ -33,10 +34,18 @@ class ReportForm(forms.Form):
                              help_text="Pflicht bei Korrekturen und Erfassung durch die Verwaltung.")
 
 
-def _selected_year(request):
+def _selected_year(request, *, own_member=None):
     years = colonies.reporting_years()
     value = request.GET.get("jahr")
     if value is None:
+        if own_member is not None:
+            pending = colonies.missing_own_years(own_member, colonies.open_years(timezone.localdate()))
+            first = pending.order_by("closes_on", "year").first()
+            if first:
+                return first
+            opened = colonies.open_years(timezone.localdate()).first()
+            if opened:
+                return opened
         return years.first()
     if not value.isascii() or not value.isdecimal() or len(value) != 4:
         raise ValidationError("Ungültiges Meldejahr.")
@@ -84,8 +93,10 @@ def index(request):
 
 
 def _report_page(request, member, *, administrator, editable):
+    if request.method == "POST" and not request.GET.get("jahr"):
+        raise PermissionDenied
     try:
-        year = _selected_year(request)
+        year = _selected_year(request, own_member=member if not administrator and editable else None)
     except ValidationError as error:
         return render(request, "members/colony_report.html", {"error": error.messages[0]}, status=400)
     report = colonies.report_for(member, year) if year else None
@@ -106,8 +117,15 @@ def _report_page(request, member, *, administrator, editable):
             messages.success(request, "Völkermeldung gespeichert.")
             route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
             return redirect(route + f"?jahr={year.pk}")
-    history = report.revisions.order_by("-number") if report else []
+    history = report.revisions.select_related("author").order_by("-number") if report else []
     page = Paginator(history, 25).get_page(request.GET.get("page"))
+    entries = list(page.object_list)
+    page.object_list = entries
+    labels = audit_history.actor_labels(
+        request, {item.author_id: item.author for item in entries}, reveal_account=editable,
+    ) if administrator else {}
+    for item in entries:
+        item.author_label = labels.get(item.author_id, "Du" if item.author_id == request.user.pk else "Mitgliederverwaltung")
     return render(request, "members/colony_report.html", {
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed else None,

@@ -1,0 +1,158 @@
+from datetime import timedelta
+
+import pytest
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import DirectPermissionGrant
+from accounts.permissions import PermissionCode
+from members.models import (
+    ColonyCount,
+    ColonyCountRevision,
+    ColonyReportingYear,
+    Member,
+    MemberChange,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+    MembershipTypeVersion,
+)
+
+from .helpers import account
+from .test_own_profile import create_profile
+
+pytestmark = pytest.mark.django_db
+
+READ = PermissionCode.PROFILE_READ_OWN
+EDIT = PermissionCode.PROFILE_EDIT_OWN
+MANAGE = PermissionCode.MEMBERS_MANAGE
+
+
+def campaign(actor, day):
+    return ColonyReportingYear.objects.create(
+        year=day.year, reference_date=day, opens_on=day, closes_on=day + timedelta(days=14),
+        recorded_by=actor,
+    )
+
+
+def require_reports(actor, member, day):
+    kind = member.memberships.get().membership_type
+    MembershipTypeVersion.objects.create(
+        membership_type=kind, valid_from=day, approved_at=timezone.now(), approved_by=actor,
+        colony_reporting_required=True,
+    )
+
+
+def own_path(year):
+    return reverse("accounts:colonies") + f"?jahr={year.pk}"
+
+
+def data(count, expected=0, reason="", **extra):
+    return {"count": count, "expected": expected, "reason": reason, **extra}
+
+
+def test_own_zero_report_revision_history_and_task(local_cms):
+    actor, member, client = create_profile("colony-owner", READ, EDIT)
+    _, other, stranger = create_profile("colony-other", READ, EDIT)
+    day = timezone.localdate()
+    year = campaign(actor, day)
+    require_reports(actor, member, day)
+    # A configured future year must not hide the currently actionable year.
+    future = day.replace(year=day.year + 1, month=1, day=1)
+    campaign(actor, future)
+    path = own_path(year)
+    home = reverse("accounts:home")
+    assert client.get(home).context["colony_task_count"] == 1
+    assert client.get(reverse("accounts:colonies")).context["year"].pk == year.pk
+    assert client.post(path, data(-1)).status_code == 400
+    assert not ColonyCount.objects.exists()
+    assert client.post(path, data(0, member=other.pk)).status_code == 302
+    report = ColonyCount.objects.get(member=member, reporting_year=year)
+    first = report.current_revision
+    assert first.count == 0 and first.number == 1
+    assert first.author_id == actor.pk and first.reference_date == day
+    assert not ColonyCount.objects.filter(member=other).exists()
+    assert client.get(home).context["colony_task_count"] == 0
+    assert client.post(path, data(4, first.pk)).status_code == 400
+    assert client.post(path, data(4, first.pk, "Korrektur")).status_code == 302
+    report.refresh_from_db()
+    first.refresh_from_db()
+    assert first.count == 0
+    assert report.current_revision.count == 4 and report.current_revision.number == 2
+    assert client.post(path, data(8, first.pk, "Veralteter Stand")).status_code == 400
+    assert client.post(path, data(4, report.current_revision_id)).status_code == 302
+    assert ColonyCountRevision.objects.filter(report=report).count() == 2
+    assert MemberChange.objects.filter(member=member, action="colony_report").count() == 2
+    assert stranger.get(path, {"jahr": year.pk, "member": member.pk}).context["current"] is None
+    strict = Client(enforce_csrf_checks=True)
+    strict.force_login(actor)
+    assert strict.post(path, data(5, report.current_revision_id, "Test")).status_code == 403
+    DirectPermissionGrant.objects.filter(user=actor, permission=EDIT).update(revoked_at=timezone.now())
+    assert client.post(path, data(5, report.current_revision_id, "Test")).status_code == 403
+
+
+def test_admin_offline_scope_and_late_recording(local_cms):
+    actor, manager = account("colony-manager", MANAGE)
+    _, online, client = create_profile("colony-late", READ, EDIT)
+    day = timezone.localdate()
+    # Use a fixed previous year so the deadline is unambiguously closed.
+    reference = day.replace(year=day.year - 1, month=12, day=1)
+    for period in (online.memberships, online.status_periods):
+        period.update(valid_from=reference)
+    offline = Member.objects.create(member_number="IV-colony-offline", given_names="Demo", family_name="Biene")
+    kind = MembershipType.objects.get(key="ORDINARY")
+    Membership.objects.create(member=offline, membership_type=kind, valid_from=reference, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=offline, status="active", valid_from=reference, recorded_by=actor)
+    require_reports(actor, offline, reference)
+    index = reverse("member_admin:colony_index")
+    assert manager.post(index, {"year": reference.year, "reference_date": reference.isoformat(),
+                                "opens_on": reference.isoformat(), "closes_on": reference.isoformat()}).status_code == 302
+    year = ColonyReportingYear.objects.get(pk=reference.year)
+    assert client.post(own_path(year), data(3)).status_code == 403
+    page = manager.get(index, {"jahr": year.pk})
+    assert page.status_code == 200
+    assert page.context["stats"]["total"] is None
+    assert page.context["stats"]["missing_required"] == 2
+    member_path = reverse("member_admin:colony_member", args=[offline.pk]) + f"?jahr={year.pk}"
+    _, scoped = account("colony-scoped", MANAGE, scope=("members", str(online.pk)))
+    assert scoped.get(member_path).status_code == 404
+    assert scoped.post(member_path, data(99, reason="Nicht erlaubt")).status_code == 404
+    assert scoped.get(index, {"jahr": year.pk}).context["stats"]["missing_required"] == 1
+    assert scoped.post(index, {"year": day.year}).status_code == 403
+    assert manager.post(member_path, data(0)).status_code == 400
+    assert manager.post(member_path, data(0, reason="Papiermeldung")).status_code == 302
+    report = ColonyCount.objects.get(member=offline)
+    assert report.current_revision.count == 0 and report.current_revision.author_id == actor.pk
+    assert offline.user_id is None
+    stats = manager.get(index, {"jahr": year.pk}).context["stats"]
+    assert stats["total"] == 0 and stats["reported"] == 1 and stats["missing_required"] == 1
+    missing = manager.get(index, {"jahr": year.pk, "status": "fehlend"})
+    assert [item.pk for item in missing.context["page_obj"]] == [online.pk]
+
+
+def test_unconfirmed_policy_does_not_create_task_and_queries_are_bounded(local_cms):
+    actor, member, client = create_profile("colony-unknown", READ, EDIT)
+    day = timezone.localdate()
+    year = campaign(actor, day)
+    home = reverse("accounts:home")
+    assert client.get(home).context["colony_task_count"] == 0
+    assert client.post(own_path(year), data(7)).status_code == 302
+    _, manager = account("colony-query-manager", MANAGE)
+    index = reverse("member_admin:colony_index") + f"?jahr={year.pk}"
+
+    def measure():
+        with CaptureQueriesContext(connection) as queries:
+            response = manager.get(index)
+        assert response.status_code == 200
+        return len(queries)
+
+    baseline = measure()
+    kind = member.memberships.get().membership_type
+    for i in range(20):
+        obj = Member.objects.create(member_number=f"IV-colony-q-{i}", given_names="Demo", family_name="Biene")
+        Membership.objects.create(member=obj, membership_type=kind, valid_from=day, recorded_by=actor)
+        MembershipStatusPeriod.objects.create(member=obj, status="active", valid_from=day, recorded_by=actor)
+    assert measure() <= baseline + 1

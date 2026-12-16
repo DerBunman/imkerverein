@@ -84,14 +84,7 @@ def own_editable(request):
     return read_cached(request, "colony-own-editable", load)
 
 
-def pending_own_count(request):
-    # No extra owner-policy work for installations without an open campaign.
-    years = open_years(timezone.localdate())
-    if not years.exists():
-        return 0
-    member = own_editable(request)
-    if member is None:
-        return 0
+def missing_own_years(member, years):
     # Correlate each campaign's reference date to the effective approved policy.
     date = OuterRef("reference_date")
     versions = MembershipTypeVersion.objects.filter(
@@ -105,7 +98,16 @@ def pending_own_count(request):
     statuses = effective_periods(MembershipStatusPeriod.objects.filter(member=member, status="active"), date)
     reported = ColonyCount.objects.filter(member=member, reporting_year_id=OuterRef("pk"),
                                           current_revision__isnull=False)
-    return years.filter(Exists(versions), Exists(statuses), ~Exists(reported)).count()
+    return years.filter(Exists(versions), Exists(statuses), ~Exists(reported))
+
+
+def pending_own_count(request):
+    # No extra owner-policy work for installations without an open campaign.
+    years = open_years(timezone.localdate())
+    if not years.exists():
+        return 0
+    member = own_editable(request)
+    return missing_own_years(member, years).count() if member is not None else 0
 
 
 def may_report(member, year, *, administrator=False):
