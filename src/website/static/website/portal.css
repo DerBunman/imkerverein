@@ -146,6 +146,12 @@
 /* Shared table footer stays outside horizontal table scrolling. */
 .portal-main .portal-table-card { padding:0; min-width:0; }
 .portal-table-card > .portal-table-wrap { border-radius:var(--radius) var(--radius) 0 0; }
+/* A titled table card retains the standard card inset above its edge-to-edge table. */
+.portal-main .portal-table-card > h2 { margin:0; padding:1rem 1.2rem; }
+.portal-table-card > h2 + .portal-table-wrap { border-radius:0; }
+@media(max-width:700px) {
+  .portal-main .portal-table-card > h2 { padding:.85rem; }
+}
 .portal-pagination { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:1rem 1.5rem; border-top:1px solid var(--line); padding:1rem 1.2rem; }
 .portal-pagination-range { margin:0; font-size:.9rem; }
 .portal-pagination-nav { display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:.75rem; }

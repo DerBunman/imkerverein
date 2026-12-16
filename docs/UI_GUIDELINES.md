@@ -131,3 +131,5 @@ Bei jeder neuen Funktion und jedem Statuswechsel prüfen, ob eine konkrete Perso
 #43 persönliche Völkermeldung von Persönliche Daten aus, roter Aufgabenindikator am Profil/Link bei tatsächlich fälliger eigener Pflichtmeldung; Verwaltung → Völkermeldungen mit kompakter Filterleiste, Summen, Status, direkter Mitgliedsaktion und Link im Mitgliedsdetail. Fehlend deutlich von gemeldeten 0 getrennt. Bestehende Tabellen-/Statuskomponenten, keine neuen Bibliotheken.
 
 #43 Eigene fachliche Vereinsfunktionen gehören in den Mitgliederbereich (eigener Menüpunkt Meine Völkermeldungen, roter Aufgabenindikator), persönliche Daten bleiben Kontoeinstellungen. Dashboard unterscheidet Pflichtaufgabe von neutralem Hinweis bei ungeklärter Pflicht; Meldeseite nennt konkreten Grund für nicht verfügbare Bearbeitung.
+
+Tabellenkarten mit randloser Tabelle (`portal-table-card`) behalten für direkt enthaltene Überschriften den gemeinsamen Innenabstand (mobil kompakter). Tabellenkörper und Pagination bleiben bündig; keine modulspezifischen Padding-Korrekturen.
