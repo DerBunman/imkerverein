@@ -66,9 +66,9 @@ def submit(request, *, field, new_value, reason, expected):
     return proposal
 
 
-def actionable(members, actor_id):
-    """Own requests are not actionable by their requester."""
-    return ProfileChangeRequest.objects.filter(member__in=members, outcome="pending").exclude(requester_id=actor_id)
+def actionable(members):
+    """Pending requests within the administrator's authorized member scope."""
+    return ProfileChangeRequest.objects.filter(member__in=members, outcome="pending")
 
 
 def manageable(request):
@@ -88,8 +88,6 @@ def decide(request, key, *, outcome, reason):
     member = Member.objects.select_for_update().get(pk=proposal.member_id)
     if not member_admin.allowed(request, member, member_admin.MANAGE):
         raise PermissionDenied
-    if actor.pk == proposal.requester_id:
-        raise ValidationError("Eigene Änderungswünsche müssen durch eine andere berechtigte Person entschieden werden.")
     if proposal.outcome != "pending" or outcome not in {"approved", "rejected"}:
         raise ValidationError("Dieser Änderungswunsch ist bereits entschieden oder die Aktion ist ungültig.")
     reason = _reason(reason)

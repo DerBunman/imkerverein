@@ -99,7 +99,7 @@ def pending_profile_count(request):
     if scope is not None and not scope:
         return 0
     members = member_admin.visible_from_scopes(scope, frozenset())
-    return profile_requests.actionable(members, request.user.pk).count()
+    return profile_requests.actionable(members).count()
 
 
 def pending_application_count(request):

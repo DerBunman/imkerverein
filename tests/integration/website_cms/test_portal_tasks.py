@@ -59,19 +59,19 @@ def test_task_counts_are_shared_and_clear_after_decisions(local_cms):
     ApplicationDecision.objects.create(application=closed, actor=actor, outcome="rejected")
     first = proposal(requester, "IV-task-first")
     proposal(requester, "IV-task-second")
-    proposal(actor, "IV-task-own")
+    own = proposal(actor, "IV-task-own")
     home = reverse("accounts:home")
     page = client.get(home)
-    assert counts(page)["Mitglieder"] == 2
+    assert counts(page)["Mitglieder"] == 3
     assert counts(page)["Mitgliedsanträge"] == 1
-    assert dashboard_tasks(page) == {"Änderungswünsche": 2, "Mitgliedsanträge": 1}
-    assert page.context["portal_task_total"] == 3
+    assert dashboard_tasks(page) == {"Änderungswünsche": 3, "Mitgliedsanträge": 1}
+    assert page.context["portal_task_total"] == 4
     assert page.context["dashboard_sections"][0].title == "Offene Aufgaben"
     app_path = reverse("member_application_admin:index")
     assert app_path + "?status=offen" in page.content.decode()
     assert reverse("member_admin:profile_requests") in page.content.decode()
     member_page = client.get(reverse("member_admin:index"))
-    assert member_page.context["profile_task_count"] == 2
+    assert member_page.context["profile_task_count"] == 3
     assert 'portal-task-action has-tasks' in member_page.content.decode()
     filtered = client.get(app_path, {"status": "offen"})
     assert [row.pk for row in filtered.context["page_obj"]] == [pending.pk]
@@ -84,11 +84,15 @@ def test_task_counts_are_shared_and_clear_after_decisions(local_cms):
     }).status_code == 302
     assert ApplicationDecision.objects.filter(application=pending, outcome="rejected").exists()
     page = client.get(home)
-    assert counts(page)["Mitglieder"] == 1
+    assert counts(page)["Mitglieder"] == 2
     assert counts(page)["Mitgliedsanträge"] == 0
-    assert dashboard_tasks(page) == {"Änderungswünsche": 1}
+    assert dashboard_tasks(page) == {"Änderungswünsche": 2}
     remaining = ProfileChangeRequest.objects.get(member__member_number="IV-task-second")
     assert client.post(reverse("member_admin:profile_request_decide", args=[remaining.pk]), {
+        "outcome": "rejected", "reason": "Synthetische Entscheidung",
+    }).status_code == 302
+    assert dashboard_tasks(client.get(home)) == {"Änderungswünsche": 1}
+    assert client.post(reverse("member_admin:profile_request_decide", args=[own.pk]), {
         "outcome": "rejected", "reason": "Synthetische Entscheidung",
     }).status_code == 302
     page = client.get(home)

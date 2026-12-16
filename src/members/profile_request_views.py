@@ -9,7 +9,6 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST, require_safe
 
 from . import profile_requests
-from .models import ProfileChangeRequest
 
 
 class DecisionForm(forms.Form):
@@ -21,7 +20,7 @@ class DecisionForm(forms.Form):
 @require_safe
 def index(request):
     members = profile_requests.manageable(request)
-    rows = ProfileChangeRequest.objects.filter(member__in=members, outcome="pending").select_related(
+    rows = profile_requests.actionable(members).select_related(
         "member",
     ).order_by("created_at", "pk")
     return render(request, "members/profile_requests.html", {

@@ -5,9 +5,9 @@
 <section class="card portal-table-card"><div class="portal-table-wrap"><table class="portal-table">
 <thead><tr><th>Mitglied / Datum</th><th>Feld</th><th>Bisher</th><th>Gewünscht</th><th>Begründung</th><th>Entscheidung</th></tr></thead>
 <tbody>{% for item in page_obj %}<tr><td><a href="{% url 'member_admin:detail' key=item.member_id %}">{{ item.member.display_name }}</a><br><small>{{ item.created_at|date:"d.m.Y H:i" }}</small></td><td>{{ item.get_field_display }}</td><td>{{ item.old_value|default:"Nicht angegeben" }}</td><td>{{ item.new_value|default:"Nicht angegeben" }}</td><td>{{ item.reason }}</td><td>
-{% if item.requester_id == request.user.pk %}<p class="muted">Entscheidung durch eine andere berechtigte Person erforderlich.</p>{% else %}<form method="post" action="{% url 'member_admin:profile_request_decide' key=item.pk %}" class="admin-form">{% csrf_token %}
+<form method="post" action="{% url 'member_admin:profile_request_decide' key=item.pk %}" class="admin-form">{% csrf_token %}
 <label for="reason-{{ item.pk }}">Begründung der Entscheidung</label><input id="reason-{{ item.pk }}" name="reason" maxlength="300" required>
-<div class="admin-actions"><button type="submit" name="outcome" value="approved">Genehmigen</button><button type="submit" name="outcome" value="rejected" class="button secondary">Ablehnen</button></div></form>{% endif %}</td></tr>
+<div class="admin-actions"><button type="submit" name="outcome" value="approved">Genehmigen</button><button type="submit" name="outcome" value="rejected" class="button secondary">Ablehnen</button></div></form></td></tr>
 {% empty %}<tr><td colspan="6">Keine offenen Änderungswünsche.</td></tr>{% endfor %}</tbody></table></div>
 {% include "website/components/portal_pagination.html" with page=page_obj page_param="page" label="Änderungswünsche" only %}
 </section>

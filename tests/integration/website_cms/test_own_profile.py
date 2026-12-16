@@ -204,3 +204,45 @@ def test_stale_protected_change_can_only_be_rejected(local_cms):
     assert client.post(path, request_data(member, "member_number", "FALSCH")).status_code == 400
     assert client.post(path, request_data(member, "birth_date", "2999-01-01")).status_code == 400
     assert ProfileChangeRequest.objects.count() == 1
+
+
+def test_own_request_can_be_approved_with_member_management_scope(local_cms):
+    actor, client = account("self-review", READ, EDIT)
+    member = Member.objects.create(
+        member_number="IV-self-review", given_names="Demo", family_name="Biene",
+        user=actor, contact_email=actor.email,
+    )
+    day = timezone.localdate()
+    Membership.objects.create(
+        member=member, membership_type=MembershipType.objects.get(key="ORDINARY"), valid_from=day, recorded_by=actor,
+    )
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
+    path = reverse("accounts:profile_change_request")
+    assert client.post(path, request_data(member, "birth_date", "1980-01-02")).status_code == 302
+    proposal = ProfileChangeRequest.objects.get(member=member)
+    decision = reverse("member_admin:profile_request_decide", args=[proposal.pk])
+    data = {"outcome": "approved", "reason": "Eigene Stammdaten geprüft"}
+    assert client.post(decision, data).status_code == 403
+    grant = DirectPermissionGrant.objects.create(
+        user=actor, permission=PermissionCode.MEMBERS_MANAGE,
+        scope_resource="members", scope_id=str(member.pk),
+    )
+    queue = client.get(reverse("member_admin:profile_requests"))
+    assert queue.status_code == 200
+    assert decision.encode() in queue.content
+    assert queue.context["profile_task_count"] == 1
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    assert client.post(decision, data).status_code == 403
+    grant.revoked_at = None
+    grant.save(update_fields=["revoked_at"])
+    assert client.post(decision, data).status_code == 302
+    proposal.refresh_from_db()
+    member.refresh_from_db()
+    assert proposal.outcome == "approved"
+    assert proposal.requester_id == proposal.decided_by_id == actor.pk
+    assert member.birth_date.isoformat() == "1980-01-02"
+    event = MemberChange.objects.get(member=member, action="profile_request_approved")
+    assert event.actor_id == actor.pk
+    assert event.details["reason"] == data["reason"]
+    assert client.get(reverse("accounts:home")).context["profile_task_count"] == 0
