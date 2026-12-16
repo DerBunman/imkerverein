@@ -1,7 +1,10 @@
 """German presentation of administrative audit events."""
 from .permissions import PermissionCode
 
-PERMISSIONS = dict(PermissionCode.choices)
+PERMISSIONS = dict(PermissionCode.choices) | {
+    "fees.manage": "Beiträge pflegen (historisch)",
+    "fees.approve": "Beiträge freigeben (historisch)",
+}
 ROLE_LABELS = {
     "name": "Name", "description": "Beschreibung", "office_hint": "Vereinsamt",
     "active": "Aktiv", "codes": "Berechtigungen", "recovery": "Recovery-Administration",

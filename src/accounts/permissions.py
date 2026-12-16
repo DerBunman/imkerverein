@@ -36,8 +36,9 @@ class PermissionCode(models.TextChoices):
     ORDERS_MANAGE = "orders.manage", "Sammelbestellungen verwalten"
     PAYMENTS_READ = "payments.read", "Zahlungen lesen"
     PAYMENTS_MANAGE = "payments.manage", "Zahlungen verwalten"
-    FEES_MANAGE = "fees.manage", "Beiträge pflegen"
-    FEES_APPROVE = "fees.approve", "Beiträge freigeben"
+    FEES_MANAGE = "fees.catalog.manage", "Beitragskatalog und Tarife pflegen"
+    FEES_APPROVE = "fees.schedule.approve", "Jahrestarife freigeben"
+    FEES_ASSESSMENTS_GENERATE = "fees.assessments.generate", "Jahresabrechnungen erzeugen"
     EQUIPMENT_INVENTORY_MANAGE = "equipment.inventory.manage", "Gerätebestand pflegen"
     EQUIPMENT_LOAN_ISSUE = "equipment.loan.issue", "Geräte ausgeben"
     EQUIPMENT_LOAN_RETURN = "equipment.loan.return", "Geräte zurücknehmen"
@@ -84,6 +85,7 @@ CATALOG = MappingProxyType({
     PermissionCode.PAYMENTS_MANAGE: PermissionRule("payments", True, True),
     PermissionCode.FEES_MANAGE: PermissionRule("fees", True, True),
     PermissionCode.FEES_APPROVE: PermissionRule("fees", True, True),
+    PermissionCode.FEES_ASSESSMENTS_GENERATE: PermissionRule("fees", True, True),
     PermissionCode.EQUIPMENT_INVENTORY_MANAGE: PermissionRule("equipment", True, True),
     PermissionCode.EQUIPMENT_LOAN_ISSUE: PermissionRule("equipment", True, True),
     PermissionCode.EQUIPMENT_LOAN_RETURN: PermissionRule("equipment", True, True),

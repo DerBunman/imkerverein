@@ -21,7 +21,7 @@ RATE_FIELDS = ("item", "membership_type", "association_group", "annual_cents", "
 SCHEDULE_FIELDS = ("reporting_date", "due_date", "late_report_deadline", "source_note", "decision")
 
 
-def locked_actor(request):
+def locked_actor(request, *, permission=PermissionCode.FEES_MANAGE):
     if not role_admin.local_enabled():
         raise PermissionDenied
     role_admin.lock_control()
@@ -30,7 +30,7 @@ def locked_actor(request):
         raise PermissionDenied
     context = policy.AccessContext(user_id=actor.pk, active_membership=True,
                                    resource="fees", object_allowed=True)
-    if policy.object_scopes_request(request, PermissionCode.FEES_MANAGE, context=context) is not None:
+    if policy.object_scopes_request(request, permission, context=context) is not None:
         raise PermissionDenied
     return actor
 
