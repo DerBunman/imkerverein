@@ -12,7 +12,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import audit_history, lifecycle, member_accounts, member_admin, member_invites
+from . import applications, audit_history, lifecycle, member_accounts, member_admin, member_invites
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
     ContactForm,
@@ -21,29 +21,46 @@ from .member_admin_forms import (
     PersonClassificationForm,
 )
 from .models import MemberLifecycleEvent, MembershipApplication
-from .selectors import membership_snapshot
+from .selectors import membership_snapshot, membership_snapshots
 
 
 @never_cache
 @require_safe
 def index(request):
-    if not member_admin.can_list(request):
+    projection = member_admin.scopes_many(
+        request, member_admin.READ, member_admin.MANAGE, member_admin.ACCOUNT_READ, member_admin.INVITE,
+    )
+    read, manage = projection[member_admin.READ], projection[member_admin.MANAGE]
+    if read is not None and manage is not None and not (read or manage):
         raise PermissionDenied
     query = request.GET.get("q", "").strip()[:150]
-    members = member_admin.visible(request).select_related("user")
+    members = member_admin.visible_from_scopes(read, manage).select_related("user")
     if query:
         members = members.filter(Q(given_names__icontains=query) | Q(family_name__icontains=query)
                                  | Q(member_number__icontains=query) | Q(contact_email__icontains=query)
                                  | Q(organization_name__icontains=query))
     page = Paginator(members.order_by("family_name", "given_names", "pk"), 25).get_page(request.GET.get("page"))
-    for member in page.object_list:
-        member.snapshot = membership_snapshot(member, timezone.localdate())
-        member.can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
-        member.account_state = member_invites.state(member) if member.can_read_account else None
-        member.can_invite = member_admin.can_invite(request, member)
+    rows = list(page.object_list)
+    page.object_list = rows
+    snapshots = membership_snapshots(rows, timezone.localdate())
+    # Read-only projection for this list; detail and write endpoints recheck each object.
+    account_read = projection[member_admin.ACCOUNT_READ]
+    invite = projection[member_admin.INVITE]
+    for member in rows:
+        member.snapshot = snapshots[member.pk]
+        key = str(member.pk)
+        member.can_read_account = account_read is None or key in account_read
+        member.can_invite = (
+            member.can_read_account
+            and (invite is None or key in invite)
+            and (read is None or manage is None or key in read or key in manage)
+        )
+    states = member_invites.list_states([member for member in rows if member.can_read_account], snapshots)
+    for member in rows:
+        member.account_state = states.get(member.pk)
     return render(request, "members/member_admin.html", {"page_obj": page, "query": query,
                   "can_select": any(row.can_invite and row.account_state["action"] for row in page.object_list),
-                  "can_admit_manually": member_admin.can_decide(request),
+                  "can_admit_manually": manage is None and applications.can_review(request),
                   "missing_account_read": any(not row.can_read_account for row in page.object_list),
                   "missing_invite": any(not row.can_invite for row in page.object_list)})
 
@@ -102,7 +119,8 @@ def detail(request, key):
     statuses = list(member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")[:50])
     actors = {event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]}
     actors.update({period.recorded_by_id: period.recorded_by for period in [*types, *statuses]})
-    labels = audit_history.actor_labels(request, actors, reveal_account=editable)
+    display_scopes = member_admin.detail_display_scopes(request)
+    labels = audit_history.actor_labels(request, actors, reveal_account=editable, display_scopes=display_scopes)
     for event in lifecycle_events:
         event.audit_actor = labels[event.actor_id]
     for period in [*types, *statuses]:
@@ -116,17 +134,15 @@ def detail(request, key):
         "member": member, "form": form, "editable": editable,
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
-        "can_read_account": member_admin.allowed(request, member, member_admin.ACCOUNT_READ),
-        "can_invite": member_admin.can_invite(request, member),
+        "can_read_account": can_read_account,
+        **member_admin.detail_action_flags(request, member, display_scopes=display_scopes),
         "account_control": member_accounts.panel(request, member),
-        "account_state": (member_invites.state(member)
-                          if member_admin.allowed(request, member, member_admin.ACCOUNT_READ) else None),
+        "account_state": member_invites.state(member) if can_read_account else None,
         "snapshot": membership_snapshot(member, timezone.localdate()),
         "types": types, "statuses": statuses,
         "audit": audit_history.member_entries(member, audit_page, labels, editable=editable,
                                                account_read=can_read_account, lifecycle_by_id=lifecycle_by_id),
         "audit_page": audit_page, "lifecycle_events": lifecycle_events,
-        "can_manage_lifecycle": lifecycle.can_manage(request, member),
         "pending_resignation": lifecycle.correctable_resignation(member),
         "correctable_event": lifecycle.correctable_event(member),
     }, status=400 if request.method == "POST" else 200)

@@ -129,6 +129,11 @@ jobs:
             curl -fsS http://127.0.0.1:8080/healthz/ >/dev/null && curl -fsS http://127.0.0.1:8080/readyz/ >/dev/null
           done
           dc exec -T app test -f /app/staticfiles/admin/css/base.css
+          static_path="$(dc exec -T app python src/manage.py shell -c 'from django.templatetags.static import static; print(static("website/styles.css"))' | tail -n 1)"
+          [[ "$static_path" =~ ^/static/website/styles\.[0-9a-f]{12}\.css$ ]]
+          curl -fsS -D "$RUNNER_TEMP/static-headers" "http://127.0.0.1:8080$static_path" -o /dev/null
+          grep -i '^content-type: text/css' "$RUNNER_TEMP/static-headers"
+          grep -i '^cache-control:.*immutable' "$RUNNER_TEMP/static-headers"
           docker stats --no-stream $(dc ps -q)
           for id in $(dc ps -q); do
             test "$(docker inspect --format '{{.State.OOMKilled}}' "$id")" = false

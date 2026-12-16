@@ -2,6 +2,7 @@ import json
 import re
 
 import pytest
+from django.templatetags.static import static
 from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
@@ -132,8 +133,14 @@ def test_editor_paragraphs_override_form_grid_layout(local_cms):
     key, _ = create_news(editor, title="Inline-Formatierung", audience="public")
     response = editor.get(path("edit", key))
     assert response.status_code == 200
-    assert b"form p:not(.editor-surface p) { display:grid; gap:.4rem; }" in response.content
+    stylesheet = static("website/styles.css")
+    assert f'href="{stylesheet}"'.encode() in response.content
     assert b"data-editor-surface" in response.content
+    css = editor.get(stylesheet)
+    assert css.status_code == 200
+    assert css["Content-Type"].startswith("text/css")
+    content = b"".join(css.streaming_content) if css.streaming else css.content
+    assert b"form p:not(.editor-surface p) { display:grid; gap:.4rem; }" in content
 
 
 def test_editor_icon_toolbar_directly_precedes_writing_surface(local_cms):

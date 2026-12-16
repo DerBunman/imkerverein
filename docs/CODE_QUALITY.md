@@ -1,0 +1,44 @@
+# Verbindliche Codequalitäts- und Abnahmeregeln
+
+Gilt dauerhaft für Entwickler und KI-Agenten. Anforderungen und Sicherheitsgrenzen haben Vorrang; Qualität ist Teil jedes Features. Siehe AGENTS, PERFORMANCE_GUIDELINES, PERMISSION_MODEL, MODULE_CONTRACTS und RELEASE_GATES.
+
+| ID | Regel |
+|---|---|
+| CQ-01 | KISS und YAGNI: kleinste fachlich korrekte Lösung, keine spekulativen Frameworks/Abstraktionen oder generischen Repository-Schichten. |
+| CQ-02 | DRY bei tatsächlich gleicher Semantik; bestehende zentrale Services, Selektoren, Policy, Audit, UI und Registries wiederverwenden, nicht kopieren. |
+| CQ-03 | Single Responsibility und Separation of Concerns: HTTP/Forms, Lesezugriff, transaktionale Fachlogik, Autorisierung, Modelle und Darstellung mit klaren Verantwortlichkeiten. |
+| CQ-04 | Single Source of Truth für fachliche Regeln, Konfiguration und feste Berechtigungscodes; keine impliziten Rechte, keine hartcodierten variablen Gebühren/Vereinsregeln. |
+| CQ-05 | Explizite Datenflüsse, sprechende Namen, kleine kohärente Funktionen, verständliche Schnittstellen; Komposition vor unnötigen Klassenhierarchien. Typen an Modulgrenzen, soweit hilfreich. |
+| CQ-06 | Fail closed, least privilege, atomare Writes/Audit, Constraints und bei Bedarf Locks/Idempotenz; Historie erhalten, kein stilles Überschreiben. |
+| CQ-07 | Diff auf Duplikate, unnötige Schleifen, tote Funktionen, entfernte Funktionsaufrufe und Call-Sites, Fehlerpfade, Nebenwirkungen, Ressourcen und Sicherheit prüfen; keine sachfremden Formatierungs- oder Großrefactorings. |
+| CQ-08 | Neue Abhängigkeiten minimieren, Lockfiles und unterstützte Versionen; keine Dev-Tools im Produktionsimage, keine zusätzlichen Dienste ohne ADR. |
+| CQ-09 | Aussagekräftige Tests für Verhalten, Grenzen, Fehler, Autorisierung, Wachstum, Bestandserhalt und Audit; keine Tests abschwächen, um einen Refactor zu akzeptieren. |
+
+## Ruff und technische Schulden
+
+Blockierendes Ruff-Profil in pyproject.toml bleibt maßgeblich (derzeit E4/E7/E9/F/I/RUF012/RUF100/EXE/B006/B007/B023). Erweiterter Report C90/PLR/SIM/B/PERF/DJ/PIE lokal bewerten. B/PERF und echte Korrektheitsprobleme priorisieren; SIM/DJ/PIE und Komplexität nach Review schrittweise in das blockierende Profil übernehmen. Kein blindes unsafe-fixes oder pauschale noqa/ignore/Exclude-Erweiterung. Neue Ausnahme nur eng begrenzt, begründet und mit Owner-Review; keine Risiken selbst akzeptieren.
+
+Review-Schwellen (keine künstlichen Aufteilungsgebote): zyklomatische Komplexität >10, >5 Parameter, >12 Verzweigungen, >50 Anweisungen. Verständliche explizite HTTP-Status- und Testwerte nicht sinnlos durch Konstanten ersetzen; fachliche Konstanten und wiederholte Regeln dagegen benennen. Historische erweiterte Reports sind keine aktuelle oder genehmigte Baseline.
+
+Vor CI ist der lokale Vergleich `make quality-check QUALITY_BASE=<genehmigter-vollständiger-SHA>` erforderlich für Code-/Test-/Toolingänderungen. Base ist der vor Arbeitsbeginn dokumentierte, vom Owner akzeptierte Vorfahr (normalerweise die aktuelle main-Basis; bei laufendem genehmigtem Integrationspaket dessen ausdrücklich festgelegter Qualitätscheckpoint). Kein rollierendes Verschieben zur Umgehung neuer Findings. Vergleich beider Git-Snapshots mit gleicher Ruff-Version und Kandidatenkonfiguration, gleiche Regelgruppen; keine Zeilennummern als Identität. Neue oder zahlenmäßig erhöhte Findings pro Datei/Regel/Meldung führen zum Fehler, entfernte Findings werden getrennt gezählt. Der Vergleich ist ein Ratchet, kein Beweis semantischer Gleichheit: eine entfernte und identische neue Meldung in derselben Datei kann sich ausgleichen, Umbenennungen können als neu erscheinen. Diff-Review und make quality-report bleiben erforderlich; Konfigurations-/Suppression-Änderungen ausdrücklich reviewen. Bei notwendiger Ausnahme dokumentierte Entscheidung statt stiller Baseline-Anpassung. Keine neue automatische CI-Stufe für diesen lokalen Vergleich; weitere blockierende Ruff-Regeln erst nach lokaler Bereinigung/Validierung und Freigabe.
+
+Für dieses laufende Integrationspaket vom Owner am 15.12.2026 bestätigter, fester Vergleichscheckpoint: `ef334a95d35d4c83ba53b4a49cdb892591a804dd` (Stand unmittelbar vor dieser Governance-Änderung). Er friert keine offenen Qualitätsbefunde als akzeptierte Risiken ein. Der bestehende #178-Qualitätsreview bleibt offen, bis Befunde bewertet und erforderliche Korrekturen umgesetzt sind.
+
+## Definition of Ready (vor Implementierung)
+
+- AGENTS, relevante Anforderungen, Architektur, Modulverträge, Roadmap/Issue und Abhängigkeiten lesen; bestätigte und offene Regeln unterscheiden.
+- Vorhandene Services/Selektoren/Policy/Registries/UI und wiederverwendbare Tests identifizieren. Sicherheits-, Datenschutz-, Audit- und Datenintegritätsgrenzen sowie mögliche Migrationen benennen.
+- Erwartete Datenmengen, SQL-Wachstum, Payload-/Ressourcenauswirkungen und gemeinsame Navigation/Dashboard berücksichtigen. Abnahmetests und Route-Budgets definieren.
+- Fokus/Branch, exakte Basis, Qualitätsvergleichsbasis, lokale Prüfbefehle und CI-Trigger feststellen; keine CI auslösen.
+
+## Definition of Done
+
+Vor CI-Freigabe: fachliche Kriterien, wiederverwendete Architektur, Query-Budgets und Wachstum, kein neuer unbegründeter Qualitätsbefund, positive/negative Tests einschließlich MFA/Widerruf/Feldrechte, atomarer Audit-Delta, Migration/Bestandserhalt falls relevant, mobile/desktop UI und Fehlerpfade, bewertete Security-/Dependency-/Image-Befunde, konsistente Doku/Issue und lokal nachgewiesene Checks am exakten Kandidaten. Nicht anwendbare Prüfschritte begründen.
+
+Jeder Agent bietet dem Owner lokale Tests mit kopierbarem Befehl an und fragt vor jedem freiwilligen GitHub-CI-Start, ob zuerst lokal getestet werden soll. Bei fehlender eigener Laufzeitumgebung die lokale Ausführung durch den Owner anfordern und tatsächliche Ausgabe abwarten. Standard ist lokal; keine CI auf Verdacht. Lokales Grün ist keine CI-Freigabe.
+
+Vor Merge zusätzlich: explizite menschliche CI-Freigabe, erforderliche unabhängige CI am aktuellen Merge-Kandidaten, fachlicher/technischer Review und dokumentierte Restpunkte. Release/Produktion bleiben separat nach RELEASE_GATES freigabepflichtig.
+
+## Abschlussbericht je Arbeitspaket
+
+Issue, Branch, Base und exakter Head-SHA; Änderung und Wiederverwendung; Performance (gemessen vs erwartet), Qualität und Sicherheits-/Audit-Auswirkungen; je Test exakter Befehl, Ergebnis/Skip-Grund/nicht ausgeführt; lokale manuelle Abnahme, CI-Status, offene Risiken und nächster kopierbarer Befehl. Keine erfundenen Testnachweise oder automatische Selbstfreigabe.

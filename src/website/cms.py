@@ -11,9 +11,15 @@ from django.utils.text import slugify
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from accounts.policy import AccessContext, allows_request, object_scopes_request
+from accounts.policy import (
+    AccessContext,
+    allows_request,
+    local_object_scopes_batch_request,
+    object_scopes_batch_request,
+)
+from accounts.request_cache import read_cached
 
-from . import media, richtext
+from . import media, news_projection, richtext
 from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
@@ -98,26 +104,30 @@ def require_audience(request, key, audience, *, write=False):
 
 
 def permission_scopes(request, code):
+    return permission_scopes_many(request, code)[code]
+
+
+def permission_scopes_many(request, *codes):
     if not role_admin.local_enabled() or request is None:
-        return frozenset()
-    # Read-only snapshot for lists/navigation on this request. Mutations never use it.
-    cache = None
+        return {code: frozenset() for code in codes}
+    # Existing read-only list/navigation snapshot; never used by object authorization.
+    cache = {}
     if request.method in {"GET", "HEAD"}:
         cache = getattr(request, "_cms_scope_cache", None)
         if cache is None:
             cache = request._cms_scope_cache = {}
-        if code in cache:
-            return cache[code]
-    actor = mfa.current_account(request)
-    if actor is None or not role_admin.eligible_account(actor):
-        result = frozenset()
-    else:
-        result = object_scopes_request(request, code, context=AccessContext(
-            user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
-        ))
-    if cache is not None:
-        cache[code] = result
-    return result
+    missing = tuple(code for code in codes if code not in cache)
+    if missing and request.method in {"GET", "HEAD"}:
+        cache.update(local_object_scopes_batch_request(request, missing, resource="content"))
+    elif missing:
+        actor = mfa.current_account(request)
+        if actor is None or not role_admin.eligible_account(actor):
+            cache.update({code: frozenset() for code in missing})
+        else:
+            cache.update(object_scopes_batch_request(request, missing, context=AccessContext(
+                user_id=actor.pk, active_membership=True, resource="content", object_allowed=True,
+            )))
+    return {code: cache[code] for code in codes}
 
 
 def editable_page_keys(request):
@@ -126,8 +136,8 @@ def editable_page_keys(request):
         return tuple(key for key in (*PAGES, *custom_editor_documents(request).values_list("pk", flat=True)) if any(
             authorized(request, key, publish=publish) for publish in (False, True)
         ))
-    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
-    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    projection = permission_scopes_many(request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
+    edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
     static = tuple(key for key in PAGES
                    if (edit is None or publish is None or key in edit or key in publish)
                    and (key != INTERNAL_DOWNLOADS or can_read_downloads(request)))
@@ -139,8 +149,8 @@ def scope_q(scopes):
 
 
 def custom_editor_documents(request):
-    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
-    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    projection = permission_scopes_many(request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH)
+    edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
     docs = Document.objects.filter(key__regex=r"^page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?$")
     if edit is not None and publish is not None:
         docs = docs.filter(pk__in=edit | publish)
@@ -153,13 +163,15 @@ def can_create_page(request):
 
 
 def editor_documents(request):
-    edit = permission_scopes(request, PermissionCode.CONTENT_EDIT)
-    publish = permission_scopes(request, PermissionCode.CONTENT_PUBLISH)
+    projection = permission_scopes_many(
+        request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH, *READ_CODES.values(),
+    )
+    edit, publish = projection[PermissionCode.CONTENT_EDIT], projection[PermissionCode.CONTENT_PUBLISH]
     docs = Document.objects.filter(key__startswith="news-")
     if edit is not None and publish is not None:
         docs = docs.filter(pk__in=edit | publish)
     for audience, code in READ_CODES.items():
-        scopes = permission_scopes(request, code)
+        scopes = projection[code]
         if scopes is None:
             continue
         docs = docs.annotate(**{
@@ -195,6 +207,41 @@ def can_read_downloads(request):
 def require_access(request, key, *, publish=False, write=False):
     if not authorized(request, key, publish=publish, write=write):
         raise PermissionDenied
+
+
+def content_navigation_permissions(request):
+    """Menu visibility only, using the existing GET/HEAD content-scope projection."""
+    download_codes = (PermissionCode.DOWNLOADS_READ_INTERNAL, PermissionCode.CONTENT_READ_INTERNAL)
+    # The internal-news menu also needs the board audience. Group it here
+    # rather than resolving the same principal again in the next adapter.
+    scopes = permission_scopes_many(
+        request, *download_codes, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH,
+        PermissionCode.CONTENT_READ_BOARD,
+    )
+    downloads = any(scopes[code] is None or INTERNAL_DOWNLOADS in scopes[code] for code in download_codes)
+    edit, publish = scopes[PermissionCode.CONTENT_EDIT], scopes[PermissionCode.CONTENT_PUBLISH]
+    news = any(value is None or "news" in value for value in (edit, publish))
+    pages = any(
+        (edit is None or publish is None or key in edit or key in publish)
+        and (key != INTERNAL_DOWNLOADS or downloads) for key in PAGES
+    )
+    return {
+        "downloads": downloads,
+        "news": news or editor_documents(request).exists(),
+        "pages": pages or custom_editor_documents(request).exists(),
+    }
+
+
+def theme_navigation_permissions(request):
+    """Only for rendering theme/identity navigation; endpoint checks stay fresh."""
+    if request.method not in {"GET", "HEAD"}:
+        edit = authorized(request, "theme")
+        publish = authorized(request, "theme", publish=True)
+    else:
+        codes = (PermissionCode.WEBSITE_MANAGE_THEME, PermissionCode.WEBSITE_PUBLISH_THEME)
+        scopes = local_object_scopes_batch_request(request, codes, resource="website")
+        edit, publish = (scopes[code] is None or "theme" in scopes[code] for code in codes)
+    return {"theme": edit or publish, "identity": edit and publish}
 
 
 def can_manage_identity(request, *, write=False):
@@ -274,20 +321,20 @@ def text(value, maximum, *, required=False):
     return value.strip()
 
 
-def validate(key, payload, *, enforce_link_limit=False):
-    if not isinstance(payload, dict) or (key not in KEYS and not (is_news(key) or is_custom_page(key))):
-        raise ValidationError("Ungültiges Dokument.")
-    if key == "theme":
-        required = {"preset", "overrides", "name", "tagline"}
-        if set(payload) not in (required, required | {"media"}):
-            raise ValidationError("Unbekannte Gestaltungseinstellung.")
-        design = validate_theme_design(design_values(payload))
-        return {
-            **design,
-            "name": text(payload["name"], 100, required=True),
-            "tagline": text(payload["tagline"], 140),
-            **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
-        }
+def _validate_theme_payload(payload):
+    required = {"preset", "overrides", "name", "tagline"}
+    if set(payload) not in (required, required | {"media"}):
+        raise ValidationError("Unbekannte Gestaltungseinstellung.")
+    design = validate_theme_design(design_values(payload))
+    return {
+        **design,
+        "name": text(payload["name"], 100, required=True),
+        "tagline": text(payload["tagline"], 140),
+        **({"media": media.theme_refs(payload["media"])} if "media" in payload else {}),
+    }
+
+
+def _validate_page_fields(key, payload):
     required = {"title", "body", "description"}
     if is_news(key):
         required.add("audience")
@@ -300,6 +347,10 @@ def validate(key, payload, *, enforce_link_limit=False):
         optional.add("show_in_menu")
     if not required <= set(payload) <= required | optional:
         raise ValidationError("Ungültige Seitenfelder.")
+
+
+def _validate_page_payload(key, payload, enforce_link_limit):
+    _validate_page_fields(key, payload)
     result = {
         "title": text(payload["title"], 120, required=True),
         "body": text(payload["body"], 20000),
@@ -327,6 +378,14 @@ def validate(key, payload, *, enforce_link_limit=False):
     return result
 
 
+def validate(key, payload, *, enforce_link_limit=False):
+    if not isinstance(payload, dict) or (key not in KEYS and not (is_news(key) or is_custom_page(key))):
+        raise ValidationError("Ungültiges Dokument.")
+    if key == "theme":
+        return _validate_theme_payload(payload)
+    return _validate_page_payload(key, payload, enforce_link_limit)
+
+
 def default_payload(key):
     if key == "theme":
         return {**DEFAULT_THEME, "overrides": {}}
@@ -346,16 +405,17 @@ def checked_revision(document, revision):
     return revision
 
 
-def published_payload(key):
+def published_payload(key, *, request=None):
     if key == INTERNAL_DOWNLOADS:
         return None
-    return _published_payload(key)
+    return read_cached(request, ("published-payload", key), lambda: _published_payload(key))
 
 
 def internal_downloads_payload(request):
     if not can_read_downloads(request):
         return None
-    return _published_payload(INTERNAL_DOWNLOADS)
+    return read_cached(request, ("published-payload", INTERNAL_DOWNLOADS),
+                       lambda: _published_payload(INTERNAL_DOWNLOADS))
 
 
 def _published_payload(key):
@@ -376,7 +436,11 @@ def _published_payload(key):
         return None
 
 
-def public_custom_pages():
+def public_custom_pages(request=None):
+    return read_cached(request, ("public-custom-pages",), _public_custom_pages)
+
+
+def _public_custom_pages():
     if not role_admin.local_enabled():
         return []
     entries = []
@@ -392,9 +456,10 @@ def public_custom_pages():
     return entries
 
 
-def about_page_links():
-    links = [(key, payload["title"]) for key in ("history", "goals") if (payload := published_payload(key))]
-    return links + [(key, payload["title"]) for key, payload in public_custom_pages()]
+def about_page_links(request=None):
+    links = [(key, payload["title"]) for key in ("history", "goals")
+             if (payload := published_payload(key, request=request))]
+    return links + [(key, payload["title"]) for key, payload in public_custom_pages(request)]
 
 
 def locked_document(request, key, *, publish=False):
@@ -416,6 +481,23 @@ def check_expected(document, expected):
         raise ValidationError("Der Entwurf wurde inzwischen geändert. Bitte neu laden.")
 
 
+def _draft_payload(doc, key, payload, restore_id):
+    restored = None
+    if restore_id is not None:
+        restored = Revision.objects.filter(document=doc, pk=restore_id).first()
+        if restored is None:
+            raise PermissionDenied
+        payload = restored.payload
+    if key == "theme":
+        # Restoring or editing design must not restore or edit the identity.
+        current = checked_revision(doc, doc.draft or doc.published)
+        payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
+    if key == INTERNAL_DOWNLOADS and restore_id is None and isinstance(payload, dict):
+        payload = {"audience": "internal", **payload}
+    payload = validate(key, payload, enforce_link_limit=restore_id is None)
+    return payload, restored
+
+
 def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media=False):
     created_files = []
     try:
@@ -424,19 +506,7 @@ def save_draft(request, key, payload, expected, *, restore_id=None, rebind_media
             if is_page(key) and doc.archived_at is not None:
                 raise ValidationError("Archivierte Seiten zuerst wiederherstellen.")
             check_expected(doc, expected)
-            restored = None
-            if restore_id is not None:
-                restored = Revision.objects.filter(document=doc, pk=restore_id).first()
-                if restored is None:
-                    raise PermissionDenied
-                payload = restored.payload
-            if key == "theme":
-                # Restoring or editing design must not restore or edit the identity.
-                current = checked_revision(doc, doc.draft or doc.published)
-                payload = theme_with_identity(payload, theme_revision_payload(current) if current else DEFAULT_THEME)
-            if key == INTERNAL_DOWNLOADS and restore_id is None and isinstance(payload, dict):
-                payload = {"audience": "internal", **payload}
-            payload = validate(key, payload, enforce_link_limit=restore_id is None)
+            payload, restored = _draft_payload(doc, key, payload, restore_id)
             if is_news(key):
                 require_audience(request, key, payload["audience"], write=True)
                 if rebind_media and restore_id is None:
@@ -462,6 +532,36 @@ def check_publication_version(document, version):
         raise ValidationError("Der Veröffentlichungsstatus wurde inzwischen geändert. Bitte neu laden.")
 
 
+def _publication_payload(doc, key, draft):
+    if key == "theme" and not theme_draft_pending(doc):
+        raise ValidationError("Keine ausstehenden Designänderungen.")
+    payload = draft.payload
+    draft_theme = None
+    if key == "theme":
+        # Old combined revisions may contain identity changes. Publishing design
+        # only ever uses the already-live identity, never those pending values.
+        live = checked_revision(doc, doc.published)
+        draft_theme = theme_revision_payload(draft)
+        live_theme = theme_revision_payload(live) if live else DEFAULT_THEME
+        payload = theme_with_identity(draft_theme, live_theme)
+    payload = validate(key, payload, enforce_link_limit=True)
+    media.validate_references(key, payload)
+    return payload, draft_theme
+
+
+def _replace_previous_publication(doc, key, actor, now):
+    if doc.archived_at is not None:
+        if is_news(key) and Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
+            raise ValidationError("Maximalzahl aktiver Nachrichten erreicht.")
+        doc.published = None
+    elif doc.scheduled_id and doc.scheduled_for:
+        if doc.scheduled_for <= now:
+            doc.published = checked_revision(doc, doc.scheduled)
+        else:
+            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
+                                       action="cancel_schedule", effective_at=now)
+
+
 @transaction.atomic
 def publish_revision(request, key, expected, *, publication_version, publish_at=None):
     doc, actor = locked_document(request, key, publish=True)
@@ -474,34 +574,16 @@ def publish_revision(request, key, expected, *, publication_version, publish_at=
     draft = checked_revision(doc, doc.draft)
     if draft is None:
         raise ValidationError("Kein Entwurf vorhanden.")
-    if key == "theme" and not theme_draft_pending(doc):
-        raise ValidationError("Keine ausstehenden Designänderungen.")
-    payload = draft.payload
-    if key == "theme":
-        # Old combined revisions may contain identity changes. Publishing design
-        # only ever uses the already-live identity, never those pending values.
-        live = checked_revision(doc, doc.published)
-        draft_theme = theme_revision_payload(draft)
-        live_theme = theme_revision_payload(live) if live else DEFAULT_THEME
-        payload = theme_with_identity(draft_theme, live_theme)
-    payload = validate(key, payload, enforce_link_limit=True)
-    media.validate_references(key, payload)
+    payload, draft_theme = _publication_payload(doc, key, draft)
     now = timezone.now()
     if publish_at is not None and (not is_news(key) or timezone.is_naive(publish_at) or publish_at <= now):
         raise ValidationError("Bitte einen zukünftigen Veröffentlichungstermin auswählen.")
     if doc.archived_at is None and draft.pk in (doc.published_id, doc.scheduled_id):
         raise ValidationError("Diese Version ist bereits veröffentlicht oder eingeplant.")
-    if doc.archived_at is not None:
-        if is_news(key) and Document.objects.filter(key__startswith="news-", archived_at__isnull=True).count() >= NEWS_LIMIT:
-            raise ValidationError("Maximalzahl aktiver Nachrichten erreicht.")
-        doc.published = None
-    elif doc.scheduled_id and doc.scheduled_for:
-        if doc.scheduled_for <= now:
-            doc.published = checked_revision(doc, doc.scheduled)
-        else:
-            Publication.objects.create(revision=checked_revision(doc, doc.scheduled), actor=actor,
-                                       action="cancel_schedule", effective_at=now)
+    _replace_previous_publication(doc, key, actor, now)
     publication = draft
+    if is_news(key) and not news_projection.stamp_validated(draft):
+        raise ValidationError("Die Revision wurde inzwischen geändert.")
     if key == "theme" and identity_values(draft_theme) != identity_values(payload):
         publication = create_theme_revision(doc, actor, payload)
     Publication.objects.create(revision=publication, actor=actor, effective_at=publish_at or now)

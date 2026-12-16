@@ -97,7 +97,7 @@ def allows_request(request, permission: str, *, context: AccessContext | None = 
     if user is None or not bound_account_allows(user, timezone.localdate()):
         return False
     verified = mfa.verified_for(request, user)
-    if mfa.requires_mfa(user) and not verified:
+    if not verified and mfa.requires_mfa(user):
         return False
     return allows(user, permission, context=replace(context, mfa_verified=verified))
 
@@ -120,21 +120,147 @@ def object_scopes_request(request, permission, *, context):
     if not bound_account_allows(user, timezone.localdate()):
         return frozenset()
     verified = mfa.verified_for(request, user)
-    if (rule.privileged or mfa.requires_mfa(user)) and not verified:
+    if not verified and (rule.privileged or mfa.requires_mfa(user)):
         return frozenset()
+    return _granted_object_scopes(user, permission, rule, timezone.now())
+
+
+def object_scopes_batch_request(request, permissions, *, context):
+    """Fresh, explicit read projection for several codes of one resource.
+
+    Share principal/session/MFA/membership checks only within this call.
+    No request cache; direct reads and mutations still recheck independently.
+    """
+    denied = {code: frozenset() for code in permissions}
+    if request.method not in {"GET", "HEAD"}:
+        return {code: object_scopes_request(request, code, context=context) for code in denied}
+    if (not isinstance(context, AccessContext) or context.active_membership is not True
+            or context.object_allowed is not True):
+        return denied
+    rules = _object_scope_rules(denied, context.resource)
+    if not rules:
+        return denied
+    user = mfa.current_account(request)
+    if user is None or context.user_id != user.pk:
+        return denied
+    return _project_object_scopes(request, user, denied, rules, context.resource)
+
+
+def local_object_scopes_batch_request(request, permissions, *, resource, require_mfa=False):
+    """Fresh local-only GET/HEAD scope projection; no caller-provided identity.
+
+    Combine the synthetic-account adapter and policy checks without loading the
+    same principal twice. The caller still owns object selection. Never use
+    this API as a write guard or a substitute for direct object authorization.
+    """
+    denied = {code: frozenset() for code in permissions}
+    rules = _object_scope_rules(denied, resource)
+    if not rules:
+        return denied
+    user = _local_read_account(request)
+    if user is None:
+        return denied
+    return _project_object_scopes(request, user, denied, rules, resource, require_mfa=require_mfa)
+
+
+def _local_read_account(request):
+    from . import role_admin
+
+    if request.method not in {"GET", "HEAD"} or not role_admin.local_enabled():
+        return None
+    user = mfa.current_account(request)
+    return user if user is not None and role_admin.eligible_account(user) else None
+
+
+def _object_scope_rules(permissions, resource):
+    return {code: rule for code in permissions
+            if (rule := CATALOG.get(code)) is not None and rule.object_required
+            and not rule.owner_only and rule.resource == resource}
+
+
+def _project_object_scopes(request, user, denied, rules, resource, *, require_mfa=False):
+    if not bound_account_allows(user, timezone.localdate()):
+        return denied
+    verified = mfa.verified_for(request, user)
+    if not verified and (require_mfa or mfa.requires_mfa(user)):
+        return denied
     now = timezone.now()
-    active = Q(valid_from__lte=now, revoked_at__isnull=True) & (
+    # Privileged codes can never come from the automatic member base role.
+    privileged = tuple(code for code, rule in rules.items() if rule.privileged and verified)
+    if privileged:
+        denied.update(_privileged_object_scopes(user, privileged, resource, now))
+    for code, rule in rules.items():
+        if not rule.privileged:
+            denied[code] = _granted_object_scopes(user, code, rule, now)
+    return denied
+
+
+def _active_grants(now):
+    return Q(valid_from__lte=now, revoked_at__isnull=True) & (
         Q(valid_until__isnull=True) | Q(valid_until__gt=now)
     )
-    scope = Q(scope_resource="", scope_id="") | Q(scope_resource=rule.resource)
+
+
+def local_collection_navigation_permissions(request, permissions):
+    """Synthetic GET/HEAD menu projection of privileged, unscoped collection grants.
+
+    Not an endpoint authorization API. Never reuse this result for writes.
+    """
+    codes = {code for code in permissions
+             if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
+    if not codes:
+        return frozenset()
+    user = _local_read_account(request)
+    if (user is None or not bound_account_allows(user, timezone.localdate())
+            or not mfa.verified_for(request, user)):
+        return frozenset()
+    eligible = _active_grants(timezone.now()) & Q(scope_resource="", scope_id="")
     roles = RoleAssignment.objects.filter(
-        active & scope & member_base_role.grant_scope(user, permission), user_id=user.pk, role__is_active=True,
+        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
+        role__permissions__permission__in=codes,
+    ).values_list("role__permissions__permission", flat=True)
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", flat=True)
+    return frozenset((set(roles) | set(direct)) & codes)
+
+
+def _active_object_grants(resource, now):
+    return _active_grants(now) & (Q(scope_resource="", scope_id="") | Q(scope_resource=resource))
+
+
+def _privileged_object_scopes(user, codes, resource, now):
+    """Two grant queries for explicitly grouped privileged object permissions."""
+    eligible = _active_object_grants(resource, now)
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
+        role__permissions__permission__in=codes,
+    ).values_list("role__permissions__permission", "scope_resource", "scope_id")
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", "scope_resource", "scope_id")
+    grants = {code: set() for code in codes}
+    for code, scope_resource, key in roles.iterator():
+        if code in grants:
+            grants[code].add((scope_resource, key))
+    for code, scope_resource, key in direct.iterator():
+        grants[code].add((scope_resource, key))
+    return {code: _scope_result(values, resource) for code, values in grants.items()}
+
+
+def _scope_result(grants, resource):
+    if ("", "") in grants:
+        return None
+    return frozenset(key for scope_resource, key in grants if scope_resource == resource and key)
+
+
+def _granted_object_scopes(user, permission, rule, now):
+    eligible = _active_object_grants(rule.resource, now)
+    roles = RoleAssignment.objects.filter(
+        eligible & member_base_role.grant_scope(user, permission), user_id=user.pk, role__is_active=True,
         role__permissions__permission=permission,
     ).values_list("scope_resource", "scope_id")
     direct = DirectPermissionGrant.objects.filter(
-        active & scope, user_id=user.pk, permission=permission,
+        eligible, user_id=user.pk, permission=permission,
     ).values_list("scope_resource", "scope_id")
-    grants = set(roles) | set(direct)
-    if ("", "") in grants:
-        return None
-    return frozenset(key for resource, key in grants if resource == rule.resource and key)
+    return _scope_result(set(roles) | set(direct), rule.resource)

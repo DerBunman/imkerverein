@@ -1,3 +1,4 @@
+from contextlib import suppress
 from pathlib import Path
 
 from django.contrib import messages
@@ -271,10 +272,8 @@ def overview(request):
         doc = docs.get(entry["key"])
         entry["document"] = doc
         if cms.is_custom_page(entry["key"]) and doc and doc.draft_id:
-            try:
+            with suppress(ValidationError):
                 entry["label"] = cms.validate(doc.pk, cms.checked_revision(doc, doc.draft).payload)["title"]
-            except ValidationError:
-                pass
     return render(request, "website/cms_overview.html", {
         "entries": page.object_list, "paging": page, "show_archive": show_archive,
         "archived_count": len(archived_keys), "can_create": cms.can_create_page(request),
@@ -433,11 +432,11 @@ def preview(request, key, revision_id, layout="public"):
         }
         if layout == "public":
             context.update({
-                "home_page": cms.published_payload("home"),
-                "about_page": cms.published_payload("about"),
-                "contact_page": cms.published_payload("contact"),
-                "join_page": cms.published_payload("join"),
-                "published_pages": cms.about_page_links(),
+                "home_page": cms.published_payload("home", request=request),
+                "about_page": cms.published_payload("about", request=request),
+                "contact_page": cms.published_payload("contact", request=request),
+                "join_page": cms.published_payload("join", request=request),
+                "published_pages": cms.about_page_links(request),
             })
         return render(
             request, "website/cms_portal_preview.html" if layout == "portal" else "website/home.html",
@@ -462,11 +461,11 @@ def preview(request, key, revision_id, layout="public"):
         return render(request, "website/internal_downloads.html", context)
     if key in {"home", "about"}:
         context.update({
-            "home_page": payload if key == "home" else cms.published_payload("home"),
-            "about_page": payload if key == "about" else cms.published_payload("about"),
-            "contact_page": cms.published_payload("contact"),
-            "join_page": cms.published_payload("join"),
-            "published_pages": cms.about_page_links(),
+            "home_page": payload if key == "home" else cms.published_payload("home", request=request),
+            "about_page": payload if key == "about" else cms.published_payload("about", request=request),
+            "contact_page": cms.published_payload("contact", request=request),
+            "join_page": cms.published_payload("join", request=request),
+            "published_pages": cms.about_page_links(request),
         })
         return render(request, "website/home.html", context)
     return render(request, "website/page.html", context)

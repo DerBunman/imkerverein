@@ -17,7 +17,7 @@
           {% if member_application_available and not draft_preview and "contact" not in site_theme.sections and "about" not in site_theme.sections %}<a class="button secondary" href="{% url 'member_applications:apply' %}">{% include "website/components/portal_icon.html" with icon="file" only %}<span>Mitgliedsantrag stellen</span></a>{% endif %}
         </div>
       </div>
-      {% if theme_media.hero %}<div class="scene"><img src="{{ theme_media.hero.url }}" alt="{{ theme_media.hero.alt }}"></div>{% elif site_theme.hero_asset == "illustration" %}
+      {% if theme_media.hero %}<div class="scene"><img src="{{ theme_media.hero.url }}" alt="{{ theme_media.hero.alt }}" width="{{ theme_media.hero.width }}" height="{{ theme_media.hero.height }}"{% if theme_media.hero.srcset %} srcset="{{ theme_media.hero.srcset }}" sizes="(max-width: 700px) 100vw, 50vw"{% endif %}></div>{% elif site_theme.hero_asset == "illustration" %}
       <div><div class="scene">{% include "website/components/landscape.html" %}</div><small>Illustration · Platzhalter für Vereinsfotografie</small></div>
       {% endif %}
     </div>

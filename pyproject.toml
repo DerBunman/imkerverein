@@ -11,6 +11,7 @@ dependencies = [
     "qrcode>=8,<9",
     "cryptography>=51,<52",
     "pillow>=13,<14",
+    "whitenoise>=6.12,<7",
 ]
 
 [dependency-groups]
@@ -38,7 +39,7 @@ target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "RUF012", "RUF100", "EXE"]
+select = ["E4", "E7", "E9", "F", "I", "RUF012", "RUF100", "EXE", "B006", "B007", "B023"]
 
 [tool.ruff.lint.per-file-ignores]
 "**/migrations/*.py" = ["RUF012"] # Django-generated class-level migration declarations

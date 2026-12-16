@@ -2,7 +2,7 @@
 name: imkerverein-ci-resource
 services:
   db:
-    image: imkerverein-ci:postgres
+    image: ${RESOURCE_POSTGRES_IMAGE:-imkerverein-ci:postgres}
     environment:
       POSTGRES_DB: imkerverein_ci
       POSTGRES_USER: imkerverein_ci
@@ -19,14 +19,16 @@ services:
       retries: 20
     networks: [backend]
   app:
-    image: imkerverein-ci:local
+    image: ${RESOURCE_APP_IMAGE:-imkerverein-ci:local}
     environment:
       DJANGO_SECRET_KEY: local-ci-only-not-production
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       POSTGRES_HOST: db
+      DJANGO_DB_CONN_MAX_AGE: ${RESOURCE_DB_AGE:-0}
       POSTGRES_DB: imkerverein_ci
       POSTGRES_USER: imkerverein_ci
       POSTGRES_PASSWORD: local-ci-only
+    command: ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--worker-class", "${RESOURCE_WORKER_CLASS:-sync}", "--threads", "${RESOURCE_THREADS:-1}", "--timeout", "30", "config.wsgi:application"]
     depends_on:
       db:
         condition: service_healthy
@@ -41,14 +43,14 @@ services:
     cap_drop: [ALL]
     networks: [backend, frontend]
   caddy:
-    image: imkerverein-ci:caddy
+    image: ${RESOURCE_CADDY_IMAGE:-imkerverein-ci:caddy}
     user: "10001:10001"
     entrypoint: ["caddy"]
     command: ["run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${RESOURCE_PORT:-8080}:8080"
     depends_on:
       app:
         condition: service_healthy

@@ -8,7 +8,7 @@ Jede Freigabe mit Entscheider, Datum, Umfang, exaktem Release/SHA bzw. fachliche
 | G1 | Inhalte, Rechte, Rechtstexte geprüft (#35/#74) | freigegebene Inhalte im später autorisierten Betrieb |
 | G2 | Satzung, Mitgliedsdaten/Exporte, Datenschutz und Datenmigration geprüft (#39/#40/#71) | autorisierte Datenübernahme erst nach G5a |
 | G3 | Bestell-/Beitrags-/Zahlungsregeln, Vereinskonto, Gebühren, Kassenabgleich geprüft | Live-Zahlungen nur mit ausdrücklich dokumentiertem Live-Payment-Umfang nach G5a, ansonsten Sandbox |
-| G4 | vollständiger MVP-Release-Kandidat, #68–72/#141, unabhängiger Review, Lasttest/Restore/UAT | Kandidat für Pilotfreigabe |
+| G4 | vollständiger MVP-Release-Kandidat, #68–72/#141, abgeschlossener technischer Qualitätsmeilenstein #180, unabhängiger Review, Lasttest/Restore/UAT | Kandidat für Pilotfreigabe |
 | G5a | G1–G4, Vorstand/Owner genehmigen Kosten, Hosting, kontrollierten Pilot, Datenumfang, Rollback/Support | Bestellung/Bereitstellung #73, kontrollierter Import #75, begrenzter Pilot #76 |
 | G5b | erfolgreicher Pilot #76 und vorbereitete Schulung/Betriebsbereitschaft #77-prep, Abweichungen behoben/akzeptiert | explizit freigegebener öffentlicher Go-live #77 |
 
@@ -16,3 +16,8 @@ G5 ist der Oberbegriff für G5a und G5b, nicht Voraussetzung für eigene Vorbere
 
 ## Vorstandsentscheidungen anhand des Demonstrationsstands
 `board-demo` nach weitgehend vollständiger synthetischer Integration (#68), noch ohne formale G-Freigabe. Nur verbleibende Teilfragen B01–B09 danach mit dem zuständigen Organ klären und dokumentieren. Belegte Satzungsregeln und Auftraggeberfestlegungen gemäß BUSINESS_RULES.md bereits in der Entwicklung berücksichtigen; Gültigkeit der Satzungsfassung und erforderliche Beschlussnachweise vor Produktivfreigabe prüfen. `board-integration`: beschlossene Regeln aktivierbar konfigurieren, gegebenenfalls Migrationen und fachliche Anpassungen reviewen, betroffene Modul-, Negativ-, E2E-, Datenschutz-/Security- und Restore-Tests wiederholen. G1–G4 setzen diesen Nachweis voraus. Vorher darf #68 als synthetischer Integrations-/Demo-Nachweis durchgeführt werden, nicht als abschließende fachliche Abnahme. G5a/G5b, Datenschutz und Live-Zahlungsgrenzen bleiben unverändert.
+
+
+## Lokale Entwicklungsabnahme vor GitHub-CI und Merge
+
+Für sämtliche menschlich/agentisch entwickelten Features, Fixes und Integrationspakete gilt dauerhaft: zuerst passende lokale Checks gemäß LOCAL_DEVELOPMENT, PERFORMANCE_GUIDELINES und CODE_QUALITY. Agenten müssen vor freiwilligem CI-Start den Owner fragen, ob zuerst lokal getestet werden soll, und den passenden kopierbaren Befehl anbieten. Ohne eigenes lokales Testsystem Ergebnisse vom Owner abwarten. Kein PR/PR-Update gegen main oder manueller Dispatch/Rerun vor ausdrücklicher CI-Freigabe des exakten Kandidaten; lokales Grün, Commit und allgemeines Weiterarbeiten sind keine Freigabe. Abweichungen von lokaler Vorprüfung nur ausdrücklich begründet und genehmigt, nie als bestandene Prüfung ausgeben. Pflicht-CI, automatisierte freigegebene Security-Checks, aktuelle Base/Head-Prüfung und alle Release-Gates bleiben unverändert; keine Umgehung mit Skip-Direktiven. Merge erst nach erforderlichen aktuellen Checks und Review. Keine Produktivfreigabe allein aus lokaler Abnahme oder CI.

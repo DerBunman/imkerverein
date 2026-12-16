@@ -31,6 +31,8 @@ class Document(models.Model):
 class Revision(models.Model):
     document = models.ForeignKey(Document, on_delete=models.PROTECT, related_name="revisions")
     payload = models.JSONField()
+    # Derived validation evidence, not business revision content.
+    news_validation = models.CharField(max_length=67, blank=True, default="", editable=False)
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
     restored_from = models.ForeignKey("self", null=True, blank=True, on_delete=models.PROTECT)
@@ -53,6 +55,8 @@ class MediaAsset(models.Model):
     alt = models.CharField(max_length=240, blank=True)
     caption = models.CharField(max_length=240, blank=True)
     size = models.PositiveIntegerField()
+    variants = models.JSONField(default=dict, blank=True, editable=False)
+    variant_size = models.PositiveIntegerField(default=0, editable=False)
     width = models.PositiveIntegerField()
     height = models.PositiveIntegerField()
     author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")

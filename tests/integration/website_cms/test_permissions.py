@@ -2,7 +2,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
-from django.test import Client
+from django.test import Client, RequestFactory
 from django.urls import reverse
 from django.utils import timezone
 
@@ -89,15 +89,19 @@ def test_read_only_page_projection_matches_object_policy(local_cms):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext
 
-    _, scoped = account("page-projection", EDIT_CONTENT, scope=("content", "history"))
-    request = scoped.get(reverse("accounts:home")).wsgi_request
-    # Compare independent requests, so a warm scope cache cannot hide query costs.
-    request._cms_scope_cache = {}
+    user, scoped = account("page-projection", EDIT_CONTENT, scope=("content", "history"))
+    session = dict(scoped.session)
+    # Independent cold requests with the actual authenticated session, no portal rendering.
+    projected_request = RequestFactory().get(reverse("accounts:home"))
+    individual_request = RequestFactory().get(reverse("accounts:home"))
+    for request in (projected_request, individual_request):
+        request.user = user
+        request.session = session.copy()
     with CaptureQueriesContext(connection) as projected:
-        keys = cms.editable_page_keys(request)
+        keys = cms.editable_page_keys(projected_request)
     with CaptureQueriesContext(connection) as individual:
         expected = tuple(key for key in cms.PAGES if any(
-            cms.authorized(request, key, publish=publish) for publish in (False, True)
+            cms.authorized(individual_request, key, publish=publish) for publish in (False, True)
         ))
     assert keys == expected == ("history",)
     assert len(projected) < len(individual)

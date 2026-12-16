@@ -1,6 +1,6 @@
 {% load website_content %}
 <header class="news-header{% if show_image and entry.image %} news-header-with-image{% endif %}">
-  {% if show_image and entry.image %}<div class="news-teaser-media"><img src="{{ entry.image.url }}" alt="{{ entry.image.alt }}" loading="lazy" decoding="async"></div>{% endif %}
+  {% if show_image and entry.image %}<div class="news-teaser-media"><img src="{{ entry.image.url }}" alt="{{ entry.image.alt }}" width="{{ entry.image.width }}" height="{{ entry.image.height }}"{% if entry.image.srcset %} srcset="{{ entry.image.srcset }}" sizes="(max-width: 600px) 100vw, 320px"{% endif %} loading="lazy" decoding="async"></div>{% endif %}
   <div class="news-header-copy">
     {% if entry.published_at %}<p class="news-date"><time datetime="{{ entry.published_at|date:'c' }}">{{ entry.published_at|date:"d.m.Y" }}</time></p>{% elif draft_preview %}<p class="news-date">Geschützte Entwurfsvorschau</p>{% endif %}
     {% if detail %}<h1>{{ entry.page.title }}</h1>{% elif archive %}<h2><a href="{{ detail_url }}">{{ entry.page.title }}</a></h2>{% else %}<h3><a href="{{ detail_url }}">{{ entry.page.title }}</a></h3>{% endif %}

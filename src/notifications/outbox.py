@@ -1,6 +1,7 @@
 """Durable, bounded local mail queue with conservative SMTP retry semantics."""
 import base64
 import json
+from contextlib import suppress
 from datetime import timedelta
 from smtplib import SMTPException
 from time import monotonic
@@ -301,33 +302,16 @@ def lease_valid(job):
     ).exists()
 
 
+def _cancel_unavailable(job):
+    code = "configuration_changed" if job.kind == "contact" else (
+        "application_unavailable" if job.kind == "application" else
+        ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
+    )
+    return finish(job, "cancelled", code)
+
+
 @sensitive_variables()
-def process(job):
-    if not mail.transport_ready():
-        # No SMTP attempt; make the claim eligible again without spending a retry.
-        OutboxMessage.objects.filter(
-            pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
-        ).update(state="pending", attempts=job.attempts - 1, lease_until=None, lease_token=None,
-                 error_code="transport_disabled", available_at=timezone.now() + timedelta(minutes=5),
-                 updated_at=timezone.now())
-        return "pending"
-    try:
-        payload = decode(job)
-        if not delivery_allowed(job, payload):
-            code = "configuration_changed" if job.kind == "contact" else (
-                "application_unavailable" if job.kind == "application" else
-                ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
-            )
-            return finish(job, "cancelled", code)
-        message = mail.message_for(
-            job.kind, payload["recipients"], payload["context"], reply_to=payload["reply_to"],
-        )
-    except (InvalidToken, ValueError, TypeError, KeyError, ValidationError):
-        return finish(job, "dead", "invalid_payload")
-    if job.expires_at <= timezone.now():
-        return finish(job, "expired", "expired")
-    if not lease_valid(job):
-        return "uncertain"
+def _deliver(job, payload, message):
     # Opening the transport cannot submit a message. Only these failures can
     # safely be retried automatically. Any failure after entering send_messages
     # is ambiguous, including a disconnect after SMTP DATA.
@@ -342,22 +326,42 @@ def process(job):
         if not lease_valid(job):
             return "uncertain"
         if not delivery_allowed(job, payload):
-            code = "configuration_changed" if job.kind == "contact" else (
-                "application_unavailable" if job.kind == "application" else
-                ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
-            )
-            return finish(job, "cancelled", code)
+            return _cancel_unavailable(job)
         try:
             accepted = backend.send_messages([message])
         except (OSError, SMTPException, ValueError):
             return finish(job, "uncertain", "send_unknown")
         return finish(job, "sent") if accepted == 1 else finish(job, "uncertain", "send_unknown")
     finally:
-        try:
+        # A failure on QUIT must not trigger resending an accepted message.
+        with suppress(OSError, SMTPException):
             backend.close()
-        except (OSError, SMTPException):
-            # A failure on QUIT must not trigger resending an accepted message.
-            pass
+
+
+@sensitive_variables()
+def process(job):
+    if not mail.transport_ready():
+        # No SMTP attempt; make the claim eligible again without spending a retry.
+        OutboxMessage.objects.filter(
+            pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
+        ).update(state="pending", attempts=job.attempts - 1, lease_until=None, lease_token=None,
+                 error_code="transport_disabled", available_at=timezone.now() + timedelta(minutes=5),
+                 updated_at=timezone.now())
+        return "pending"
+    try:
+        payload = decode(job)
+        if not delivery_allowed(job, payload):
+            return _cancel_unavailable(job)
+        message = mail.message_for(
+            job.kind, payload["recipients"], payload["context"], reply_to=payload["reply_to"],
+        )
+    except (InvalidToken, ValueError, TypeError, KeyError, ValidationError):
+        return finish(job, "dead", "invalid_payload")
+    if job.expires_at <= timezone.now():
+        return finish(job, "expired", "expired")
+    if not lease_valid(job):
+        return "uncertain"
+    return _deliver(job, payload, message)
 
 
 def run_batch():

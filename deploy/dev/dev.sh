@@ -80,12 +80,128 @@ backup() {
         dc up -d --wait app worker
     fi
 }
+# Networked dependency scans run in disposable containers without application env/volumes.
+local_security() {
+    docker_local run --rm --entrypoint sh imkerverein-app:dev -ec '
+        bandit -r src
+        uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file /tmp/requirements-audit.txt
+        pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip
+    '
+    docker_local run --rm --user "$(id -u):$(id -g)" -v "$ROOT:/repo:ro" \
+        -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo \
+        ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+        git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner
+    docker_local run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \
+        -v "$ROOT/frontend:/build:ro" -w /build \
+        node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 \
+        npm audit --package-lock-only --audit-level=high
+}
+local_images() {
+    # Never deploy or touch production volumes. Use dedicated local image tags.
+    docker_local build --target production -t imkerverein-local-check:app .
+    docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
+    docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
+    report_dir="$(mktemp -d)"
+    mkdir "$report_dir/cache" "$report_dir/scan" "$report_dir/reports"
+    printf 'Local scan reports: %s/reports\n' "$report_dir"
+    status=0
+    for name in app postgres caddy; do
+        docker_local save "imkerverein-local-check:$name" -o "$report_dir/scan/$name.tar"
+        for format in cyclonedx json; do
+            if [ "$format" = cyclonedx ]; then output="$name.cdx.json"; else output="$name.vulnerabilities.json"; fi
+            if ! docker_local run --rm --user "$(id -u):$(id -g)" \
+                -e HOME=/tmp -v "$report_dir/cache:/cache" -v "$report_dir/scan:/scan:ro" \
+                -v "$report_dir/reports:/reports" \
+                aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+                --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output"; then
+                status=1
+            fi
+        done
+        python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+        rm -f "$report_dir/scan/$name.tar"
+    done
+    return "$status"
+}
+runtime_compose() {
+    env -i HOME="$HOME" PATH="$PATH" RESOURCE_APP_IMAGE=imkerverein-local-check:app \
+        RESOURCE_POSTGRES_IMAGE=imkerverein-local-check:postgres \
+        RESOURCE_CADDY_IMAGE=imkerverein-local-check:caddy RESOURCE_PORT=18080 \
+        RESOURCE_WORKER_CLASS="$worker_class" RESOURCE_THREADS="$threads" RESOURCE_DB_AGE="$db_age" \
+        docker --context default compose -p imkerverein-local-perf --env-file /dev/null \
+        -f "$ROOT/deploy/ci/compose.resource.yaml" "$@"
+}
+benchmark_runtime() {
+    # Never use the development DB or production volumes. Reject an occupied project.
+    [ -z "$(docker_local ps -aq --filter label=com.docker.compose.project=imkerverein-local-perf)" ] ||
+        die "Remove the previous isolated performance project first."
+    [ -z "$(docker_local volume ls -q --filter label=com.docker.compose.project=imkerverein-local-perf)" ] ||
+        die "Remove the previous isolated performance volume first."
+    docker_local build --target production -t imkerverein-local-check:app .
+    docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
+    docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
+    for mode in sync gthread gthread-persistent; do
+        worker_class=sync; threads=1; db_age=0
+        if [ "$mode" != sync ]; then worker_class=gthread; threads=4; fi
+        if [ "$mode" = gthread-persistent ]; then db_age=60; fi
+        trap 'runtime_compose down --volumes --remove-orphans' EXIT
+        runtime_compose up -d --wait db
+        runtime_compose run --rm --no-deps -T app python src/manage.py migrate --noinput
+        runtime_compose up -d --wait
+        printf '\nRuntime smoke: %s\n' "$mode"
+        python3 devtools/benchmark_runtime.py
+        docker_local stats --no-stream $(runtime_compose ps -q)
+        runtime_compose down --volumes --remove-orphans
+        trap - EXIT
+    done
+}
 verify_volumes
 case "$action" in
     init) dc build app db; dc stop worker app; migrate; seed ;;
     up) dc up -d --wait ;;
-    update) dc build --pull app db; dc stop worker app; migrate; seed; dc up -d --wait ;;
+    update) dc build --pull app db; dc stop worker app; migrate; seed; dc run --rm --no-deps -T app python src/manage.py backfill_news_validation; dc up -d --wait ;;
     seed) dc up -d --wait db; seed ;;
+    check|check-all)
+        python3 docs/tools/validate_roadmap.py --self-test
+        python3 -m unittest discover -s deploy/ci -p 'test_*.py'
+        sh -n deploy/dev/dev.sh
+        dc build app db
+        docker_local run --rm -v "$ROOT:/repo:ro" -w /repo imkerverein-app:dev ruff check --no-cache .
+        trap 'tc down --volumes --remove-orphans' EXIT
+        tc up -d --wait test-db
+        tc run --rm -T test sh -ec '
+            uv lock --check --offline
+            python src/manage.py makemigrations --check --dry-run
+            python src/manage.py migrate --noinput
+            python src/manage.py migrate --check
+            python src/manage.py check
+            pytest -p no:cacheprovider
+        '
+        tc down --volumes --remove-orphans
+        trap - EXIT
+        if [ "$action" = check-all ]; then
+            local_security
+            local_images
+        fi
+        ;;
+    quality-report)
+        dc build app
+        docker_local run --rm -v "$ROOT:/repo:ro" -w /repo imkerverein-app:dev \
+            ruff check --no-cache --select C90,PLR,SIM,B,PERF,DJ,PIE .
+        ;;
+    quality-check)
+        [ -n "${QUALITY_BASE:-}" ] || die "Set QUALITY_BASE to the approved full ancestor SHA."
+        dc build app
+        python3 deploy/ci/quality_delta.py "$QUALITY_BASE"
+        ;;
+    check-security) dc build app; local_security ;;
+    check-images) local_images ;;
+    benchmark-runtime) benchmark_runtime ;;
+    benchmark)
+        dc build app db
+        trap 'tc down --volumes --remove-orphans' EXIT
+        tc up -d --wait test-db
+        tc run --rm -T -e IMKERVEREIN_BENCHMARK=1 test pytest -p no:cacheprovider -s tests/integration/website_cms/test_performance_baseline.py
+        ;;
     test)
         dc build app db
         trap 'tc down --volumes --remove-orphans' EXIT

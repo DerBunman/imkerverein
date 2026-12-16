@@ -62,16 +62,19 @@ def test_media_private_until_revision_published_and_metadata_removed(local_cms, 
         assert b"".join(preview.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
         assert publish(client, "history", draft).status_code == 302
         response = Client().get(public_url)
+        assert "no-cache" in response["Cache-Control"]
+        etag = response["ETag"]
         assert response.status_code == 200 and response["Content-Type"] == "image/png"
         assert response["X-Content-Type-Options"] == "nosniff"
         assert b"".join(response.streaming_content).startswith(b"\x89PNG\r\n\x1a\n")
+        assert Client().get(public_url, HTTP_IF_NONE_MATCH=etag).status_code == 304
         assert client.post(path("edit", "goals"), form).context["form"].errors
         assert Client().get(media_url("public", "goals", asset)).status_code == 404
         replacement = page_data(draft.pk)
         replacement["rich"] = json.dumps(rich_document(paragraph("Ohne Bild")))
         assert client.post(path("edit", "history"), replacement).status_code == 302
         assert publish(client, "history", Document.objects.get(pk="history").draft).status_code == 302
-        assert Client().get(public_url).status_code == 404
+        assert Client().get(public_url, HTTP_IF_NONE_MATCH=etag).status_code == 404
 
 
 def test_media_mime_forgery_csrf_and_size_and_audience(local_cms, tmp_path):
@@ -197,3 +200,28 @@ def test_image_upload_and_selected_image_controls_are_separate(local_cms):
     assert 'data-command="imageText"' not in upload
     assert 'data-selected-image hidden' in html
     assert 'data-command="imageText"' in html
+
+
+def test_responsive_media_variants_are_bounded_and_guarded(local_cms, tmp_path):
+    with override_settings(MEDIA_ROOT=tmp_path):
+        _, client = account("variant-editor", EDIT_CONTENT, PUBLISH_CONTENT)
+        output = BytesIO()
+        Image.new("RGB", (1200, 800), "green").save(output, "PNG")
+        upload = upload_image(client, "history", image=image_upload(data=output.getvalue()))
+        assert upload.status_code == 201
+        asset = MediaAsset.objects.get(pk=upload.json()["id"])
+        assert "320" in asset.variants
+        assert asset.variant_size == sum(item["size"] for item in asset.variants.values())
+        url = media_url("public", "history", asset) + "?w=320"
+        assert Client().get(url).status_code == 404
+        form = page_data()
+        form["rich"] = json.dumps(rich_document(image_node(asset)))
+        assert client.post(path("edit", "history"), form).status_code == 302
+        assert publish(client, "history", Document.objects.get(pk="history").draft).status_code == 302
+        response = Client().get(url)
+        assert response.status_code == 200
+        with Image.open(BytesIO(b"".join(response.streaming_content))) as decoded:
+            assert decoded.width == 320
+        assert Client().get(url, HTTP_IF_NONE_MATCH=response["ETag"]).status_code == 304
+        assert Client().get(media_url("public", "history", asset) + "?w=999").status_code == 404
+        call_command("audit_cms_media", check=True)

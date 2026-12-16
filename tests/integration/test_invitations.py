@@ -202,9 +202,8 @@ def test_demo_command_local_mail_and_failure():
         link = next(line for line in mail.outbox[0].body.splitlines() if line.startswith("http://"))
         assert urlsplit(link).netloc == "127.0.0.1:8001"
         assert link not in stdout.getvalue()
-        with patch("accounts.management.commands.demo_invitation.send_mail", return_value=0):
-            with pytest.raises(CommandError, match="revoked"):
-                call_command("demo_invitation", "failed@example.invalid")
+        with patch("accounts.management.commands.demo_invitation.send_mail", return_value=0), pytest.raises(CommandError, match="revoked"):
+            call_command("demo_invitation", "failed@example.invalid")
     assert Invitation.objects.get(email="failed@example.invalid").revoked_at is not None
 
 

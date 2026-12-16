@@ -122,3 +122,135 @@ Nach `make update` eine synthetische Kontaktanfrage abschicken. Die Nachricht wi
 Nach `make update` öffentliche Seite `/mitglied-werden/` öffnen. Ausschließlich synthetische Namen und `@example.invalid`-Adresse verwenden. Antrag absenden, Mailpit auf localhost:8025 prüfen (Worker automatisch, optional make mail-run), Link öffnen und ausdrücklich bestätigen. Berechtigung „Mitgliedsanträge einsehen“ für ein lokales Verwaltungskonto zuweisen, dann Vereinsverwaltung → Mitgliedsanträge öffnen. E-Mail-Bestätigung ist kein Beitritt; #39 übernimmt Aufnahme. Link 24h, keine zweite aktive Anfrage pro E-Mail; produktive Felder/Fristen/Datenschutz noch freizugeben.
 
 #38: Formular ohne Typauswahl. Auch unbestätigte Anträge stehen in der Antragsliste. Mailstatus getrennt von E-Mail-Bestätigung; bei ausstehendem Versand `make mail-status`, `make mail-run`, `docker compose logs --tail=80 worker` und Mailpit prüfen. Links im Editor unter Vereinsfunktionen, direkter CTA auf Startseite. Ausschließlich synthetische Daten.
+
+## Lokale CI-Vorprüfung (ohne Actions-Minuten)
+
+- `make check`: Roadmap-Selbsttest, CI-/Vulnerability-Policy-Unit-Tests, Shell-Syntax, einmaliger lokaler Image-Build (inkl. Editor-Tests), Lockfile, Ruff, Migrationscheck und Migration auf separater tmpfs-PostgreSQL-Testinstanz, Django-Check und vollständiger pytest-Lauf. Abbruch bei Fehler; keine Migration/Seed im laufenden Dev-Stack. Python 3 auf dem Host und bestehendes `make init` erforderlich.
+- `make check-security`: Bandit, pip-audit, Gitleaks (redacted), npm audit; Netz für aktuelle Advisory-Daten nötig, keine Live-Secrets oder Dev-Daten in Scancontainern.
+- `make check-images`: baut App/Postgres/Caddy lokal, erzeugt Trivy-Reports und SBOMs, prüft dieselbe kontextuelle Vulnerability-Gate-Policy wie CI. Reportpfad wird ausgegeben; temporäre Reports/Cache bewusst behalten. Keine Freigabe, Publikation oder Deployment.
+- `make check-all`: lokale Vorprüfung inklusive Security/Images, fail-fast bei Fehlern. Kein GitHub-Workflow. Nicht identisch mit der vollständigen Release-CI (insbesondere Restore, Caddy/Compose-Smoke, Last-/Browserqualifikation und exakte GHCR-Artefakte); die erforderliche aktuelle CI bleibt am Ende Pflicht. Kein `make reset` erforderlich.
+
+`make benchmark` runs an opt-in synthetic PostgreSQL benchmark on isolated test containers (5/25/100 members, 50/250/1000 news; 1000 is deliberate stress beyond the present editor limit). It prints per-route query counts, SQL time, in-process response latency p50/p95, HTML bytes and Python peak RSS, without raw SQL or fixture contents. Run first on the baseline branch and then the candidate on the same host; record git SHA and Docker limits separately. In-process Django client timing is not HTTP/browser TTFB, LCP/CLS or whole-stack pico memory; qualify those separately using the existing resource-test environment and browser. Not part of ordinary CI.
+
+#176: Migration 0009 adds derived news validation evidence only (no revision content change). `make update` refreshes existing local published/scheduled news after migrations; invalid revisions remain excluded and force the exhaustive compatibility path. New publications stamp the exact PostgreSQL JSONB payload. SQL count/slice is used only when all matching effective revisions have current evidence; returned payloads are validated again. Production backfill/qualification requires separate approval. Rollback removes only the derived column.
+
+### Runtime smoke comparison
+
+`make benchmark-runtime` builds disposable production-profile images and compares one sync worker, four gthread threads, and gthread with 60-second database connections at 1/4/20 concurrent HTTP requests. It uses its own Compose project, test database, loopback port 18080 and resource limits. It prints TTFB, total latency and a Docker memory snapshot; production feature guards remain enabled, so this is not a representative authenticated CMS load test. Use `make benchmark` for synthetic application query growth and the browser for actual network timings. Keep production defaults until representative load, memory and restore gates have been measured.
+
+### Code quality preflight
+
+`make quality-report` reports additional Ruff complexity, simplification, Python/Django correctness and performance rules (C90, PLR, SIM, B, PERF, DJ, PIE). It is deliberately separate from the current blocking lint gate: review findings before enabling additional rules, never blanket-ignore the repository. B006 (mutable argument defaults) joins blocking lint. `make check` runs lint over the whole repository. Existing images without variants continue serving their original data; new uploads and audience copies generate bounded 320/800 px JPEG/PNG derivatives only if smaller. Backfill of old media and WebP qualification are separate measurement tasks, not read-side effects.
+
+The opt-in SQL benchmark also reports the top application call stacks for internal routes in a separate untimed request (no SQL text or parameters). Object-scope batches share fresh identity, membership and MFA checks only for explicitly grouped read projections; direct object checks and mutations remain independent. Compare the batch with fresh individual policy calls and test revocation on the same request.
+
+Privileged object-scope projections group manual role and direct grants in two queries per resource; automatic base-role grants retain the individual non-privileged policy path. Theme navigation and member-detail action buttons use fresh read projections, not endpoint authorization. Regression tests compare scoped grants, revoked grants and visible controls with independent object checks.
+
+The GET/HEAD portal menu also groups unscoped privileged collection permissions (contact configuration, member applications and import) and reuses the content list projection for downloads/news menu visibility. The registered endpoint guards and historical audience checks remain independent; collection projections reject scoped and automatic privileged grants.
+
+Local GET/HEAD object-scope projections resolve the current synthetic account once per explicit batch and share the central policy's membership/MFA checks, without caching or accepting caller-supplied identity. Member/type projections require MFA even for any future non-privileged codes. POST paths and direct object authorization retain the existing checks. The member-list admission button reuses its list scope, while admission endpoints independently verify authority.
+
+Measured fourth-round synthetic route counts were 13/7 public home/news and 81/81/95/131 dashboard/editor/member list/member detail at 5, 25 and 100 members. The normal deterministic tests now enforce initial budgets of 20/12/100/100/115/150 queries for the representative fixture, allowing modest headroom while retaining the existing growth tests. These are regression ceilings, not production capacity measurements. The optional profile additionally aggregates all captured queries by deepest application module. Detail presentation shares a fresh GET/HEAD scope projection for action buttons and audit actor visibility; direct object, account-data and POST guards remain independent.
+
+Fifth-round measured route counts at all three fixture sizes were 13/7 public home/news and 60/60/74/104 dashboard/editor/member list/member detail; at 100 members and 1,000 news records, internal p95 values were 63.70/65.32/94.13/86.35 ms (seven samples each, local test client). Tightened deterministic internal query budgets to 75/75/90/120, retaining the public 20/12 limits and the query-growth tests. The CMS navigation includes board-reader scopes in its existing grouped GET/HEAD projection; no direct object or write policy changes. The tightened ceilings and new grouping still require local verification.
+
+### SQL optimization measurement checkpoint (2026-12-15)
+
+Local benchmark of `d436b8e`: all three scenarios passed in 13.12 s. Query counts were identical at 5/25/100 members with 50/250/1,000 news records. The following latency comparison uses the 100-member/1,000-news fixture and seven samples per route (nearest-rank p95, i.e. the maximum of seven observations).
+
+| Route | Initial queries | Final queries | Initial p95 (ms) | Final p95 (ms) | Regression ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Public home | 13 | 13 | 39.79 | 37.66 | 20 |
+| Public news | 7 | 7 | 34.18 | 37.76 | 12 |
+| Dashboard | 208 | 60 | 153.83 | 60.71 | 75 |
+| News editor | 211 | 60 | 153.76 | 64.22 | 75 |
+| Member list | 301 | 68 | 227.44 | 89.25 | 90 |
+| Member detail | 342 | 98 | 235.74 | 84.50 | 120 |
+
+Combined internal route query counts decreased from 1,062 to 286 (73.1%). The measured member-detail count is below the optimization target of 100; no further SQL optimization is planned for this fixture unless a regression or new workload justifies it. Preserve the independent direct object, account-state, revocation and write guards rather than optimizing to an arbitrary number. The public news latency increase is a local timing observation, not a demonstrated SQL regression. Peak test-process RSS was 222,336 KiB; this is not production stack memory. The supplied log only proves the optional benchmark; current-head full functional/security checks, code-quality review and authenticated concurrent/runtime qualification remain separate acceptance evidence. No production capacity or security approval is implied.
+
+### Code-quality review checkpoint (2026-12-15)
+
+The extended Ruff report on the SQL checkpoint contained 1,216 findings: 1,048 PLR2004 comparisons (994 in tests), 35 C901 complexity reports, 33 DJ008 model display reports and 100 other findings. Review priorities are behavior/correctness, cohesive responsibility splits in long functions, then meaningful shared limits and model representations. Do not mechanically replace explicit expected test values with production constants or introduce wrappers solely to satisfy parameter/return counts. The first cleanup separates role/member audit entry construction from event-specific formatting and removes loop-variable closures. B007 and B023 join the blocking lint gate after the reported sites are corrected; the extended report remains visible and unchanged in scope. All audit labels, order, field visibility, historical fallbacks and transaction ownership are retained. Current-head local tests are still required.
+
+
+## Verbindlicher Local-first-Ablauf (alle Arbeitspakete)
+
+GitHub Actions ist die abschließende unabhängige Prüfung, nicht die Entwicklungsumgebung. Zwischenstände auf Feature-Branches sammeln; keine PR-Eröffnung/Updates, die CI auslösen, und kein manueller Dispatch/Rerun vor lokaler Abnahme und ausdrücklicher Owner-Freigabe. Bestehende automatische Pflicht- und Security-Checks niemals umgehen. Auch nach Ende #180 gilt diese Regel.
+
+Agenten müssen vor jedem freiwilligen CI-Start ausdrücklich fragen: „Möchtest du zuerst lokal testen, damit wir GitHub-CI-Minuten sparen?“ Dazu den passenden kopierbaren Befehl mit &&, Branch/Head und manuelle Prüfschritte liefern. Wenn der Agent die Tests selbst lokal ausführen kann, tut er das zuerst; verbleibende Schritte bietet er dem Owner an. Fehlt lokale Ausführung, bittet er den Owner um die tatsächliche Ausgabe. Kein CI-Start während der Antwort oder lokaler Fehlersuche; lokales Grün ist nicht automatisch Freigabe. Bereits explizit freigegebene Kandidaten nicht erneut erfragen; erforderliche automatische Checks bleiben Pflicht.
+
+| Schritt | Lokale Ausführung |
+|---|---|
+| Kleine Korrekturschleife | make lint; gezielte Tests, falls verfügbar; bei zusammenhängendem Stand make check |
+| Funktionale Abnahme | git pull --ff-only && make check; danach make update für Browserprüfung |
+| Performance/ORM/Policy/Navigation | make check && make benchmark; aktuelle Budgets und Wachstum prüfen |
+| Runtime/Container/Ressourcen | make benchmark-runtime zusätzlich; repräsentative Last bei Qualifikation separat |
+| Security/Abhängigkeiten/Images | make check-security bzw. make check-images gezielt; am Ende in make check-all enthalten |
+| Finale Codeabnahme | make check-all (enthält make check, daher nicht nochmals direkt hintereinander); make quality-check QUALITY_BASE=<genehmigter-SHA>; relevante Benchmarks, Browserprüfung und make quality-report |
+
+Bei reiner Dokumentation passende Doku-/Policy-Checks, Secret-Prüfung und Review; bei unklaren Änderungen vollständige Prüfung. Keine zusätzlichen GitHub-CI-Jobs für lokale Korrekturschleifen.
+
+Beispiel für die laufende #180-Integration (Basis nach Bestätigung gemäß CODE_QUALITY.md):
+
+```sh
+git pull --ff-only && make check-all && make update && make benchmark && make benchmark-runtime && make quality-check QUALITY_BASE=ef334a95d35d4c83ba53b4a49cdb892591a804dd
+```
+
+Erweiterter vollständiger Report separat, damit bekannte Befunde andere Messungen nicht abbrechen:
+
+```sh
+make quality-report
+```
+
+Der Qualitätsvergleich benötigt einen sauberen Git-Arbeitsbaum, einen explizit festgelegten vollständigen Vorfahren-SHA, lokale Git-Objekte, Docker und initialisierte Dev-Konfiguration. Der Image-Build ist lokal; der Ruff-Scan selbst läuft ohne Netzwerk auf archivierten Git-Snapshots, ohne .env, Dev-/Produktivdaten oder Produktionsvolumes; beide Seiten mit demselben Ruff im lokalen Dev-Image und derselben Kandidatenkonfiguration. Ein Fehler oder ungültiger Report darf nicht als Erfolg interpretiert werden. Der Report ersetzt weder das blockierende Ruff-Profil noch Sicherheits- oder manuelle Review-Pflichten. Änderungen an Ruff-Konfiguration/Excludes und Grenzwerten bleiben freigabepflichtig.
+
+Manuell vor CI: relevante Rollen (anonym, Mitglied, eingeschränkte Verwaltung und Redaktion), Rechteentzug, Fehlerzustände, Listen/Pagination, Mobilansicht ca. 360px, Tastatur/Zoom, Layout, Mailpit und bei Bedarf Migration/Restore prüfen. Nur synthetische Daten. `git rev-parse HEAD` und `git status --short` zur Zuordnung der Ergebnisse dokumentieren. Bei neuem Code-Commit betroffene Nachweise erneuern; für den finalen Kandidaten erforderliche Checks nachweisen, keine veralteten Ergebnisse übernehmen.
+
+### Lifecycle refactoring checkpoint
+
+Owner confirmed the fixed quality comparison ancestor `ef334a95d35d4c83ba53b4a49cdb892591a804dd` on 2026-12-15. The refactoring keeps lifecycle.apply as the sole transactional entry point and extracts appeal, termination, archive, type change and readmission operations. Existing effective-date rules, shared lock, direct permissions, account revocation and audit semantics are retained; membership snapshots are fetched only for operations that need them, after the pending-event guard (appeals retain their original exemption). A rollback regression exercises a failure after account and grant revocation and checks both domain and role audit. No domain rule, authorization policy or schema change. Verify the current head with make check and the fixed quality-check; neither has been executed by the editing agent.
+
+Local quality comparison of 8f8d7af against the approved ef334a9 checkpoint succeeded: 1,208 baseline findings, 1,204 candidate findings, zero added, four removed. Full extended report still exits nonzero for the remaining findings (C901 32, PLR0912 18, PLR0915 13, PLR0911 10); no pytest result was included in this report. The subsequent cleanup separates historical correction operations and lifecycle form field/reference configuration, preserving the central transaction, validation order within each correction, role/account restoration constraints and audit facts. A new failure-after-record regression verifies correction rollback. The fixed baseline and lint policy are unchanged; local verification of this new candidate is pending.
+
+### Batched maintainability checkpoint
+
+The owner requested one combined local acceptance run rather than intermediate runs. The follow-up commits separate historical member corrections, CSV parsing/identity matching/import writes, rich-text validation and rendering, roadmap validation, mail delivery, publication/draft preparation, member admissions, classification, media upload/copy operations, theme overrides and PDF dictionary inspection. The unchanged fixed quality baseline is `ef334a95d35d4c83ba53b4a49cdb892591a804dd`. Existing authorization, transaction boundaries, schema, size limits, historical evidence, audit and fail-closed behavior are intended to remain unchanged; no CI has been started. The last independently reported comparison (8f8d7af) was 1,204 findings with 0 added and 4 removed. The new combined head is not yet locally verified: run the full suite, fixed-baseline comparison, security/image checks and benchmarks. Explicit expected numeric assertions, useful guard clauses, public interface parameter counts and model string representations are not automatically defects; avoid blanket suppressions or cosmetic changes that expose personal data. Further findings require review after the combined run; do not treat this refactoring as a completed release approval.
+
+### Local acceptance and SQLite CLI review (2026-12-16)
+
+At `7e9bb234c4695fcb2c5dec808909bec7fab33ec5`, local `make check-all` passed the 137-node roadmap self-test, 24 CI-policy tests, blocking Ruff, lockfile, migrations and Django checks; pytest: 538 passed, 3 optional benchmarks skipped, 157.99 s. Bandit identified no findings, pip-audit and npm audit reported no known vulnerabilities, Gitleaks scanned 395 commits without leaks, and all three production images built. The refreshed Trivy database introduced one unresolved HIGH CVE (CVE-2026-119586 in libsqlite3-0 3.46.1-7+deb13u2) in both app and PostgreSQL; neither image was release-ready. The owner approved the narrow non-reachability review on 2026-12-16, based on the upstream CLI-only scope and mandatory CLI/package absence assertions in the new production builds. This is not a fix or blanket SQLite exemption. First guarded build, new gate regression and repeated image scan remain to be verified locally. The previous application test evidence covers the unchanged application source; quality comparison against ef334a9 and both benchmarks still need results on the candidate. No CI triggered.
+
+
+### Lokaler Abnahmenachweis vor CI (16.12.2026)
+
+Integrationspaket #172–#180, Branch `feature/180-performance-quality`, main-Basis `c9bc20270b428eb1641bd6e422e3c7ce2c34bc0b`. Lokal geprüfter Kandidat `46c0ff56f2e6bb7646cf123d1ba32d027bf13252`; Anwendungscode seit `7e9bb234c4695fcb2c5dec808909bec7fab33ec5` unverändert. Die folgenden Nachweise stammen aus dem vom Owner bereitgestellten lokalen Konsolenprotokoll vom 16.12.2026. Dieser Abschlusscommit ergänzt ausschließlich diese Dokumentation.
+
+| Prüfung | Ergebnis |
+|---|---|
+| make check-all am 7e9bb23 | 137 Roadmap-Knoten, 24 CI-Policy-Tests, Ruff, Lockfile, Migrationen und Django erfolgreich; 538 pytest bestanden, 3 optionale Benchmarks übersprungen (157,99 s); Bandit, pip-audit, npm audit und Gitleaks ohne neue Befunde (395 Commits). Initiales Image-Gate wegen CVE-2026-119586 fehlgeschlagen. |
+| python3 -m unittest discover -s deploy/ci -p 'test_*.py' am 46c0ff5 | 25 Tests bestanden, einschließlich neuer enger CVE-Einstufung. |
+| make check-images am 46c0ff5 | Alle drei Produktionsimages gebaut; neue SQLite-CLI-Abwesenheitsprüfungen in App und PostgreSQL tatsächlich ausgeführt und bestanden. App 212 report/0 accepted_risk, PostgreSQL 427/6, Caddy 8/1; alle review=0, block=0, RELEASE READY true. Sieben bedingte Restrisiken bleiben bestehen; CVE-2026-119586 ist nicht behoben, sondern im geprüften Kontext nicht erreichbar. Die älteren Hinweise auf einen noch ausstehenden ersten Build in den Review-Texten sind durch diesen Nachweis überholt. |
+| make quality-check QUALITY_BASE=ef334a95d35d4c83ba53b4a49cdb892591a804dd | 1208 -> 1135, 0 hinzugefügt, 73 entfernt; feste Baseline unverändert. |
+| make benchmark | 3 bestanden (13,23 s), PostgreSQL-Fix­tures mit 5/25/100 Mitgliedern und 50/250/1000 News, 7 Samples pro Route; Query-Anzahl konstant. |
+| make benchmark-runtime | Alle drei Modi erfolgreich, je 100 öffentliche HTTP-Anfragen bei Parallelität 1/4/20. |
+| make quality-report | 1135 verbleibende optionale Findings, Exit 1 erwartungsgemäß; kein Fehler des verpflichtenden Ratchets. |
+
+| Route | SQL vorher | SQL aktuell | p95 aktuell bei 100 Mitgliedern / 1000 News (ms) |
+|---|---:|---:|---:|
+| Startseite | 13 | 13 | 39,20 |
+| News | 7 | 7 | 34,11 |
+| Dashboard | 208 | 60 | 61,44 |
+| Redaktion | 211 | 60 | 59,34 |
+| Mitgliederliste | 301 | 68 | 92,78 |
+| Mitgliederdetail | 342 | 98 | 84,10 |
+
+Interne Routen zusammen 1062 -> 286 Queries (-73,1 %). Query-Budgets und Sicherheitsgrenzen bleiben unverändert. Erweiterter Ruff-Report insgesamt 1216 -> 1135; C901 35 -> 10, PLR0912 20 -> 2, PLR0915 15 -> 6, B007/B023 null. Numerische Test-Sollwerte nicht mechanisch umschreiben. Restbefunde bleiben sichtbar und sind kein pauschal akzeptiertes Risiko.
+
+| Gunicorn / DB-Modus | Summe Container-Memory (MiB) | p95 bei Parallelität 20 (ms) |
+|---|---:|---:|
+| sync | 110,73 | 280,52 |
+| gthread | 118,71 | 290,96 |
+| gthread persistent | 118,34 | 283,78 |
+
+Sync mit einem Worker bleibt unverändert. Die Messung betrifft öffentliche HTTP-Anfragen und Speicher-Momentaufnahmen von App, PostgreSQL und Caddy auf der lokalen Testmaschine; kein Nachweis der maximalen Last oder des vollständigen pico-Produktionsspeicherbedarfs. Offen: dokumentierte Desktop-/Mobil-/Tastatur-/Browser-Abnahme inkl. Cold/Warm-Wasserfall, LCP/CLS und Medienvergleich, Altbestand/WebP-Qualifikation, repräsentative authentifizierte Mischlast inkl. Mailworker/OS und Ressourcenlimits sowie unabhängiger Review. Diese Nachweise sind nicht durch die bestandenen automatisierten Tests ersetzt. Keine Produktionsfreigabe, keine Schließung der Issues mit offenen Kriterien. Owner hat den abschließenden regulären PR-CI-Lauf freigegeben; Full-CI wird über den PR ausgelöst, kein zusätzlicher manueller Dispatch. Merge erst nach aktuellem CI-Ergebnis und menschlicher Freigabe.

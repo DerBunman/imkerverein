@@ -1,14 +1,45 @@
 """Read-only domain snapshots, not authentication or authorization decisions."""
-from django.db.models import Q
+from django.db.models import Prefetch, Q, prefetch_related_objects
 from django.utils import timezone
 
-from .models import MembershipPolicyVersion, MembershipTypeVersion
+from .models import (
+    HonoraryAward,
+    Membership,
+    MembershipPolicyVersion,
+    MembershipStatusPeriod,
+    MembershipTypeVersion,
+)
+
+
+def effective_periods(queryset, day):
+    return queryset.filter(valid_from__lte=day).filter(
+        Q(valid_until__isnull=True) | Q(valid_until__gt=day),
+    )
 
 
 def effective_period(queryset, day):
-    return queryset.filter(valid_from__lte=day).filter(
-        Q(valid_until__isnull=True) | Q(valid_until__gt=day),
-    ).first()
+    return effective_periods(queryset, day).first()
+
+
+def membership_snapshots(members, day):
+    """Bounded list projection; never pass preloaded facts into write services."""
+    prefetch_related_objects(
+        members,
+        Prefetch("memberships", queryset=effective_periods(
+            Membership.objects.select_related("membership_type"), day
+        ).order_by("pk"), to_attr="_effective_memberships"),
+        Prefetch("status_periods", queryset=effective_periods(
+            MembershipStatusPeriod.objects.all(), day
+        ).order_by("pk"), to_attr="_effective_statuses"),
+        Prefetch("honorary_awards", queryset=effective_periods(
+            HonoraryAward.objects.all(), day
+        ).order_by("pk"), to_attr="_effective_awards"),
+    )
+    return {member.pk: {
+        "membership": next(iter(member._effective_memberships), None),
+        "status": next(iter(member._effective_statuses), None),
+        "honorary_award": next(iter(member._effective_awards), None),
+    } for member in members}
 
 
 def membership_snapshot(member, day):
@@ -34,12 +65,14 @@ def honorary_policy(day):
     policy = effective_period(MembershipPolicyVersion.objects.filter(approved_at__isnull=False), day)
     return policy.mode if policy else "unconfirmed"
 
+
 def active_member(member, day):
     """Both independently recorded effective periods are required."""
     if member is None or member.archived_at:
         return False
-    snapshot = membership_snapshot(member, day)
-    return bool(snapshot["membership"] and snapshot["status"] and snapshot["status"].status == "active")
+    membership = effective_period(member.memberships.all(), day)
+    status = effective_period(member.status_periods.all(), day)
+    return bool(membership and status and status.status == "active")
 
 
 def bound_account_allows(user, day):

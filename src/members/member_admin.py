@@ -49,8 +49,18 @@ def scopes(request, code):
     return policy.object_scopes_request(request, code, context=context(actor))
 
 
+def scopes_many(request, *codes):
+    if request.method not in {"GET", "HEAD"}:
+        return {code: scopes(request, code) for code in codes}
+    return policy.local_object_scopes_batch_request(request, codes, resource="members", require_mfa=True)
+
+
 def visible(request):
-    read, manage = scopes(request, READ), scopes(request, MANAGE)
+    projection = scopes_many(request, READ, MANAGE)
+    return visible_from_scopes(projection[READ], projection[MANAGE])
+
+
+def visible_from_scopes(read, manage):
     if read is None or manage is None:
         return Member.objects.all()
     # Discard malformed scope IDs without querying a UUID field with invalid input.
@@ -64,7 +74,7 @@ def visible(request):
 
 
 def can_list(request):
-    return any(value is None or bool(value) for value in (scopes(request, READ), scopes(request, MANAGE)))
+    return any(value is None or bool(value) for value in scopes_many(request, READ, MANAGE).values())
 
 
 def allowed(request, member, code):
@@ -75,6 +85,30 @@ def allowed(request, member, code):
 def can_invite(request, member):
     return (allowed(request, member, ACCOUNT_READ) and allowed(request, member, INVITE)
             and (allowed(request, member, READ) or allowed(request, member, MANAGE)))
+
+
+def detail_display_scopes(request):
+    """Fresh GET/HEAD presentation projection for buttons and visible audit actors."""
+    if request.method not in {"GET", "HEAD"}:
+        return None
+    return scopes_many(request, READ, MANAGE, ACCOUNT_READ, INVITE, PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+
+
+def detail_action_flags(request, member, *, display_scopes=None):
+    """Read projection for detail-page buttons, never for a write."""
+    from . import lifecycle
+
+    if request.method not in {"GET", "HEAD"}:
+        return {"can_invite": can_invite(request, member),
+                "can_manage_lifecycle": lifecycle.can_manage(request, member)}
+    lifecycle_code = PermissionCode.MEMBER_LIFECYCLE_MANAGE
+    scopes = detail_display_scopes(request) if display_scopes is None else display_scopes
+    key = str(member.pk)
+    allowed_codes = {code for code, values in scopes.items() if values is None or key in values}
+    return {
+        "can_invite": {ACCOUNT_READ, INVITE} <= allowed_codes and bool({READ, MANAGE} & allowed_codes),
+        "can_manage_lifecycle": {MANAGE, lifecycle_code} <= allowed_codes,
+    }
 
 
 def can_decide(request):
@@ -126,6 +160,49 @@ def update_contact(request, key, data):
     return member
 
 
+def _approve_application(application, actor, data, decision_date, reference):
+    person_kind = data.get("person_kind")
+    organization = (data.get("organization_name") or "").strip()
+    representation = (data.get("representation_reference") or "").strip()
+    if person_kind not in {"adult", "minor", "legal"} or (person_kind == "legal") != bool(organization):
+        raise ValidationError("Personenart und gegebenenfalls Organisationsname prüfen.")
+    if application.person_kind != "unknown" and (person_kind != application.person_kind or organization != application.organization_name):
+        raise ValidationError("Abweichende Personenart oder Organisation separat mit Nachweis klären.")
+    if len(organization) > 200 or len(representation) > 200 or (person_kind in {"minor", "legal"} and not representation):
+        raise ValidationError("Zustimmung gesetzlicher Vertreter bzw. Vertretungsnachweis erforderlich.")
+    kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, statutory_class__in=("ordinary", "passive")).first()
+    day = data["entry_date"]
+    if kind is None or day is None or day > timezone.localdate():
+        raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")
+    duplicate = Q(contact_email__iexact=application.email)
+    if person_kind == "legal":
+        duplicate |= Q(organization_name__iexact=organization)
+    else:
+        duplicate |= Q(given_names__iexact=application.given_names, family_name__iexact=application.family_name)
+    if Member.objects.filter(duplicate).exists():
+        raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
+    identity = uuid4()
+    member = Member.objects.create(
+        id=identity, member_number="IV-" + identity.hex,
+        given_names=application.given_names, family_name=application.family_name,
+        person_kind=person_kind, organization_name=organization,
+        contact_email=application.email, street=application.street, postal_code=application.postal_code,
+        locality=application.locality, phone=application.phone, mobile=application.mobile,
+        salutation=application.salutation, birth_date=application.birth_date if person_kind != "legal" else None,
+        initial_beekeeping=application.beekeeping, initial_colony_count=application.colony_count,
+        initial_reported_on=timezone.localtime(application.created_at).date() if application.beekeeping else None,
+        first_entry_date=day, first_entry_year=day.year,
+    )
+    Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
+    MemberChange.objects.create(member=member, actor=actor, action="admission",
+                                details={"type": kind.pk, "type_name": kind.name, "date": day.isoformat(),
+                                         "status": "active", "decision_date": decision_date.isoformat(),
+                                         "resolution_reference": reference,
+                                         "representation_reference": representation})
+    return member, representation
+
+
 @transaction.atomic
 def decide(request, key, data):
     role_admin.lock_control()
@@ -147,51 +224,26 @@ def decide(request, key, data):
     outcome = data["outcome"]
     representation = ""
     if outcome == "approved":
-        person_kind = data.get("person_kind")
-        organization = (data.get("organization_name") or "").strip()
-        representation = (data.get("representation_reference") or "").strip()
-        if person_kind not in {"adult", "minor", "legal"} or (person_kind == "legal") != bool(organization):
-            raise ValidationError("Personenart und gegebenenfalls Organisationsname prüfen.")
-        if application.person_kind != "unknown" and (person_kind != application.person_kind or organization != application.organization_name):
-            raise ValidationError("Abweichende Personenart oder Organisation separat mit Nachweis klären.")
-        if len(organization) > 200 or len(representation) > 200 or (person_kind in {"minor", "legal"} and not representation):
-            raise ValidationError("Zustimmung gesetzlicher Vertreter bzw. Vertretungsnachweis erforderlich.")
-        kind = MembershipType.objects.select_for_update().filter(pk=getattr(data.get("membership_type"), "pk", None), is_active=True, statutory_class__in=("ordinary", "passive")).first()
-        day = data["entry_date"]
-        if kind is None or day is None or day > timezone.localdate():
-            raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")
-        duplicate = Q(contact_email__iexact=application.email)
-        if person_kind == "legal":
-            duplicate |= Q(organization_name__iexact=organization)
-        else:
-            duplicate |= Q(given_names__iexact=application.given_names, family_name__iexact=application.family_name)
-        if Member.objects.filter(duplicate).exists():
-            raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
-        identity = uuid4()
-        member = Member.objects.create(
-            id=identity, member_number="IV-" + identity.hex,
-            given_names=application.given_names, family_name=application.family_name,
-            person_kind=person_kind, organization_name=organization,
-            contact_email=application.email, street=application.street, postal_code=application.postal_code,
-            locality=application.locality, phone=application.phone, mobile=application.mobile,
-            salutation=application.salutation, birth_date=application.birth_date if person_kind != "legal" else None,
-            initial_beekeeping=application.beekeeping, initial_colony_count=application.colony_count,
-            initial_reported_on=timezone.localtime(application.created_at).date() if application.beekeeping else None,
-            first_entry_date=day, first_entry_year=day.year,
-        )
-        Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
-        MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
-        MemberChange.objects.create(member=member, actor=actor, action="admission",
-                                    details={"type": kind.pk, "type_name": kind.name, "date": day.isoformat(),
-                                             "status": "active", "decision_date": decision_date.isoformat(),
-                                             "resolution_reference": reference,
-                                             "representation_reference": representation})
+        member, representation = _approve_application(application, actor, data, decision_date, reference)
     elif outcome != "rejected":
         raise ValidationError("Ungültige Entscheidung.")
     return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome,
                                               decision_date=decision_date, resolution_reference=reference,
                                               representation_reference=representation)
 
+
+
+def _check_manual_admission_duplicate(person, organization, email, data):
+    duplicate = (Q(organization_name__iexact=organization) if person == "legal" else
+                 Q(given_names__iexact=data["given_names"], family_name__iexact=data["family_name"]))
+    if email:
+        duplicate |= Q(contact_email__iexact=email)
+    if Member.objects.filter(duplicate).exists():
+        raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
+    if email and MembershipApplication.objects.filter(email__iexact=email).exclude(
+        decision__outcome="rejected",
+    ).exists():
+        raise ValidationError("Zu dieser Adresse liegt ein Onlineantrag vor. Bitte diesen separat klären.")
 
 
 @transaction.atomic
@@ -225,16 +277,7 @@ def admit_manually(request, data):
     if kind is None:
         raise ValidationError("Aktiven regulären Mitgliedschaftstyp wählen.")
     email = (data.get("email") or "").strip().lower()
-    duplicate = (Q(organization_name__iexact=organization) if person == "legal" else
-                 Q(given_names__iexact=data["given_names"], family_name__iexact=data["family_name"]))
-    if email:
-        duplicate |= Q(contact_email__iexact=email)
-    if Member.objects.filter(duplicate).exists():
-        raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
-    if email and MembershipApplication.objects.filter(email__iexact=email).exclude(
-        decision__outcome="rejected",
-    ).exists():
-        raise ValidationError("Zu dieser Adresse liegt ein Onlineantrag vor. Bitte diesen separat klären.")
+    _check_manual_admission_duplicate(person, organization, email, data)
     identity = uuid4()
     member = Member(
         id=identity, member_number="IV-" + identity.hex,
@@ -262,11 +305,22 @@ def can_classify(request, member):
     return not member.archived_at and member.person_kind == "unknown" and allowed(request, member, MANAGE)
 
 
+def _check_classification_representation(member, kind, representation):
+    from . import member_invites
+
+    if kind in {"minor", "legal"}:
+        if not representation:
+            raise ValidationError("Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
+        if member.user_id:
+            raise ValidationError("Bestehendes Onlinekonto zuerst im geschützten Vertretungsprozess klären.")
+        if kind == "legal" and member.birth_date:
+            raise ValidationError("Vor der Zuordnung als juristische Person ein vorhandenes Geburtsdatum klären.")
+        member_invites.revoke_pending(member)
+
+
 @transaction.atomic
 def classify_person(request, key, data):
     """Classify a previously unknown identity without changing membership or account."""
-    from . import member_invites
-
     role_admin.lock_control()
     actor = actor_for(request, lock=True)
     member = Member.objects.select_for_update().filter(pk=key).first()
@@ -284,14 +338,7 @@ def classify_person(request, key, data):
         raise ValidationError("Angaben dürfen höchstens 200 Zeichen umfassen.")
     if (kind == "legal") != bool(organization):
         raise ValidationError("Organisationsname nur bei juristischen Personen angeben.")
-    if kind in {"minor", "legal"}:
-        if not representation:
-            raise ValidationError("Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
-        if member.user_id:
-            raise ValidationError("Bestehendes Onlinekonto zuerst im geschützten Vertretungsprozess klären.")
-        if kind == "legal" and member.birth_date:
-            raise ValidationError("Vor der Zuordnung als juristische Person ein vorhandenes Geburtsdatum klären.")
-        member_invites.revoke_pending(member)
+    _check_classification_representation(member, kind, representation)
     if kind == "legal" and Member.objects.exclude(pk=key).filter(organization_name__iexact=organization).exists():
         raise ValidationError("Möglicher Bestandsdatensatz. Organisation zuerst eindeutig klären.")
     member.person_kind = kind

@@ -47,6 +47,26 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 - Vor G4/G5 MVP-Teile aus EPIC-16/17 in UAT aufnehmen; #71 Datenschutzprozesse und #77 Amts-/Betriebsübergabe/technische Zustandsübersicht konkretisiert. Spätere Ausbaustufen blockieren den Go-live nicht. Kein neuer Serverdienst; Druckansichten, zugängliche mobile UI, Datenerhalt und pico-Budget beachten.
 - Versicherungsschadensmeldungen und digitale Stockkarten sind nicht im Scope. Bestehende Versicherungsbeiträge/Verbandsabgaben (EPIC-15) bleiben unverändert.
 
+## Technischer Meilenstein Performance & Code Quality (v0.3.0; #172–#180)
+
+Auftraggeberentscheidung 15.12.2026: Nach dem integrierten Mitgliederverwaltungsstand #39, vor weiteren größeren Fachmodulen, den vorhandenen modularen Monolithen messbar optimieren. Parent Epic #13, Master #1; keine neuen Fachfunktionen, keine zusätzliche Infrastruktur, kein zusätzlicher CI-Lauf für diese Planung. Alle neun Arbeitspakete sind core in v0.3.0; #180 ist der verbindliche Abschlussnachweis. Bestehende fachliche Abnahmen bleiben offen, sofern nicht separat bestätigt.
+
+| Issue | Priorität | Arbeitspaket | Direkte Voraussetzungen |
+|---|---|---|---|
+| #172 | P0 | Reproduzierbare Performance-Baseline | #39, #166, #33, #23 |
+| #173 | P0 | Requestlokaler Authorization Context | #172, #85, #29 |
+| #174 | P0 | Mitgliederverwaltung: N+1, Listenprojektionen | #173, #39 |
+| #175 | P1 | Statische Assets, versionierte CSS/JS und Produktionsauslieferung | #172, #31, #33, #166 |
+| #176 | P1 | CMS-/News-Pagination und validierte Projektionen | #173, #31, #33 |
+| #177 | P1 | Responsive Medien, sichere ETag-Revalidierung | #175, #176, #34 |
+| #178 | P1 | Gezieltes KISS/DRY/SRP/YAGNI-Refactoring | #174, #176 |
+| #179 | P2 | Gunicorn/DB/Ressourcen messen und qualifizieren | #174, #175, #176, #177 |
+| #180 | P1 | Verbindliche Quality Gates und Abschlussnachweis | #172–#179 |
+
+Reihenfolge: Baseline zuerst, gemeinsame Policy und N+1 zuerst optimieren; Assets können parallel nach Baseline bearbeitet werden. CMS vor Medien, gezieltes Refactoring und Runtime-Tuning erst auf belastbarer Grundlage. #180-Regeln gelten bereits für jedes Arbeitspaket nach Merge der Planung; der Abschlussnachweis folgt zuletzt. #40–44, #61, #92/#93 beginnen bzw. werden nach #180 fortgeführt; daraus folgen die bestehenden Abhängigkeiten für Geräte (#78), Termine (#49), Bestellungen (#53), Beiträge (#94) und weitere Dashboard-Adapter. #68 erhält #180 explizit als Voraussetzung. Bereits implementierte Grundlagen #31/#33/#39 werden nicht rückwirkend neu eröffnet oder fachlich umdefiniert; ihre vorhandenen Abnahmen bleiben erforderlich. Kein Zyklus über #40 oder #41.
+
+Abgrenzung: #40 behält Export-/Filter-/Verbandsfachumfang; #41/#123 bleiben fachliche Dashboards, #33/#31/#34 bleiben Inhalts-/Medienfunktionen, #109 bleibt spätere Galerie. #23/#140/#141/#156–158 betreffen vorhandene CI-/Release-Qualifikation und CI-Kosten, nicht Anwendungs-Performance; #68–72 behalten integrierte E2E-, unabhängige Sicherheits-, Datenschutz- und Restore-Abnahme. #73 bleibt Hosting/Deployment nach G5a. Kein Wegfall von B01–B09, G1–G5, Security- oder Freigabepflichten. Das bestehende p95-Ziel < 1 s bei 100 Mitgliedern/20 gleichzeitigen Sessions und normale Gesamt-RAM <= 750 MiB bleiben maßgeblich; engere warm-single-request-Ziele sind zunächst Mess-/Optimierungsziele, keine bereits bestätigte Kapazität. Details: TEST_CONCEPT.md, PFLICHTENHEFT.md, AGENTS.md und Issues.
+
 ## Human gates
 G0 technical baseline; G1 public content/rights; G2 membership/privacy; G3 finance; G4 integrated release candidate; G5a approved limited pilot/hosting, G5b public go-live after pilot. Exact conditions in RELEASE_GATES.md.
 
@@ -154,3 +174,5 @@ Die lokale Implementierung umfasst Beendigungs-/Wiederaufnahmeereignisse, fälli
 #39 Owner-Präzisierung Mitgliedsdetail: responsives erweiterbares Kartenraster für Mitgliedschaft, Onlinekonto und vorhandene Aufnahmeangaben, breite Rollen-/Stammdatenbereiche, Verlauf/Audit nebeneinander bei ausreichender Breite. EPIC-05 (Völkerhistorie/Profil/Dokumente), EPIC-15/09 (Beiträge/Zahlungen), EPIC-14 (Ausleihen), EPIC-08 (Sammelbestellungen) und EPIC-07 (Terminanmeldungen) ergänzen bei ihrem jeweiligen Release berechtigungsgefilterte mitgliedsbezogene Karten gemäß UI_GUIDELINES.md. Keine leeren Modulplatzhalter, keine vorgezogenen Fachmodule, keine Graph-/Gate-Änderung; Laufzeit-/Browserabnahme offen.
 
 #39 Owner-Nacharbeit: getrennte Kontosperre/-entsperrung mit eigenem Objekt-Recht, Sitzungswiderruf und Audit. Mitgliedschaftsgebundener Lifecycle-Rechteentzug bleibt unverändert; normale Zugangssperre verändert keine noch gültigen Zuordnungen. Keine neue Graphkante/Gate-Änderung oder Produktivfreigabe.
+
+Implementierungsstand #172–#180: gestapelter lokaler Testkandidat `feature/180-performance-quality`, noch keine Abnahme. Reproduzierbare lokale Prüfungen und Query-Regressionstests ergänzt. Messwerte, Browser-/Ressourcenqualifikation und abschließende CI fehlen; Issues und Gates bleiben offen.

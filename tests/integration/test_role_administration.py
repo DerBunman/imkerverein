@@ -145,9 +145,8 @@ def test_member_template_does_not_replace_existing_case_insensitive_name():
 
 def test_local_bootstrap_and_no_implicit_authority(local):
     user = account("initial", device=True)
-    with patch("accounts.role_admin.local_enabled", return_value=False):
-        with pytest.raises(CommandError):
-            call_command("demo_role_admin", user.email)
+    with patch("accounts.role_admin.local_enabled", return_value=False), pytest.raises(CommandError):
+        call_command("demo_role_admin", user.email)
     normal = account("no-device")
     with pytest.raises(PermissionDenied):
         role_admin.bootstrap_local(normal.email)

@@ -27,14 +27,23 @@ class Command(BaseCommand):
             except Http404:
                 invalid += 1
                 continue
-            paths.add(name)
+            files = [(name, asset.size)]
             try:
-                if not backend.exists(name):
-                    missing += 1
-                elif backend.size(name) != asset.size:
+                files.extend((media.variant_name(asset, int(key)), item["size"])
+                             for key, item in asset.variants.items())
+                if sum(size for _, size in files[1:]) != asset.variant_size:
+                    invalid += 1
+            except (Http404, TypeError, ValueError, KeyError, AttributeError):
+                invalid += 1
+            for name, size in files:
+                paths.add(name)
+                try:
+                    if not backend.exists(name):
+                        missing += 1
+                    elif backend.size(name) != size:
+                        damaged += 1
+                except OSError:
                     damaged += 1
-            except OSError:
-                damaged += 1
 
         referenced = set()
         theme = Document.objects.filter(pk="theme").first()

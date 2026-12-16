@@ -1,4 +1,4 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="de" data-theme="{% block theme_id %}{{ site_theme.preset }}{% endblock %}">
 <head>
   <meta charset="utf-8">
@@ -23,9 +23,9 @@
       --body: {{ site_theme.body_css }};
       --radius: {{ site_theme.radius_css }};
     }
-    {% include "website/components/styles.css" %}
-    {% block extra_styles %}{% endblock %}
   </style>
+  <link rel="stylesheet" href="{% static 'website/styles.css' %}">
+  {% block extra_styles %}{% endblock %}
 </head>
 <body>
   <a class="skip" href="#main-content">Zum Inhalt springen</a>

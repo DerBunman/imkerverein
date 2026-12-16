@@ -45,8 +45,15 @@ def scopes(request, code):
     return policy.object_scopes_request(request, code, context=context(actor))
 
 
+def scopes_many(request, *codes):
+    if request.method not in {"GET", "HEAD"}:
+        return {code: scopes(request, code) for code in codes}
+    return policy.local_object_scopes_batch_request(request, codes, resource=RESOURCE, require_mfa=True)
+
+
 def visible_types(request):
-    manage, approve = scopes(request, MANAGE), scopes(request, APPROVE)
+    projection = scopes_many(request, MANAGE, APPROVE)
+    manage, approve = projection[MANAGE], projection[APPROVE]
     kinds = MembershipType.objects.all()
     if manage is not None and approve is not None:
         kinds = kinds.filter(key__in=manage | approve)
@@ -54,7 +61,8 @@ def visible_types(request):
 
 
 def can_list(request):
-    manage, approve = scopes(request, MANAGE), scopes(request, APPROVE)
+    projection = scopes_many(request, MANAGE, APPROVE)
+    manage, approve = projection[MANAGE], projection[APPROVE]
     if manage is None or approve is None:
         return True
     return bool(manage or approve) and MembershipType.objects.filter(key__in=manage | approve).exists()
@@ -145,7 +153,7 @@ def save_metadata(request, key, data):
     before = snapshot(kind)
     category = data.get("statutory_class") or kind.statutory_class
     if category not in MembershipType.StatutoryClass.values or (
-        kind.statutory_class != "unclassified" and category != kind.statutory_class
+        kind.statutory_class not in ("unclassified", category)
     ):
         raise ValidationError("Satzungszuordnung ist nach Festlegung unveränderlich. Neuen Typ anlegen.")
     kind.statutory_class = category

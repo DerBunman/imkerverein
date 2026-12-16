@@ -60,8 +60,9 @@ def render_cover(context, payload, key=None):
     if image is None:
         return ""
     caption = format_html("<figcaption>{}</figcaption>", image["caption"]) if image["caption"] else ""
-    return format_html('<figure class="content-cover"><img src="{}" alt="{}">{}</figure>',
-                       image["url"], image["alt"], caption)
+    responsive = format_html(' srcset="{}" sizes="(max-width: 800px) 100vw, 800px"', image["srcset"]) if image["srcset"] else ""
+    return format_html('<figure class="content-cover"><img src="{}" alt="{}" width="{}" height="{}"{}>{}</figure>',
+                       image["url"], image["alt"], image["width"], image["height"], responsive, caption)
 
 
 @register.inclusion_tag("website/components/content_edit_link.html", takes_context=True)
@@ -90,12 +91,13 @@ def content_edit_link(context, key, label="Bearbeiten"):
     return {"edit_url": cache[key], "edit_label": label}
 
 
-@register.simple_tag
-def public_downloads_available():
+@register.simple_tag(takes_context=True)
+def public_downloads_available(context):
     """Expose the navigation link only for an available published page."""
-    return cms.published_payload("downloads") is not None
+    return cms.published_payload("downloads", request=context.get("request")) is not None
 
 
-@register.simple_tag
-def public_custom_menu():
-    return [(key, payload["title"]) for key, payload in cms.public_custom_pages() if payload["show_in_menu"]]
+@register.simple_tag(takes_context=True)
+def public_custom_menu(context):
+    return [(key, payload["title"]) for key, payload in cms.public_custom_pages(context.get("request"))
+            if payload["show_in_menu"]]

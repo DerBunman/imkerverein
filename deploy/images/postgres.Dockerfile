@@ -14,3 +14,8 @@ RUN gosu --version \
 RUN ! command -v dpkg-source \
     && test ! -e /usr/bin/dpkg-source \
     && test "$(dpkg-query -W -f='${db:Status-Status}' dpkg-dev 2>/dev/null || true)" != installed
+# CVE-2026-119586 affects the SQLite CLI recovery path, not libsqlite3.
+RUN ! command -v sqlite3 \
+    && test ! -e /usr/bin/sqlite3 \
+    && test ! -e /usr/local/bin/sqlite3 \
+    && test "$(dpkg-query -W -f='${db:Status-Status}' sqlite3 2>/dev/null || true)" != installed

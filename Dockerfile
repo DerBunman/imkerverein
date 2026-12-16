@@ -36,7 +36,10 @@ COPY pyproject.toml uv.lock ./
 
 FROM dependencies AS development
 COPY --from=editor-build /build/dist /opt/editor-assets
-RUN uv sync --locked --no-install-project
+RUN uv sync --locked --no-install-project --group security
+# The non-root dev user has no home directory; keep tool caches container-local.
+ENV UV_CACHE_DIR=/tmp/uv-cache \
+    XDG_CACHE_HOME=/tmp/app-cache
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
 USER 10001:10001
@@ -57,6 +60,11 @@ COPY --chown=10001:10001 src/ src/
 RUN ! command -v dpkg-source \
     && test ! -e /usr/bin/dpkg-source \
     && test "$(dpkg-query -W -f='${db:Status-Status}' dpkg-dev 2>/dev/null || true)" != installed
+# CVE-2026-119586 affects the SQLite CLI recovery path, not libsqlite3.
+RUN ! command -v sqlite3 \
+    && test ! -e /usr/bin/sqlite3 \
+    && test ! -e /usr/local/bin/sqlite3 \
+    && test "$(dpkg-query -W -f='${db:Status-Status}' sqlite3 2>/dev/null || true)" != installed
 USER 10001:10001
 RUN DJANGO_SECRET_KEY=build-only-not-for-runtime python src/manage.py collectstatic --noinput
 CMD ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s", "--error-logfile", "-", "config.wsgi:application"]

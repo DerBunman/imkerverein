@@ -74,6 +74,29 @@ def restore_upload(payload):
     return SimpleUploadedFile("preview.csv", raw, content_type="text/csv")
 
 
+def _read_headers(reader):
+    headers = [value.strip() for value in next(reader)]
+    if (not headers or len(headers) > MAX_COLUMNS or any(not h or len(h) > 120 for h in headers)
+            or len({normalize_header(h) for h in headers}) != len(headers)):
+        raise ValidationError("CSV-Kopfzeile ungültig oder Spalten mehrfach vorhanden.")
+    return headers
+
+
+def _read_rows(reader, headers):
+    rows = []
+    for number, row in enumerate(reader, start=2):
+        if number > MAX_ROWS + 1:
+            raise ValidationError("Maximal 500 Datenzeilen pro Import.")
+        if not any(value.strip() for value in row):
+            continue
+        if len(row) != len(headers):
+            raise ValidationError(f"Zeile {number}: Anzahl der Spalten stimmt nicht.")
+        rows.append((number, row))
+    if not rows:
+        raise ValidationError("Die CSV enthält keine Datenzeilen.")
+    return rows
+
+
 def read_csv(upload, delimiter):
     if upload.size > MAX_BYTES:
         raise ValidationError("Die CSV darf maximal 256 KiB groß sein.")
@@ -88,21 +111,8 @@ def read_csv(upload, delimiter):
             first = text.partition("\n")[0]
             delimiter = ";" if first.count(";") >= first.count(",") else ","
         reader = csv.reader(io.StringIO(text, newline=""), delimiter=delimiter, strict=True)
-        headers = [value.strip() for value in next(reader)]
-        if (not headers or len(headers) > MAX_COLUMNS or any(not h or len(h) > 120 for h in headers)
-                or len({normalize_header(h) for h in headers}) != len(headers)):
-            raise ValidationError("CSV-Kopfzeile ungültig oder Spalten mehrfach vorhanden.")
-        rows = []
-        for number, row in enumerate(reader, start=2):
-            if number > MAX_ROWS + 1:
-                raise ValidationError("Maximal 500 Datenzeilen pro Import.")
-            if not any(value.strip() for value in row):
-                continue
-            if len(row) != len(headers):
-                raise ValidationError(f"Zeile {number}: Anzahl der Spalten stimmt nicht.")
-            rows.append((number, row))
-        if not rows:
-            raise ValidationError("Die CSV enthält keine Datenzeilen.")
+        headers = _read_headers(reader)
+        rows = _read_rows(reader, headers)
         return headers, rows, delimiter
     except (UnicodeError, csv.Error, StopIteration) as error:
         raise ValidationError("CSV kann nicht gelesen werden. Bitte UTF-8 und gültiges CSV verwenden.") from error
@@ -126,7 +136,7 @@ def resolve_mapping(headers, overrides):
             index = matches[0] if matches else None
         if index is not None:
             mapping[key] = index
-    if not REQUIRED <= mapping.keys():
+    if not mapping.keys() >= REQUIRED:
         raise ValidationError("Vorname und Name müssen zugeordnet sein.")
     if len(set(mapping.values())) != len(mapping):
         raise ValidationError("Eine CSV-Spalte darf nur einmal zugeordnet sein.")
@@ -140,6 +150,33 @@ def parse_date(value):
         day, month, year = map(int, value.split("."))
         return date(year, month, day)
     raise ValueError
+
+
+def _normalize_email(data):
+    if data.get("contact_email"):
+        try:
+            validate_email(data["contact_email"])
+        except ValidationError as error:
+            raise ValidationError("E-Mail-Adresse ungültig.") from error
+        data["contact_email"] = data["contact_email"].lower()
+
+
+def _normalize_entry(data):
+    if "entry" in data:
+        value = data.pop("entry")
+        try:
+            if not value:
+                year, exact = None, None
+            elif re.fullmatch(r"\d{4}", value):
+                year, exact = int(value), None
+                if not 1 <= year <= 9999:
+                    raise ValueError
+            else:
+                exact = parse_date(value)
+                year = exact.year
+        except ValueError as error:
+            raise ValidationError("Eintritt bitte als Jahr, TT.MM.JJJJ oder JJJJ-MM-TT angeben.") from error
+        data.update(first_entry_year=year, first_entry_date=exact)
 
 
 def normalize_row(row, mapping):
@@ -156,27 +193,8 @@ def normalize_row(row, mapping):
         data[key] = value
     if any(not data.get(key) for key in REQUIRED):
         raise ValidationError("Vorname und Name sind Pflichtfelder.")
-    if data.get("contact_email"):
-        try:
-            validate_email(data["contact_email"])
-        except ValidationError as error:
-            raise ValidationError("E-Mail-Adresse ungültig.") from error
-        data["contact_email"] = data["contact_email"].lower()
-    if "entry" in data:
-        value = data.pop("entry")
-        try:
-            if not value:
-                year, exact = None, None
-            elif re.fullmatch(r"\d{4}", value):
-                year, exact = int(value), None
-                if not 1 <= year <= 9999:
-                    raise ValueError
-            else:
-                exact = parse_date(value)
-                year = exact.year
-        except ValueError as error:
-            raise ValidationError("Eintritt bitte als Jahr, TT.MM.JJJJ oder JJJJ-MM-TT angeben.") from error
-        data.update(first_entry_year=year, first_entry_date=exact)
+    _normalize_email(data)
+    _normalize_entry(data)
     if data.get("effective_from"):
         try:
             data["effective_from"] = parse_date(data["effective_from"])

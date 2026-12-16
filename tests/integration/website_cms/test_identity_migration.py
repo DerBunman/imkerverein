@@ -10,6 +10,7 @@ from website.models import Document, Publication
 
 OLD = ("website", "0006_publication_cancel_action")
 NEW = ("website", "0007_club_identity_snapshot")
+LATEST = ("website", "0010_media_variants")
 
 
 def migrate(target):
@@ -60,6 +61,7 @@ class ClubIdentityMigrationTests(TransactionTestCase):
             self.assertEqual(Snapshot.objects.get(pk=live.pk).media, {"logo": str(asset.pk)})
             self.assertEqual(Snapshot.objects.get(pk=draft.pk).name, "Ausstehender Vereinsname")
             self.assertEqual(Snapshot.objects.get(pk=old_history.pk).media, old_history.payload["media"])
+            migrate(LATEST)
             current = Document.objects.get(pk="theme")
             self.assertEqual((current.published_id, current.draft_id, current.publication_version),
                              (live.pk, draft.pk, 7))
@@ -96,7 +98,8 @@ class ClubIdentityMigrationTests(TransactionTestCase):
                              (split.pk, split.pk, 8))
             new = migrate(NEW)
             self.assertEqual(new.get_model("website", "ClubIdentitySnapshot").objects.count(), 4)
+            migrate(LATEST)
             self.assertEqual(cms.theme_revision_payload(Document.objects.get(pk="theme").published), combined)
         finally:
             # Restore the complete schema even when an assertion fails.
-            migrate(NEW)
+            migrate(LATEST)

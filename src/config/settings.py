@@ -27,6 +27,7 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
     "website.media.UploadLimitMiddleware",
     "website.security_headers.ContentSecurityPolicyReportOnly",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -55,6 +56,11 @@ TEMPLATES = [
 ]
 WSGI_APPLICATION = "config.wsgi.application"
 
+# Bounded opt-in tuning; production defaults are unchanged until measured.
+DB_CONN_MAX_AGE = {"0": 0, "30": 30, "60": 60}.get(os.environ.get("DJANGO_DB_CONN_MAX_AGE", "0"))
+if DB_CONN_MAX_AGE is None:
+    raise ValueError("DJANGO_DB_CONN_MAX_AGE must be 0, 30 or 60.")
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.postgresql",
@@ -63,7 +69,8 @@ DATABASES = {
         "PASSWORD": os.environ.get("POSTGRES_PASSWORD", ""),
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
-        "CONN_MAX_AGE": 0,
+        "CONN_MAX_AGE": DB_CONN_MAX_AGE,
+        "CONN_HEALTH_CHECKS": bool(DB_CONN_MAX_AGE),
         "OPTIONS": {"connect_timeout": 5},
     }
 }
@@ -123,6 +130,16 @@ USE_I18N = True
 USE_TZ = True
 STATIC_URL = "/static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {
+        "BACKEND": ("django.contrib.staticfiles.storage.StaticFilesStorage" if DEBUG
+                    else "whitenoise.storage.CompressedManifestStaticFilesStorage"),
+    },
+}
+# Only collected code-owned static files, never CMS media. Unhashed module imports revalidate.
+WHITENOISE_MAX_AGE = 0
+WHITENOISE_USE_FINDERS = DEBUG
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 SESSION_COOKIE_SECURE = not DEBUG

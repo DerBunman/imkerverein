@@ -4,16 +4,17 @@ from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import Case, CharField, Exists, OuterRef, Subquery, Value, When
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from accounts import invitations, role_admin
-from accounts.models import User
+from accounts.models import Invitation, RoleAdministration, User
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
 
 from . import member_admin
-from .models import Member, MemberChange, MemberInvitation
+from .models import Member, MemberChange, MemberEmailChange, MemberInvitation
 from .selectors import active_member
 
 MAX_PER_DAY = 5
@@ -64,45 +65,59 @@ def revoke_pending(member):
     return invitations.open_invitations().filter(pk__in=ids).update(revoked_at=timezone.now())
 
 
-def reminder_allowed(member):
+def reminder_eligible(member, verified):
     return bool(member.user_id and member.user.is_active and member.user.has_usable_password()
-                and member.user.completed_login_at is None and invitations.has_verified_email(member.user)
+                and member.user.completed_login_at is None and verified
                 and User.objects.normalize_email(member.contact_email) == member.user.email)
 
 
-def action_for(member):
-    if not active(member) or not unique_address(member) or not mail.transport_ready():
-        return ""
+def reminder_allowed(member):
+    if not reminder_eligible(member, True):
+        return False
+    return invitations.has_verified_email(member.user)
+
+
+def eligibility(member, *, is_active, is_unique, is_claimed, is_verified, transport_ready):
+    """One decision and reason for both fresh checks and read-only list facts."""
+    if not is_active():
+        return "", "Mitgliedschaft nicht aktiv"
+    if member.person_kind in {"minor", "legal"}:
+        return "", "Onlinevertretung noch nicht freigegeben"
+    if not member.contact_email:
+        return "", "Keine E-Mail hinterlegt"
+    if not mail.synthetic_address(User.objects.normalize_email(member.contact_email)):
+        return "", "Testbetrieb: nur @example.invalid"
+    if not is_unique():
+        return "", "E-Mail nicht eindeutig"
     if member.user_id:
-        return "reminder" if reminder_allowed(member) else ""
-    if User.objects.filter(email__iexact=member.contact_email).exists():
-        return ""
-    return "invitation"
+        if not member.user.is_active:
+            return "", "Konto gesperrt"
+        if member.user.completed_login_at is not None:
+            return "", ""
+        if not reminder_eligible(member, True) or not is_verified():
+            return "", "Kontobindung oder E-Mail nicht verifiziert"
+    elif is_claimed():
+        return "", "E-Mail bereits einem Konto zugeordnet"
+    if not transport_ready():
+        return "", "Mailtransport nicht verfügbar"
+    return ("reminder" if member.user_id else "invitation"), ""
+
+
+def fresh_eligibility(member):
+    return eligibility(
+        member, is_active=lambda: active(member), is_unique=lambda: unique_address(member),
+        is_claimed=lambda: User.objects.filter(email__iexact=member.contact_email).exists(),
+        is_verified=lambda: invitations.has_verified_email(member.user),
+        transport_ready=mail.transport_ready,
+    )
+
+
+def action_for(member):
+    return fresh_eligibility(member)[0]
 
 
 def blocked_reason(member):
-    if not active(member):
-        return "Mitgliedschaft nicht aktiv"
-    if member.person_kind in {"minor", "legal"}:
-        return "Onlinevertretung noch nicht freigegeben"
-    if not member.contact_email:
-        return "Keine E-Mail hinterlegt"
-    if not mail.synthetic_address(member.contact_email.strip().lower()):
-        return "Testbetrieb: nur @example.invalid"
-    if not unique_address(member):
-        return "E-Mail nicht eindeutig"
-    if member.user_id:
-        if not member.user.is_active:
-            return "Konto gesperrt"
-        if member.user.completed_login_at is not None:
-            return ""
-        if not reminder_allowed(member):
-            return "Kontobindung oder E-Mail nicht verifiziert"
-    elif User.objects.filter(email__iexact=member.contact_email).exists():
-        return "E-Mail bereits einem Konto zugeordnet"
-    if not mail.transport_ready():
-        return "Mailtransport nicht verfügbar"
-    return ""
+    return fresh_eligibility(member)[1]
 
 
 def state(member):
@@ -111,10 +126,16 @@ def state(member):
     job = None
     if invite:
         job = OutboxMessage.objects.filter(dedup_key=outbox.digest(str(invite.pk), "invitation.event")).first()
-    if member.user_id:
-        from .selectors import account_login_allowed
+    action, reason = fresh_eligibility(member)
+    from .selectors import account_login_allowed
 
-        enabled = member.user.is_active and account_login_allowed(member.user)
+    enabled = bool(member.user_id and member.user.is_active and account_login_allowed(member.user))
+    return present_state(member, invite, job, enabled, action,
+                         reason, timezone.now())
+
+
+def present_state(member, invite, job, enabled, action, reason, now):
+    if member.user_id:
         label = "Konto aktiviert" if enabled else "Konto gesperrt"
         tone = "success" if enabled else "error"
         icon = "user-check" if enabled else "lock"
@@ -123,19 +144,82 @@ def state(member):
     elif not member.contact_email:
         label, tone, icon = "Keine E-Mail hinterlegt", "warning", "mail-off"
     elif invite and not invite.revoked_at and not invite.accepted_at:
-        if invite.expires_at <= timezone.now():
+        if invite.expires_at <= now:
             label, tone, icon = "Einladung abgelaufen", "error", "clock"
         else:
             label, tone, icon = "Einladung ausstehend", "warning", "mail-open"
     else:
         label, tone, icon = "Kein Onlinekonto", "neutral", "user-x"
-    action = action_for(member)
     return {"label": label, "tone": tone, "icon": icon, "action": action, "invite": invite,
-            "blocked_reason": "" if action else blocked_reason(member),
+            "blocked_reason": reason,
             "activation": invite.accepted_at if invite and member.user_id == invite.accepted_user_id else None,
             "mail_state": job.get_state_display() if job else "",
             "button": "Anmeldeerinnerung senden" if action == "reminder" else
             ("Einladung erneut senden" if invite else "Kontoeinladung senden")}
+
+
+def list_eligibility(member, snapshot, facts, ready):
+    status = snapshot["status"]
+    return eligibility(
+        member,
+        is_active=lambda: bool(not member.archived_at and snapshot["membership"] and status
+                               and status.status == "active"),
+        is_unique=lambda: not facts["duplicate_address"],
+        is_claimed=lambda: facts["claimed_address"],
+        is_verified=lambda: (facts["latest_email"] == member.user.email
+                             if facts["latest_email"] is not None else facts["accepted_email"]),
+        transport_ready=lambda: ready,
+    )
+
+
+def list_states(members, snapshots):
+    """Account-status display only. Send/delivery still recheck fresh facts under locks."""
+    if not members:
+        return {}
+    keys = [member.pk for member in members]
+    # Normalize with the same Python function as the mutation path. Preserve DB iexact
+    # matching semantics (including legacy whitespace) instead of guessing in Python.
+    normalized = Case(*[
+        When(pk=member.pk, then=Value(User.objects.normalize_email(member.contact_email)))
+        for member in members
+    ], output_field=CharField())
+    latest_email = MemberEmailChange.objects.filter(
+        user_id=OuterRef("user_id"), member__user_id=OuterRef("user_id"), completed_at__isnull=False,
+    ).order_by("-completed_at", "-pk").values("new_email")[:1]
+    facts = {row["pk"]: row for row in Member.objects.filter(pk__in=keys).annotate(
+        normalized_contact=normalized,
+        duplicate_address=Exists(Member.objects.exclude(pk=OuterRef("pk")).filter(
+            contact_email__iexact=OuterRef("normalized_contact"),
+        )),
+        claimed_address=Exists(User.objects.filter(email__iexact=OuterRef("contact_email"))),
+        technical_authority=Exists(RoleAdministration.objects.filter(
+            user_id=OuterRef("user_id"), revoked_at__isnull=True,
+        )),
+        latest_email=Subquery(latest_email),
+        accepted_email=Exists(Invitation.objects.filter(
+            accepted_user_id=OuterRef("user_id"), email=OuterRef("user__email"), accepted_at__isnull=False,
+        )),
+    ).values("pk", "duplicate_address", "claimed_address", "technical_authority", "latest_email", "accepted_email")}
+    invites = {binding.member_id: binding.invitation for binding in MemberInvitation.objects.filter(
+        member_id__in=keys,
+    ).select_related("invitation").order_by("member_id", "-created_at", "-pk").distinct("member_id")}
+    dedup_keys = {invite.pk: outbox.digest(str(invite.pk), "invitation.event") for invite in invites.values()}
+    jobs = {job.dedup_key: job for job in OutboxMessage.objects.filter(dedup_key__in=dedup_keys.values())}
+    ready = mail.transport_ready()
+    now = timezone.now()
+    states = {}
+    for member in members:
+        invite = invites.get(member.pk)
+        job = jobs.get(dedup_keys[invite.pk]) if invite else None
+        snapshot, row = snapshots[member.pk], facts[member.pk]
+        status = snapshot["status"]
+        enabled = bool(member.user_id and member.user.is_active and (
+            (not member.archived_at and (status is None or status.status not in {"ended", "excluded", "deceased", "dissolved"}))
+            or member.user.is_staff or member.user.is_superuser or row["technical_authority"]
+        ))
+        action, reason = list_eligibility(member, snapshot, row, ready)
+        states[member.pk] = present_state(member, invite, job, enabled, action, reason, now)
+    return states
 
 
 @sensitive_variables()

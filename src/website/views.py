@@ -20,13 +20,13 @@ FAVICON = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
 @never_cache
 @require_safe
 def home(request):
-    pages = cms.about_page_links()
+    pages = cms.about_page_links(request)
     public_news, public_news_total = news.visible(request, limit=6, summary=True, teasers=True, include_total=True, full_first=2)
     return render(request, "website/home.html", {
-        "home_page": cms.published_payload("home"),
-        "about_page": cms.published_payload("about"),
-        "contact_page": cms.published_payload("contact"),
-        "join_page": cms.published_payload("join"),
+        "home_page": cms.published_payload("home", request=request),
+        "about_page": cms.published_payload("about", request=request),
+        "contact_page": cms.published_payload("contact", request=request),
+        "join_page": cms.published_payload("join", request=request),
         "published_pages": pages,
         "public_news": public_news, "public_news_total": public_news_total,
     })
@@ -37,7 +37,7 @@ def home(request):
 def page(request, key):
     if not cms.is_page(key) or key == "home":
         raise Http404
-    payload = cms.published_payload(key)
+    payload = cms.published_payload(key, request=request)
     if payload is None:
         raise Http404
     return render(request, "website/page.html", {"page": payload, "content_key": key})
