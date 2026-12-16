@@ -569,3 +569,33 @@ def test_central_grant_denies_inactive_member_even_with_management_scope(root):
     assert client.post(url("role_grant"), {"user": target.pk, "permissions": [READ]}).status_code == 403
     assert not RoleAssignment.objects.filter(user=target).exists()
     assert not DirectPermissionGrant.objects.filter(user=target).exists()
+
+
+def test_offline_member_has_no_additional_portal_grants(root):
+    from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
+
+    actor, client = root
+    member = Member.objects.create(member_number="IV-offline-role", given_names="Demo", family_name="Biene")
+    day = timezone.localdate()
+    membership = Membership.objects.create(
+        member=member, membership_type=MembershipType.objects.get(key="PASSIVE"), valid_from=day, recorded_by=actor,
+    )
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
+    DirectPermissionGrant.objects.create(user=actor, permission=READ)
+    DirectPermissionGrant.objects.create(user=actor, permission=MANAGE)
+    role = Role.objects.create(name="Test Gerätewart", office_hint="Gerätewart")
+    RolePermission.objects.create(role=role, permission=READ)
+    detail = reverse("member_admin:detail", kwargs={"key": member.pk})
+    action = reverse("member_admin:rights", kwargs={"key": member.pk})
+    page = client.get(detail)
+    assert page.status_code == 200
+    assert "Die Mitgliedschaft bleibt davon unberührt.".encode() in page.content
+    assert b"Zuordnungen speichern" not in page.content
+    unrelated = account("offline-role-unrelated")
+    assert client.post(action, {"action": "assign", "expected_user": unrelated.pk,
+                                "roles": [role.pk]}).status_code == 403
+    assert not RoleAssignment.objects.filter(role=role).exists()
+    member.refresh_from_db()
+    membership.refresh_from_db()
+    assert member.user_id is None
+    assert membership.membership_type.key == "PASSIVE"
