@@ -2,6 +2,7 @@
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Count, Exists, Min, OuterRef, Q, Subquery, Sum
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts import mfa, role_admin
@@ -28,7 +29,9 @@ def reporting_years():
 
 
 def open_years(day):
-    return reporting_years().filter(opens_on__lte=day, closes_on__gte=day)
+    # Deadline is a due date, not a write lock.
+    return reporting_years().filter(opens_on__lte=day)
+
 
 
 def _members_at(members, day, *, include_suspended=False):
@@ -51,7 +54,11 @@ def _reporting_rule(member_id, day):
         membership_type__memberships__valid_from__lte=day,
         approved_at__isnull=False, valid_from__lte=day,
     ).order_by("pk")
-    return Subquery(versions.values("colony_reporting_required")[:1])
+    defaults = effective_periods(Membership.objects.filter(member_id=member_id), day).order_by("pk")
+    return Coalesce(
+        Subquery(versions.values("colony_reporting_required")[:1]),
+        Subquery(defaults.values("membership_type__colony_reporting_default")[:1]),
+    )
 
 
 def required_at(members, day):
@@ -135,24 +142,27 @@ def may_report(member, year, *, administrator=False):
     today = timezone.localdate()
     if today < year.reference_date:
         return False
-    if not administrator and not year.opens_on <= today <= year.closes_on:
+    if not administrator and today < year.opens_on:
         return False
     return _members_at(Member.objects.filter(pk=member.pk), year.reference_date,
                        include_suspended=administrator).exists()
 
 
 @transaction.atomic
-def create_year(request, *, year, reference_date, opens_on, closes_on):
+def create_year(request, *, year, reference_date, opens_on, closes_on, notify_on_creation=True, reminder_days=7):
     role_admin.lock_control()
     actor = member_admin.actor_for(request, lock=True)
     if actor is None or member_admin.scopes(request, member_admin.MANAGE) is not None:
         raise PermissionDenied
     if not 1900 <= year <= 9999 or reference_date.year != year or not reference_date <= opens_on <= closes_on:
         raise ValidationError("Stichtag muss im Meldejahr liegen; Meldebeginn und Frist dürfen nicht davor liegen.")
+    if not 0 <= reminder_days <= 30:
+        raise ValidationError("Erinnerung muss zwischen 0 und 30 Tagen liegen.")
     if ColonyReportingYear.objects.filter(pk=year).exists():
         raise ValidationError("Dieses Meldejahr ist bereits eingerichtet.")
     return ColonyReportingYear.objects.create(
         year=year, reference_date=reference_date, opens_on=opens_on, closes_on=closes_on, recorded_by=actor,
+        notify_on_creation=notify_on_creation, reminder_days=reminder_days,
     )
 
 

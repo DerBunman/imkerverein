@@ -79,6 +79,7 @@ class MembershipType(models.Model):
         PASSIVE = "passive", "Fördernde Mitgliedschaft"
         HONORARY = "honorary", "Ehrenmitgliedschaft"
 
+    colony_reporting_default = models.BooleanField(null=True, blank=True)
     statutory_class = models.CharField(max_length=16, choices=StatutoryClass.choices, default="unclassified")
     key = models.CharField(max_length=40, unique=True, editable=False)
     name = models.CharField(max_length=120, unique=True)
@@ -465,11 +466,14 @@ class ColonyReportingYear(models.Model):
     reference_date = models.DateField()
     opens_on = models.DateField()
     closes_on = models.DateField()
+    notify_on_creation = models.BooleanField(default=True)
+    reminder_days = models.PositiveSmallIntegerField(default=7)
     recorded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_colony_reminder_days", condition=models.Q(reminder_days__lte=30)),
             models.CheckConstraint(name="members_colony_year_dates", condition=(
                 models.Q(year__gte=1900, year__lte=9999)
                 & models.Q(reference_date__year=models.F("year"))

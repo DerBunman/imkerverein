@@ -120,7 +120,8 @@ def test_admin_offline_scope_and_late_recording(local_cms):
     assert manager.post(index, {"year": reference.year, "reference_date": reference.isoformat(),
                                 "opens_on": reference.isoformat(), "closes_on": reference.isoformat()}).status_code == 302
     year = ColonyReportingYear.objects.get(pk=reference.year)
-    assert client.post(own_path(year), data(3)).status_code == 403
+    assert client.get(own_path(year)).context["report_form"] is not None
+    assert client.get(reverse("accounts:home")).context["colony_task_count"] == 1
     page = manager.get(index, {"jahr": year.pk})
     assert page.status_code == 200
     assert page.context["stats"]["total"] is None
@@ -144,6 +145,7 @@ def test_admin_offline_scope_and_late_recording(local_cms):
 
 def test_unconfirmed_policy_does_not_create_task_and_queries_are_bounded(local_cms):
     actor, member, client = create_profile("colony-unknown", READ, EDIT)
+    MembershipType.objects.filter(key="ORDINARY").update(colony_reporting_default=None)
     day = timezone.localdate()
     year = campaign(actor, day)
     home = reverse("accounts:home")
@@ -203,3 +205,22 @@ def test_colony_navigation_follows_ordinary_role_and_explicit_optional_policy(lo
     assert not any(item["url"] == reverse("accounts:colonies") for group in page.context["portal_groups"]
                    for item in group["items"])
     assert client.get(own_path(year)).status_code == 403
+
+
+def test_seeded_reporting_defaults_and_late_self_submission(local_cms):
+    assert dict(MembershipType.objects.filter(key__in=["ORDINARY", "PASSIVE", "HONORARY"]).values_list(
+        "key", "colony_reporting_default",
+    )) == {"ORDINARY": True, "PASSIVE": False, "HONORARY": True}
+    actor, member, client = create_profile("colony-overdue", READ, EDIT)
+    day = timezone.localdate().replace(month=1, day=1)
+    if day == timezone.localdate():
+        day = day.replace(year=day.year - 1)
+    member.memberships.update(valid_from=day)
+    member.status_periods.update(valid_from=day)
+    year = ColonyReportingYear.objects.create(
+        year=day.year, reference_date=day, opens_on=day, closes_on=day, recorded_by=actor,
+    )
+    home = reverse("accounts:home")
+    assert client.get(home).context["colony_task_count"] == 1
+    assert client.post(own_path(year), data(0)).status_code == 302
+    assert client.get(home).context["colony_task_count"] == 0

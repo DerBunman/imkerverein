@@ -91,7 +91,7 @@ def audit(kind, actor, action, details):
 
 def snapshot(kind):
     return {"name": kind.name, "description": kind.description, "is_active": kind.is_active,
-            "statutory_class": kind.statutory_class}
+            "statutory_class": kind.statutory_class, "colony_reporting_default": kind.colony_reporting_default}
 
 
 def version_snapshot(version):
@@ -160,9 +160,11 @@ def save_metadata(request, key, data):
     kind.name = data["name"]
     kind.description = data["description"]
     kind.is_active = data["is_active"]
+    if "colony_reporting_default" in data:
+        kind.colony_reporting_default = data["colony_reporting_default"]
     try:
         with transaction.atomic():
-            kind.save(update_fields=["name", "description", "is_active", "statutory_class"])
+            kind.save(update_fields=["name", "description", "is_active", "statutory_class", "colony_reporting_default"])
     except IntegrityError as error:
         raise ValidationError("Dieser Name ist bereits vergeben.") from error
     audit(kind, actor, "metadata", {"before": before, "after": snapshot(kind)})

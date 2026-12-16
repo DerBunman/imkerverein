@@ -14,6 +14,12 @@ class TypeCreateForm(forms.Form):
 
 
 class MetadataForm(TypeCreateForm):
+    colony_reporting_default = forms.TypedChoiceField(
+        label="Völkermeldepflicht (Grundregel)", required=False,
+        choices=[("", "Ungeklärt"), ("yes", "Ja"), ("no", "Nein")],
+        coerce=lambda value: value == "yes", empty_value=None,
+        help_text="Gilt, sofern keine ausdrücklich freigegebene Regelversion am Stichtag greift.",
+    )
     is_active = forms.BooleanField(label="Für neue Zuordnungen aktiv", required=False)
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
 

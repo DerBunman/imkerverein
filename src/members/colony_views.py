@@ -25,6 +25,13 @@ class YearForm(forms.Form):
     reference_date = date_field("Stichtag der Völkerzahl")
     opens_on = date_field("Meldebeginn")
     closes_on = date_field("Meldefrist (einschließlich)")
+    notify_on_creation = forms.BooleanField(label="E-Mail bei Anlage", required=False, initial=True)
+    reminder_days = forms.IntegerField(label="Erinnerung Tage vor Fristende (0 = aus)", min_value=0,
+                                       max_value=30, initial=7, required=False)
+
+    def clean_reminder_days(self):
+        value = self.cleaned_data["reminder_days"]
+        return 7 if value is None else value
 
 
 class ReportForm(forms.Form):
@@ -89,6 +96,7 @@ def index(request):
     return render(request, "members/colony_index.html", {
         "years": colonies.reporting_years()[:100], "year": year, "stats": stats, "page_obj": page,
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
+        "today": timezone.localdate(),
     }, status=400 if request.method == "POST" else 200)
 
 

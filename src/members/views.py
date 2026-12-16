@@ -55,7 +55,7 @@ def type_audit_entries(request, kind, events):
     titles = {"create": "Typ angelegt", "metadata": "Stammdaten geändert", "draft": "Entwurf gespeichert",
               "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet"}
     labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv",
-              "statutory_class": "Satzungsklasse", "valid_from": "Gültig ab", "valid_until": "Gültig bis",
+              "statutory_class": "Satzungsklasse", "colony_reporting_default": "Völkermeldepflicht (Grundregel)", "valid_from": "Gültig ab", "valid_until": "Gültig bis",
               "default_association_fee_group": "Verbandsgruppe", "approved": "Freigegeben", **dict(service.FLAGS)}
     result = []
     for event in events:
@@ -81,7 +81,12 @@ def detail_context(request, kind):
         raise PermissionDenied
     latest = service.latest(kind)
     token = service.revision_token(kind)
-    metadata = MetadataForm(initial={**service.snapshot(kind), "expected": token})
+    metadata = MetadataForm(initial={
+        **service.snapshot(kind), "expected": token,
+        "colony_reporting_default": "yes" if kind.colony_reporting_default is True else (
+            "no" if kind.colony_reporting_default is False else ""
+        ),
+    })
     initial = {"expected": token, "valid_from": timezone.localdate()}
     if latest:
         initial.update({name: ("yes" if getattr(latest, name) is True else
@@ -96,6 +101,8 @@ def detail_context(request, kind):
                 initial[name] = "yes"
         if not initial.get("local_fee_exempt"):
             initial["local_fee_exempt"] = "yes" if kind.statutory_class == "honorary" else "no"
+    if not initial.get("colony_reporting_required") and kind.colony_reporting_default is not None:
+        initial["colony_reporting_required"] = "yes" if kind.colony_reporting_default else "no"
     current = service.current_version(kind)
     audit_page = Paginator(kind.audit_events.select_related("actor").order_by("-pk"), 20).get_page(request.GET.get("audit_page"))
     return {
@@ -137,6 +144,8 @@ def type_detail(request, key):
     form = form_class(request.POST)
     if form.is_valid():
         try:
+            if action == "metadata" and "colony_reporting_default" not in request.POST:
+                form.cleaned_data.pop("colony_reporting_default", None)
             handler(request, key, form.cleaned_data)
         except ValidationError as error:
             form.add_error(None, error)
