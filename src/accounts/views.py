@@ -167,5 +167,5 @@ def home(request, section="dashboard"):
     from website.portal import dashboard_sections
 
     return render(request, "accounts/home.html", {
-        "dashboard_sections": dashboard_sections(request),
+        "dashboard_sections": dashboard_sections(request, member=member),
     })

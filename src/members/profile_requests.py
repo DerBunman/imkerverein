@@ -1,8 +1,9 @@
 """Protected-field requests and single, scoped administrative decisions."""
-from datetime import date
+from datetime import date, timedelta
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import F
 from django.utils import timezone
 
 from accounts import mfa, role_admin
@@ -42,7 +43,17 @@ def _value(member, field, value):
 
 
 def own_history(member, user):
-    return list(member.profile_requests.filter(requester=user).order_by("-created_at", "-pk")[:20])
+    return list(member.profile_requests.filter(requester=user).order_by(
+        F("decided_at").desc(nulls_first=True), "-created_at", "-pk",
+    )[:20])
+
+
+def recent_decisions(member, user):
+    """Bounded informational feedback, not an actionable or unread counter."""
+    return list(member.profile_requests.filter(
+        requester=user, outcome__in=("approved", "rejected"),
+        decided_at__gte=timezone.now() - timedelta(days=30),
+    ).order_by("-decided_at", "-pk")[:5])
 
 
 @transaction.atomic
@@ -110,5 +121,30 @@ def decide(request, key, *, outcome, reason):
     MemberChange.objects.create(
         member=member, actor=actor, action="profile_request_" + outcome,
         details={"request": proposal.pk, "fields": [proposal.field], "changes": changes, "reason": reason},
+    )
+    return proposal
+
+
+@transaction.atomic
+def withdraw(request, key):
+    role_admin.lock_control()
+    actor = mfa.current_account(request, lock=True)
+    member = profile.editable_member(request, actor, lock=True)
+    proposal = ProfileChangeRequest.objects.select_for_update().filter(
+        pk=key, member=member, requester=actor,
+    ).first()
+    if proposal is None:
+        raise PermissionDenied
+    if proposal.outcome != "pending":
+        raise ValidationError("Nur offene Änderungswünsche können zurückgezogen werden.")
+    reason = "Vom Mitglied zurückgezogen."
+    proposal.outcome = "withdrawn"
+    proposal.decided_by = actor
+    proposal.decided_at = timezone.now()
+    proposal.decision_reason = reason
+    proposal.save(update_fields=["outcome", "decided_by", "decided_at", "decision_reason"])
+    MemberChange.objects.create(
+        member=member, actor=actor, action="profile_request_withdrawn",
+        details={"request": proposal.pk, "fields": [proposal.field], "reason": reason},
     )
     return proposal

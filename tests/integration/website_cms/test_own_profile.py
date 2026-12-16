@@ -1,5 +1,7 @@
 import pytest
+from django.db import connection
 from django.test import Client
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -246,3 +248,84 @@ def test_own_request_can_be_approved_with_member_management_scope(local_cms):
     assert event.actor_id == actor.pk
     assert event.details["reason"] == data["reason"]
     assert client.get(reverse("accounts:home")).context["profile_task_count"] == 0
+
+
+def test_withdraw_own_pending_request_clears_work_without_changing_member(local_cms):
+    user, member, client = create_profile("withdraw-owner", READ, EDIT)
+    _, other, stranger = create_profile("withdraw-stranger", READ, EDIT)
+    _, reviewer = account("withdraw-reviewer", PermissionCode.MEMBERS_MANAGE)
+    path = reverse("accounts:profile_change_request")
+    assert client.post(path, request_data(member)).status_code == 302
+    proposal = ProfileChangeRequest.objects.get(member=member)
+    action = reverse("accounts:profile_request_withdraw", args=[proposal.pk])
+    home = reverse("accounts:home")
+    assert reviewer.get(home).context["profile_task_count"] == 1
+    assert action.encode() in client.get(reverse("accounts:profile")).content
+    assert stranger.post(action).status_code == 403
+    assert reviewer.post(action).status_code == 403
+    assert Client().post(action).status_code == 403
+    assert client.get(action).status_code == 405
+    strict = Client(enforce_csrf_checks=True)
+    strict.force_login(user)
+    assert strict.post(action).status_code == 403
+    assert client.post(action).status_code == 302
+    proposal.refresh_from_db()
+    member.refresh_from_db()
+    other.refresh_from_db()
+    assert proposal.outcome == "withdrawn"
+    assert proposal.decided_by_id == user.pk
+    assert member.family_name == "withdraw-owner"
+    assert other.family_name == "withdraw-stranger"
+    assert MemberChange.objects.filter(member=member, action="profile_request_withdrawn", actor=user).count() == 1
+    assert reviewer.get(home).context["profile_task_count"] == 0
+    assert "Zurückgezogen".encode() in client.get(reverse("accounts:profile")).content
+    assert client.post(action).status_code == 302
+    assert MemberChange.objects.filter(member=member, action="profile_request_withdrawn").count() == 1
+    decision = reverse("member_admin:profile_request_decide", args=[proposal.pk])
+    assert reviewer.post(decision, {"outcome": "approved", "reason": "Veraltete Seite"}).status_code == 302
+    proposal.refresh_from_db()
+    assert proposal.outcome == "withdrawn"
+    assert client.post(path, request_data(member)).status_code == 302
+    assert ProfileChangeRequest.objects.filter(member=member, outcome="pending").count() == 1
+
+
+def test_decision_feedback_is_own_bounded_and_not_a_task(local_cms):
+    user, member, client = create_profile("feedback-owner", READ, EDIT)
+    other_user, other, stranger = create_profile("feedback-stranger", READ, EDIT)
+    _, reviewer = account("feedback-reviewer", PermissionCode.MEMBERS_MANAGE)
+    path = reverse("accounts:profile_change_request")
+    assert client.post(path, request_data(member)).status_code == 302
+    proposal = ProfileChangeRequest.objects.get(member=member)
+    decision = reverse("member_admin:profile_request_decide", args=[proposal.pk])
+    assert reviewer.post(decision, {"outcome": "approved", "reason": "Prüfung"}).status_code == 302
+    home = reverse("accounts:home")
+
+    def get():
+        with CaptureQueriesContext(connection) as captured:
+            response = client.get(home)
+        assert response.status_code == 200
+        return response, len(captured)
+
+    def feedback(response):
+        return [section for section in response.context["dashboard_sections"]
+                if section.title == "Rückmeldungen zu deinen Änderungswünschen"]
+
+    first, baseline = get()
+    assert [item.status for item in feedback(first)[0].items] == ["Genehmigt"]
+    assert first.context["portal_task_total"] == 0
+    assert not feedback(stranger.get(home))
+    for obj, actor in ((member, user), (other, other_user)):
+        ProfileChangeRequest.objects.bulk_create([
+            ProfileChangeRequest(
+                member=obj, requester=actor, field="family_name", old_value="Alt", new_value="Neu",
+                reason="Test", outcome="rejected", decided_by=actor, decided_at=timezone.now(),
+                decision_reason="Test",
+            )
+            for _ in range(25)
+        ])
+    grown, queries = get()
+    assert len(feedback(grown)[0].items) == 5
+    assert queries <= baseline + 1
+    assert queries <= 75
+    DirectPermissionGrant.objects.filter(user=user, permission=READ).update(revoked_at=timezone.now())
+    assert not feedback(client.get(home))

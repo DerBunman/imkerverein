@@ -106,3 +106,17 @@ def change_request(request):
     if not projection.get("can_edit"):
         raise PermissionDenied
     return _render(request, user, projection, request_form=form, status=400)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_POST
+def withdraw_request(request, key):
+    try:
+        profile_requests.withdraw(request, key)
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(request, "Änderungswunsch zurückgezogen.")
+    return redirect("accounts:profile")

@@ -327,8 +327,9 @@ class ProfileChangeRequest(models.Model):
     new_value = models.CharField(max_length=150, blank=True)
     reason = models.CharField(max_length=300)
     created_at = models.DateTimeField(auto_now_add=True)
-    outcome = models.CharField(max_length=8, choices=[
+    outcome = models.CharField(max_length=9, choices=[
         ("pending", "Offen"), ("approved", "Genehmigt"), ("rejected", "Abgelehnt"),
+        ("withdrawn", "Zurückgezogen"),
     ], default="pending")
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                    related_name="+", null=True, blank=True)
@@ -341,7 +342,7 @@ class ProfileChangeRequest(models.Model):
                                     name="members_profile_pending_field"),
             models.CheckConstraint(name="members_profile_decision_pair", condition=(
                 models.Q(outcome="pending", decided_by__isnull=True, decided_at__isnull=True, decision_reason="")
-                | (models.Q(outcome__in=["approved", "rejected"], decided_by__isnull=False,
+                | (models.Q(outcome__in=["approved", "rejected", "withdrawn"], decided_by__isnull=False,
                             decided_at__isnull=False) & ~models.Q(decision_reason=""))
             )),
         ]

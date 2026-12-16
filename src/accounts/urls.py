@@ -16,6 +16,8 @@ urlpatterns = [
     path("profil/", home, {"section": "profile"}, name="profile"),
     path("profil/kontakt/", profile_views.contact, name="profile_contact"),
     path("profil/aenderungswunsch/", profile_views.change_request, name="profile_change_request"),
+    path("profil/aenderungswunsch/<int:key>/zurueckziehen/", profile_views.withdraw_request,
+         name="profile_request_withdraw"),
     path("sicherheit/", home, {"section": "security"}, name="security"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),

@@ -12,7 +12,7 @@ from django.utils import timezone
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
-from members import applications, import_service, member_admin, profile_requests, type_admin
+from members import applications, import_service, member_admin, profile, profile_requests, type_admin
 from members.selectors import bound_account_allows
 from notifications import contact_settings
 
@@ -270,15 +270,38 @@ def navigation_context(request):
     }
 
 
-def dashboard_sections(request):
+def dashboard_sections(request, *, member=None):
     if not request.user.is_authenticated or not bound_account_allows(request.user, timezone.localdate()):
         return []
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
+    # The dashboard already resolved its own member; skip the extra profile
+    # projection entirely for unbound accounts. The provider reauthorizes reads.
+    if member is not None and (section := profile_feedback_section(request)) is not None:
+        sections.append(section)
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
     return [
         replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
         for section in sorted(sections, key=lambda section: section.priority)
     ]
+
+
+def profile_feedback_section(request):
+    member = profile.authorized_member(request, request.user)
+    if member is None:
+        return None
+    target = reverse("accounts:profile") + "#profile-requests"
+    items = tuple(
+        DashboardItem(
+            title=item.get_field_display(), url=target,
+            published_at=timezone.localtime(item.decided_at).date(),
+            status=item.get_outcome_display(),
+        )
+        for item in profile_requests.recent_decisions(member, request.user)
+    )
+    if not items:
+        return None
+    return DashboardSection("Rückmeldungen zu deinen Änderungswünschen", items, "",
+                            target, "Meine Änderungswünsche", priority=10)
 
 
 def news_section(request, *, internal):
@@ -360,7 +383,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "profile", "account", "accounts:profile", "Persönliche Daten",
-    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request"),
+    authenticated, route_matches("accounts", "profile", "profile_contact", "profile_change_request", "profile_request_withdraw"),
     icon="user",
 ))
 register_navigation(NavigationAdapter(

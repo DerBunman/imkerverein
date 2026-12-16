@@ -17,6 +17,7 @@ ACTION_LABELS = {
     "profile_request": "Stammdatenänderung beantragt",
     "profile_request_approved": "Änderungswunsch genehmigt",
     "profile_request_rejected": "Änderungswunsch abgelehnt",
+    "profile_request_withdrawn": "Änderungswunsch zurückgezogen",
     "import_update": "Stammdaten durch CSV-Import geändert",
     "import_create": "Mitglied durch CSV-Import angelegt",
     "admission": "Onlineantrag angenommen",
@@ -202,7 +203,8 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _contact_changes(entry, details, editable)
             if details.get("source") == "self_service":
                 _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
-        elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected"}:
+        elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected",
+                              "profile_request_withdrawn"}:
             if event.action == "profile_request_approved":
                 _contact_changes(entry, details, editable)
             else:
