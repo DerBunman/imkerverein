@@ -52,12 +52,15 @@ class UploadLimitMiddleware:
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
             raw = request.META.get("CONTENT_LENGTH", "")
             upload = request.method == "POST" and request.path_info.startswith("/verwaltung/medien/") and request.path_info.endswith("/hochladen/")
+            protected_upload = request.method == "POST" and request.path_info.startswith("/konto/dokumente/verwaltung/")
             if raw:
                 if not isinstance(raw, str) or not raw.isascii() or not raw.isdigit() or len(raw) > 10:
                     return HttpResponse("Ungültige Anfragegröße.", status=400)
                 if request.path_info == "/verwaltung/mitglieder/import/":
                     # Confirmation transports the 256 KiB CSV as bounded base64.
                     limit = 448 * 1024
+                elif protected_upload:
+                    limit = MAX_INPUT + 65536
                 else:
                     limit = 32 * 1024 if request.path_info in {"/kontakt/", "/mitglied-werden/", "/mitglied-werden/bestaetigen/"} else (MAX_INPUT + 65536 if upload else 2560 * 1024)
                 if int(raw) > limit:
@@ -73,7 +76,7 @@ class UploadLimitMiddleware:
                                 "message": message,
                             }), status=413)
                     return HttpResponse("Anfrage zu groß.", status=413)
-            elif upload or request.path_info == "/verwaltung/mitglieder/import/" or request.META.get("HTTP_TRANSFER_ENCODING"):
+            elif upload or protected_upload or request.path_info == "/verwaltung/mitglieder/import/" or request.META.get("HTTP_TRANSFER_ENCODING"):
                 return HttpResponse("Anfragegröße fehlt.", status=411)
         return self.get_response(request)
 

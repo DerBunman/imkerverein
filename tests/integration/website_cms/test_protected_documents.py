@@ -131,6 +131,7 @@ def test_shared_acl_scope_mfa_and_validation(local_cms):
     assert no_mfa.post(route("create"), {"title": "Verboten", "upload": upload()}).status_code == 403
     active = pdf_bytes(catalog_extra=b"/OpenAction << /S /JavaScript /JS (app.alert) >>")
     assert manager.post(route("create"), {"title": "Ungültig", "upload": upload(active)}).status_code == 400
+    assert manager.post(route("create"), {"title": "Zu groß", "upload": upload(b"x" * (4 * 1024 * 1024 + 65537))}).status_code == 413
     assert not ProtectedDocument.objects.exists()
     doc = create(manager, "Vereinsprotokoll")
     other = create(manager, "Weiteres Protokoll")
@@ -176,3 +177,30 @@ def test_document_list_is_bounded_and_excludes_binary_columns(local_cms):
         item.published = revision
         item.save(update_fields=["draft", "published"])
     assert get() <= small + 1
+
+
+def test_personal_reader_list_does_not_load_owner_per_row(local_cms):
+    actor, member, client = reader("doc-query-reader", OWN)
+    url = route("index")
+    raw = pdf_bytes()
+
+    def add(number):
+        item = ProtectedDocument.objects.create(title=f"Persönlich {number}", owner=member, created_by=actor)
+        revision = ProtectedDocumentRevision.objects.create(
+            document=item, number=1, payload=raw, size=len(raw), sha256=sha256(raw).hexdigest(), author=actor,
+        )
+        item.published = revision
+        item.save(update_fields=["published"])
+
+    def measure():
+        with CaptureQueriesContext(connection) as captured:
+            page = client.get(url)
+        assert page.status_code == 200
+        assert not any('"members_protecteddocumentrevision"."payload"' in query["sql"] for query in captured)
+        return len(captured)
+
+    add(0)
+    small = measure()
+    for i in range(1, 21):
+        add(i)
+    assert measure() <= small + 1
