@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from datetime import timedelta
 from threading import Barrier
 
 import pytest
@@ -10,7 +11,7 @@ from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 
 from members.models import Member
-from payments import balances, captures, ledger, manual
+from payments import balances, captures, credit, ledger, manual
 from payments.models import Allocation, CaptureReview, Payment, Receivable, Refund
 
 pytestmark = pytest.mark.django_db
@@ -325,3 +326,85 @@ def test_manual_booking_requires_actual_date_and_supports_named_donors(parties):
     )))
     assert payment.donor_name == "Synthetischer Spender"
     assert payment.member_id is None
+
+
+def test_auto_credit_oldest_due_first_and_excludes_donations(parties):
+    actor, member, other = parties
+    later = claim(actor, member, "later", 1200)
+    older = ledger.issue_receivable(
+        member=member, source="synthetic", reference="older", amount_cents=700,
+        description="Ältere Forderung", due_on=timezone.localdate() - timedelta(days=30), actor=actor,
+    )
+    foreign = claim(actor, other, "foreign-auto", 1000)
+    payment = ledger.record_manual_payment(
+        member=member, source="bank-test", reference="mixed-auto", amount_cents=2000,
+        method="bank", reason="Test", actor=actor, donation_cents=500,
+    )
+    receipt(actor, other, "foreign-credit", 1000)
+    assert credit.settle(actor, member) == 1500
+    assert balances.outstanding(older) == 0
+    assert balances.outstanding(later) == 400
+    assert balances.outstanding(foreign) == 1000
+    assert balances.credit(payment) == 0
+    assert balances.donation(payment) == 500
+    assert credit.settle(actor, member) == 0
+    assert payment.allocations.count() == 2
+    assert list(payment.allocations.order_by("pk").values_list("receivable_id", "amount_cents")) == [
+        (older.pk, 700), (later.pk, 800),
+    ]
+
+
+def test_manual_booking_defaults_to_auto_credit_but_allows_override(parties):
+    actor, member, _ = parties
+    fee = claim(actor, member, cents=1200)
+    booking = manual.Booking(
+        member=member, reference="keep", amount_cents=500, method="cash",
+        details=ledger.ReceiptDetails(received_on=timezone.localdate()), keep_credit=True,
+    )
+    kept = manual.book(actor, booking)
+    assert balances.credit(kept) == 500
+    assert balances.outstanding(fee) == 1200
+    paid = manual.book(actor, replace(booking, reference="auto", amount_cents=900, keep_credit=False))
+    assert balances.outstanding(fee) == 0
+    assert balances.member_totals(member)["credit"] == 200
+    assert manual.book(actor, replace(booking, reference="auto", amount_cents=900, keep_credit=False)).pk == paid.pk
+    assert Allocation.objects.count() == 2
+
+
+def test_auto_credit_plan_queries_do_not_grow_with_positions(parties):
+    actor, member, _ = parties
+    claim(actor, member)
+    receipt(actor, member)
+    with CaptureQueriesContext(connection) as captured:
+        assert credit.plans([member.pk])
+    baseline = len(captured)
+    for index in range(12):
+        claim(actor, member, f"extra-claim-{index}")
+        receipt(actor, member, f"extra-receipt-{index}")
+    with CaptureQueriesContext(connection) as captured:
+        assert credit.plans([member.pk])
+    assert len(captured) == baseline == 2
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_auto_credit_cannot_allocate_twice(parties):
+    actor, member, _ = parties
+    fee = claim(actor, member, cents=1000)
+    payment = receipt(actor, member, cents=1500)
+    barrier = Barrier(2, timeout=10)
+
+    def attempt():
+        close_old_connections()
+        try:
+            barrier.wait()
+            return credit.settle(actor, member)
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(attempt)
+        second = pool.submit(attempt)
+        assert sorted([first.result(timeout=30), second.result(timeout=30)]) == [0, 1000]
+    assert balances.outstanding(fee) == 0
+    assert balances.credit(payment) == 500
+    assert payment.allocations.count() == 1

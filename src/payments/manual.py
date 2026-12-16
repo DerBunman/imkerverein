@@ -57,6 +57,7 @@ def book(actor, booking):
             payment=payment, receivable=rows[key], source=source, reference=str(key),
             amount_cents=cents, reason=booking.reason, actor=actor,
         )
-    if booking.member is not None and not plan and not booking.keep_credit:
+    if (booking.member is not None and not plan and not booking.keep_credit
+            and payment.amount_cents > payment.donation_cents):
         credit.settle(actor, booking.member)
     return payment

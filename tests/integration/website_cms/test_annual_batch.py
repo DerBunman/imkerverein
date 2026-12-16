@@ -394,3 +394,31 @@ def test_association_position_drilldown_matches_booked_snapshots(annual_setup):
     assert response.context["page"][0]["count"] == 20
     assert response.context["page"][0]["corrected"]
     assert response.context["detail"]["total"] == "4,50 €"
+
+
+def test_annual_assessment_and_correction_settle_existing_credit(annual_setup):
+    actor, client, schedule, campaign = annual_setup
+    member, own = member_for("annual-auto-credit", campaign)
+    ledger.record_manual_payment(member=member, source="test", reference="annual-credit",
+                                 amount_cents=2000, method="bank", reason="Test", actor=actor)
+    report(member, own, schedule, campaign, 18)
+    token = token_for(client, campaign)
+    assert confirm(client, campaign, token).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    assert assessment.amount_cents == 7696
+    assert balances.outstanding(assessment.receivable) == 5696
+    assert balances.member_totals(member)["credit"] == 0
+    assert confirm(client, campaign, token).context["outcome"]["existing"] == 1
+    assert balances.outstanding(assessment.receivable) == 5696
+    ledger.record_manual_payment(member=member, source="test", reference="correction-credit",
+                                 amount_cents=6500, method="cash", reason="Test", actor=actor)
+    revision = report(member, own, schedule, campaign, 20)
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    data = {"action": "adjust", "confirm": "on", "expected_revision": revision.pk,
+            "expected_previous": 0, "reason": "Nachmeldung geprüft"}
+    assert client.post(detail, data).status_code == 302
+    assert AnnualCorrection.objects.get(assessment=assessment).delta_cents == 352
+    assert balances.outstanding(assessment.receivable) == 0
+    assert balances.member_totals(member)["credit"] == 452
+    assert client.post(detail, data).status_code == 302
+    assert balances.member_totals(member)["credit"] == 452

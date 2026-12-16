@@ -11,7 +11,7 @@ from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from members.models import Member
 from payments import balances, ledger
-from payments.models import Payment
+from payments.models import Allocation, Payment
 from website import portal
 
 from .helpers import account
@@ -125,3 +125,53 @@ def test_payment_member_picker_lists_all_and_filters_across_pages(local_cms):
     assert response.context["page"].paginator.count == 0
     assert b"Keine passenden Mitglieder gefunden." in response.content
     assert client.get(path, {"q": ""}).context["page"].paginator.count == 28
+
+
+def test_existing_credit_confirmation_rechecks_balances_and_permissions(local_cms):
+    actor, client = account("credit-manager", MANAGE)
+    _, reader = account("credit-reader", READ)
+    _, scoped = account("credit-scoped", MANAGE, scope=("payments", "1"))
+    member = Member.objects.create(member_number="FIN-CREDIT", given_names="Demo", family_name="Guthaben")
+    fee = ledger.issue_receivable(member=member, source="test", reference="credit-fee",
+                                  amount_cents=8146, description="Beitrag", due_on=timezone.localdate(), actor=actor)
+    payment = ledger.record_manual_payment(member=member, source="test", reference="credit-receipt",
+                                          amount_cents=2000, method="bank", reason="Test", actor=actor)
+    path = reverse("payments:credit")
+    for denied in (reader, scoped, Client()):
+        assert denied.get(path).status_code == 403
+        assert denied.post(path, {"confirm": "on"}).status_code == 403
+    response = client.get(path)
+    assert response.status_code == 200
+    assert response.context["total"] == "20,00 €"
+    assert not Allocation.objects.exists()
+    payload = {"token": response.context["token"], "confirm": "on"}
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = client.cookies
+    assert strict.post(path, payload).status_code == 403
+    assert client.post(path, payload | {"token": "invalid"}).status_code == 400
+    ledger.allocate(payment=payment, receivable=fee, source="test", reference="manual-change",
+                    amount_cents=100, reason="Änderung", actor=actor)
+    response = client.post(path, payload)
+    assert response.context["outcome"]["skipped"] == 1
+    assert balances.outstanding(fee) == 8046
+    new_payload = {"token": response.context["token"], "confirm": "on"}
+    response = client.post(path, new_payload)
+    assert response.context["outcome"]["amount"] == "19,00 €"
+    assert balances.outstanding(fee) == 6146
+    assert balances.credit(payment) == 0
+    assert client.post(path, new_payload).context["outcome"]["repeated"]
+    assert Allocation.objects.filter(source="auto-credit").count() == 1
+
+
+def test_manual_portal_payment_without_explicit_allocation_is_automatically_assigned(local_cms):
+    actor, client = account("credit-booker", MANAGE)
+    member = Member.objects.create(member_number="FIN-AUTO", given_names="Demo", family_name="Automatik")
+    fee = ledger.issue_receivable(member=member, source="test", reference="auto-fee",
+                                  amount_cents=8146, description="Beitrag", due_on=timezone.localdate(), actor=actor)
+    path = reverse("payments:create", args=[member.pk])
+    data = payload(amount="20.00", donation="0.00")
+    assert client.post(path, data).status_code == 302
+    assert balances.outstanding(fee) == 6146
+    assert balances.member_totals(member)["credit"] == 0
+    assert client.post(path, data).status_code == 302
+    assert Allocation.objects.filter(source="auto-credit").count() == 1
