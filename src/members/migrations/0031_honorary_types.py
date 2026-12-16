@@ -28,4 +28,5 @@ def seed_honorary_types(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [("members", "0030_public_profile")]
-    operations = [migrations.RunPython(seed_honorary_types)]
+    # Preserve existing types and membership references on seed rollback.
+    operations = [migrations.RunPython(seed_honorary_types, migrations.RunPython.noop)]

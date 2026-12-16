@@ -86,4 +86,5 @@ class Migration(migrations.Migration):
         ("fees", "0005_ivr_optional_insurance_2027"),
         ("members", "0031_honorary_types"),
     ]
-    operations = [migrations.RunPython(apply_proposal)]
+    # Preserve maintained amounts and evidence on seed rollback.
+    operations = [migrations.RunPython(apply_proposal, migrations.RunPython.noop)]

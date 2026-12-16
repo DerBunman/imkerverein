@@ -62,4 +62,5 @@ def seed_options(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [("fees", "0004_chairman_tariffs_2027")]
-    operations = [migrations.RunPython(seed_options)]
+    # Preserve optional tariff rows and maintained settings on seed rollback.
+    operations = [migrations.RunPython(seed_options, migrations.RunPython.noop)]

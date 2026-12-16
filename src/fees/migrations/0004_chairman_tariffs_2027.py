@@ -88,4 +88,5 @@ def apply_tariffs(apps, schema_editor):
 
 class Migration(migrations.Migration):
     dependencies = [("fees", "0003_membership_type_matrix")]
-    operations = [migrations.RunPython(apply_tariffs)]
+    # Do not undo tariff data or administrator changes on seed rollback.
+    operations = [migrations.RunPython(apply_tariffs, migrations.RunPython.noop)]

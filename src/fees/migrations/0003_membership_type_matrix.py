@@ -50,6 +50,7 @@ class Migration(migrations.Migration):
     dependencies = [("fees", "0002_seed_2027_draft")]
     operations = [
         migrations.AddField(model_name="feeschedule", name="matrix_mode", field=models.BooleanField(default=False)),
-        migrations.RunPython(convert),
+        # Keep maintained rate rows; reversing the schema is not a tariff rollback.
+        migrations.RunPython(convert, migrations.RunPython.noop),
         migrations.AlterField(model_name="feeschedule", name="matrix_mode", field=models.BooleanField(default=True)),
     ]

@@ -184,7 +184,7 @@ def test_readiness_blocks_exemption_conflict_and_missing_required_rate(local_cms
     assert len(captured) <= 6
     assert any("widerspricht Ortsvereinsbefreiung" in error for error in errors)
     ordinary = MembershipType.objects.get(key="ORDINARY")
-    assert f"IVR-Mitgliedsbeitrag / {ordinary.name}: Pflichtposition fehlt" in errors
+    assert f"IVR-Mitgliedsbeitrag / {ordinary.name}: Pflichtposition fehlt." in errors
 
 
 def test_group_history_is_independent_and_cannot_overlap(local_cms):
