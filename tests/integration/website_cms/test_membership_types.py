@@ -206,9 +206,12 @@ def test_rule_preview_and_combined_approval_are_permission_bound(ordinary):
     assert current.created_by_id == actor.pk and current.approved_by_id == actor.pk
     assert both.post(url, {**payload, "action": "save_and_approve"}).status_code == 400
     assert ordinary.versions.count() == original_count + 1
-    # Same-day replacement is not allowed; the whole combined transaction rolls back.
-    assert both.post(url, draft_data(ordinary, action="save_and_approve")).status_code == 400
-    assert ordinary.versions.count() == original_count + 1
+    assert both.post(url, draft_data(ordinary, action="save_and_approve")).status_code == 302
+    current.refresh_from_db()
+    assert current.superseded and current.valid_until == current.valid_from
+    assert current.colony_reporting_required is True
+    assert type_admin.current_version(ordinary).colony_reporting_required is False
+    assert ordinary.versions.count() == original_count + 2
 
 
 def test_pending_policy_task_and_filtered_worklist(ordinary):
@@ -254,3 +257,43 @@ def test_policy_worklist_query_growth_and_future_rules(ordinary):
     assert result.context["pending_approvals"] == 20
     assert len(large) <= len(small) + 1
     assert client.get(url, {"status": "freigabe"}).context["page"].paginator.count == 20
+
+
+def test_immediate_policy_preserves_and_can_cancel_future_plan(ordinary):
+    _, client = account("types-immediate", MANAGE, APPROVE)
+    _, editor = account("types-cancel-denied", MANAGE)
+    today = timezone.localdate()
+    tomorrow = today + timedelta(days=1)
+    url = detail(ordinary)
+    assert client.post(url, draft_data(ordinary, action="save_and_approve")).status_code == 302
+    first = type_admin.current_version(ordinary)
+    assert client.post(url, draft_data(ordinary, action="save_and_approve",
+                                       valid_from=tomorrow.isoformat(), voting_eligible="yes")).status_code == 302
+    future = type_admin.latest(ordinary)
+    payload = draft_data(ordinary, action="preview", colony_reporting_required="yes")
+    page = client.post(url, payload)
+    assert page.status_code == 200 and page.context["preview_end"] == tomorrow
+    assert page.context["limited_by_plan"]
+    assert client.post(url, {**payload, "action": "save_and_approve"}).status_code == 302
+    current = type_admin.current_version(ordinary)
+    first.refresh_from_db()
+    assert first.superseded and first.valid_until == today
+    assert current.colony_reporting_required and current.valid_until == tomorrow
+    assert approved_type_version(ordinary, tomorrow) == future
+    cancel = {"action": "cancel_scheduled", "expected": type_admin.revision_token(ordinary),
+              "version": future.pk, "reason": "Planung nicht mehr benötigt", "confirm": "on"}
+    assert editor.post(url, cancel).status_code == 403
+    assert client.post(url, {**cancel, "version": current.pk}).status_code == 400
+    assert client.post(url, {**cancel, "reason": ""}).status_code == 400
+    assert client.post(url, cancel).status_code == 302
+    future.refresh_from_db()
+    current.refresh_from_db()
+    assert future.superseded and future.valid_until == future.valid_from
+    assert future.voting_eligible is True and future.approved_at is not None
+    assert current.valid_until is None
+    assert approved_type_version(ordinary, tomorrow) == current
+    assert not list(client.get(url).context["scheduled"])
+    assert client.post(url, cancel).status_code == 400
+    event = MembershipTypeAudit.objects.get(membership_type=ordinary, action="cancel_scheduled")
+    assert event.details["reason"] == cancel["reason"]
+    assert event.details["before"]["valid_until"] is None

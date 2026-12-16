@@ -30,7 +30,7 @@ def yes_no(value):
 
 class PolicyDraftForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
-    valid_from = forms.DateField(label="Gültig ab (optional im Entwurf)", required=False,
+    valid_from = forms.DateField(label="Gültig ab (heutiges Datum = sofort)", required=False,
                                  widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
     valid_until = forms.DateField(label="Gültig bis (exklusiv, optional)", required=False,
                                   widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"))
@@ -59,3 +59,8 @@ class DemoApprovalForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
     confirm = forms.BooleanField(label="Regelversion ausdrücklich freigeben")
+
+
+class CancelScheduledForm(DemoApprovalForm):
+    confirm = forms.BooleanField(label="Geplante Änderung ausdrücklich aufheben")
+    reason = forms.CharField(label="Grund der Aufhebung", max_length=300)

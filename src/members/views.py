@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
@@ -12,7 +10,7 @@ from accounts.audit_display import snapshot_changes
 
 from . import audit_history, member_admin, member_list
 from . import type_admin as service
-from .forms import DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
+from .forms import CancelScheduledForm, DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
 from .models import MembershipType, MembershipTypeVersion
 from .selectors import approved_type_version
 
@@ -69,10 +67,12 @@ def type_audit_entries(request, kind, events):
     actors = {event.actor_id: event.actor for event in events}
     actor_labels = audit_history.actor_labels(request, actors, reveal_account=True)
     titles = {"create": "Typ angelegt", "metadata": "Stammdaten geändert", "draft": "Entwurf gespeichert",
-              "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet"}
+              "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet",
+              "supersede": "Regelversion am selben Tag ersetzt", "cancel_scheduled": "Geplante Regel aufgehoben",
+              "restore_interval": "Vorherige Gültigkeit verlängert", "limit_interval": "Gültigkeit begrenzt"}
     labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv",
               "statutory_class": "Satzungsklasse", "colony_reporting_default": "Völkermeldepflicht (Grundregel)", "valid_from": "Gültig ab", "valid_until": "Gültig bis",
-              "default_association_fee_group": "Verbandsgruppe", "approved": "Freigegeben", **dict(service.FLAGS)}
+              "default_association_fee_group": "Verbandsgruppe", "approved": "Freigegeben", "superseded": "Aufgehoben / ersetzt", **dict(service.FLAGS)}
     result = []
     for event in events:
         details = event.details
@@ -82,6 +82,10 @@ def type_audit_entries(request, kind, events):
             notes.append({"label": "Regelversion", "value": f"#{details['version']}"})
         if details.get("until"):
             notes.append({"label": "Gültig bis", "value": details["until"]})
+        if details.get("reason"):
+            notes.append({"label": "Grund", "value": details["reason"]})
+        if details.get("successor"):
+            notes.append({"label": "Nachfolgende Version", "value": f"#{details['successor']}"})
         if not changes:
             notes.append({"label": "Details", "value": "Keine weiteren Änderungswerte gespeichert oder keine Wertänderung."})
         result.append({"title": titles.get(event.action, event.action), "created_at": event.created_at,
@@ -102,8 +106,6 @@ def draft_initial(kind, latest, current, token):
         initial.update(valid_from=today if source.approved_at else (source.valid_from or today),
                        valid_until=None if source.approved_at else source.valid_until,
                        default_association_fee_group=source.default_association_fee_group)
-    if current and current.valid_from == today and initial["valid_from"] <= today:
-        initial["valid_from"] = today + timedelta(days=1)
     if kind.statutory_class != "unclassified":
         for name in ("voting_eligible", "collective_orders_eligible", "equipment_loans_eligible"):
             if not initial.get(name):
@@ -162,7 +164,9 @@ def detail_context(request, kind):
         "latest_flags": service.flag_rows(latest), "pending": pending,
         "pending_actionable": pending_actionable,
         "pending_changes": policy_comparison(kind, {**service.version_snapshot(pending), "valid_from": pending.valid_from}) if pending else [],
-        "scheduled": kind.versions.filter(approved_at__isnull=False, valid_from__gt=timezone.localdate()).order_by("valid_from")[:20],
+        "scheduled": kind.versions.filter(approved_at__isnull=False, superseded=False,
+                                          valid_from__gt=timezone.localdate()).order_by("valid_from")[:20],
+        "revision_token": token, "today": timezone.localdate(),
         "affected_count": affected_members(request, kind),
         "editing": request.GET.get("edit") == "rules",
         "latest_complete": service.complete(latest),
@@ -192,6 +196,7 @@ def type_detail(request, key):
         "metadata": ("metadata", MetadataForm, service.MANAGE, service.save_metadata),
         "draft": ("draft", PolicyDraftForm, service.MANAGE, service.save_draft),
         "approve": ("approval", DemoApprovalForm, service.APPROVE, service.approve_demo),
+        "cancel_scheduled": ("cancellation", CancelScheduledForm, service.APPROVE, service.cancel_scheduled),
     }
     return handle_type_action(request, kind, ctx, actions)
 
@@ -227,6 +232,7 @@ def render_policy_preview(request, kind, ctx, form, *, preview):
         raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
     ctx.update(draft=form, editing=True, preview=preview)
     if preview:
+        end = service.policy_end(kind, data["valid_from"], data["valid_until"])
         ctx.update(preview_changes=policy_comparison(kind, data), preview_date=data["valid_from"],
-                   preview_end=data["valid_until"])
+                   preview_end=end, limited_by_plan=end != data["valid_until"])
     return render(request, "members/type_detail.html", ctx)

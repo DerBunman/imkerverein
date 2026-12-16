@@ -109,13 +109,19 @@ def approval_candidates(request):
     ).order_by("-pk").values("pk")[:1]
     # The only allowed overlap is an earlier open-ended approved interval,
     # which the existing approval service closes at the new start.
-    blocked = MembershipTypeVersion.objects.filter(
-        membership_type_id=OuterRef("membership_type_id"), approved_at__isnull=False,
+    overlaps = MembershipTypeVersion.objects.filter(
+        membership_type_id=OuterRef("membership_type_id"), approved_at__isnull=False, superseded=False,
         valid_from__lt=Coalesce(OuterRef("valid_until"), Value(date.max)),
     ).filter(
         Q(valid_until__isnull=True) | Q(valid_until__gt=OuterRef("valid_from")),
-    ).exclude(valid_until__isnull=True, valid_from__lt=OuterRef("valid_from"))
-    return drafts.filter(pk=Subquery(latest_id)).filter(~Exists(blocked))
+    )
+    blocked_future = overlaps.exclude(valid_until__isnull=True, valid_from__lt=OuterRef("valid_from"))
+    blocked_today = overlaps.exclude(valid_from__lte=timezone.localdate())
+    today = timezone.localdate()
+    return drafts.filter(pk=Subquery(latest_id)).filter(
+        Q(valid_from=today) & ~Exists(blocked_today)
+        | Q(valid_from__gt=today) & ~Exists(blocked_future),
+    )
 
 
 def pending_approval_count(request):
@@ -223,13 +229,87 @@ def save_draft(request, key, data):
     if any(type(data.get(field)) is not bool for field, _ in FLAGS):
         raise ValidationError("Für jede Regel Ja oder Nein auswählen.")
     before = version_snapshot(latest(kind))
+    end = policy_end(kind, data["valid_from"], data["valid_until"])
     version = MembershipTypeVersion.objects.create(
         membership_type=kind, created_by=actor, valid_from=data["valid_from"],
-        valid_until=data["valid_until"], default_association_fee_group=data["default_association_fee_group"],
+        valid_until=end, default_association_fee_group=data["default_association_fee_group"],
         **{field: data[field] for field, _ in FLAGS},
     )
     audit(kind, actor, "draft", {"version": version.pk, "before": before, "after": version_snapshot(version)})
     return version
+
+
+def policy_end(kind, start, end):
+    """Preserve approved future plans when applying a rule immediately."""
+    if start != timezone.localdate():
+        return end
+    next_start = kind.versions.filter(
+        approved_at__isnull=False, superseded=False, valid_from__gt=start,
+    ).order_by("valid_from").values_list("valid_from", flat=True).first()
+    if next_start and end and end > next_start:
+        raise ValidationError("Eine geplante Regeländerung liegt im Zeitraum. Planung zuerst aufheben.")
+    return end or next_start
+
+
+def replace_overlapping(kind, actor, version):
+    overlapping = kind.versions.filter(approved_at__isnull=False, superseded=False).filter(
+        Q(valid_until__isnull=True) | Q(valid_until__gt=version.valid_from),
+    )
+    if version.valid_until:
+        overlapping = overlapping.filter(valid_from__lt=version.valid_until)
+    previous = list(overlapping.select_for_update()[:2])
+    if not previous:
+        return
+    old = previous[0]
+    immediate = version.valid_from == timezone.localdate() and old.valid_from <= version.valid_from
+    successor = old.valid_until is None and old.valid_from < version.valid_from
+    if len(previous) != 1 or not (immediate or successor):
+        raise ValidationError("Der Zeitraum überschneidet eine freigegebene Regel. Geplante Änderungen ggf. zuerst aufheben.")
+    before = {"valid_until": old.valid_until.isoformat() if old.valid_until else None,
+              "superseded": old.superseded}
+    old.valid_until = version.valid_from
+    old.superseded = old.valid_from == version.valid_from
+    old.save(update_fields=["valid_until", "superseded"])
+    action = "supersede" if old.superseded else "close_interval"
+    audit(kind, actor, action, {"version": old.pk, "successor": version.pk, "before": before,
+                               "after": {"valid_until": old.valid_until.isoformat(),
+                                         "superseded": old.superseded}})
+
+
+@transaction.atomic
+def cancel_scheduled(request, key, data):
+    actor, kind = lock_type(request, key, APPROVE, data["expected"])
+    version = kind.versions.select_for_update().filter(
+        pk=data["version"], approved_at__isnull=False, superseded=False,
+        valid_from__gt=timezone.localdate(),
+    ).first()
+    reason = data["reason"].strip()
+    if version is None or not data["confirm"] or not reason or len(reason) > 300:
+        raise ValidationError("Nur eine noch nicht wirksame Planung mit bestätigtem Grund kann aufgehoben werden.")
+    # An adjacent predecessor resumes for the cancelled interval; other
+    # scheduled versions and historical days are never changed.
+    predecessor = kind.versions.select_for_update().filter(
+        approved_at__isnull=False, superseded=False, valid_from__lt=version.valid_from,
+        valid_until=version.valid_from,
+    ).first()
+    old_end = version.valid_until
+    before = {"valid_until": old_end.isoformat() if old_end else None, "superseded": False}
+    version.valid_until = version.valid_from
+    version.superseded = True
+    version.save(update_fields=["valid_until", "superseded"])
+    audit(kind, actor, "cancel_scheduled", {
+        "version": version.pk, "reason": reason, "before": before,
+        "after": {"valid_until": version.valid_until.isoformat(), "superseded": True},
+    })
+    if predecessor:
+        before = predecessor.valid_until.isoformat()
+        predecessor.valid_until = old_end
+        predecessor.save(update_fields=["valid_until"])
+        audit(kind, actor, "restore_interval", {
+            "version": predecessor.pk, "cancelled_version": version.pk, "reason": reason,
+            "before": {"valid_until": before},
+            "after": {"valid_until": old_end.isoformat() if old_end else None},
+        })
 
 
 @transaction.atomic
@@ -244,23 +324,14 @@ def approve_demo(request, key, data):
         raise ValidationError("Bitte zuerst eine vollständige Regelversion mit Ja/Nein speichern.")
     if not version.valid_from or version.valid_from < timezone.localdate():
         raise ValidationError("Für die Freigabe ist ein heutiges oder zukünftiges Gültigkeitsdatum erforderlich.")
-    # Do not silently change or shorten a previously approved interval.
-    overlapping = kind.versions.filter(approved_at__isnull=False).filter(
-        Q(valid_until__isnull=True) | Q(valid_until__gt=version.valid_from),
-    )
-    if version.valid_until:
-        overlapping = overlapping.filter(valid_from__lt=version.valid_until)
-    # A successor may close exactly one earlier open-ended interval at its
-    # start. Earlier flags remain immutable and this boundary change is audited.
-    previous = list(overlapping.select_for_update()[:2])
-    if previous:
-        old = previous[0]
-        if len(previous) != 1 or old.valid_until is not None or old.valid_from >= version.valid_from:
-            raise ValidationError("Der Zeitraum überschneidet eine bereits freigegebene Version.")
-        old.valid_until = version.valid_from
-        old.save(update_fields=["valid_until"])
-        audit(kind, actor, "close_interval", {"version": old.pk, "until": old.valid_until.isoformat(),
-                                            "before": {"valid_until": None}, "after": {"valid_until": old.valid_until.isoformat()}})
+    end = policy_end(kind, version.valid_from, version.valid_until)
+    if end != version.valid_until:
+        before = version_snapshot(version)
+        version.valid_until = end
+        version.save(update_fields=["valid_until"])
+        audit(kind, actor, "limit_interval", {"version": version.pk, "before": before,
+                                             "after": version_snapshot(version)})
+    replace_overlapping(kind, actor, version)
     version.approved_at = timezone.now()
     version.approved_by = actor
     version.save(update_fields=["approved_at", "approved_by"])

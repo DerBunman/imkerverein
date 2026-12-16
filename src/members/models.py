@@ -108,6 +108,7 @@ class MembershipTypeVersion(models.Model):
     collective_orders_eligible = models.BooleanField(null=True, blank=True)
     equipment_loans_eligible = models.BooleanField(null=True, blank=True)
     default_association_fee_group = models.CharField(max_length=80, blank=True)
+    superseded = models.BooleanField(default=False, editable=False)
     approved_at = models.DateTimeField(null=True, blank=True)
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
     created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+", null=True, blank=True)
@@ -115,7 +116,15 @@ class MembershipTypeVersion(models.Model):
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.CheckConstraint(name="members_type_version_interval", condition=(models.Q(valid_from__isnull=True, valid_until__isnull=True) | (models.Q(valid_from__isnull=False) & (models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from")))))),
+            models.CheckConstraint(name="members_type_version_interval", condition=(
+                models.Q(superseded=False) & (
+                    models.Q(valid_from__isnull=True, valid_until__isnull=True)
+                    | (models.Q(valid_from__isnull=False) & (
+                        models.Q(valid_until__isnull=True) | models.Q(valid_until__gt=models.F("valid_from"))
+                    ))
+                ) | models.Q(superseded=True, approved_at__isnull=False, valid_from__isnull=False,
+                             valid_until__isnull=False, valid_until=models.F("valid_from"))
+            )),
             models.CheckConstraint(name="members_type_approval_pair", condition=(models.Q(approved_at__isnull=True, approved_by__isnull=True) | models.Q(approved_at__isnull=False, approved_by__isnull=False, valid_from__isnull=False))),
             ExclusionConstraint(name="members_type_approved_no_overlap", expressions=[
                 ("membership_type", RangeOperators.EQUAL),
