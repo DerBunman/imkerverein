@@ -9,7 +9,7 @@ from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
 from members import colonies, member_admin, profile, reporting_clock, selectors
 from members.models import ColonyCountRevision, ColonyReportingYear, Member, MembershipTypeVersion
-from payments import ledger
+from payments import credit, ledger
 
 from . import calculation, catalog, presentation
 from .models import AnnualAssessment, AnnualSelection, AssessmentNotice, FeeSchedule
@@ -219,6 +219,8 @@ def persist_prepared(actor, member, campaign, prepared):
         colony_revision=prepared.revision, selection=prepared.selection, receivable=receipt,
         lines=prepared.lines, amount_cents=total, due_on=due_on, actor=actor,
     )
+    if receipt is not None:
+        credit.settle(actor, member)
     AssessmentNotice.objects.create(assessment=assessment)
     return assessment
 

@@ -74,3 +74,14 @@ def receivable_rows(rows):
         assignment_total=sum_for_key(Allocation, "receivable_id"),
         release_total=sum_for_key(AllocationRelease, "allocation__receivable_id"),
     ).annotate(open_cents=F("amount_cents") + F("adjustment_total") - F("assignment_total") + F("release_total"))
+
+
+def payment_rows(rows):
+    """Available non-donation balance, including refunds and allocation releases."""
+    return rows.annotate(
+        refund_total=sum_for_key(Refund, "payment_id"),
+        donation_refund_total=sum_for_key(Refund, "payment_id", "donation_cents"),
+        assignment_total=sum_for_key(Allocation, "payment_id"),
+        release_total=sum_for_key(AllocationRelease, "allocation__payment_id"),
+    ).annotate(credit_cents=F("amount_cents") - F("donation_cents") - F("refund_total")
+               + F("donation_refund_total") - F("assignment_total") + F("release_total"))

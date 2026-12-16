@@ -6,6 +6,6 @@
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if form %}<form method="post" class="card admin-form">{% csrf_token %}{{ form.reference }}{{ form.non_field_errors }}{{ form.reference.errors }}
 {% for field in form.visible_fields %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<p class="muted">{{ field.help_text }}</p>{% endif %}</div>{% endfor %}
-{% if member %}<p class="muted">Nur ausdrückliche Spenden als Spendenanteil eintragen. Nicht zugeordnete Beträge bleiben Mitgliedsguthaben. Es werden bis zu 100 offene Forderungen angezeigt.</p>{% else %}<p class="muted">Der gesamte Betrag wird als Spende gebucht. Der Spendername kann leer bleiben.</p>{% endif %}
+{% if member %}<p class="muted">Nur ausdrückliche Spenden als Spendenanteil eintragen. Ohne manuelle Zuordnung wird das Guthaben automatisch mit den ältesten offenen Forderungen verrechnet. Manuell eingegebene Zuordnungen haben Vorrang; ein verbleibender Rest bleibt Guthaben. Die Option zum Stehenlassen gilt nur für diese Erfassung; spätere Abrechnungen können das Guthaben verrechnen. Es werden bis zu 100 offene Forderungen angezeigt.</p>{% else %}<p class="muted">Der gesamte Betrag wird als Spende gebucht. Der Spendername kann leer bleiben.</p>{% endif %}
 <div class="admin-actions"><button type="submit">Zahlung speichern</button><a class="button secondary" href="{% url 'payments:choose' %}">Abbrechen</a></div></form>{% endif %}
 {% endblock %}

@@ -2,11 +2,12 @@ from django.urls import path
 
 from fees import account_views, association_views
 
-from . import views
+from . import credit_views, views
 
 app_name = "payments"
 urlpatterns = [
     path("", views.index, name="index"),
+    path("guthaben/", credit_views.index, name="credit"),
     path("verbandsabgaben/", association_views.index, name="association"),
     path("verbandsabgaben/<int:year>/csv/", association_views.export, name="association_export"),
     path("verbandsabgaben/<int:year>/position/<str:key>/", association_views.position, name="association_position"),

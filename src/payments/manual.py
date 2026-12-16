@@ -7,7 +7,7 @@ from django.db import transaction
 
 from members.models import Member
 
-from . import ledger
+from . import credit, ledger
 from .models import Receivable
 
 
@@ -21,6 +21,7 @@ class Booking:
     reason: str = "Manueller Zahlungseingang"
     donation_cents: int = 0
     allocations: dict[int, int] = field(default_factory=dict)
+    keep_credit: bool = False
 
 
 def allocation_plan(booking):
@@ -56,4 +57,6 @@ def book(actor, booking):
             payment=payment, receivable=rows[key], source=source, reference=str(key),
             amount_cents=cents, reason=booking.reason, actor=actor,
         )
+    if booking.member is not None and not plan and not booking.keep_credit:
+        credit.settle(actor, booking.member)
     return payment

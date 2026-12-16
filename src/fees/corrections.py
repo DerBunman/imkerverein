@@ -8,7 +8,7 @@ from django.db import transaction
 from accounts.permissions import PermissionCode
 from members import colonies, member_admin, reporting_clock, selectors
 from members.models import ColonyReportingYear, Member
-from payments import balances, ledger
+from payments import balances, credit, ledger
 
 from . import annual, catalog
 from .models import AnnualAssessment, AnnualCorrection, AssessmentNotice
@@ -141,5 +141,7 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
         adjustment=adjustment, lines=change.lines, previous_cents=change.previous, amount_cents=change.total,
         delta_cents=change.delta, reason=reason, actor=actor,
     )
+    if change.delta > 0:
+        credit.settle(actor, member)
     AssessmentNotice.objects.create(assessment=assessment, revision=correction.pk)
     return correction

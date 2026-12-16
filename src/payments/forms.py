@@ -42,6 +42,7 @@ class BookingForm(forms.Form):
     donation = euro_field("Davon ausdrücklich gespendet (€)", required=False)
     external_reference = forms.CharField(label="Belegreferenz", max_length=160, required=False)
     donor_name = forms.CharField(label="Name des Spenders (optional)", max_length=180, required=False)
+    keep_credit = forms.BooleanField(label="Nicht automatisch verrechnen (Guthaben stehen lassen)", required=False)
     reason = forms.CharField(label="Bemerkung", max_length=300, required=False, widget=forms.Textarea(attrs={"rows": 2}))
 
     def __init__(self, member, rows, data=None):
@@ -49,6 +50,7 @@ class BookingForm(forms.Form):
         self.member = member
         if member is None:
             del self.fields["donation"]
+            del self.fields["keep_credit"]
         else:
             del self.fields["donor_name"]
         for row in rows:
@@ -76,6 +78,7 @@ class BookingForm(forms.Form):
                                           external_reference=data["external_reference"],
                                           donor_name=data.get("donor_name", "")),
             reason=data["reason"] or "Manueller Zahlungseingang",
+            keep_credit=data.get("keep_credit", False),
             allocations={int(name.removeprefix("allocation_")): cents(value) for name, value in data.items()
                          if name.startswith("allocation_") and value},
         )
