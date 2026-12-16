@@ -135,7 +135,20 @@ def retain_terminal_history(keys):
         model.objects.filter(mail_event=key).update(mail_state=state, mail_state_at=updated)
 
 
-def attach_delivery(rows):
+def unplanned_label(member):
+    """Explain known current recipient blocks without querying related objects."""
+    reasons = []
+    address = member.contact_email.strip().lower()
+    if not address:
+        reasons.append("Keine E-Mail hinterlegt")
+    elif not mail.synthetic_address(address):
+        reasons.append("Testbetrieb erlaubt nur @example.invalid")
+    if member.user_id is None:
+        reasons.append("Kein Onlinekonto")
+    return "Versand blockiert: " + " · ".join(reasons) if reasons else "Noch nicht eingeplant"
+
+
+def attach_delivery(rows, *, explain_unplanned=False):
     jobs = OutboxMessage.objects.only("pk", "state", "updated_at").in_bulk(
         [row.mail_event for row in rows if row.mail_event],
     )
@@ -145,6 +158,8 @@ def attach_delivery(rows):
         row.delivery_label = STATE_LABELS.get(state, (
             "Historischer Versandstatus nicht verfügbar" if row.mail_event else "Noch nicht eingeplant"
         ))
+        if explain_unplanned and not state and not row.mail_event:
+            row.delivery_label = unplanned_label(row.assessment.member)
         row.delivery_at = job.updated_at if job else row.mail_state_at
 
 

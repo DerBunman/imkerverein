@@ -45,7 +45,7 @@ def index(request, members):
         item.label = manual_delivery.label(item)
         if kind == "assessment":
             item.archived_pdf = item.revision in statement_pdf.archived_revisions(item.assessment, [item.revision])
-        notices.attach_delivery([item])
+        notices.attach_delivery([item], explain_unplanned=True)
         retry_post = request.method == "POST" and request.POST.get("action") == "retry"
         form = DeliveryForm(request.POST if request.method == "POST" and not retry_post else None,
                             initial={"occurred_on": timezone.localdate()})
@@ -84,7 +84,7 @@ def index(request, members):
     items = list(page)
     for item in items:
         item.label = manual_delivery.label(item)
-    notices.attach_delivery(items)
+    notices.attach_delivery(items, explain_unplanned=True)
     return render(request, "fees/manual_delivery.html", {
         "page": page, "kind": kind, "base": base, "items": items,
         "filter_query": f"zustellung=1&art={kind}",

@@ -694,6 +694,19 @@ def test_decision_mail_cancelled_after_verified_account_replacement(annual_setup
     assert notices.schedule_decisions() == 0
 
 
+@pytest.mark.parametrize(("address", "user_id", "expected"), [
+    ("offline@example.org", None, "Versand blockiert: Testbetrieb erlaubt nur @example.invalid · Kein Onlinekonto"),
+    ("offline@example.invalid", None, "Versand blockiert: Kein Onlinekonto"),
+    ("", None, "Versand blockiert: Keine E-Mail hinterlegt · Kein Onlinekonto"),
+    ("ready@example.invalid", 1, "Noch nicht eingeplant"),
+])
+def test_unplanned_notice_explains_known_recipient_blocks(address, user_id, expected):
+    member = Member(contact_email=address, user_id=user_id)
+    with CaptureQueriesContext(connection) as captured:
+        assert notices.unplanned_label(member) == expected
+    assert len(captured) == 0
+
+
 def test_offline_notice_delivery_is_scoped_deduplicated_and_removes_task(annual_setup):
     _, reviewer, schedule, campaign = annual_setup
     member, own = member_for("annual-offline", campaign)
@@ -702,10 +715,18 @@ def test_offline_notice_delivery_is_scoped_deduplicated_and_removes_task(annual_
     assessment = AnnualAssessment.objects.get(member=member)
     notice = assessment.notices.get()
     member.user = None
-    member.save(update_fields=["user"])
+    member.contact_email = "offline@example.org"
+    member.save(update_fields=["user", "contact_email"])
     base = reverse("member_admin:colony_batch") + "?zustellung=1"
     detail = base + f"&beleg={notice.pk}"
-    assert reviewer.get(base).context["page"].paginator.count == 1
+    response = reviewer.get(base)
+    assert response.context["page"].paginator.count == 1
+    expected = "Versand blockiert: Testbetrieb erlaubt nur @example.invalid · Kein Onlinekonto"
+    assert expected.encode() in response.content
+    assert expected.encode() in reviewer.get(detail).content
+    assert not notices.schedule_one(notice.pk)
+    notice.refresh_from_db()
+    assert notice.mail_event is None
     assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 1
     home = reverse("accounts:home")
     title = "Offene Zustellungen zu Jahresmeldungen"
