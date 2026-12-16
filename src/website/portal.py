@@ -433,7 +433,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "colony-admin", "club", "member_admin:colony_index", "Jahresmeldungen",
-    member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member", "colony_year_edit"), icon="calendar",
+    member_admin.can_list, route_matches("member_admin", "colony_index", "colony_member", "colony_year_edit", "colony_batch", "colony_batch_year"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
     "member-applications", "club", "member_application_admin:index", "Mitgliedsanträge",

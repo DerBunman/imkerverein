@@ -1,0 +1,70 @@
+from django.core.exceptions import ValidationError
+from django.shortcuts import get_object_or_404, render
+from django.utils import timezone
+from django.views.decorators.cache import never_cache
+from django.views.decorators.csrf import csrf_protect
+from django.views.decorators.debug import sensitive_post_parameters
+from django.views.decorators.http import require_http_methods
+
+from members.models import ColonyReportingYear
+
+from . import batch, presentation
+
+
+def selected_campaign(year):
+    if year is not None:
+        return get_object_or_404(ColonyReportingYear, pk=year)
+    years = ColonyReportingYear.objects.order_by("-year")
+    return years.filter(reference_date__lte=timezone.localdate()).first() or years.first()
+
+
+def context(campaign, rows):
+    counts = {status: sum(row.status == status for row in rows) for status in ("ready", "issued", "missing", "blocked")}
+    return {
+        "campaign": campaign, "years": ColonyReportingYear.objects.order_by("-year")[:100],
+        "rows": [{"row": row, "amount": presentation.money(row.amount)} for row in rows],
+        "counts": counts, "total": presentation.money(sum(row.amount for row in rows if row.status == "ready")),
+    }
+
+
+def preview(request, campaign, rows):
+    keys = None if request.POST["action"] == "all" else batch.member_keys(request.POST.getlist("members"))
+    ready = [row for row in rows if row.status == "ready" and (keys is None or row.member.pk in keys)]
+    if not ready:
+        raise ValidationError("Keine abrechnungsbereiten Mitglieder ausgewählt.")
+    if keys is not None and keys != {row.member.pk for row in ready}:
+        raise ValidationError("Auswahl enthält nicht abrechnungsbereite Mitglieder. Bitte erneut auswählen.")
+    return {
+        "token": batch.confirmation(request, campaign, ready), "count": len(ready),
+        "total": presentation.money(sum(row.amount for row in ready)), "rows": ready,
+        "options": any(row.prepared.selection and row.prepared.selection.items for row in ready),
+    }
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def index(request, year=None):
+    members = batch.require_access(request)
+    campaign = selected_campaign(year)
+    if campaign is None:
+        return render(request, "fees/batch.html", context(campaign, []))
+    error = ""
+    outcome = None
+    confirmation = None
+    rows = []
+    try:
+        if request.method == "POST" and request.POST.get("action") == "issue":
+            if request.POST.get("confirm") != "on":
+                raise ValidationError("Bitte die verbindliche Erstellung bestätigen.")
+            outcome = batch.execute(request, campaign, request.POST.get("token", ""),
+                                    confirm_options=request.POST.get("confirm_options") == "on")
+        rows = batch.plan(members, campaign)
+        if request.method == "POST" and request.POST.get("action") in {"all", "selected"}:
+            confirmation = preview(request, campaign, rows)
+    except ValidationError as exc:
+        error = " ".join(exc.messages)
+    return render(request, "fees/batch.html", {
+        **context(campaign, rows), "confirmation": confirmation, "error": error, "outcome": outcome,
+    }, status=400 if error else 200)

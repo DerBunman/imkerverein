@@ -133,12 +133,13 @@ def index(request):
         rows = rows.filter(report_required__isnull=True)
     elif optional and year:
         rows = rows.filter(report_required=False)
+    can_batch = bool(year and fee_access.global_permissions(request, codes=(PermissionCode.FEES_ASSESSMENTS_GENERATE,)))
     if year:
         selection = AnnualSelection.objects.filter(member_id=OuterRef("pk"), campaign=year).order_by("-number")
         rows = rows.annotate(
             annual_choice=Subquery(selection.values("items")[:1]),
         )
-        if fee_access.global_permissions(request, codes=(PermissionCode.FEES_ASSESSMENTS_GENERATE,)):
+        if can_batch:
             assessed = AnnualAssessment.objects.filter(member_id=OuterRef("pk"), campaign=year)
             rows = rows.annotate(annual_amount=Subquery(assessed.values("amount_cents")[:1]))
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
@@ -149,6 +150,7 @@ def index(request):
         "club_history": colony_history.club_history(timezone.localdate(), members=members),
         "club_history_scoped": not (manage is None if overdue else read is None or manage is None),
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
+        "can_batch": can_batch,
         "today": timezone.localdate(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
         "unconfirmed": unconfirmed, "optional": optional,
         "can_manage_types": type_admin.can_list(request) if stats and (stats["optional"] or stats["unconfirmed"]) else False,
