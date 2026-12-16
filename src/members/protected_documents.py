@@ -4,14 +4,14 @@ from uuid import UUID, uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Max, Q, Sum
+from django.db.models import F, Max, Q, Sum
 from django.http import Http404
 from django.utils import timezone
 
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
-from website.pdf_validation import validate_pdf
+from website.pdf_validation import MAX_PDF_BYTES, validate_pdf
 
 from . import member_admin
 from .models import Member, ProtectedDocument, ProtectedDocumentEvent, ProtectedDocumentRevision
@@ -103,9 +103,12 @@ def visible(request, *, administrative):
     member = member_for_reader(request)
     if member is None:
         raise PermissionDenied
-    return docs.filter(published__isnull=False).filter(
+    # Draft state and activity must not affect the ordinary reader's listing.
+    return ProtectedDocument.objects.select_related("published").defer(
+        "published__payload", "draft", "created_by", "generation",
+    ).filter(published__isnull=False, published__document_id=F("pk")).filter(
         Q(owner=member) & scope_filter(grants[OWN]) | Q(owner__isnull=True) & scope_filter(grants[SHARED]),
-    )
+    ).order_by("-published__created_at", "pk")
 
 
 def allowed(request, actor, code, key):
@@ -129,7 +132,9 @@ def reader_document(request, key):
     member = Member.objects.filter(user_id=actor.pk).first()
     if not active_member(member, timezone.localdate()):
         raise Http404
-    doc = metadata().filter(pk=key, published__isnull=False).first()
+    doc = ProtectedDocument.objects.select_related("published").defer("published__payload").filter(
+        pk=key, published__isnull=False, published__document_id=F("pk"),
+    ).first()
     if doc is None or (doc.owner_id is not None and doc.owner_id != member.pk):
         raise Http404
     code = OWN if doc.owner_id else SHARED
@@ -180,9 +185,8 @@ def append_revision(doc, actor, raw):
     doc.save(update_fields=["draft", "generation", "updated_at"])
 
 
-@transaction.atomic
 def create(request, *, title, owner, upload):
-    actor = lock_actor(request)
+    actor = member_admin.actor_for(request)
     key = uuid4()
     if not allowed(request, actor, MANAGE, key):
         raise PermissionDenied
@@ -191,6 +195,15 @@ def create(request, *, title, owner, upload):
     if not title or len(title) > 180:
         raise ValidationError("Bitte eine Bezeichnung mit maximal 180 Zeichen angeben.")
     raw = validate_pdf(upload)
+    return create_validated(request, key, title, owner, raw)
+
+
+@transaction.atomic
+def create_validated(request, key, title, owner, raw):
+    actor = lock_actor(request)
+    if not allowed(request, actor, MANAGE, key):
+        raise PermissionDenied
+    check_owner_access(request, owner)
     doc = ProtectedDocument.objects.create(pk=key, title=title, owner=owner, created_by=actor)
     append_revision(doc, actor, raw)
     audit(doc, actor, "create", {})
@@ -217,11 +230,24 @@ def locked_document(request, key, code, expected):
     return doc, actor
 
 
-@transaction.atomic
+def require_reason(reason):
+    if not reason.strip() or len(reason) > 300:
+        raise ValidationError("Bitte einen Änderungsgrund mit maximal 300 Zeichen angeben.")
+
+
 def upload_revision(request, key, *, expected, upload, reason):
+    actor = member_admin.actor_for(request)
+    if not allowed(request, actor, MANAGE, key):
+        raise PermissionDenied
+    require_reason(reason)
+    raw = validate_pdf(upload)
+    return append_validated(request, key, expected, raw, reason)
+
+
+@transaction.atomic
+def append_validated(request, key, expected, raw, reason):
     doc, actor = locked_document(request, key, MANAGE, expected)
     before = snapshot(doc)
-    raw = validate_pdf(upload)
     append_revision(doc, actor, raw)
     audit(doc, actor, "revision", before, reason)
     return doc
@@ -230,8 +256,9 @@ def upload_revision(request, key, *, expected, upload, reason):
 @transaction.atomic
 def publish(request, key, *, expected, confirm, reason, withdraw=False):
     doc, actor = locked_document(request, key, APPROVE, expected)
-    if not confirm or not reason.strip():
-        raise ValidationError("Bitte Änderung bestätigen und begründen.")
+    require_reason(reason)
+    if not confirm:
+        raise ValidationError("Bitte Änderung ausdrücklich bestätigen.")
     before = snapshot(doc)
     if withdraw:
         if not doc.published_id:
@@ -252,6 +279,6 @@ def download_bytes(doc, revision_id):
     if revision is None:
         raise Http404
     raw = bytes(revision.payload)
-    if len(raw) != revision.size or len(raw) > 4194304 or sha256(raw).hexdigest() != revision.sha256:
+    if len(raw) != revision.size or len(raw) > MAX_PDF_BYTES or sha256(raw).hexdigest() != revision.sha256:
         raise Http404
     return raw

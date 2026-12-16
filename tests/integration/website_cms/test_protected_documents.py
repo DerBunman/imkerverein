@@ -1,0 +1,178 @@
+from hashlib import sha256
+
+import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
+from django.test import Client
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import DirectPermissionGrant
+from accounts.permissions import PermissionCode
+from members.models import (
+    Member,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+    ProtectedDocument,
+    ProtectedDocumentEvent,
+    ProtectedDocumentRevision,
+)
+
+from .helpers import account
+from .test_attachments import pdf_bytes
+
+pytestmark = pytest.mark.django_db
+
+OWN = PermissionCode.DOCUMENTS_READ_OWN
+SHARED = PermissionCode.DOCUMENTS_READ_SHARED
+MANAGE = PermissionCode.DOCUMENTS_MANAGE
+APPROVE = PermissionCode.DOCUMENTS_APPROVE
+
+
+def reader(name, *codes):
+    user, client = account(name, *codes)
+    member = Member.objects.create(member_number=f"IV-{name}", given_names="Demo", family_name=name, user=user)
+    day = timezone.localdate()
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=day, recorded_by=user)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=user)
+    return user, member, client
+
+
+def route(name, doc=None, **kwargs):
+    if doc is not None:
+        kwargs["key"] = doc.pk
+    return reverse("protected_docs:" + name, kwargs=kwargs)
+
+
+def upload(data=None, mime="application/pdf"):
+    return SimpleUploadedFile("test.pdf", pdf_bytes() if data is None else data, content_type=mime)
+
+
+def create(client, title, member=None):
+    target = route("create_personal", member_key=member.pk) if member else route("create")
+    response = client.post(target, {"title": title, "upload": upload()})
+    assert response.status_code == 302
+    return ProtectedDocument.objects.get(title=title)
+
+
+def approval(doc, **changes):
+    return {"action": "publish", "expected": doc.generation, "reason": "Synthetische Freigabe",
+            "confirm": "on", **changes}
+
+
+def publish(client, doc):
+    assert client.post(route("detail", doc), approval(doc)).status_code == 302
+    doc.refresh_from_db()
+
+
+def test_personal_acl_version_history_and_revocation(local_cms):
+    actor, editor = account("doc-editor", MANAGE, PermissionCode.MEMBERS_READ)
+    approver, reviewer = account("doc-approver", APPROVE)
+    user, member, client = reader("doc-owner", OWN)
+    _, other, stranger = reader("doc-other", OWN, SHARED)
+    doc = create(editor, "Persönlicher Bescheid", member)
+    assert doc.owner == member and doc.published_id is None
+    old = doc.draft_id
+    url = route("download", doc)
+    assert client.get(url).status_code == 404
+    assert stranger.get(url).status_code == 404
+    assert editor.post(route("detail", doc), approval(doc)).status_code == 403
+    assert client.get(route("preview", doc, revision=old)).status_code == 404
+    assert reviewer.get(route("preview", doc, revision=old)).status_code == 200
+    publish(reviewer, doc)
+    response = client.get(url)
+    assert response.status_code == 200 and response.content == pdf_bytes()
+    assert "no-store" in response["Cache-Control"]
+    assert response["Content-Disposition"].startswith("attachment;")
+    assert response["X-Content-Type-Options"] == "nosniff"
+    assert stranger.get(url).status_code == 404
+    assert "Persönlicher Bescheid" not in stranger.get(route("index")).content.decode()
+    assert "Persönlicher Bescheid" in client.get(route("index")).content.decode()
+    assert Client().get(url).status_code == 404
+    assert client.get(route("preview", doc, revision=old)).status_code == 404
+    second = pdf_bytes(page_extra=b"/Rotate 90")
+    assert editor.post(route("detail", doc), {
+        "action": "revision", "expected": doc.generation, "upload": upload(second), "reason": "Korrektur",
+    }).status_code == 302
+    doc.refresh_from_db()
+    assert doc.published_id == old and doc.draft_id != old
+    assert client.get(url).content == pdf_bytes()
+    assert reviewer.post(route("detail", doc), approval(doc, expected=0)).status_code == 400
+    publish(reviewer, doc)
+    assert client.get(url).content == second
+    assert reviewer.get(route("preview", doc, revision=old)).content == pdf_bytes()
+    assert doc.revisions.count() == 2
+    event = ProtectedDocumentEvent.objects.get(document=doc, action="revision")
+    assert event.actor_id == actor.pk and event.reason == "Korrektur"
+    assert event.before["draft"] == 1 and event.after["draft"] == 2
+    assert ProtectedDocumentEvent.objects.filter(document=doc, action="publish", actor=approver).count() == 2
+    assert reviewer.post(route("detail", doc), {
+        "action": "withdraw", "withdraw-expected": doc.generation,
+        "withdraw-reason": "Korrektur notwendig", "withdraw-confirm": "on",
+    }).status_code == 302
+    assert client.get(url).status_code == 404
+    doc.refresh_from_db()
+    publish(reviewer, doc)
+    grant = DirectPermissionGrant.objects.get(user=user, permission=OWN)
+    grant.revoked_at = timezone.now()
+    grant.save(update_fields=["revoked_at"])
+    assert client.get(url).status_code == 404
+    assert other.pk != member.pk
+
+
+def test_shared_acl_scope_mfa_and_validation(local_cms):
+    _, manager = account("doc-shared-manager", MANAGE, APPROVE)
+    user, _, client = reader("doc-shared-reader", SHARED)
+    _, _, general = reader("doc-general", PermissionCode.DOWNLOADS_READ_INTERNAL)
+    _, no_mfa = account("doc-unverified", MANAGE, verified=False)
+    assert no_mfa.post(route("create"), {"title": "Verboten", "upload": upload()}).status_code == 403
+    active = pdf_bytes(catalog_extra=b"/OpenAction << /S /JavaScript /JS (app.alert) >>")
+    assert manager.post(route("create"), {"title": "Ungültig", "upload": upload(active)}).status_code == 400
+    assert not ProtectedDocument.objects.exists()
+    doc = create(manager, "Vereinsprotokoll")
+    other = create(manager, "Weiteres Protokoll")
+    publish(manager, doc)
+    publish(manager, other)
+    assert general.get(route("download", doc)).status_code == 404
+    assert client.get(route("download", doc)).status_code == 200
+    grant = DirectPermissionGrant.objects.get(user=user, permission=SHARED)
+    grant.scope_resource = "documents"
+    grant.scope_id = str(doc.pk)
+    grant.save(update_fields=["scope_resource", "scope_id"])
+    assert client.get(route("download", doc)).status_code == 200
+    assert client.get(route("download", other)).status_code == 404
+    page = client.get(route("index"))
+    assert [item.pk for item in page.context["page_obj"]] == [doc.pk]
+    assert manager.get(route("preview", doc, revision=other.draft_id)).status_code == 404
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = manager.cookies
+    assert strict.post(route("detail", doc), approval(doc)).status_code == 403
+
+
+def test_document_list_is_bounded_and_excludes_binary_columns(local_cms):
+    actor, manager = account("doc-query", MANAGE, APPROVE)
+    doc = create(manager, "Dokument 1")
+    publish(manager, doc)
+    url = route("admin_index")
+
+    def get():
+        with CaptureQueriesContext(connection) as captured:
+            page = manager.get(url)
+        assert page.status_code == 200
+        assert not any('"members_protecteddocumentrevision"."payload"' in query["sql"] for query in captured)
+        return len(captured)
+
+    small = get()
+    for i in range(20):
+        item = ProtectedDocument.objects.create(title=f"Test {i}", created_by=actor)
+        raw = pdf_bytes()
+        revision = ProtectedDocumentRevision.objects.create(
+            document=item, number=1, payload=raw, size=len(raw), sha256=sha256(raw).hexdigest(), author=actor,
+        )
+        item.draft = revision
+        item.published = revision
+        item.save(update_fields=["draft", "published"])
+    assert get() <= small + 1

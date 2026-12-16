@@ -121,7 +121,8 @@ def apply_action(request, doc, ctx):
         handler = service.publish
     else:
         raise PermissionDenied
-    if not ctx["manage" if action == "revision" else "approve"]:
+    required_flag = "manage" if action == "revision" else "approve"
+    if not ctx[required_flag]:
         raise PermissionDenied
     if form.is_valid():
         try:
