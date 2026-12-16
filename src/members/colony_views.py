@@ -17,6 +17,7 @@ from accounts.audit_display import snapshot_changes
 from fees import access as fee_access
 from fees import annual, batch, corrections, presentation
 from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection
+from payments import access as payment_access
 from payments import balances
 
 from . import (
@@ -78,6 +79,7 @@ class CorrectionForm(forms.Form):
     expected_revision = forms.IntegerField(min_value=1)
     expected_previous = forms.IntegerField(min_value=0)
     reason = forms.CharField(max_length=300)
+    release_token_value = forms.CharField(required=False, max_length=32768)
 
 
 def _selected_year(request, *, own_member=None):
@@ -338,6 +340,19 @@ def _report_page(request, member, *, administrator, editable):
             correction.update(previous_label=presentation.money(change.previous),
                               total_label=presentation.money(change.total), delta_label=presentation.money(change.delta))
         latest = correction["latest"]
+        if correction["release_plan"] and can_adjust:
+            if payment_access.MANAGE not in payment_access.global_permissions(request):
+                correction["error"] = "Die Beitragsminderung erfordert zusätzlich das Recht zur Zahlungsverwaltung."
+            else:
+                plan = correction["release_plan"]
+                correction["release_token"] = corrections.release_token(
+                    request.user, assessment, current, latest, correction["change"], plan,
+                )
+                correction["released_label"] = presentation.money(sum(row[2] for row in plan))
+                correction["release_rows"] = [
+                    {"payment_id": row[1], "allocation_id": row[0], "amount": presentation.money(row[2])}
+                    for row in plan
+                ]
         correction["current_total"] = presentation.money(latest.amount_cents if latest else assessment.amount_cents)
         receivable = latest.receivable if latest else assessment.receivable
         correction["outstanding"] = presentation.money(balances.outstanding(receivable) if receivable else 0)

@@ -196,6 +196,29 @@ def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_se
                                          "expected_previous": latest.pk}).status_code == 302
     assert AnnualCorrection.objects.count() == 2
     assert balances.outstanding(assessment.receivable) == 1232
+    DirectPermissionGrant.objects.create(user=actor, permission=PermissionCode.PAYMENTS_MANAGE)
+    page = client.get(detail)
+    token = page.context["correction"]["release_token"]
+    assert page.context["correction"]["released_label"] == "8,80 €"
+    lower_payload = payload | {"expected_revision": lower.pk, "expected_previous": latest.pk,
+                               "release_token_value": token}
+    assert client.post(detail, lower_payload | {"release_token_value": "invalid"}).status_code == 302
+    assert AnnualCorrection.objects.count() == 2
+    allocation = receipt.allocations.get()
+    ledger.release(allocation=allocation, source="synthetic", reference="before-correction",
+                   amount_cents=100, reason="Zwischenzeitliche Zuordnung", actor=actor)
+    assert client.post(detail, lower_payload).status_code == 302
+    assert AnnualCorrection.objects.count() == 2
+    page = client.get(detail)
+    assert page.context["correction"]["released_label"] == "7,80 €"
+    lower_payload["release_token_value"] = page.context["correction"]["release_token"]
+    assert client.post(detail, lower_payload).status_code == 302
+    assert client.post(detail, lower_payload).status_code == 302
+    assert AnnualCorrection.objects.count() == 3
+    assert assessment.corrections.order_by("-pk").first().amount_cents == 5408
+    assert balances.outstanding(assessment.receivable) == 0
+    assert balances.credit(receipt) == 880
+    assert not receipt.refunds.exists()
 
 
 def test_batch_preview_requires_grants_mfa_csrf_and_is_query_bounded(annual_setup):

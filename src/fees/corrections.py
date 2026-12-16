@@ -2,18 +2,24 @@
 
 from dataclasses import dataclass
 
+from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
+from django.db.models import F
 
 from accounts.permissions import PermissionCode
 from members import colonies, member_admin, reporting_clock, selectors
 from members.models import ColonyReportingYear, Member
+from payments import access as payment_access
 from payments import balances, credit, ledger
+from payments.models import AllocationRelease
 
 from . import annual, catalog
 from .models import AnnualAssessment, AnnualCorrection, AssessmentNotice
 
 ADJUST = PermissionCode.FEES_ASSESSMENTS_ADJUST
+RELEASE_SALT = "fees.correction.release.v1"
+MAX_RELEASES = 100
 
 
 @dataclass(frozen=True)
@@ -83,26 +89,66 @@ def prepare(assessment, revision, selection, latest):
     if original_items and selection is None:
         raise ValidationError("Versicherungswahl für die Nachmeldung fehlt.")
     previous = latest.amount_cents if latest else assessment.amount_cents
-    change = recalculate(assessment, revision, previous)
-    receivable = latest.receivable if latest else assessment.receivable
-    if change.delta < 0 and receivable and balances.assigned(receivable) > change.total:
-        raise ValidationError("Bereits zugeordnete Zahlung übersteigt den korrigierten Beitrag. Zahlungszuordnung zuerst fachlich klären; keine automatische Erstattung.")
-    return change
+    return recalculate(assessment, revision, previous)
+
+
+def excess_plan(receivable, change):
+    """Release only surplus manual allocations, newest first; no payout or settlement."""
+    if change.delta >= 0 or receivable is None:
+        return []
+    if balances.liability(receivable) != change.previous:
+        raise ValidationError("Forderung weicht vom bisherigen Beitrag ab. Bitte zuerst fachlich klären.")
+    excess = balances.assigned(receivable) - change.total
+    if excess <= 0:
+        return []
+    rows = list(receivable.allocations.filter(payment__method__in=["bank", "cash"]).annotate(
+        released_total=balances.sum_for_key(AllocationRelease, "allocation_id"),
+    ).filter(amount_cents__gt=F("released_total")).order_by("-pk")[:MAX_RELEASES + 1])
+    plan = []
+    for row in rows[:MAX_RELEASES]:
+        value = min(excess, row.amount_cents - row.released_total)
+        plan.append([row.pk, row.payment_id, value, row.amount_cents - row.released_total])
+        excess -= value
+        if not excess:
+            return plan
+    raise ValidationError("Überschießende Zuordnungen nicht vollständig manuell rücknehmbar. Sonderfall prüfen.")
+
+
+def release_identity(actor, assessment, revision, latest, change, plan):
+    return [str(actor.pk), assessment.pk, revision.pk, latest.pk if latest else 0,
+            change.previous, change.total, plan]
+
+
+def release_token(actor, assessment, revision, latest, change, plan):
+    return signing.dumps(release_identity(actor, assessment, revision, latest, change, plan), salt=RELEASE_SALT)
+
+
+def verify_release_token(token, actor, assessment, revision, latest, change, plan):
+    try:
+        submitted = signing.loads(token, salt=RELEASE_SALT, max_age=1800)
+    except signing.BadSignature:
+        submitted = None
+    if submitted != release_identity(actor, assessment, revision, latest, change, plan):
+        raise ValidationError("Guthabenvorschau fehlt oder hat sich geändert. Bitte neu prüfen.")
 
 
 def projection(assessment, revision, selection):
     latest = latest_for(assessment)
-    result = {"pending": pending(assessment, revision, latest), "latest": latest, "error": "", "change": None}
+    result = {"pending": pending(assessment, revision, latest), "latest": latest,
+              "error": "", "change": None, "release_plan": []}
     if result["pending"]:
         try:
-            result["change"] = prepare(assessment, revision, selection, latest)
+            change = prepare(assessment, revision, selection, latest)
+            receivable = latest.receivable if latest else assessment.receivable
+            result["release_plan"] = excess_plan(receivable, change)
+            result["change"] = change
         except ValidationError as error:
             result["error"] = " ".join(error.messages)
     return result
 
 
 @transaction.atomic
-def apply(request, member, campaign, *, expected_revision, expected_previous, reason):
+def apply(request, member, campaign, *, expected_revision, expected_previous, reason, release_token_value=""):
     actor = catalog.locked_actor(request, permission=ADJUST)
     member = Member.objects.select_for_update().get(pk=member.pk)
     if not (member_admin.allowed(request, member, member_admin.READ)
@@ -114,6 +160,10 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
         raise ValidationError("Keine Basisabrechnung vorhanden.")
     existing = assessment.corrections.filter(colony_revision_id=expected_revision).first()
     if existing:
+        if existing.reason != reason.strip():
+            raise ValidationError("Korrektur wurde bereits mit anderer Begründung erfasst.")
+        if AllocationRelease.objects.filter(source="annual-surplus", reference__startswith=f"{assessment.pk}:{expected_revision}:").exists():
+            payment_access.require(request, manage=True)
         return existing
     revision, selection = annual.current_data(member, campaign)
     latest = latest_for(assessment)
@@ -122,6 +172,18 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
     reason = ledger.bounded(reason.strip(), 300)
     change = prepare(assessment, revision, selection, latest)
     receivable = latest.receivable if latest else assessment.receivable
+    plan = excess_plan(receivable, change)
+    if plan or release_token_value:
+        payment_access.require(request, manage=True)
+        verify_release_token(release_token_value, actor, assessment, revision, latest, change, plan)
+    if plan:
+        allocations = receivable.allocations.select_related("payment").in_bulk([row[0] for row in plan])
+        for allocation_id, _, value, _ in plan:
+            ledger.release(
+                allocation=allocations[allocation_id], source="annual-surplus",
+                reference=f"{assessment.pk}:{revision.pk}:{allocation_id}", amount_cents=value,
+                reason=reason, actor=actor,
+            )
     adjustment = None
     if change.delta and receivable:
         adjustment = ledger.adjust_receivable(
