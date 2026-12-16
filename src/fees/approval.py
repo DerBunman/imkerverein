@@ -27,7 +27,8 @@ def approve_schedule(request, schedule_id, expected, *, reason):
     errors = approval_errors(schedule)
     if errors:
         raise ValidationError(errors)
-    before = catalog.snapshot(schedule, ("approved_at", "approved_by", "generation"))
+    fields = (*catalog.SCHEDULE_FIELDS, "year", "version", "approved_at", "approved_by", "generation")
+    before = catalog.snapshot(schedule, fields)
     schedule.approved_at = timezone.now()
     schedule.approved_by = actor
     schedule.generation += 1
@@ -35,9 +36,6 @@ def approve_schedule(request, schedule_id, expected, *, reason):
     FeeAudit.objects.create(
         target_kind="schedule", target_id=schedule.pk, action="approve",
         actor=actor, reason=reason, before=before,
-        after=catalog.snapshot(schedule, ("approved_at", "approved_by", "generation")) | {
-            "year": schedule.year, "version": schedule.version,
-            **catalog.snapshot(schedule, catalog.SCHEDULE_FIELDS),
-        },
+        after=catalog.snapshot(schedule, fields),
     )
     return schedule

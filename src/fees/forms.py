@@ -89,6 +89,7 @@ def item_fields(obj):
     return {
         "recipient": NamedChoiceField(
             label="Empfänger", queryset=limited_choices(FeeRecipient, obj.recipient_id if obj else None),
+            help_text="Bis zu 1000 aktive Empfänger und der gespeicherte Eintrag.",
         ),
         "purpose": forms.CharField(label="Zweck", max_length=500, required=False),
         "basis": forms.ChoiceField(label="Berechnungsbasis", choices=FeeItem._meta.get_field("basis").choices),
@@ -132,6 +133,7 @@ class RateForm(VersionedForm):
         for field, model in (("item", FeeItem), ("membership_type", MembershipType),
                              ("association_group", AssociationFeeGroup)):
             self.fields[field].queryset = limited_choices(model, getattr(rate, field + "_id", None))
+            self.fields[field].help_text = "Bis zu 1000 aktive Einträge und der gespeicherte Eintrag."
 
     def rate_data(self):
         data = {field: self.cleaned_data[field] for field in catalog.RATE_FIELDS

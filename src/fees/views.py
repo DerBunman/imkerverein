@@ -34,7 +34,8 @@ def index(request):
 
 
 def form_page(request, form, context):
-    return render(request, "fees/form.html", {"form": form, **context})
+    return render(request, "fees/form.html", {"form": form, **context},
+                  status=400 if request.method == "POST" else 200)
 
 
 @never_cache
@@ -70,8 +71,8 @@ def rate_page(request, schedule):
     search = request.GET.get("q", "")[:120].strip()
     page = paginate(request, presentation.rate_rows(schedule, search))
     rows = [{
-        "rate": rate, "annual": presentation.money(rate.annual_cents),
-        "colony": presentation.money(rate.per_colony_cents),
+        "rate": rate, "annual": presentation.rate_amount(rate, "annual"),
+        "colony": presentation.rate_amount(rate, "per_colony"),
     } for rate in page]
     return {"rate_page": page, "rows": rows, "search": search, "filter_query": filter_query(request)}
 
@@ -144,7 +145,7 @@ def schedule_approve(request, schedule_id):
             return redirect("fees:detail", schedule_id=schedule.pk)
     return render(request, "fees/detail.html", {
         **schedule_context(request, schedule, granted), "approval_form": form,
-    })
+    }, status=400)
 
 
 @never_cache
@@ -242,4 +243,5 @@ def preview(request, schedule_id):
             result = presentation.simulate(schedule, form.cleaned_data)
         except ValidationError as error:
             domain_error(form, error)
-    return render(request, "fees/preview.html", {"schedule": schedule, "form": form, "result": result})
+    return render(request, "fees/preview.html", {"schedule": schedule, "form": form, "result": result},
+                  status=400 if request.method == "POST" and result is None else 200)

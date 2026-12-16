@@ -33,3 +33,7 @@ Historische 20-Rechte-Abnahme oben bleibt erhalten. Der aktuelle Katalog enthäl
 #39: Katalog 30 Rechte nach members.accounts.read / members.invitations.send, beide privilegiert/objektbezogen. Unabhängige Matrix erweitert; Negativtests für getrennte Kontometadaten/Versand, kein Grant aus members.manage. Laufzeitausführung und vollständiger Lifecycle-Review offen.
 
 #39: Katalog 31 Rechte nach members.lifecycle.manage. Mitgliederstammdatenrecht allein erlaubt keinen Lebenszyklus; separate negative Tests einschließlich administrativer Zielkonten, Tod und Kontodeaktivierung ergänzt. Laufzeitausführung offen.
+
+## Beitragsverwaltung (#93, lokaler synthetischer Adapter)
+- Katalog-/Tarifmutation: globales fees.catalog.manage und MFA; Freigabe: globales fees.schedule.approve und MFA. Abrechnungserzeugung fees.assessments.generate ist unabhängig und gewährt hier keinen Zugriff. Rollen-/Objektgrants, fehlende oder widerrufene Rechte, fehlende MFA, CSRF, fremde Tarifpositionen, veraltete Generationen und Änderungen genehmigter Tarife negativ testen.
+- Freigabe prüft Pflichtpositionen, Beträge, Quellen, Beschluss, Stichtag und Befreiungsregeln erneut innerhalb der Transaktion. Vorschau ohne Ledger und ohne Datenänderung. Navigationsprojektion nur globale Rechte und keine Schreibautorisierung; Listen-/Audit-Wachstumsprüfung. Keine produktive Berechtigung erteilt. Lokale Ausführung und unabhängige Abnahme ausstehend.

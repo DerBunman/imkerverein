@@ -35,6 +35,13 @@ def money(cents):
     return f"{Decimal(cents) / 100:.2f}".replace(".", ",") + " €"
 
 
+def rate_amount(rate, basis):
+    if rate.basis not in {basis, "both"}:
+        return "—"
+    amount = getattr(rate, basis + "_cents")
+    return "Ungeklärt" if amount is None else money(amount)
+
+
 def audit_values(snapshot):
     return {key: money(value) if key in {"annual_cents", "per_colony_cents"} and value is not None else value
             for key, value in snapshot.items()}
