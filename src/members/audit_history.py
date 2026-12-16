@@ -212,6 +212,14 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
                 change = details.get("period_changes", {}).get(field)
                 if change:
                     _delta(entry, label, change["before"], change["after"])
+            historical = details.get("period_changes", {})
+            for field, label in (("historical_membership", "Historische Typzuordnung ergänzt"),
+                                 ("historical_status", "Historischer aktiver Status ergänzt")):
+                period = historical.get(field)
+                if period:
+                    _note(entry, label, f"{period['from']} bis {period['until']} (Ende exklusiv)")
+                    if period.get("type"):
+                        _note(entry, "Damals geltender Typ", period["type"])
             if editable:
                 _note(entry, "Grund / Nachweis", details.get("reason"))
         elif event.action == "colony_report":

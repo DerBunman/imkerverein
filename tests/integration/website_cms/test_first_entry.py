@@ -5,7 +5,14 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.permissions import PermissionCode
-from members.models import ColonyCount, ColonyCountRevision, ColonyReportingYear, MemberChange
+from members.models import (
+    ColonyCount,
+    ColonyCountRevision,
+    ColonyReportingYear,
+    MemberChange,
+    Membership,
+    MembershipType,
+)
 
 from .helpers import account
 from .test_own_profile import create_profile
@@ -88,3 +95,42 @@ def test_first_entry_authority_and_explicit_initial_period_correction(local_cms)
     assert scoped.post(entry_url(member), payload).status_code == 400
     member.refresh_from_db()
     assert member.first_entry_date == day and member.memberships.get().valid_from == day
+
+
+def test_backfill_preserves_later_type_change_and_allows_historical_reporting(local_cms):
+    actor, manager = account("entry-history-manager", MANAGE, LIFECYCLE)
+    _, member, _ = create_profile("entry-history-member")
+    today = timezone.localdate()
+    day = date(today.year - 3, 1, 1)
+    initial = member.memberships.get()
+    status = member.status_periods.get()
+    ordinary = MembershipType.objects.get(key="ORDINARY")
+    passive = MembershipType.objects.get(key="PASSIVE")
+    initial.membership_type = passive
+    initial.valid_until = initial.valid_from
+    initial.superseded = True
+    initial.save(update_fields=["membership_type", "valid_until", "superseded"])
+    current = Membership.objects.create(member=member, membership_type=ordinary,
+                                        valid_from=initial.valid_from, recorded_by=actor)
+    year = ColonyReportingYear.objects.create(year=day.year, reference_date=day, opens_on=day,
+                                              closes_on=day, recorded_by=actor)
+    report_url = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}"
+    before = manager.get(report_url)
+    assert not before.context["member_at_reference"]
+    assert "Keine berechtigende Mitgliedschaft am Stichtag dokumentiert" in before.content.decode()
+    payload = form_data(manager, member, first_entry_date=day.isoformat(), adjust_periods="on")
+    assert manager.post(entry_url(member), payload).status_code == 400
+    payload["historical_type"] = ordinary.pk
+    assert manager.post(entry_url(member), payload).status_code == 302
+    current.refresh_from_db()
+    initial.refresh_from_db()
+    status.refresh_from_db()
+    assert current.valid_from == today and initial.superseded
+    assert status.valid_from == today
+    historical = member.memberships.get(valid_from=day)
+    assert historical.membership_type == ordinary and historical.valid_until == today
+    assert member.status_periods.get(valid_from=day).valid_until == today
+    assert manager.get(report_url).context["report_form"] is not None
+    assert manager.post(report_url, {"count": 5, "expected": 0, "reason": "Altmeldung"}).status_code == 302
+    event = member.changes.get(action="first_entry_corrected")
+    assert event.details["period_changes"]["historical_membership"]["from"] == day.isoformat()

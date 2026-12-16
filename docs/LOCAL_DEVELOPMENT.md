@@ -330,3 +330,5 @@ Migration 0028 nach `make update`: sofortige Freigabe zweimal am selben Tag prü
 #43/#44 zusätzlich prüfen: aktives Mitglied ohne Einzelrecht sieht Vereinsaggregate, suspendiertes Konto und öffentliche Seite nicht. Null als Vorjahreswert ist keine Prozentbasis. Fortschrittsanzeige bei 1/2 Pflichtmeldungen ergibt 50 %, fehlende Meldungen über Link aufrufbar. Keine zusätzliche Datenbankabfrage für Fortschritt oder Prozentvergleich.
 
 #44: Ersteintritt bei bestehendem Mitglied ändern (Jahr, exaktes Datum, Korrekturgrund). Ohne explizite Zeitraumkorrektur bleiben Typ-/Statusintervalle und historische Meldepflicht unverändert; mit zusätzlichem Lebenszyklusrecht nur einfache Initialintervalle korrigierbar. Teste Scope, fehlende Rechte, veraltete Formulare, ungültige Daten und Audit. Keine neue Migration.
+
+#44: Regression für importiertes Mitglied mit ersetzter initialer Typzuordnung: früheren Eintritt und damaligen Typ bestätigen, separate historische Perioden ergänzen, danach alte Völkermeldung erfassen. Unveränderte bestehende Typ-/Statusdaten und Audit prüfen. Keine Migration.

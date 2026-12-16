@@ -1,4 +1,4 @@
-"""Documented first-entry metadata; optional correction of a simple initial period."""
+"""Documented first entry and explicit historical membership corrections."""
 from datetime import date
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -9,13 +9,13 @@ from accounts import role_admin
 from accounts.permissions import PermissionCode
 
 from . import audit_history, import_service, member_admin
-from .models import Member, MemberChange
+from .models import Member, MemberChange, Membership, MembershipStatusPeriod, MembershipType
 
 FIELDS = ("first_entry_date", "first_entry_year")
 
 
 def initial_periods(member):
-    membership = member.memberships.filter(superseded=False).order_by("valid_from", "pk").first()
+    membership = member.memberships.filter(superseded=False).select_related("membership_type").order_by("valid_from", "pk").first()
     status = member.status_periods.filter(superseded=False, status__in=("active", "suspended")).order_by(
         "valid_from", "pk",
     ).first()
@@ -28,6 +28,8 @@ def revision(member, periods):
         **{field: getattr(member, field) for field in FIELDS},
         "birth_date": member.birth_date,
         "periods": [(period.pk, period.valid_from, period.valid_until) if period else None for period in periods],
+        "type": periods[0].membership_type_id if periods[0] else None,
+        "status": periods[1].status if periods[1] else None,
         "event": member.lifecycle_events.order_by("-pk").values_list("pk", flat=True).first(),
     })
 
@@ -57,18 +59,55 @@ def validate_entry(member, data, periods):
     return {"first_entry_date": day, "first_entry_year": year}
 
 
-def adjust_initial_periods(member, periods, day):
-    """Only a single, matching active initial interval can be corrected here."""
+def simple_initial_history(member, periods):
     membership, status = periods
-    if (member.archived_at or not membership or not status or status.status != "active"
-            or membership.valid_from != status.valid_from
-            or membership.valid_until is not None or status.valid_until is not None
-            or member.memberships.count() != 1 or member.status_periods.count() != 1
-            or member.lifecycle_events.exists() or member.honorary_awards.exists()):
-        raise ValidationError("Die Mitgliedschaft hat eine komplexe Historie. Eine automatische Zeitraumkorrektur ist hier nicht zulässig.")
-    before = membership.valid_from
-    if before == day:
+    return (not member.archived_at and membership is not None and status is not None
+            and status.status == "active" and membership.valid_from == status.valid_from
+            and membership.valid_until is None and status.valid_until is None
+            and member.memberships.count() == 1 and member.status_periods.count() == 1
+            and not member.lifecycle_events.exists() and not member.honorary_awards.exists())
+
+
+def extend_initial_history(member, periods, day, historical_type, actor):
+    """Fill only the gap before existing periods; never move event-linked boundaries."""
+    membership, status = periods
+    if not membership or not status or status.status != "active":
+        raise ValidationError("Ein erster aktiver Status und eine erste Typzuordnung müssen vorhanden sein.")
+    if day > min(membership.valid_from, status.valid_from):
+        raise ValidationError("Bei mehreren Zeiträumen kann hier nur ein früherer Beginn ergänzt werden. Spätere Zeiträume bleiben erhalten.")
+    if member.status_periods.filter(superseded=False, valid_from__lt=status.valid_from).exists():
+        raise ValidationError("Vor dem ersten aktiven Status liegt bereits ein anderer Status. Diesen Zeitraum zuerst gesondert klären.")
+    if member.lifecycle_events.filter(effective_date__lt=min(membership.valid_from, status.valid_from)).exists():
+        raise ValidationError("Ein früherer Mitgliedschaftsvorgang ist dokumentiert. Diesen zuerst gesondert klären.")
+    changes = {}
+    if day < membership.valid_from:
+        kind = MembershipType.objects.select_for_update().filter(
+            pk=getattr(historical_type, "pk", None), is_active=True,
+            statutory_class__in=("ordinary", "passive"),
+        ).first()
+        if kind is None:
+            raise ValidationError("Bitte den nachweislich damals geltenden Mitgliedschaftstyp auswählen.")
+        Membership.objects.create(member=member, membership_type=kind, valid_from=day,
+                                  valid_until=membership.valid_from, recorded_by=actor)
+        changes["historical_membership"] = {
+            "type": kind.name, "from": day.isoformat(), "until": membership.valid_from.isoformat(),
+        }
+    if day < status.valid_from:
+        MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day,
+                                              valid_until=status.valid_from, recorded_by=actor)
+        changes["historical_status"] = {"from": day.isoformat(), "until": status.valid_from.isoformat()}
+    return changes
+
+
+def adjust_initial_periods(member, periods, day, *, historical_type, actor):
+    membership, status = periods
+    if membership and status and day == membership.valid_from == status.valid_from:
         return {}
+    if historical_type is not None or not simple_initial_history(member, periods):
+        return extend_initial_history(member, periods, day, historical_type, actor)
+    before = membership.valid_from
+    if day < before and membership.membership_type.statutory_class not in {"ordinary", "passive"}:
+        raise ValidationError("Die ursprüngliche Typzuordnung ist ungeklärt oder besonders geschützt. Bitte den damaligen Mitgliedschaftstyp auswählen.")
     if member.colony_counts.filter(current_revision__reference_date__lt=day).exists():
         raise ValidationError("Die Korrektur würde eine vorhandene Jahresmeldung vor den Mitgliedschaftsbeginn verschieben.")
     membership.valid_from = status.valid_from = day
@@ -101,7 +140,9 @@ def update(request, key, data):
     if data.get("adjust_periods"):
         if not can_adjust(request, member):
             raise PermissionDenied
-        period_changes = adjust_initial_periods(member, periods, values["first_entry_date"])
+        period_changes = adjust_initial_periods(
+            member, periods, values["first_entry_date"], historical_type=data.get("historical_type"), actor=actor,
+        )
     if changes:
         for field in changes:
             setattr(member, field, values[field])

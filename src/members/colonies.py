@@ -161,14 +161,18 @@ def pending_own_count(request):
     return own_task_summary(request)["required"]
 
 
-def may_report(member, year, *, administrator=False):
-    today = timezone.localdate()
-    if today < year.reference_date:
-        return False
-    if not administrator and today < year.opens_on:
-        return False
+def membership_at_reference(member, year, *, administrator=False):
     return _members_at(Member.objects.filter(pk=member.pk), year.reference_date,
                        include_suspended=administrator).exists()
+
+
+def reporting_dates_allow(year, today, *, administrator=False):
+    return today >= year.reference_date and (administrator or today >= year.opens_on)
+
+
+def may_report(member, year, *, administrator=False):
+    return (reporting_dates_allow(year, timezone.localdate(), administrator=administrator)
+            and membership_at_reference(member, year, administrator=administrator))
 
 
 YEAR_FIELDS = {

@@ -164,7 +164,10 @@ class FirstEntryForm(forms.Form):
     first_entry_year = forms.IntegerField(label="Eintrittsjahr (wenn kein genaues Datum bekannt)", required=False,
                                           min_value=1)
     adjust_periods = forms.BooleanField(label="Auch den ursprünglichen Mitgliedschafts- und Statusbeginn korrigieren",
-                                       required=False, help_text="Nur bei gesichertem exaktem Datum und einfacher Historie. Historische Meldepflichten können sich ändern.")
+                                       required=False, help_text="Nur bei gesichertem exaktem Datum. Historische Meldepflichten können sich ändern.")
+    historical_type = forms.ModelChoiceField(label="Damals geltender Mitgliedschaftstyp",
+                                             queryset=MembershipType.objects.none(), required=False,
+                                             help_text="Bei mehreren bisherigen Zeiträumen für die frühere Ergänzung auswählen. Keine automatische Rückdatierung des heutigen Typs.")
     reason = forms.CharField(label="Änderungsgrund / Nachweis", max_length=300)
     confirm = forms.BooleanField(label="Ich bestätige die Korrektur.")
 
@@ -174,5 +177,10 @@ class FirstEntryForm(forms.Form):
         self.fields["first_entry_date"].widget.attrs["max"] = today.isoformat()
         self.fields["first_entry_year"].max_value = today.year
         self.fields["first_entry_year"].widget.attrs["max"] = today.year
-        if not can_adjust:
+        if can_adjust:
+            self.fields["historical_type"].queryset = MembershipType.objects.filter(
+                is_active=True, statutory_class__in=("ordinary", "passive"),
+            ).order_by("name")
+        else:
             self.fields.pop("adjust_periods")
+            self.fields.pop("historical_type")

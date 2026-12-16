@@ -5,10 +5,10 @@
 <header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} Ersteintritt bearbeiten</h1><p>{{ member.display_name }} · {{ member.member_number }}</p></div></header>
 <section class="card">
   <dl><dt>Ersteintritt bisher</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% else %}{{ member.first_entry_year|default:"Ungeklärt" }}{% endif %}</dd>
-  <dt>Erste dokumentierte Typzuordnung ab</dt><dd>{{ initial_membership.valid_from|date:"d.m.Y"|default:"Ungeklärt" }}</dd>
+  <dt>Erste dokumentierte Typzuordnung ab</dt><dd>{{ initial_membership.valid_from|date:"d.m.Y"|default:"Ungeklärt" }}{% if initial_membership %} · {{ initial_membership.membership_type.name }}{% endif %}</dd>
   <dt>Erster aktiver / gesperrter Status ab</dt><dd>{{ initial_status.valid_from|date:"d.m.Y"|default:"Ungeklärt" }}</dd></dl>
   <p>Ein bekanntes Eintrittsjahr genügt. Es wird kein künstliches Eintrittsdatum erzeugt. Die historische Typ- und Statuszuordnung bleibt standardmäßig unverändert; Meldepflichten werden weiterhin anhand dieser Zeiträume ermittelt.</p>
-  {% if form.adjust_periods %}<p class="muted">Nur wenn der ursprüngliche Beginn nachweislich falsch erfasst wurde, kann er bei einfacher Historie ausdrücklich mitkorrigiert werden. Bestehende Jahresmeldungen dürfen dabei nicht ungültig werden. Konten und Rechte werden nicht geändert.</p>{% endif %}
+  {% if form.adjust_periods %}<p class="muted">Wenn der ursprüngliche Beginn nachweislich fehlt, kann die frühere aktive Mitgliedschaft ergänzt werden. Bei bestehender Historie bitte den damals geltenden Typ auswählen. Spätere Typ- und Statuswechsel bleiben unverändert; eine frühere dokumentierte Unterbrechung wird nicht überschrieben. Das Ende eines ergänzten Zeitraums ist der jeweils erste bereits erfasste Beginn. Konten und Rechte werden nicht geändert.</p>{% endif %}
   <form method="post" class="admin-form">
     {% csrf_token %}{{ form.as_p }}
     <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Korrektur speichern</button><a class="button secondary" href="{% url 'member_admin:detail' key=member.pk %}#member-membership">Abbrechen</a></div>
