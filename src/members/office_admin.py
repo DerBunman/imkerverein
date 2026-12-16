@@ -36,7 +36,7 @@ def visible_members(projection):
     return member_admin.visible_from_scopes(read, manage)
 
 
-def assignments(members, *, day=None, history=False):
+def assignments(members, *, day=None, history=False, kind=""):
     """First effective terminal status ends the office even after a later readmission."""
     terminal = MembershipStatusPeriod.objects.filter(
         member_id=OuterRef("member_id"), superseded=False, status__in=END_STATES,
@@ -48,6 +48,8 @@ def assignments(members, *, day=None, history=False):
         membership_end=Subquery(terminal),
         effective_until=Least("valid_until", "membership_end"),
     )
+    if kind:
+        result = result.filter(office__kind=kind)
     if not history:
         result = result.filter(voided_at__isnull=True, valid_from__lte=day).filter(
             Q(effective_until__isnull=True) | Q(effective_until__gt=day),

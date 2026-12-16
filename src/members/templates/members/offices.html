@@ -18,12 +18,20 @@
   <form method="get" class="admin-form portal-list-search">
     {{ filter_form.non_field_errors }}{{ filter_form.member.errors }}{{ filter_form.member }}
     {{ filter_form.as_of.errors }}{{ filter_form.as_of.label_tag }}{{ filter_form.as_of }}
+    {{ filter_form.kind.errors }}{{ filter_form.kind.label_tag }}{{ filter_form.kind }}
     {{ filter_form.history.label_tag }}{{ filter_form.history }}
     <button type="submit">Anzeigen</button>
     <a class="button secondary" href="{% url 'member_admin:offices' %}">Zurücksetzen</a>
   </form>
   <p class="muted">{{ page_obj.paginator.count }} Zuordnungen</p>
 </section>
+{% if show_member_export and not history and filter_valid %}
+<form method="post" action="{% url 'member_admin:office_export' %}" class="admin-actions portal-action-toolbar" aria-label="Amtsliste exportieren">
+  {% csrf_token %}<input type="hidden" name="as_of" value="{{ as_of|date:'Y-m-d' }}"><input type="hidden" name="kind" value="{{ kind }}">{% if member %}<input type="hidden" name="member" value="{{ member.pk }}">{% endif %}
+  <button type="submit" name="file_format" value="pdf" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} PDF</button>
+  <button type="submit" name="file_format" value="xlsx" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Excel</button>
+</form>
+{% endif %}
 {% if member %}<p>Mitglied: <a href="{% url 'member_admin:detail' key=member.pk %}">{{ member.display_name }}</a> ({{ member.member_number }})</p>{% endif %}
 <p class="muted">Das Ende ist der erste Tag ohne Amt. Ein Ende der Mitgliedschaft begrenzt die Amtszeit automatisch in der Anzeige; eine Wiederaufnahme eröffnet kein früheres Amt. Vor Neubesetzung die alte Zuordnung ausdrücklich abschließen. Keine automatische Neuwahl oder Rechtevergabe.</p>
 <section class="card portal-table-card"><div class="portal-table-wrap"><table class="portal-table">

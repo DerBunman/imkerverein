@@ -69,7 +69,8 @@ class Migration(migrations.Migration):
             options={"constraints": [
                 models.CheckConstraint(name="members_office_assignment_interval", condition=(
                     models.Q(valid_until__isnull=True, end_reference="")
-                    | (models.Q(valid_until__gt=models.F("valid_from")) & ~models.Q(end_reference=""))
+                    | (models.Q(valid_until__isnull=False, valid_until__gt=models.F("valid_from"))
+                   & ~models.Q(end_reference=""))
                 )),
                 models.CheckConstraint(name="members_office_assignment_reference",
                                        condition=~models.Q(resolution_reference="")),

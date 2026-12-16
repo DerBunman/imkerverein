@@ -1,14 +1,17 @@
+import io
 from datetime import timedelta
+from zipfile import ZipFile
 
 import pytest
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import RoleAssignment
+from accounts.models import DirectPermissionGrant, RoleAssignment
 from accounts.permissions import PermissionCode
 from members.models import (
     ClubOffice,
     Member,
+    MemberExportRun,
     Membership,
     MembershipStatusPeriod,
     MembershipType,
@@ -94,3 +97,41 @@ def test_office_scope_and_multi_holder_functions(local_cms):
     _, manager = account("office-no-lifecycle", PermissionCode.MEMBERS_MANAGE)
     assert manager.post(path, {"action": "function", "name": "Nicht erlaubt"}).status_code == 403
     assert not RoleAssignment.objects.exists()
+
+
+def test_office_exports_are_scoped_and_separate_from_member_import(local_cms):
+    actor, manager = account("office-export-manager", PermissionCode.MEMBERS_MANAGE,
+                             PermissionCode.MEMBER_LIFECYCLE_MANAGE)
+    day = timezone.localdate()
+    first = create_member(actor, "IV-office-visible", day)
+    second = create_member(actor, "IV-office-hidden", day)
+    path = reverse("member_admin:offices")
+    for member, key in ((first, "CHAIR"), (second, "TREASURER")):
+        office = ClubOffice.objects.get(key=key)
+        response = manager.post(path, {"action": "assign", "office": office.pk,
+                                       "member_number": member.member_number,
+                                       "day": day, "reference": "Wahlprotokoll"})
+        assert response.status_code == 302
+    _, reader = account("office-export-denied", PermissionCode.MEMBERS_READ)
+    export_path = reverse("member_admin:office_export")
+    data = {"as_of": day.isoformat(), "kind": "board", "file_format": "xlsx"}
+    assert reader.post(export_path, data).status_code == 403
+    scoped_actor, scoped = account("office-export-scoped", PermissionCode.MEMBERS_READ,
+                                   scope=("members", str(first.pk)))
+    DirectPermissionGrant.objects.create(user=scoped_actor, permission=PermissionCode.MEMBERS_EXPORT)
+    response = scoped.post(export_path, data)
+    assert response.status_code == 200
+    assert response["Content-Disposition"] == 'attachment; filename="amtsliste.xlsx"'
+    assert "no-store" in response["Cache-Control"]
+    with ZipFile(io.BytesIO(response.content)) as archive:
+        sheet = archive.read("xl/worksheets/sheet1.xml").decode()
+        assert "IV-office-visible" in sheet
+        assert "IV-office-hidden" not in sheet
+        assert "imkerverein_csv_v1" not in sheet
+    pdf = scoped.post(export_path, {**data, "file_format": "pdf"})
+    assert pdf.status_code == 200
+    assert pdf["Content-Type"] == "application/pdf"
+    assert pdf.content.startswith(b"%PDF-")
+    assert scoped.post(export_path, {**data, "member": second.pk}).status_code == 404
+    assert scoped.post(export_path, {**data, "history": "on"}).status_code == 400
+    assert MemberExportRun.objects.filter(actor=scoped_actor, row_count=1).count() == 2

@@ -31,6 +31,7 @@ WIDTHS = {
     "given_names": 62, "family_name": 66, "street": 80, "postal_code": 34,
     "locality": 60, "phone": 70, "mobile": 70, "contact_email": 145,
     "entry": 56, "membership_type": 85, "status": 68, "effective_from": 60,
+    "office_name": 115, "member_name": 125, "office_start": 66, "office_end": 78, "office_as_of": 66,
 }
 SHORT_HEADERS = {
     "member_number": "Mitglieds-Nr.", "membership_type": "Mitgliedschaft",
@@ -114,7 +115,7 @@ def _table_row(pdf, cells, widths, top, *, heading=False, stripe=False):
     return top - height
 
 
-def _page_header(pdf, page_size, club, meta, filters):
+def _page_header(pdf, page_size, club, meta, filters, title):
     width, height = page_size
     top = height - MARGIN
     pdf.setFillColor(GREEN)
@@ -125,7 +126,7 @@ def _page_header(pdf, page_size, club, meta, filters):
         pdf.drawString(MARGIN, top, line)
         top -= 14
     pdf.setFont(BOLD, 22)
-    pdf.drawString(MARGIN, top - 9, "Mitgliederliste")
+    pdf.drawString(MARGIN, top - 9, title)
     top -= 29
     pdf.setFont(BODY, SIZE)
     pdf.setFillColor(MUTED)
@@ -161,13 +162,13 @@ def _paginate(rows, available):
     return pages
 
 
-def _document(columns, headers, rows, club_name, day, filter_label):
+def _document(columns, headers, rows, club_name, day, filter_label, *, title, count_label):
     _register_fonts()
     page_size, widths = _geometry(columns)
     available = page_size[0] - 2 * MARGIN
     club = _wrap(club_name, available, BOLD, 11)
     meta = _wrap(
-        f"Stichtag: {day:%d.%m.%Y}   |   {len(rows)} Mitglieder   |   Stammdaten aktuell",
+        f"Stichtag: {day:%d.%m.%Y}   |   {len(rows)} {count_label}   |   Stammdaten aktuell",
         available,
     )
     filters = _wrap(filter_label, available)
@@ -180,17 +181,17 @@ def _document(columns, headers, rows, club_name, day, filter_label):
     pages = _paginate(body, top - _height(headings) - MARGIN - 24)
     buffer = io.BytesIO()
     pdf = Canvas(buffer, pagesize=page_size, pageCompression=1)
-    pdf.setTitle("Mitgliederliste")
+    pdf.setTitle(title)
     pdf.setAuthor(club_name)
     for number, page in enumerate(pages, 1):
-        top = _page_header(pdf, page_size, club, meta, filters)
+        top = _page_header(pdf, page_size, club, meta, filters, title)
         top = _table_row(pdf, headings, widths, top, heading=True)
         for index, row in enumerate(page):
             top = _table_row(pdf, row, widths, top, stripe=index % 2 == 0)
         if not page:
             pdf.setFont(BODY, SIZE)
             pdf.setFillColor(MUTED)
-            pdf.drawString(MARGIN + PAD, top - 18, "Keine Mitglieder gefunden.")
+            pdf.drawString(MARGIN + PAD, top - 18, "Keine Einträge gefunden.")
         _page_footer(pdf, page_size, number, len(pages))
         pdf.showPage()
     pdf.save()
@@ -200,7 +201,10 @@ def _document(columns, headers, rows, club_name, day, filter_label):
     return content
 
 
-def document(columns, headers, rows, club_name, day, filter_label):
+def document(columns, headers, rows, club_name, day, filter_label, *,
+             title="Mitgliederliste", count_label="Mitglieder"):
     # ReportLab's embedded TTFont state must not be shared by concurrent documents.
     with PDF_LOCK:
-        return _document(columns, headers, rows, club_name, day, filter_label)
+        return _document(
+            columns, headers, rows, club_name, day, filter_label, title=title, count_label=count_label,
+        )

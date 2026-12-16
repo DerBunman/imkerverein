@@ -2,14 +2,15 @@ from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
-from . import office_admin
+from . import office_admin, office_export
 from .models import ClubOffice, OfficeAssignment
 
 
@@ -23,6 +24,10 @@ def date_field(label):
 
 class ListFilter(forms.Form):
     as_of = date_field("Stichtag")
+    kind = forms.ChoiceField(
+        label="Kategorie", required=False,
+        choices=(("", "Alle Ämter und Funktionen"), *ClubOffice._meta.get_field("kind").choices),
+    )
     history = forms.BooleanField(label="Gesamte Historie einschließlich Korrekturen", required=False)
     member = forms.UUIDField(required=False, widget=forms.HiddenInput)
 
@@ -51,7 +56,9 @@ class EndForm(forms.Form):
 
 
 class VoidForm(forms.Form):
-    reference = forms.CharField(label="Korrekturgrund", max_length=200)
+    reference = forms.CharField(
+        label="Korrekturgrund", max_length=200, widget=forms.TextInput(attrs={"id": "id_void_reference"}),
+    )
 
 
 @never_cache
@@ -97,14 +104,18 @@ def index(request):
             else:
                 messages.success(request, "Amtszuordnung erfasst. Keine Kontorechte geändert.")
                 return redirect("member_admin:offices")
-    rows = office_admin.assignments(members, day=day, history=history) if valid else OfficeAssignment.objects.none()
+    kind = filters.get("kind", "")
+    rows = (
+        office_admin.assignments(members, day=day, history=history, kind=kind)
+        if valid else OfficeAssignment.objects.none()
+    )
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     query = request.GET.copy()
     query.pop("page", None)
     return render(request, "members/offices.html", {
         "filter_form": filter_form, "page_obj": page, "filter_query": query.urlencode(),
         "editable": editable, "function_form": function_form, "assignment_form": assignment_form,
-        "member": member, "history": history, "as_of": day,
+        "member": member, "history": history, "as_of": day, "kind": kind, "filter_valid": valid,
     }, status=400 if request.method == "POST" or not valid else 200)
 
 
@@ -142,3 +153,26 @@ def change(request, key):
     return render(request, "members/office_change.html", {
         "assignment": assignment, "end_form": end_form, "void_form": void_form,
     }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_POST
+def export(request):
+    authorization = office_export.authorize(request)
+    form = ListFilter(request.POST)
+    file_format = request.POST.get("file_format")
+    if not form.is_valid() or form.cleaned_data["history"] or file_format not in {"pdf", "xlsx"}:
+        return HttpResponse("Ungültige Exportauswahl.", status=400, content_type="text/plain; charset=utf-8")
+    try:
+        content = office_export.document(request, form.cleaned_data, file_format, authorization=authorization)
+    except ValidationError as error:
+        return HttpResponse(error.messages[0], status=400, content_type="text/plain; charset=utf-8")
+    response = HttpResponse(content, content_type={
+        "pdf": "application/pdf",
+        "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    }[file_format])
+    response["Content-Disposition"] = f'attachment; filename="amtsliste.{file_format}"'
+    response["X-Content-Type-Options"] = "nosniff"
+    return response
