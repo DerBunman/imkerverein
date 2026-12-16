@@ -6,8 +6,8 @@ Entwurf v0.1; technische Baseline vorbehaltlich Review. Referenz: LASTENHEFT.md.
 | L-01, L-12 | Django Templates, HTMX/Alpine bei Bedarf, Tailwind, responsive Komponenten, CMS mit selbst gehostetem WYSIWYG, Entwurf/Vorschau/Publizieren, Medienrechte und Migration |
 | L-02, L-03 | getrennte User/Member/Membership/Application; transaktionale Genehmigung, Einladung, CSV-Dry-run, validierter Import, rollenbasierte Exporte |
 | L-04, L-05 | Dashboard, Objektberechtigungen, geschützte Dateien, öffentliche/interne/Vorstands-Events, ICS mit Zugriffskontrolle |
-| L-06, L-08 | Campaign, CampaignProduct, Order, OrderItem; Fristen serverseitig, Preis-Snapshot, Aggregation, Abholstatus, Finanzexporte |
-| L-07 | Provider-Adapter für PayPal Orders v2, Sandbox, Capture-Verifikation, Webhook-Inbox, idempotenter Zahlungsabgleich, manuelle Zahlung und Refund-Audit |
+| L-06, L-08 | Campaign, CampaignProduct, Order, OrderItem; frei pflegbare Kategorien, Einheiten, Lieferanten, gemischte Kampagnen; Fristen serverseitig, Preis-Snapshot, Aggregation, Abholstatus, Finanzexporte |
+| L-07 | MVP: providerneutrales Ledger, manuelle Zahlung, Zuordnung und Refund-Audit; ab v1.2 PayPal Orders v2, Sandbox, Capture-Verifikation, Webhook-Inbox, Provider-Abgleich und separater CSV/CAMT-Import |
 | L-09 | transaktionale Outbox, SMTP, Retry mit Backoff, Zustellhistorie, Vorlagen |
 | L-10, L-11 | Django Auth/allauth, MFA, serverseitige Rollen/Objektprüfungen, Audit, deutsches VPS-Hosting, Backup, Security CI |
 

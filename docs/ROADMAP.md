@@ -12,16 +12,16 @@ Issues record progress. [roadmap.json](roadmap.json) is the authoritative task-l
 | 06 | SMTP/outbox foundation #45/#47; templates, notifications, circulars | 01, 02; #33/#39 for circulars | v0.3.0 / v0.4.0 |
 | 07 | Public/internal events, ICS, registration | 03, 05, 06 | v0.4.0 |
 | 08 | Collective orders, campaigns, pricing, aggregation | 04, 05 | v0.5.0 |
-| 09 | Shared finance foundation #61; PayPal Sandbox, manual payments, reconciliation | #36/#39 for #61; 08, 06 for providers | v0.3.0 / v0.6.0 |
+| 09 | Shared finance foundation #61; manual payments/refunds #62; optional PayPal/provider reconciliation later | #36/#39 for #61; 08, 06 for providers | v0.3.0 / v1.2.0 |
 | 10 | Supplier/receipt/pickup, finance exports | 08, 09 | v0.6.0 |
 | 14 | Equipment inventory, loan management, equipment steward | 02, 04, 05; 06 for reminders | v0.4.0 |
-| 15 | Annual fees, association contributions and insurance; catalog/assessment v0.3.0, collection/remittance v0.6.0 | 02, 04, 05, #61; 09, 10 for financial completion | v0.3.0 / v0.6.0 |
+| 15 | Annual fees, own account, PDF, notifications, association reporting v0.3; reminders v0.4; complete remittance/export v0.6 | 02, 04, 05, #61/#62; 10 for financial completion | v0.3.0–v0.6.0 |
 | 11 | Integrated UAT, security, privacy, restore, pico resource/load test | 03–10, 14, 15, MVP parts 16/17, #141 | v0.9.0 |
 | 12 | Production readiness, low-cost pico hosting, pilot, deployment | 11, G5a for pilot / G5b for public launch | v0.9.0 / v1.0.0 |
 | 13 | Directory extensions, swarm help, mentoring, PWA, galleries, public newsletter, XLSX import/portability | 12 | v1.1+ |
 | 13 (continued) | Federation integration and reusable club instances | 12, interface and privacy approval | v1.2+ |
 | 16 | Board/member dashboards, statistics, annual workflows, search | 02, 04, 05; adapters with respective modules; 06 for reminders | v0.3–v1.0 |
-| 17 | Bank statement import, reconciliation, auditor access | 09, 10, 15; G3 before real data | v0.6 / v1.1+ |
+| 17 | Auditor access v0.6; bank statement import after go-live | 09, 10, 15; G3 before real data | v0.6 / v1.1–v1.2 |
 | 18 | Meetings, resolutions, tasks, archive and document templates | 12, 05, 06, 07 | v1.1+ |
 | 19 | Volunteer shifts, training, surveys | 12, 07, 06 | v1.2+ |
 | 20 | Knowledge/FAQ and consumables inventory | 12, 03, 14 | v1.2–v1.3+ |
@@ -35,11 +35,11 @@ Parallel lanes after EPIC-02: website (03), members (04/05), communications (06)
 - #112 Verbands-Schnittstellenklärung darf frühzeitig erfolgen; #114 Adapter erst ab v1.2+ nach bestätigter Schnittstelle, Datenschutz- und Betriebsfreigabe. Datei-/manueller Fallback bei fehlender API.
 - v1.2+: #113 wiederverwendbare getrennte Vereinsinstanzen; keine Multi-Tenant-Architektur, kein öffentlicher Repository-/Lizenzwechsel ohne separate Freigabe. Bestehende MVP-Freigaben und Ressourcenbudget bleiben unverändert.
 
-- #33/#31: v0.2.0 Linkdialog für interne/externe Links und CTA-Buttons mit stabilen Referenzen; fachliche Zieladapter zusammen mit den jeweiligen Modulen (v0.3 Mitglieder/Dokumente, v0.4 Termine/Geräte, v0.5 Bestellungen, v0.6 Beitragsübersicht, v1.1+ Honigfinder). Keine zusätzlichen Epic-Abhängigkeiten für das CMS-Grundgerüst.
+- #33/#31: v0.2.0 Linkdialog für interne/externe Links und CTA-Buttons mit stabilen Referenzen; fachliche Zieladapter zusammen mit den jeweiligen Modulen (v0.3 Mitglieder/Dokumente, v0.4 Termine/Geräte, v0.5 Bestellungen, v0.3 Beitragsübersicht, v1.1+ Honigfinder). Keine zusätzlichen Epic-Abhängigkeiten für das CMS-Grundgerüst.
 
 ## Vereinsorganisation (#116)
 - EPIC-16 #117: #123 Vorstandsdashboard/Statistik, #124 Jahresablauf, #125 Suche/Benachrichtigungszentrale. #41 persönliches Dashboard, #39 Mitgliedschaftslebenszyklus und #49 Terminserien erweitern; Adapter mit dem jeweiligen Modul, keine zyklischen Abhängigkeiten.
-- EPIC-17 #118: #126 Bankumsatzimport CSV/CAMT (v0.6), #127 Kassenprüfung (Lesezugriff v0.6, erweiterte Jahresübersichten v1.1+). Bestehendes Zahlungsledger wiederverwenden, keine Bank-API oder Vollbuchhaltung.
+- EPIC-17 #118: #126 Bankumsatzimport CSV/CAMT (v1.2, nach Go-live), #127 Kassenprüfung (Lesezugriff v0.6, erweiterte Jahresübersichten v1.1+). Bestehendes Zahlungsledger wiederverwenden, keine Bank-API oder Vollbuchhaltung.
 - EPIC-18 #119: #128 Sitzungen/Beschlüsse, #129 Aufgaben/Archiv, #130 Dokumentvorlagen/PDF/Serienbriefe (v1.1+).
 - EPIC-19 #120: #131 Helferplanung/Fortbildungen, #132 unverbindliche Umfragen (v1.2+).
 - EPIC-20 #121: #133 Wissen/FAQ/offizielle Warnhinweise (v1.2+), #134 Verbrauchsmaterial (v1.3+).
@@ -202,3 +202,9 @@ Auftraggeberentscheidung 16.12.2026: Die bestehende Rollenverwaltung ist die ein
 #93 Ehrenmitgliedschaft: vier Standardtypen, zwei Ehrenvarianten, vorhandene Identität erhalten; Vorschlag Tarifmatrix und Versicherungsberechtigung, B01/B02 IVR/DIB-Anerkennung vor Freigabe. #94 Nullbetrag, Plausibilitäts-/Nachweisprüfung und dokumentierte Typwechsel; #43 Meldegrundregel für neuen Typ nein. Keine Graphänderung.
 
 Auftraggeberentscheidung #89 (16.12.2026): separate Freigabe für Mitgliedschaftstypregeln entfällt; direkte versionierte Speicherung mit Verwaltungsrecht, Wirksamkeitsdatum, Historie/Audit und unverändertem Local-only-/MFA-Guard. Alte Entwürfe nicht aktivieren, Alt-Freigaberecht nicht aufwerten, Dashboard-Aufgaben/Arbeitsliste entfallen. Keine Änderung der Graphabhängigkeiten, B01–B09 oder G1–G5 und keine Produktionsfreigabe.
+
+## Auftraggeber-Priorisierung 16.12.2026: manuelle Finanzen und allgemeine Sammelbestellungen
+- #62 (v0.3) manuelle Überweisung/Barzahlung, Zuordnung, Guthaben, Spenden, Rückbuchungen und Erstattungsnachweis auf #61, ohne Provider.
+- #95-base (v0.3 nach #94/#62/#47/#41): persönliche Beitragsübersicht, detaillierte PDF-Abrechnung, idempotente automatische Benachrichtigung für Erst-/Korrekturabrechnung, Offline-/Fehlerfälle und offene Beiträge. #95 (v0.4) konfigurierbare Zahlungserinnerungen und vollständige manuelle Nachhaltung. #96-base (v0.3 nach #95-base): stichtagsbezogene Verbands-/Versicherungsmeldeliste, Nachmeldedifferenzen, Empfänger-/Positionssummen und separate Abführungsübersicht; #96 (v0.6) vollständige Soll/Ist-Abführung, Export und Abgleich mit #67. Keine automatische externe Übermittlung/Zahlung.
+- #53–57 (v0.5) allgemeine Sammelbestellungen: Winterfutter, Gläser, Rähmchen, Mittelwände, Imkereibedarf, zugelassene Tierarzneimittel soweit Abgabe/Bestellung im jeweiligen Fall zulässig. Frei pflegbare Artikel, Kategorien, Einheiten, Lieferanten und mehrere Produkte pro Kampagne; keine hartcodierten Warengruppen. Bestellabschluss und Abholung mit manueller Zahlung möglich. #64–67 bleiben core; Lieferantenbestellung/Kassenübersicht nutzen #62 statt Provider-Abgleich.
+- #58/#59/#60/#63 (PayPal und automatisierter Provider-Abgleich) und #126 (Bankumsatzimport CSV/CAMT) sind v1.2.0/later nach #77, kein Go-live-Blocker. #127-core bleibt v0.6 unabhängig vom Import. #68/G3 prüfen weiterhin vollständigen manuellen Finanzablauf, Berechtigungen, Dubletten, Summen, Kassenabgleich, Korrekturen und fachliche Freigabe. Spätere Provider-/Importmodule brauchen eigene Sicherheits-/UAT-/Live-Freigaben; SEPA bleibt v1.3. Keine Echtbetriebsfreigabe durch diese Umpriorisierung.
