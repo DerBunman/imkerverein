@@ -181,6 +181,7 @@ class FirstEntryForm(forms.Form):
             self.fields["historical_type"].queryset = MembershipType.objects.filter(
                 is_active=True, statutory_class__in=("ordinary", "passive"),
             ).order_by("name")
+            self.fields["historical_type"].label_from_instance = lambda kind: kind.name
         else:
             self.fields.pop("adjust_periods")
             self.fields.pop("historical_type")

@@ -134,3 +134,14 @@ def test_backfill_preserves_later_type_change_and_allows_historical_reporting(lo
     assert manager.post(report_url, {"count": 5, "expected": 0, "reason": "Altmeldung"}).status_code == 302
     event = member.changes.get(action="first_entry_corrected")
     assert event.details["period_changes"]["historical_membership"]["from"] == day.isoformat()
+
+
+def test_historical_type_choices_use_member_type_names(local_cms):
+    _, manager = account("entry-type-labels", MANAGE, LIFECYCLE)
+    _, member, _ = create_profile("entry-type-label-member")
+    response = manager.get(entry_url(member))
+    assert response.status_code == 200
+    field = response.context["form"].fields["historical_type"]
+    for kind in field.queryset:
+        assert field.label_from_instance(kind) == kind.name
+    assert b"MembershipType object" not in response.content
