@@ -1,0 +1,88 @@
+"""Check draft readiness for the separate #93 approval workflow."""
+from django.db.models import Q
+
+from members.models import Membership, MembershipType, MembershipTypeVersion
+from members.selectors import effective_periods
+
+from .calculation import known_amounts
+from .models import AssociationFeeGroup, FeeItem
+
+
+def required_scopes(schedule):
+    types = MembershipType.objects.filter(is_active=True)
+    groups = AssociationFeeGroup.objects.filter(is_active=True)
+    if schedule.reporting_date:
+        current = effective_periods(Membership.objects.all(), schedule.reporting_date)
+        types = MembershipType.objects.filter(Q(is_active=True) | Q(pk__in=current.values("membership_type_id")))
+    return {"type": dict(types.values_list("pk", "name")), "group": dict(groups.values_list("pk", "name"))}
+
+
+def rate_scope_id(rate):
+    return rate.membership_type_id if rate.scope == "type" else rate.association_group_id
+
+
+def validate_rates(items, rates, scopes):
+    errors = []
+    by_key = {(rate.item_id, rate.scope, rate_scope_id(rate)): rate for rate in rates}
+    for item in items:
+        if not item.recipient.is_active:
+            errors.append(f"{item.name}: Empfänger deaktiviert.")
+        if not item.required:
+            continue
+        for key, label in scopes[item.scope].items():
+            rate = by_key.get((item.pk, item.scope, key))
+            if rate is None or not rate.enabled:
+                errors.append(f"{item.name} / {label}: Pflichtposition fehlt.")
+    for rate in rates:
+        if not rate.enabled:
+            continue
+        item = rate.item
+        if not item.is_active or not item.recipient.is_active or rate_scope_id(rate) not in scopes[rate.scope]:
+            errors.append(f"{rate.label}: ungültiger oder deaktivierter Geltungsbereich.")
+        terms = (item.name, item.recipient.name, item.basis, item.scope, item.required, item.option_group)
+        if terms != (rate.label, rate.recipient_name, rate.basis, rate.scope, rate.required, rate.option_group):
+            errors.append(f"{rate.label}: Katalogdaten wurden geändert; Tarifposition erneut prüfen.")
+        if not known_amounts(rate):
+            errors.append(f"{rate.label}: Betrag ungeklärt.")
+        if not rate.source_note.strip():
+            errors.append(f"{rate.label}: Quelle fehlt.")
+    return errors
+
+
+def exemption_errors(schedule, rates, type_ids):
+    if not schedule.reporting_date:
+        return []
+    versions = effective_periods(MembershipTypeVersion.objects.filter(
+        approved_at__isnull=False, membership_type_id__in=type_ids,
+    ), schedule.reporting_date).values_list("membership_type_id", "local_fee_exempt")
+    flags = dict(versions)
+    errors = []
+    for rate in rates:
+        if not rate.enabled or rate.item.key != "LOCAL_CLUB":
+            continue
+        flag = flags.get(rate.membership_type_id)
+        if flag is None:
+            errors.append(f"{rate.label}: Befreiungsregel ungeklärt.")
+        elif flag and rate.annual_cents != 0:
+            errors.append(f"{rate.label}: Tarif widerspricht Ortsvereinsbefreiung.")
+    return errors
+
+
+def readiness_errors(schedule):
+    errors = []
+    if not all((schedule.reporting_date, schedule.due_date, schedule.late_report_deadline)):
+        errors.append("Stichtag, Fälligkeit und Nachmeldefrist fehlen.")
+    elif schedule.due_date < schedule.reporting_date or schedule.late_report_deadline < schedule.reporting_date:
+        errors.append("Fälligkeit und Nachmeldefrist dürfen nicht vor dem Stichtag liegen.")
+    if not schedule.source_note.strip() or not schedule.decision.strip():
+        errors.append("Quelle und Beschluss fehlen.")
+    scopes = required_scopes(schedule)
+    items = list(FeeItem.objects.filter(is_active=True).select_related("recipient"))
+    rates = list(schedule.rates.select_related("item__recipient").order_by("pk")[:1001])
+    if len(rates) > 1000:
+        return [*errors, "Zu viele Tarifpositionen."]
+    if not any(item.key == "LOCAL_CLUB" for item in items):
+        errors.append("Ortsvereinsbeitrag fehlt.")
+    errors.extend(validate_rates(items, rates, scopes))
+    errors.extend(exemption_errors(schedule, rates, scopes["type"]))
+    return errors
