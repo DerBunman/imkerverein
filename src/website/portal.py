@@ -13,6 +13,7 @@ from django.utils import timezone
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
+from fees import access as fee_access
 from members import (
     applications,
     colonies,
@@ -239,7 +240,10 @@ def navigation_permissions(request):
         "member-import": PermissionCode.MEMBERS_IMPORT,
         "member-export": PermissionCode.MEMBERS_EXPORT,
     }
-    granted = policy.local_collection_navigation_permissions(request, codes.values())
+    granted = policy.local_collection_navigation_permissions(
+        request, codes.values(), global_object_permissions=fee_access.READ_CODES,
+    )
+    projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -436,6 +440,10 @@ register_navigation(NavigationAdapter(
 register_navigation(NavigationAdapter(
     "member-import", "club", "member_import:index", "Mitglieder importieren",
     import_service.can_import, route_matches("member_import", "index", "template"), icon="file",
+))
+register_navigation(NavigationAdapter(
+    "fees", "club", "fees:index", "Beitragsverwaltung",
+    fee_access.can_list, route_matches("fees", prefix=""), icon="tag",
 ))
 register_navigation(NavigationAdapter(
     "membership-types", "club", "members:types", "Mitgliedschaftstypen",

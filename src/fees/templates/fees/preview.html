@@ -1,0 +1,8 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Beitragsvorschau {{ schedule.year }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fees:detail' schedule.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Jahrestarif</a></p>
+<header class="admin-heading"><div><h1>Beitragsvorschau {{ schedule.year }}</h1><p class="muted">Version {{ schedule.version }} · Reine Simulation ohne Mitgliederdaten. Keine Forderung, keine Zahlung, keine Freigabe.</p></div></header>
+<form class="card admin-form" method="post">{% csrf_token %}{{ form.as_p }}<button type="submit">Beitrag berechnen</button></form>
+{% if result %}<section class="card"><h2>Berechnete Positionen</h2><p>{{ result.evidence }}</p><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th scope="col">Beitrag</th><th scope="col">Empfänger</th><th scope="col">Betrag</th></tr></thead><tbody>{% for line in result.lines %}<tr><th scope="row">{{ line.label }}</th><td>{{ line.recipient }}</td><td>{{ line.amount }}</td></tr>{% endfor %}</tbody><tfoot><tr><th scope="row" colspan="2">Gesamt</th><td><strong>{{ result.total }}</strong></td></tr></tfoot></table></div></section>{% endif %}
+{% endblock %}

@@ -253,13 +253,15 @@ def local_owner_profile_permissions(request, permissions):
     return member, frozenset(granted & codes)
 
 
-def local_collection_navigation_permissions(request, permissions):
-    """Synthetic GET/HEAD menu projection of privileged, unscoped collection grants.
+def local_collection_navigation_permissions(request, permissions, *, global_object_permissions=()):
+    """GET/HEAD menu projection of privileged global grants for explicit collections.
 
     Not an endpoint authorization API. Never reuse this result for writes.
     """
     codes = {code for code in permissions
              if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
+    codes.update(code for code in global_object_permissions if (rule := CATALOG.get(code)) is not None
+                 and rule.privileged and rule.object_required and not rule.owner_only)
     if not codes or request.method not in {"GET", "HEAD"} or not mfa.verification_marker(request):
         return frozenset()
     user = _local_read_account(request)

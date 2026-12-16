@@ -1,0 +1,131 @@
+"""Bounded read projections and pure synthetic previews."""
+
+from decimal import Decimal
+
+from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
+from django.db.models import Q
+
+from accounts.audit_display import snapshot_changes
+from members.audit_history import actor_labels
+from members.selectors import approved_type_version
+
+from . import calculation, catalog, validation
+from .models import FeeAudit, FeeItem
+
+PAGE_SIZE = 25
+CATALOG_LABELS = {"recipient": "Empfänger", "group": "Verbandsgruppen", "item": "Beitragsarten"}
+AUDIT_FIELDS = {
+    "name": "Bezeichnung", "is_active": "Aktiv", "description": "Beschreibung",
+    "recipient": "Empfänger-ID", "purpose": "Zweck", "basis": "Berechnungsbasis",
+    "scope": "Geltungsbereich", "required": "Pflichtbeitrag", "option_group": "Optionsgruppe",
+    "year": "Beitragsjahr", "version": "Version", "copy_from": "Vorlagen-ID",
+    "reporting_date": "Stichtag", "due_date": "Fälligkeit", "late_report_deadline": "Nachmeldefrist",
+    "source_note": "Quelle", "decision": "Beschluss", "item": "Beitragsart-ID",
+    "membership_type": "Mitgliedschaftstyp-ID", "association_group": "Verbandsgruppen-ID",
+    "annual_cents": "Jahresbetrag", "per_colony_cents": "Betrag je Volk", "enabled": "Tarif aktiv",
+    "label": "Tarifbezeichnung", "recipient_name": "Empfängername",
+    "approved_at": "Freigegeben am", "approved_by": "Freigabekonto-ID", "generation": "Bearbeitungsstand",
+}
+
+
+def money(cents):
+    if cents is None:
+        return "—"
+    return f"{Decimal(cents) / 100:.2f}".replace(".", ",") + " €"
+
+
+def audit_values(snapshot):
+    return {key: money(value) if key in {"annual_cents", "per_colony_cents"} and value is not None else value
+            for key, value in snapshot.items()}
+
+
+def audit_rows(request, events, target):
+    actors = actor_labels(request, {event.actor_id: event.actor for event in events}, reveal_account=True)
+    return [{
+        "title": {"create": "Angelegt", "update": "Geändert", "approve": "Jahrestarif freigegeben"}.get(
+            event.action, event.action,
+        ),
+        "created_at": event.created_at, "actor": actors[event.actor_id],
+        "target": event.after.get("label") or event.after.get("name") or target,
+        "target_number": f"#{event.target_id}",
+        "notes": [{"label": "Grund", "value": event.reason}],
+        "changes": snapshot_changes(audit_values(event.before), audit_values(event.after), AUDIT_FIELDS),
+    } for event in events]
+
+
+def audit_page(request, events, target):
+    page = Paginator(events.select_related("actor").order_by("-created_at", "-pk"), PAGE_SIZE).get_page(
+        request.GET.get("audit_page"),
+    )
+    return page, audit_rows(request, list(page), target)
+
+
+def schedule_audit(schedule):
+    return FeeAudit.objects.filter(
+        Q(target_kind="schedule", target_id=schedule.pk) |
+        Q(target_kind="rate", after__schedule_id=schedule.pk),
+    )
+
+
+def catalog_rows(kind, search):
+    model, _ = catalog.CATALOG_MODELS[kind]
+    rows = model.objects.order_by("-is_active", "name", "pk")
+    if kind == "item":
+        rows = rows.select_related("recipient")
+    return rows.filter(name__icontains=search) if search else rows
+
+
+def rate_rows(schedule, search):
+    rows = schedule.rates.select_related("membership_type", "association_group").order_by(
+        "scope", "membership_type__name", "association_group__name", "label", "pk",
+    )
+    if search:
+        rows = rows.filter(Q(label__icontains=search) | Q(membership_type__name__icontains=search) |
+                           Q(association_group__name__icontains=search))
+    return rows
+
+
+def preview_exemption(schedule, kind, assumption):
+    version = approved_type_version(kind, schedule.reporting_date) if schedule.reporting_date else None
+    if version is None or version.local_fee_exempt is None:
+        if assumption is None:
+            raise ValidationError("Ortsvereinsbefreiung ungeklärt. Für die Simulation eine Annahme wählen.")
+        return assumption, "Manuelle Simulationsannahme, keine bestätigte Vereinsregel."
+    if assumption is not None and assumption != version.local_fee_exempt:
+        raise ValidationError("Die Annahme widerspricht der bestätigten Typregel.")
+    return version.local_fee_exempt, f"Bestätigte Typregel #{version.pk} am Tarifstichtag."
+
+
+def selected_rates(schedule, kind, group, options):
+    rates = list(schedule.rates.filter(
+        Q(membership_type=kind) | Q(association_group=group),
+    ).select_related("item__recipient").order_by("pk")[:1001])
+    if len(rates) > 1000:
+        raise ValidationError("Zu viele Tarifpositionen.")
+    if schedule.approved_at is None:
+        items = FeeItem.objects.filter(is_active=True).filter(Q(required=True) | Q(pk__in=options))
+        errors = validation.validate_rates(
+            list(items.select_related("recipient")),
+            [rate for rate in rates if rate.required or rate.item_id in options],
+            {"type": {kind.pk: kind.name}, "group": {group.pk: group.name}},
+        )
+        if errors:
+            raise ValidationError(errors)
+    return rates
+
+
+def simulate(schedule, data):
+    kind, group = data["membership_type"], data["association_group"]
+    selected = tuple(option.pk for option in data["options"])
+    exemption, evidence = preview_exemption(schedule, kind, data["assumption"])
+    rates = selected_rates(schedule, kind, group, selected)
+    lines = calculation.preview(
+        rates, membership_type_id=kind.pk, association_group_id=group.pk,
+        colony_count=data["colony_count"], local_fee_exempt=exemption, selected_items=selected,
+    )
+    return {
+        "lines": [{"label": rate.label, "recipient": rate.recipient_name, "amount": money(amount)}
+                  for rate, amount in lines],
+        "total": money(sum(amount for _, amount in lines)), "evidence": evidence,
+    }

@@ -10,16 +10,21 @@ from . import catalog, validation
 from .models import FeeAudit, FeeSchedule
 
 
+def approval_errors(schedule):
+    errors = validation.readiness_errors(schedule)
+    if FeeSchedule.objects.filter(
+        year=schedule.year, version__gt=schedule.version, approved_at__isnull=False,
+    ).exists():
+        errors.append("Eine neuere Version dieses Beitragsjahres wurde bereits freigegeben.")
+    return errors
+
+
 @transaction.atomic
 def approve_schedule(request, schedule_id, expected, *, reason):
     actor = catalog.locked_actor(request, permission=PermissionCode.FEES_APPROVE)
     reason = catalog.required_reason(reason)
     schedule = catalog.locked_draft(schedule_id, expected)
-    if FeeSchedule.objects.filter(
-        year=schedule.year, version__gt=schedule.version, approved_at__isnull=False,
-    ).exists():
-        raise ValidationError("Eine neuere Version dieses Beitragsjahres wurde bereits freigegeben.")
-    errors = validation.readiness_errors(schedule)
+    errors = approval_errors(schedule)
     if errors:
         raise ValidationError(errors)
     before = catalog.snapshot(schedule, ("approved_at", "approved_by", "generation"))
