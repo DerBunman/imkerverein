@@ -11,7 +11,7 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
-from fees import batch
+from fees import association_views, batch
 from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection, FeeItem
 from members import reporting_clock
 from members.models import ColonyCount, ColonyReportingYear, Member, MembershipType
@@ -282,3 +282,43 @@ def test_batch_review_displays_exact_required_and_optional_lines(annual_setup):
     assessment = AnnualAssessment.objects.get(member=member, campaign=campaign)
     assert assessment.lines == entry["row"].prepared.lines
     assert assessment.amount_cents == 8146
+
+
+def test_association_position_drilldown_matches_booked_snapshots(annual_setup):
+    _, client, schedule, campaign = annual_setup
+    member, own = member_for("association-extra", campaign)
+    other, other_client = member_for("association-no-extra", campaign)
+    option = FeeItem.objects.get(key="IGV_EXTRA_450")
+    report(member, own, schedule, campaign, 18, options=[option.pk])
+    report(other, other_client, schedule, campaign, 10)
+    assert confirm(client, campaign, token_for(client, campaign)).context["outcome"]["created"] == 2
+
+    _, finance = account("association-reader", PermissionCode.PAYMENTS_READ)
+    _, denied = account("association-no-finance", READ)
+    summary = association_views.summarize(campaign)
+    item = next(item for group in summary["groups"] for item in group["items"] if item["label"] == "IGV-Zusatz Option 2")
+    url = reverse("payments:association_position", args=[campaign.pk, item["key"]])
+    overview = finance.get(reverse("payments:association"), {"jahr": campaign.pk})
+    assert overview.status_code == 200
+    assert url.encode() in overview.content
+    assert "Externe Meldungen und Abführungen".encode() in overview.content
+    assert denied.get(url).status_code == 403
+    response = finance.get(url)
+    assert response.status_code == 200
+    assert response.context["detail"]["total"] == item["total"] == "4,50 €"
+    assert response.context["page"].paginator.count == item["members"] == 1
+    entry = response.context["page"][0]
+    assert entry["number"] == member.member_number
+    assert entry["count"] == 18
+    assert other.member_number.encode() not in response.content
+    assert finance.get(reverse("payments:association_position", args=[campaign.pk, "0" * 64])).status_code == 404
+
+    revision = report(member, own, schedule, campaign, 20, options=[option.pk])
+    assert finance.get(url).context["page"][0]["count"] == 18
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    assert client.post(detail, {"action": "adjust", "confirm": "on", "expected_revision": revision.pk,
+                                "expected_previous": 0, "reason": "Nachmeldung geprüft"}).status_code == 302
+    response = finance.get(url)
+    assert response.context["page"][0]["count"] == 20
+    assert response.context["page"][0]["corrected"]
+    assert response.context["detail"]["total"] == "4,50 €"

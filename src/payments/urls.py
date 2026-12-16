@@ -9,6 +9,7 @@ urlpatterns = [
     path("", views.index, name="index"),
     path("verbandsabgaben/", association_views.index, name="association"),
     path("verbandsabgaben/<int:year>/csv/", association_views.export, name="association_export"),
+    path("verbandsabgaben/<int:year>/position/<str:key>/", association_views.position, name="association_position"),
     path("abrechnung/<int:assessment_id>/pdf/", account_views.admin_pdf, name="assessment_pdf"),
     path("erfassen/", views.choose, name="choose"),
     path("erfassen/spende/", views.create, name="donation"),
