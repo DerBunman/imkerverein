@@ -30,7 +30,9 @@ if (form && result && status && window.fetch && window.AbortController) {
     result.setAttribute("aria-busy", "true");
     status.textContent = "Beitrag wird berechnet …";
     try {
-      const response = await fetch(form.action, {
+      // Named controls (e.g. the annual form\u0027s action buttons) can shadow form.action.
+      const endpoint = new URL(form.getAttribute("action") || window.location.href, document.baseURI);
+      const response = await fetch(endpoint, {
         method: "POST",
         body: new FormData(form),
         headers: {"X-Fee-Preview": "1"},
@@ -86,7 +88,7 @@ if (form && result && status && window.fetch && window.AbortController) {
       }
     }
     const expected = invalidate();
-    if (nativeFallback) return;
+    nativeFallback = false;
     status.textContent = "Beitrag wird aktualisiert …";
     timer = window.setTimeout(() => calculate(expected), 350);
   }

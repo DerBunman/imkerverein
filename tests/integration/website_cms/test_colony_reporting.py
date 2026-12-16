@@ -9,6 +9,7 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
+from fees.models import AnnualAssessment, AnnualSelection, FeeItem
 from members.models import (
     ColonyCount,
     ColonyCountRevision,
@@ -22,6 +23,7 @@ from members.models import (
 )
 
 from .helpers import account
+from .test_fee_approval import complete_schedule
 from .test_own_profile import create_profile
 
 pytestmark = pytest.mark.django_db
@@ -437,3 +439,41 @@ def test_colony_chart_connects_only_real_points_across_missing_years():
     assert all(point["y"] is None for point in chart["points"] if point["value"] is None)
     assert chart_geometry([{"year": 2026, "count": None}]) is None
     assert chart_geometry([{"year": 2026, "count": 0}])["segments"] == []
+
+
+def test_annual_live_preview_uses_unsaved_count_and_options_without_writing(local_cms):
+    actor, member, client = create_profile("annual-live-preview", READ, EDIT)
+    schedule = complete_schedule(actor)
+    schedule.approved_at = timezone.now()
+    schedule.approved_by = actor
+    schedule.save(update_fields=["approved_at", "approved_by"])
+    day = schedule.reporting_date
+    today = timezone.localdate()
+    member.memberships.update(valid_from=min(day, today))
+    member.status_periods.update(valid_from=min(day, today))
+    year = ColonyReportingYear.objects.create(
+        year=day.year, reference_date=day, opens_on=min(day, today),
+        closes_on=max(day, today) + timedelta(days=14), recorded_by=actor,
+    )
+    path = own_path(year)
+    page = client.get(path)
+    assert page.status_code == 200
+    assert page.context["integrated"]
+    assert page.context["annual"]["total"] is None
+    payload = data(18, expected_selection=0, schedule_id=schedule.pk)
+    header = {"X-Fee-Preview": "1"}
+    live = client.post(path, payload, headers=header)
+    assert live.status_code == 200
+    assert live.headers["X-Fee-Preview"] == "1"
+    assert live.context["annual"]["total"] == "76,96 €"
+    assert "<html" not in live.content.decode()
+    option = FeeItem.objects.get(key="IGV_EXTRA_450")
+    selected = client.post(path, payload | {"options": [option.pk]}, headers=header)
+    assert selected.status_code == 200
+    assert selected.context["annual"]["total"] == "81,46 €"
+    manual = client.post(path, payload | {"action": "preview"})
+    assert manual.status_code == 200
+    assert manual.context["annual"]["total"] == "76,96 €"
+    assert not ColonyCount.objects.filter(member=member).exists()
+    assert not AnnualSelection.objects.filter(member=member).exists()
+    assert not AnnualAssessment.objects.filter(member=member).exists()
