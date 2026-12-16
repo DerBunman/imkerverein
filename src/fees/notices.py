@@ -35,7 +35,9 @@ def delivery_allowed(payload):
         rows = decision_rows()
     else:
         return False
-    notice = rows.select_related("assessment__member__user").filter(pk=payload["notice_id"]).first()
+    notice = rows.select_related("assessment__member__user").filter(
+        pk=payload["notice_id"], manual_delivery__isnull=True,
+    ).first()
     if not notice or not role_admin.local_enabled():
         return False
     member = notice.assessment.member
@@ -67,7 +69,7 @@ def schedule_one(key, *, kind="assessment"):
         return False
     notice = rows.select_for_update(of=("self",)).select_related(
         "assessment__member__user",
-    ).filter(pk=key, mail_event__isnull=True).first()
+    ).filter(pk=key, mail_event__isnull=True, manual_delivery__isnull=True).first()
     if not notice:
         return False
     member = notice.assessment.member
@@ -102,7 +104,7 @@ def schedule_due():
         return 0
     members = colony_reminders.eligible_candidates(timezone.localdate())
     keys = list(AssessmentNotice.objects.filter(
-        mail_event__isnull=True, assessment__member__in=members,
+        mail_event__isnull=True, manual_delivery__isnull=True, assessment__member__in=members,
     ).order_by("pk").values_list("pk", flat=True)[:20])
     return sum(schedule_one(key) for key in keys)
 
@@ -113,7 +115,7 @@ def schedule_decisions():
         return 0
     members = colony_reminders.eligible_candidates(timezone.localdate())
     keys = list(decision_rows().filter(
-        mail_event__isnull=True, assessment__member__in=members,
+        mail_event__isnull=True, manual_delivery__isnull=True, assessment__member__in=members,
     ).order_by("pk").values_list("pk", flat=True)[:20])
     return sum(schedule_one(key, kind="annual_decision") for key in keys)
 
@@ -147,7 +149,7 @@ def attach_delivery(rows):
 
 
 def history(assessment, requests):
-    events = list(assessment.notices.order_by("-pk")[:10])
+    events = list(assessment.notices.select_related("manual_delivery__actor").order_by("-pk")[:10])
     revisions = dict(assessment.corrections.filter(pk__in=[item.revision for item in events]).values_list(
         "pk", "amount_cents",
     ))

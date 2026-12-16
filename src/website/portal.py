@@ -17,6 +17,7 @@ from fees import access as fee_access
 from fees import account_views as fee_account
 from fees import batch as fee_batch
 from fees import change_requests as fee_changes
+from fees import manual_delivery as fee_delivery
 from members import (
     applications,
     colonies,
@@ -162,6 +163,16 @@ def pending_annual_change_count(request):
         return 0
     members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
     return fee_changes.pending(members).count()
+
+
+def pending_annual_delivery_count(request):
+    if not render_navigation_permissions(request).get("annual-adjust"):
+        return 0
+    scopes = member_render_scopes(request)
+    if all(value is not None and not value for value in scopes.values()):
+        return 0
+    members = member_admin.visible_from_scopes(scopes[member_admin.READ], scopes[member_admin.MANAGE])
+    return fee_delivery.count(members)
 
 
 def pending_application_count(request):
@@ -568,6 +579,10 @@ register_task("annual-assessments", TaskSource(
 register_task("annual-changes", TaskSource(
     "colony-admin", "Änderungsanträge zu Jahresmeldungen", "member_admin:colony_batch",
     pending_annual_change_count, "Nachträgliche Völker- und Versicherungsänderungen prüfen.", "?aenderungsantraege=1",
+))
+register_task("annual-delivery", TaskSource(
+    "colony-admin", "Offene Zustellungen zu Jahresmeldungen", "member_admin:colony_batch",
+    pending_annual_delivery_count, "Nicht eingeplante oder fehlgeschlagene Versandvorgänge prüfen.", "?zustellung=1",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",

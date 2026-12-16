@@ -9,7 +9,7 @@ from django.views.decorators.http import require_http_methods
 from members import reporting_clock
 from members.models import ColonyReportingYear
 
-from . import access, batch, change_requests, presentation
+from . import access, batch, change_requests, delivery_views, presentation
 
 
 def selected_campaign(year):
@@ -51,6 +51,10 @@ def preview(request, campaign, rows):
 def index(request, year=None):
     members = batch.require_access(request)
     granted = access.global_permissions(request, codes=batch.CODES)
+    if request.GET.get("zustellung") == "1":
+        if batch.ADJUST not in granted:
+            raise PermissionDenied
+        return delivery_views.index(request, members)
     if request.GET.get("aenderungsantraege") == "1":
         if batch.ADJUST not in granted or request.method == "POST":
             raise PermissionDenied

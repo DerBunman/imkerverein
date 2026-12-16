@@ -298,3 +298,28 @@ class AnnualChangeRequest(models.Model):
                             approved_revision__isnull=True) & ~models.Q(decision_reason=""))
             ), name="fees_change_decision_consistent"),
         ]
+
+
+class ManualNoticeDelivery(models.Model):
+    """Evidence of an actual external dispatch or handover of one exact notice."""
+
+    notice = models.OneToOneField(AssessmentNotice, null=True, blank=True, on_delete=models.PROTECT,
+                                  related_name="manual_delivery")
+    decision = models.OneToOneField(AnnualChangeRequest, null=True, blank=True, on_delete=models.PROTECT,
+                                    related_name="manual_delivery")
+    method = models.CharField(max_length=12, choices=[("post", "Brief"), ("personal", "Persönliche Übergabe")])
+    occurred_on = models.DateField()
+    reason = models.CharField(max_length=300)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=(models.Q(notice__isnull=False, decision__isnull=True)
+                           | models.Q(notice__isnull=True, decision__isnull=False)),
+                name="fees_manual_delivery_one_target",
+            ),
+            models.CheckConstraint(condition=models.Q(method__in=["post", "personal"]) & ~models.Q(reason=""),
+                                   name="fees_manual_delivery_evidence"),
+        ]

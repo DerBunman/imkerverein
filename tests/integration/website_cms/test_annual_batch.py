@@ -12,7 +12,7 @@ from django.utils import timezone
 from accounts import invitations
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
-from fees import association_views, batch, change_requests, notices
+from fees import association_views, batch, change_requests, manual_delivery, notices
 from fees.models import (
     AnnualAssessment,
     AnnualChangeRequest,
@@ -681,3 +681,33 @@ def test_decision_mail_cancelled_after_verified_account_replacement(annual_setup
     notices.attach_delivery([item])
     assert item.delivery_label == "Abgebrochen"
     assert notices.schedule_decisions() == 0
+
+
+def test_offline_notice_delivery_is_scoped_deduplicated_and_removes_task(annual_setup):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-offline", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    notice = assessment.notices.get()
+    member.user = None
+    member.save(update_fields=["user"])
+    base = reverse("member_admin:colony_batch") + "?zustellung=1"
+    detail = base + f"&beleg={notice.pk}"
+    assert reviewer.get(base).context["page"].paginator.count == 1
+    assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 1
+    _, reader = account("annual-delivery-reader", READ, GENERATE)
+    assert reader.get(detail).status_code == 403
+    data = {"method": "post", "occurred_on": timezone.localdate().isoformat(),
+            "reason": "Brief tatsächlich versandt", "confirm": "on"}
+    assert reader.post(detail, data).status_code == 403
+    assert reviewer.post(detail, data | {"confirm": ""}).status_code == 400
+    assert reviewer.post(detail, data | {"occurred_on": "2099-01-01"}).status_code == 400
+    assert reviewer.post(detail, data).status_code == 302
+    assert reviewer.post(detail, data).status_code == 302
+    assert reviewer.post(detail, data | {"method": "personal"}).status_code == 400
+    assert notice.manual_delivery.method == "post"
+    assert reviewer.get(base).context["page"].paginator.count == 0
+    assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 0
+    assert not notices.schedule_one(notice.pk)
+    assert balances.outstanding(assessment.receivable) == assessment.amount_cents
