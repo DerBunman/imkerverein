@@ -1,0 +1,11 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Rückbuchung erfassen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Finanzen · Zahlungsbeleg</p><h1>Erstattung oder Rückbuchung erfassen</h1><p class="muted">{% if payment.member %}{{ payment.member.display_name }}{% else %}Spende ohne Mitglied{% endif %}</p></div><a class="button secondary icon-label" href="{% url 'payments:detail' payment.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zum Zahlungsbeleg</a></header>
+<div class="portal-detail-grid"><section class="card"><h2>Verbleibender Zahlungseingang</h2><strong>{{ remaining }}</strong></section><section class="card"><h2>Freies Guthaben</h2><strong>{{ credit }}</strong></section><section class="card"><h2>Verbleibender Spendenanteil</h2><strong>{{ donation }}</strong></section></div>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if form %}<form method="post" class="card admin-form">{% csrf_token %}{{ form.token }}{{ form.token.errors }}{{ form.non_field_errors }}
+<p>Nur einen bereits erfolgten Geldabfluss erfassen. Wenn der Betrag das freie Guthaben übersteigt, müssen die betroffenen Forderungszuordnungen ausdrücklich in der passenden Höhe zurückgenommen werden. Dadurch werden die Forderungen wieder offen. Spenden dürfen nur ausdrücklich zurückgenommen werden.</p>
+{% for field in form.visible_fields %}<div>{{ field.label_tag }}{{ field }}{{ field.errors }}{% if field.help_text %}<p class="muted">{{ field.help_text }}</p>{% endif %}</div>{% endfor %}
+<div class="admin-actions"><button type="submit">Verbindlich dokumentieren</button><a class="button secondary" href="{% url 'payments:detail' payment.pk %}">Abbrechen</a></div></form>{% endif %}
+{% endblock %}

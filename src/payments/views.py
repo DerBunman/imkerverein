@@ -104,6 +104,8 @@ def detail(request, payment_id):
         item.donation_label = money(item.donation_cents)
     return render(request, "payments/detail.html", {
         "payment": payment, "amount": money(payment.amount_cents),
+        "can_refund": access.MANAGE in granted and payment.method in {"bank", "cash"}
+        and payment.amount_cents > payment.refund_total,
         "can_edit_allocations": access.MANAGE in granted and payment.member_id is not None
         and payment.method in {"bank", "cash"},
         "credit": money(payment.credit_cents),

@@ -290,3 +290,63 @@ def test_explicit_allocation_changes_are_atomic_and_replay_safe(local_cms):
 
     DirectPermissionGrant.objects.filter(user=actor, permission=MANAGE).update(revoked_at=timezone.now())
     assert client.post(path, data).status_code == 403
+
+
+def test_refund_evidence_and_explicit_releases(local_cms):
+    actor, client = account("refund-manager", MANAGE)
+    _, reader = account("refund-reader", READ)
+    member = Member.objects.create(member_number="REFUND-1", given_names="Demo", family_name="Biene")
+    day = timezone.localdate()
+    claim = ledger.issue_receivable(member=member, source="refund-test", reference="claim",
+                                    amount_cents=1000, description="Beitrag", due_on=day, actor=actor)
+    payment = ledger.record_manual_payment(
+        member=member, source="refund-test", reference="receipt", amount_cents=2000,
+        method="cash", reason="Test", actor=actor, donation_cents=500,
+        details=ledger.ReceiptDetails(received_on=day),
+    )
+    allocation = ledger.allocate(payment=payment, receivable=claim, source="refund-test",
+                                 reference="allocation", amount_cents=1000, reason="Test", actor=actor)
+    path = reverse("payments:refund", args=[payment.pk])
+
+    def data(**changes):
+        form = client.get(path).context["form"]
+        return {"token": form.initial["token"], "kind": "refund", "occurred_on": day.isoformat(),
+                "external_reference": "Auszahlung 1", "amount": "8.00", "reason": "Test",
+                "confirm": "on"} | changes
+
+    first = data(**{f"release_{allocation.pk}": "3.00"})
+    assert reader.get(path).status_code == 403
+    assert reader.post(path, first).status_code == 403
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = client.cookies
+    assert strict.post(path, first).status_code == 403
+    assert client.post(path, first | {"confirm": ""}).status_code == 400
+    assert client.post(path, first | {f"release_{allocation.pk}": "2.00"}).status_code == 400
+    assert client.post(path, first | {"release_999999": "1.00"}).status_code == 400
+    assert not payment.refunds.exists()
+    assert balances.outstanding(claim) == 0
+    assert client.post(path, first).status_code == 302
+    assert client.post(path, first).status_code == 302
+    assert client.post(path, first | {"reason": "Anders"}).status_code == 400
+    refund = payment.refunds.get()
+    assert refund.occurred_on == day
+    assert refund.external_reference == "Auszahlung 1"
+    assert refund.amount_cents == 800
+    assert balances.credit(payment) == 0
+    assert balances.outstanding(claim) == 300
+    assert balances.donation(payment) == 500
+    assert refund.releases.get().amount_cents == 300
+
+    second = data(external_reference="Auszahlung 2", amount="12.00", donation="5.00",
+                  **{f"release_{allocation.pk}": "7.00"})
+    assert client.post(path, second | {"external_reference": "Auszahlung 1"}).status_code == 400
+    assert client.post(path, second).status_code == 302
+    assert client.post(path, second).status_code == 302
+    assert balances.outstanding(claim) == 1000
+    assert balances.donation(payment) == 0
+    assert balances.credit(payment) == 0
+    assert balances.total(payment.refunds) == 2000
+    assert payment.refunds.count() == 2
+    assert client.get(reverse("payments:detail", args=[payment.pk])).status_code == 200
+    DirectPermissionGrant.objects.filter(user=actor, permission=MANAGE).update(revoked_at=timezone.now())
+    assert client.post(path, second).status_code == 403

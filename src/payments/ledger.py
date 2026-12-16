@@ -214,7 +214,8 @@ def validate_release_plan(payment, plan, refund_amount):
 
 
 @transaction.atomic
-def record_refund(*, payment, source, reference, amount_cents, kind, reason, actor, releases=None, donation_cents=0):
+def record_refund(*, payment, source, reference, amount_cents, kind, reason, actor, releases=None, donation_cents=0,
+                  occurred_on=None, external_reference=""):
     """Record an evidenced refund and explicit allocation releases atomically.
 
     Never initiate a transfer. Releases maps allocation PK to positive cents;
@@ -226,12 +227,19 @@ def record_refund(*, payment, source, reference, amount_cents, kind, reason, act
         lock_member(payment.member_id)
     key = identity(source, reference)
     values = refund_values(payment, amount_cents, kind, reason, donation_cents)
+    if occurred_on is not None and (type(occurred_on) is not date or occurred_on > timezone.localdate()
+                                    or (payment.received_on and occurred_on < payment.received_on)):
+        raise ValidationError("Ungültiges tatsächliches Rückbuchungsdatum.")
+    external_reference = optional_text(external_reference, 160)
+    values.update(occurred_on=occurred_on, external_reference=external_reference)
     plan = release_plan(releases)
     item = existing(Refund, key, values)
     if item:
         if dict(item.releases.values_list("allocation_id", "amount_cents")) != plan:
             raise ValidationError("Rückbuchungsreferenz wurde bereits anders verwendet.")
         return item
+    if external_reference and payment.refunds.filter(external_reference=external_reference).exists():
+        raise ValidationError("Dieser Rückbuchungsbeleg wurde für den Zahlungseingang bereits erfasst.")
     if donation_cents > balances.donation(payment):
         raise ValidationError("Rücknahme übersteigt den verbleibenden Spendenanteil.")
     validate_release_plan(payment, plan, amount_cents - donation_cents)

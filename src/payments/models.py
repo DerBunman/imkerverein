@@ -127,6 +127,8 @@ class Refund(models.Model):
     amount_cents = models.PositiveBigIntegerField()
     donation_cents = models.PositiveBigIntegerField(default=0)
     kind = models.CharField(max_length=12, choices=[("refund", "Erstattung"), ("reversal", "Rückbuchung")])
+    occurred_on = models.DateField(null=True, blank=True)
+    external_reference = models.CharField(max_length=160, blank=True, default="")
     reason = models.CharField(max_length=300)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -134,6 +136,8 @@ class Refund(models.Model):
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["source","reference"], name="payments_refund_source_ref"),
+            models.UniqueConstraint(fields=["payment", "external_reference"], condition=~models.Q(external_reference=""),
+                                    name="payments_refund_external_ref"),
             models.CheckConstraint(condition=~models.Q(source="") & ~models.Q(reference=""), name="payments_refund_key_nonblank"),
             models.CheckConstraint(condition=models.Q(amount_cents__gte=1, amount_cents__lte=1000000000000), name="payments_refund_amount"),
             models.CheckConstraint(condition=models.Q(donation_cents__lte=models.F("amount_cents")), name="payments_refund_donation_limit"),
