@@ -92,12 +92,15 @@ def test_schedule_actions_distinguish_edit_copy_and_new_version(local_cms):
     actor, client = account("fee-ui-actions", MANAGE)
     _, approver = account("fee-ui-actions-approver", APPROVE)
     schedule = seeded()
-    edit_link = url("detail", schedule) + "#fee-matrix"
+    detail_link = url("detail", schedule)
+    edit_action = f'href="{detail_link}">Ansehen / Bearbeiten</a>'
+    read_action = f'href="{detail_link}">Ansehen</a>'
     version_link = url("new_version", schedule)
     copy_link = url("copy", schedule)
     html = client.get(url("index")).content.decode()
-    assert edit_link in html and copy_link in html
+    assert edit_action in html and read_action not in html and copy_link in html
     assert version_link not in html
+    assert read_action in approver.get(url("index")).content.decode()
     assert 'id="fee-matrix"' in client.get(url("detail", schedule)).content.decode()
     assert client.get(version_link).status_code == 403
     assert client.post(version_link, {"reason": "Verboten"}).status_code == 403
@@ -107,9 +110,9 @@ def test_schedule_actions_distinguish_edit_copy_and_new_version(local_cms):
     schedule.approved_by = actor
     schedule.save(update_fields=["approved_at", "approved_by"])
     html = client.get(url("index")).content.decode()
-    assert edit_link not in html and version_link in html and copy_link in html
+    assert read_action in html and edit_action not in html and version_link in html and copy_link in html
     html = approver.get(url("index")).content.decode()
-    assert edit_link not in html and version_link not in html and copy_link not in html
+    assert read_action in html and edit_action not in html and version_link not in html and copy_link not in html
     assert approver.get(version_link).status_code == 403
     assert approver.post(version_link, {"reason": "Verboten"}).status_code == 403
     assert client.get(version_link).status_code == 200
