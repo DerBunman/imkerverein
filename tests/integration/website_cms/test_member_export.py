@@ -13,7 +13,13 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from members import import_csv, import_service, member_export
-from members.models import Member, MemberExportRun, Membership, MembershipStatusPeriod, MembershipType
+from members.models import (
+    Member,
+    MemberExportRun,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+)
 
 from .helpers import account
 

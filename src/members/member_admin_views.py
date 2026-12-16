@@ -12,7 +12,15 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import role_admin_views
 
-from . import applications, audit_history, lifecycle, member_accounts, member_admin, member_invites, member_list
+from . import (
+    applications,
+    audit_history,
+    lifecycle,
+    member_accounts,
+    member_admin,
+    member_invites,
+    member_list,
+)
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
     ContactForm,
