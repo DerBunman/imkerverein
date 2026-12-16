@@ -1,0 +1,8 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Meine Beiträge{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederbereich</p><h1>Meine Beiträge</h1><p class="muted">Forderungen, zugeordnete Zahlungen und Guthaben.</p></div></header>
+<div class="portal-detail-grid"><section class="card"><h2>Offener Betrag</h2><strong>{{ totals.outstanding }}</strong></section><section class="card"><h2>Bezahlt / zugeordnet</h2><strong>{{ totals.assigned }}</strong></section><section class="card"><h2>Verfügbares Guthaben</h2><strong>{{ totals.credit }}</strong></section></div>
+<section class="card"><h2>Jahresabrechnungen</h2><div class="admin-actions">{% for year in years %}<a class="button secondary icon-label" href="{% url 'accounts:fees_own_detail' year %}">{% include "website/components/portal_icon.html" with icon="file" only %} Abrechnung {{ year }}</a>{% empty %}<p>Noch keine Abrechnungen vorhanden.</p>{% endfor %}</div></section>
+<section class="card portal-table-card"><h2>Forderungen</h2><div class="portal-table-wrap"><table class="portal-table"><thead><tr><th>Bezeichnung</th><th>Fälligkeit</th><th>Betrag</th><th>Offen</th><th>Referenz</th></tr></thead><tbody>{% for item in page %}<tr><th scope="row">{{ item.description }}</th><td>{{ item.due_on|date:"d.m.Y" }}</td><td>{{ item.total_label }}</td><td>{{ item.open_label }}</td><td>{{ item.reference }}</td></tr>{% empty %}<tr><td colspan="5">Keine Forderungen vorhanden.</td></tr>{% endfor %}</tbody></table></div>{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Forderungen" only %}</section>
+{% endblock %}

@@ -438,6 +438,10 @@ register_navigation(NavigationAdapter(
     icon="file",
 ))
 register_navigation(NavigationAdapter(
+    "fees-own", "member", "accounts:fees_own", "Meine Beiträge",
+    colonies.can_read_own, route_matches("accounts", "fees_own", "fees_own_detail"), icon="tag",
+))
+register_navigation(NavigationAdapter(
     "colony-own", "member", "accounts:colonies", "Meine Jahresmeldungen",
     colonies.can_read_own, route_matches("accounts", "colonies"), icon="calendar",
 ))
