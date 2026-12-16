@@ -12,6 +12,7 @@ from accounts.permissions import PermissionCode
 from members.models import Member
 from payments import balances, ledger
 from payments.models import Payment
+from website import portal
 
 from .helpers import account
 
@@ -36,10 +37,16 @@ def test_finance_permissions_and_revocation(local_cms):
     for denied in (Client(), scoped, no_mfa):
         assert denied.get(index).status_code == 403
         assert denied.post(donation, payload()).status_code == 403
-    assert reader.get(index).status_code == 200
+    response = reader.get(index)
+    assert response.status_code == 200
+    assert portal.navigation_permissions(response.wsgi_request)["finances"]
+    assert not portal.navigation_permissions(scoped.get(reverse("accounts:home")).wsgi_request)["finances"]
     assert reader.get(donation).status_code == 403
     assert reader.post(donation, payload()).status_code == 403
     assert client.get(donation).status_code == 200
+    strict = Client(enforce_csrf_checks=True)
+    strict.cookies = client.cookies
+    assert strict.post(donation, payload()).status_code == 403
     DirectPermissionGrant.objects.filter(user=actor, permission=MANAGE).update(revoked_at=timezone.now())
     assert client.post(donation, payload()).status_code == 403
     assert not Payment.objects.exists()

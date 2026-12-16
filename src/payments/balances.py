@@ -40,8 +40,8 @@ def releasable(allocation):
     return allocation.amount_cents - total(allocation.releases)
 
 
-def sum_for_key(model, member_field, amount_field="amount_cents"):
-    rows = model.objects.filter(**{member_field: OuterRef("pk")}).order_by().values(member_field)
+def sum_for_key(model, key_field, amount_field="amount_cents"):
+    rows = model.objects.filter(**{key_field: OuterRef("pk")}).order_by().values(key_field)
     totals = rows.annotate(result=Sum(amount_field)).values("result")
     return Coalesce(Subquery(totals, output_field=BigIntegerField()), Value(0), output_field=BigIntegerField())
 

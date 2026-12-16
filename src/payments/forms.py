@@ -1,3 +1,4 @@
+from decimal import Decimal
 from uuid import uuid4
 
 from django import forms
@@ -54,7 +55,7 @@ class BookingForm(forms.Form):
             self.fields[f"allocation_{row.pk}"] = euro_field(
                 f"{row.description} – Fälligkeit {row.due_on:%d.%m.%Y}", required=False,
             )
-            self.fields[f"allocation_{row.pk}"].help_text = f"Noch offen: {row.open_cents / 100:.2f} €".replace(".", ",")
+            self.fields[f"allocation_{row.pk}"].help_text = f"Noch offen: {Decimal(row.open_cents) / 100:.2f} €".replace(".", ",")
 
     def clean(self):
         cleaned = super().clean()
