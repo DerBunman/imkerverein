@@ -9,17 +9,26 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import DirectPermissionGrant
+from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from fees import association_views, batch
-from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection, FeeItem
+from fees.models import AnnualAssessment, AnnualCorrection, AnnualSelection, FeeItem, FeeRate, FeeRecipient, FeeSchedule
 from members import reporting_clock
-from members.models import ColonyCount, ColonyReportingYear, Member, MembershipType
+from members.models import (
+    ColonyCount,
+    ColonyReportingYear,
+    Member,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+    MembershipTypeVersion,
+)
 from payments import balances, ledger
 from payments.models import Receivable, ReceivableAdjustment
 
 from .helpers import account
 from .test_fee_approval import complete_schedule
+from .test_fee_catalog import request_for
 from .test_own_profile import create_profile
 
 pytestmark = pytest.mark.django_db
@@ -202,10 +211,51 @@ def test_batch_preview_requires_grants_mfa_csrf_and_is_query_bounded(annual_setu
     assert baseline <= 12
 
 
-@pytest.mark.django_db(transaction=True, serialized_rollback=True)
-def test_concurrent_confirmations_create_only_one_assessment(annual_setup):
-    _, client, schedule, campaign = annual_setup
-    member, own = member_for("batch-concurrent", campaign)
+@pytest.fixture
+def concurrent_annual_setup(local_cms, monkeypatch):
+    """Own committed fixtures: earlier transaction tests may have flushed migration seeds."""
+    day = date(2027, 1, 1)
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: date(2027, 1, 2))
+    actor, client = account("batch-concurrent-finance", READ, GENERATE, ADJUST)
+    user, own = account("batch-concurrent-member", *OWN)
+    kind = MembershipType.objects.create(
+        key="CONCURRENT_TEST", name="Synthetischer Paralleltesttyp",
+        statutory_class="ordinary", colony_reporting_default=True,
+    )
+    MembershipTypeVersion.objects.create(
+        membership_type=kind, valid_from=day, local_fee_exempt=False,
+        colony_reporting_required=True, approved_at=timezone.now(), approved_by=actor,
+    )
+    member = Member.objects.create(
+        member_number="IV-batch-concurrent", given_names="Demo", family_name="Paralleltest",
+        user=user, contact_email=user.email,
+    )
+    Membership.objects.create(member=member, membership_type=kind, valid_from=day, recorded_by=actor)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=actor)
+    recipient, _ = FeeRecipient.objects.get_or_create(key="LOCAL", defaults={"name": "Imkerverein Brohltal"})
+    item, _ = FeeItem.objects.get_or_create(key="LOCAL_CLUB", defaults={
+        "name": "Ortsvereinsbeitrag", "recipient": recipient, "basis": "annual", "scope": "type", "required": True,
+    })
+    schedule = FeeSchedule.objects.create(
+        year=2027, version=99, reporting_date=day, due_date=date(2027, 2, 1),
+        late_report_deadline=date(2027, 3, 1), approved_at=timezone.now(), approved_by=actor,
+        decision="Synthetischer Paralleltest",
+    )
+    FeeRate.objects.create(
+        schedule=schedule, item=item, membership_type=kind, label=item.name,
+        recipient=item.recipient, recipient_name=item.recipient.name, basis="annual", scope="type",
+        required=True, annual_cents=1200, source_note="Synthetischer Paralleltest",
+    )
+    campaign = ColonyReportingYear.objects.create(
+        year=2027, reference_date=day, opens_on=date(2026, 12, 1),
+        closes_on=date(2027, 1, 15), recorded_by=actor,
+    )
+    return actor, client, schedule, campaign, member, own
+
+
+@pytest.mark.django_db(transaction=True)
+def test_concurrent_confirmations_create_only_one_assessment(concurrent_annual_setup):
+    actor, client, schedule, campaign, member, own = concurrent_annual_setup
     report(member, own, schedule, campaign, 10)
     token = token_for(client, campaign)
     barrier = Barrier(2, timeout=10)
@@ -215,10 +265,12 @@ def test_concurrent_confirmations_create_only_one_assessment(annual_setup):
         try:
             parallel = Client()
             parallel.cookies = client.cookies.copy()
+            request = request_for(User.objects.get(pk=actor.pk), parallel)
             barrier.wait()
-            response = confirm(parallel, campaign, token)
-            assert response.status_code == 200
-            outcome = response.context["outcome"]
+            # Test the real authorized service concurrently; the Django test
+            # client's global template-render signals are not thread-local.
+            outcome = batch.execute(request, campaign, token, confirm_options=True)
+            assert not outcome["skipped"]
             return outcome["created"], outcome["existing"]
         finally:
             connections.close_all()
@@ -230,6 +282,7 @@ def test_concurrent_confirmations_create_only_one_assessment(annual_setup):
     assert results == [(0, 1), (1, 0)]
     assert AnnualAssessment.objects.filter(member=member, campaign=campaign).count() == 1
     assert Receivable.objects.filter(member=member, source="annual-fee").count() == 1
+    assert AnnualAssessment.objects.get(member=member, campaign=campaign).amount_cents == 1200
 
 
 def test_local_simulated_date_enables_batch_without_changing_real_time(annual_setup, settings, monkeypatch):
