@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
-from fees.models import AssociationFeeGroup, FeeAudit, FeeRecipient, FeeSchedule
+from fees.models import AssociationFeeGroup, FeeAudit, FeeItem, FeeRecipient, FeeSchedule
 from members.models import MembershipType
 from payments.models import Receivable
 from website import portal
@@ -51,6 +51,9 @@ def test_portal_fees_permissions_match_menu_and_fail_closed(local_cms):
         assert portal.NAVIGATION["fees"].allowed(response.wsgi_request)
         assert response.context["error_count"] > 0
     assert approver.get(url("edit", schedule)).status_code == 403
+    assert approver.post(url("detail", schedule), {}).status_code == 403
+    assert client.get(reverse("fees:catalog", args=["group"])).status_code == 404
+    assert client.get(reverse("fees:catalog_create", args=["group"])).status_code == 404
     assert approver.post(url("create"), {"year": 2028, "reason": "Verboten"}).status_code == 403
     assert client.post(url("approve", schedule), {}).status_code == 403
     response = scoped.get(reverse("accounts:home"))
@@ -79,37 +82,90 @@ def test_catalog_edit_and_copy_preserve_audit_and_draft(local_cms):
     original = seeded()
     assert client.post(url("copy", original), {"year": 2028, "reason": "Vorjahr"}).status_code == 302
     copied = FeeSchedule.objects.get(year=2028, version=1)
-    assert copied.rates.count() == original.rates.count()
+    assert copied.rates.count() == original.rates.filter(scope="type").count()
+    assert not copied.rates.filter(scope="group").exists()
     assert copied.approved_at is copied.reporting_date is copied.due_date is copied.late_report_deadline is None
     assert not copied.decision
 
 
-def test_rate_and_schedule_forms_use_exact_cents_and_generation(local_cms):
-    _, client = account("fee-ui-rate", MANAGE)
+def matrix_payload(response):
+    form = response.context["matrix_form"]
+    data = {"reason": "Tarifänderung"}
+    for name in form.fields:
+        if name == "reason":
+            continue
+        value = form[name].value()
+        if name.endswith("_enabled"):
+            if value:
+                data[name] = "on"
+        else:
+            data[name] = "" if value is None else str(value)
+    return data
+
+
+def test_matrix_uses_exact_cents_generation_and_dynamic_types(local_cms):
+    actor, client = account("fee-ui-rate", MANAGE)
     schedule = seeded()
+    kind = MembershipType.objects.create(key="CUSTOM", name="Weiterer Typ")
+    path = url("detail", schedule)
+    response = client.get(path)
+    assert response.status_code == 200
+    assert kind.pk in {column.pk for column in response.context["matrix"]["types"]}
     rate = schedule.rates.get(item__key="LOCAL_CLUB", membership_type__key="ORDINARY")
-    path = url("rate_edit", schedule, rate.pk)
-    data = {
-        "item": rate.item_id, "membership_type": rate.membership_type_id, "association_group": "",
-        "annual_euro": "12.34", "per_colony_euro": "", "enabled": "on", "source_note": "Test",
-        "expected": schedule.generation, "reason": "Tarifänderung",
-    }
-    assert client.get(path).status_code == 200
+    field = f"cell_{rate.item_id}_{rate.membership_type_id}_annual"
+    data = matrix_payload(response) | {field: "12,34"}
     assert client.post(path, data).status_code == 302
     rate.refresh_from_db()
-    assert rate.annual_cents == 1234 and rate.per_colony_cents is None
-    assert client.post(path, data | {"annual_euro": "0.00"}).status_code == 400
-    rate.refresh_from_db()
     assert rate.annual_cents == 1234
-    schedule.refresh_from_db()
-    assert client.post(path, data | {"annual_euro": "", "expected": schedule.generation}).status_code == 302
+    event = FeeAudit.objects.get(target_kind="rate", target_id=rate.pk)
+    assert event.actor == actor
+    assert event.before["annual_cents"] == 1200 and event.after["annual_cents"] == 1234
+    assert client.post(path, data).status_code == 400
+    assert client.post(path, matrix_payload(client.get(path)) | {field: ""}).status_code == 302
     rate.refresh_from_db()
     assert rate.annual_cents is None
-    schedule.refresh_from_db()
-    assert client.post(path, data | {"annual_euro": "0.00", "expected": schedule.generation}).status_code == 302
+    assert client.post(path, matrix_payload(client.get(path)) | {field: "0.00"}).status_code == 302
     rate.refresh_from_db()
     assert rate.annual_cents == 0
-    schedule.refresh_from_db()
+    missing = matrix_payload(client.get(path))
+    missing.pop(field)
+    assert client.post(path, missing).status_code == 400
+    stale = matrix_payload(client.get(path))
+    MembershipType.objects.filter(pk=kind.pk).update(name="Umbenannt")
+    assert client.post(path, stale).status_code == 400
+    assert client.get(url("rate_edit", schedule, rate.pk)).status_code == 302
+    assert client.post(url("rate_edit", schedule, rate.pk), {}).status_code == 403
+    other = FeeSchedule.objects.create(year=2028, version=1)
+    assert client.get(url("rate_edit", other, rate.pk)).status_code == 404
+
+
+def test_matrix_saves_optional_and_both_amounts_atomically(local_cms):
+    _, client = account("fee-ui-optional", MANAGE)
+    schedule = seeded()
+    kind = MembershipType.objects.get(key="ORDINARY")
+    recipient = FeeRecipient.objects.first()
+    item = FeeItem.objects.create(key="MIXED", name="Demo-Zusatz", recipient=recipient,
+                                  basis="both", scope="type", required=False)
+    path = url("detail", schedule)
+    data = matrix_payload(client.get(path))
+    prefix = f"cell_{item.pk}_{kind.pk}"
+    fields = {prefix + "_enabled": "on", prefix + "_annual": "2,50", prefix + "_per_colony": "0,25"}
+    assert client.post(path, data | fields | {prefix + "_per_colony": "-1"}).status_code == 400
+    assert not schedule.rates.filter(item=item).exists()
+    assert client.post(path, data | fields).status_code == 302
+    rate = schedule.rates.get(item=item, membership_type=kind)
+    assert rate.enabled and rate.annual_cents == 250 and rate.per_colony_cents == 25
+    assert FeeAudit.objects.filter(target_kind="rate", target_id=rate.pk, action="create").exists()
+    data = matrix_payload(client.get(path))
+    data.pop(prefix + "_enabled")
+    assert client.post(path, data).status_code == 302
+    rate.refresh_from_db()
+    assert not rate.enabled and rate.annual_cents == 250
+
+
+def test_schedule_metadata_generation_guard(local_cms):
+    _, client = account("fee-ui-metadata", MANAGE)
+    schedule = seeded()
     metadata = {
         "expected": schedule.generation, "reason": "Rahmendaten", "reporting_date": "2027-01-01",
         "due_date": "2027-02-01", "late_report_deadline": "2027-03-01",
@@ -120,8 +176,6 @@ def test_rate_and_schedule_forms_use_exact_cents_and_generation(local_cms):
     assert schedule.reporting_date == date(2027, 1, 1)
     assert schedule.decision == metadata["decision"]
     assert client.post(url("edit", schedule), metadata).status_code == 400
-    other = FeeSchedule.objects.create(year=2028, version=1)
-    assert client.get(url("rate_edit", other, rate.pk)).status_code == 404
 
 
 def test_preview_is_pure_and_unknowns_are_not_zero(local_cms):
@@ -130,7 +184,6 @@ def test_preview_is_pure_and_unknowns_are_not_zero(local_cms):
     path = url("preview", schedule)
     data = {
         "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
-        "association_group": AssociationFeeGroup.objects.get(key="FULL").pk,
         "colony_count": 10, "assumption": "no",
     }
     assert client.get(path).status_code == 200
@@ -141,10 +194,13 @@ def test_preview_is_pure_and_unknowns_are_not_zero(local_cms):
     honorary = client.post(path, data | {
         "membership_type": MembershipType.objects.get(key="HONORARY").pk, "assumption": "yes",
     })
-    assert honorary.context["result"]["total"] == "50,88 €"
+    assert honorary.status_code == 400 and honorary.context["result"] is None
+    assert "association_group" not in response.context["form"].fields
+    injected = client.post(path, data | {"association_group": AssociationFeeGroup.objects.get(key="SUPPORTER").pk})
+    assert injected.context["result"]["total"] == "62,88 €"
     for change in (
         {"colony_count": ""}, {"assumption": ""},
-        {"association_group": AssociationFeeGroup.objects.get(key="SUPPORTER").pk},
+        {"membership_type": MembershipType.objects.get(key="PASSIVE").pk},
     ):
         rejected = client.post(path, data | change)
         assert rejected.status_code == 400
@@ -174,6 +230,7 @@ def test_http_approval_requires_confirmation_and_csrf(local_cms):
     assert not Receivable.objects.exists()
     assert client.get(url("edit", schedule)).status_code == 403
     assert client.get(url("rate_create", schedule)).status_code == 403
+    assert client.post(url("detail", schedule), {}).status_code == 403
     assert client.get(url("detail", schedule)).status_code == 200
 
 
@@ -202,5 +259,5 @@ def test_fee_lists_and_audit_have_bounded_query_growth(local_cms):
     FeeAudit.objects.bulk_create([event() for _ in range(50)])
     response, after = measured_get(client, url("detail", schedule))
     assert len(response.context["audit"]) == 25
-    assert len(response.context["rows"]) == 25
+    assert len(response.context["matrix"]["rows"]) == FeeItem.objects.filter(is_active=True).count()
     assert after <= before + 1 and after <= 120, (before, after)

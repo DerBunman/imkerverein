@@ -17,7 +17,6 @@ MAX_RATES = 1000
 BASES = ("annual", "per_colony")
 RATE_FIELDS = (*catalog.RATE_FIELDS, "label", "recipient", "recipient_name", "purpose",
                "basis", "scope", "required", "option_group")
-UPDATE_FIELDS = (*RATE_FIELDS,)
 
 
 def matrix_rates(schedule):
@@ -76,6 +75,8 @@ def project(schedule, page_number=1):
     rates = rate_index(schedule)
     kinds, active_ids = matrix_types(schedule, rates)
     items = matrix_items(schedule, rates)
+    items.sort(key=lambda item: (not item.required, item.key != "LOCAL_CLUB", item.recipient.name.casefold(),
+                                 item.name.casefold(), item.pk))
     if len(items) > MAX_RATES or len(kinds) > MAX_CELLS:
         raise ValidationError("Zu viele Beitragsarten oder Mitgliedschaftstypen für eine sichere Darstellung.")
     if schedule.approved_at is None and len(items) * len(kinds) > MAX_RATES:
@@ -118,7 +119,7 @@ def snapshot(rate, kind):
 def changed_rate(schedule, row, cell, data):
     rate = cell["rate"]
     enabled, annual, colony = cell_values(row, cell, data)
-    if rate is None and not enabled and annual is None and colony is None:
+    if rate is None and annual is None and colony is None and (row["required"] or not enabled):
         return None
     before = snapshot(rate, cell["kind"]) if rate else {}
     if not cell["available"]:
@@ -155,7 +156,7 @@ def write_changes(actor, schedule, changes, reason):
     if new:
         FeeRate.objects.bulk_create(new)
     if old:
-        FeeRate.objects.bulk_update(old, UPDATE_FIELDS)
+        FeeRate.objects.bulk_update(old, RATE_FIELDS)
     FeeAudit.objects.bulk_create([
         FeeAudit(target_kind="rate", target_id=rate.pk, action="update" if before else "create",
                  before=before, after=after, reason=reason, actor=actor)

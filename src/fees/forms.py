@@ -99,57 +99,23 @@ def item_fields(obj):
     }
 
 
+class EuroField(forms.DecimalField):
+    def to_python(self, value):
+        if isinstance(value, str):
+            value = value.strip().replace(",", ".")
+        return super().to_python(value)
+
+
 def euro_field(label):
-    return forms.DecimalField(
+    return EuroField(
         label=label, required=False, min_value=Decimal("0"), max_value=Decimal("10000000"),
-        max_digits=10, decimal_places=2, help_text="Leer = ungeklärt / nicht anwendbar, 0,00 = ausdrücklich null.",
+        max_digits=10, decimal_places=2, widget=forms.TextInput(attrs={"inputmode": "decimal"}),
+        help_text="Leer = ungeklärt, 0,00 = ausdrücklich null.",
     )
 
 
 def as_cents(value):
     return None if value is None else int(value * 100)
-
-
-class RateForm(VersionedForm):
-    item = NamedChoiceField(label="Beitragsart", queryset=FeeItem.objects.none())
-    membership_type = NamedChoiceField(
-        label="Mitgliedschaftstyp", queryset=MembershipType.objects.none(), required=False,
-    )
-    association_group = NamedChoiceField(
-        label="Verbandsgruppe", queryset=AssociationFeeGroup.objects.none(), required=False,
-    )
-    annual_euro = euro_field("Jahresbetrag (EUR)")
-    per_colony_euro = euro_field("Betrag je Volk (EUR)")
-    enabled = forms.BooleanField(label="Tarifposition aktiv", required=False, initial=True)
-    source_note = forms.CharField(label="Quelle / Nachweis", max_length=500, required=False)
-    field_order = ("item", "membership_type", "association_group", "annual_euro", "per_colony_euro",
-                   "enabled", "source_note", "reason", "expected")
-
-    def __init__(self, *args, rate=None, **kwargs):
-        super().__init__(*args, **kwargs)
-        for field, model in (("item", FeeItem), ("membership_type", MembershipType),
-                             ("association_group", AssociationFeeGroup)):
-            self.fields[field].queryset = limited_choices(model, getattr(rate, field + "_id", None))
-            self.fields[field].help_text = "Bis zu 1000 aktive Einträge und der gespeicherte Eintrag."
-
-    def rate_data(self):
-        data = {field: self.cleaned_data[field] for field in catalog.RATE_FIELDS
-                if field not in {"annual_cents", "per_colony_cents"}}
-        return data | {
-            "annual_cents": as_cents(self.cleaned_data["annual_euro"]),
-            "per_colony_cents": as_cents(self.cleaned_data["per_colony_euro"]),
-        }
-
-
-def rate_initial(schedule, rate):
-    initial = {"expected": schedule.generation, "enabled": True}
-    if rate is None:
-        return initial
-    initial.update(catalog.snapshot(rate, catalog.RATE_FIELDS))
-    for name in ("annual", "per_colony"):
-        cents = getattr(rate, name + "_cents")
-        initial[name + "_euro"] = None if cents is None else Decimal(cents) / 100
-    return initial
 
 
 class PreviewForm(forms.Form):

@@ -7,7 +7,7 @@ from django.utils import timezone
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
 from fees import approval, catalog, validation
-from fees.models import FeeAudit, FeeSchedule
+from fees.models import FeeAudit, FeeItem, FeeRate, FeeSchedule
 from members.models import MembershipType, MembershipTypeVersion
 from members.selectors import approved_type_version
 
@@ -15,6 +15,21 @@ from .helpers import account
 from .test_fee_catalog import request_for
 
 pytestmark = pytest.mark.django_db
+
+
+def complete_rates(schedule):
+    items = list(FeeItem.objects.filter(is_active=True, required=True).select_related("recipient"))
+    kinds = list(MembershipType.objects.filter(is_active=True))
+    existing = set(schedule.rates.filter(scope="type").values_list("item_id", "membership_type_id"))
+    FeeRate.objects.bulk_create([
+        FeeRate(schedule=schedule, item=item, membership_type=kind, label=item.name,
+                recipient=item.recipient, recipient_name=item.recipient.name, purpose=item.purpose,
+                basis=item.basis, scope="type", required=True, option_group=item.option_group,
+                annual_cents=0 if item.basis in {"annual", "both"} else None,
+                per_colony_cents=0 if item.basis in {"per_colony", "both"} else None,
+                source_note="Synthetische Quelle")
+        for item in items for kind in kinds if (item.pk, kind.pk) not in existing
+    ])
 
 
 def complete_schedule(actor):
@@ -25,8 +40,7 @@ def complete_schedule(actor):
     schedule.late_report_deadline = date(2027, 3, 1)
     schedule.decision = "Synthetischer Beschluss"
     schedule.save()
-    schedule.rates.filter(enabled=True, basis="annual", annual_cents=None).update(annual_cents=0)
-    schedule.rates.filter(enabled=True, basis="per_colony", per_colony_cents=None).update(per_colony_cents=0)
+    complete_rates(schedule)
     for kind in MembershipType.objects.filter(is_active=True):
         version = approved_type_version(kind, day)
         if version is None:

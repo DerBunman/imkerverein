@@ -86,7 +86,9 @@ def readiness_errors(schedule):
     if not schedule.source_note.strip() or not schedule.decision.strip():
         errors.append("Quelle und Beschluss fehlen.")
     scopes = required_scopes(schedule)
-    items = list(FeeItem.objects.filter(is_active=True).select_related("recipient"))
+    items = list(FeeItem.objects.filter(is_active=True).select_related("recipient")[:1001])
+    if len(items) > 1000 or (schedule.matrix_mode and len(items) * len(scopes["type"]) > 1000):
+        return [*errors, "Zu viele Tarifpositionen."]
     queryset = schedule.rates.all()
     if schedule.matrix_mode:
         queryset = queryset.filter(scope="type", membership_type__isnull=False)

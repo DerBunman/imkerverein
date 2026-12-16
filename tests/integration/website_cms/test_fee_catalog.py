@@ -14,6 +14,7 @@ from fees.models import (
     AssociationFeeGroup,
     FeeAudit,
     FeeRecipient,
+    FeeRate,
     FeeSchedule,
     MemberFeeGroup,
 )
@@ -36,52 +37,53 @@ def seeded():
     return FeeSchedule.objects.get(year=2027, version=1)
 
 
-def choices(kind="ORDINARY", group="FULL"):
-    return {"membership_type_id": MembershipType.objects.get(key=kind).pk,
-            "association_group_id": AssociationFeeGroup.objects.get(key=group).pk}
+def choices(kind="ORDINARY"):
+    return {"membership_type_id": MembershipType.objects.get(key=kind).pk, "matrix_mode": True}
 
 
 def demo_rates(schedule):
-    return list(schedule.rates.select_related("item").order_by("pk"))
+    return list(schedule.rates.filter(scope="type").select_related("item").order_by("pk"))
 
 
 def test_seed_is_draft_and_preserves_unknowns_and_reference_amounts():
     schedule = seeded()
-    assert schedule.approved_at is None and schedule.created_by_id is None
+    assert schedule.matrix_mode and schedule.approved_at is None and schedule.created_by_id is None
     assert schedule.reporting_date is schedule.due_date is schedule.late_report_deadline is None
     assert not FeeSchedule.objects.filter(year=2020).exists()
     assert not MemberFeeGroup.objects.exists()
-    assert schedule.rates.count() == 41
+    assert schedule.rates.count() == 46
     assert schedule.rates.filter(association_group__key="SUPPORTER", annual_cents=None,
                                  per_colony_cents=None).count() == 5
     assert not schedule.rates.filter(item__key="KIV_EXTRA", enabled=True).exists()
     assert not schedule.rates.filter(item__option_group__gt="", enabled=True).exists()
     lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False)
     assert sum(value for _, value in lines) == 6288
-    honorary = calculation.preview(demo_rates(schedule), **choices("HONORARY"),
-                                    colony_count=10, local_fee_exempt=True)
-    assert sum(value for _, value in honorary) == 5088
-    assert next(value for rate, value in honorary if rate.item.key == "LOCAL_CLUB") == 0
+    assert schedule.rates.get(item__key="LOCAL_CLUB", membership_type__key="HONORARY").annual_cents == 0
+    assert not schedule.rates.filter(scope="type", membership_type__key="HONORARY").exclude(
+        item__key="LOCAL_CLUB",
+    ).exists()
     with pytest.raises(ValidationError):
         calculation.preview(demo_rates(schedule), **choices(), colony_count=None, local_fee_exempt=False)
     zero = calculation.preview(demo_rates(schedule), **choices(), colony_count=0, local_fee_exempt=False)
     assert sum(value for _, value in zero) == 4528
-    with pytest.raises(ValidationError):
-        calculation.preview(demo_rates(schedule), **choices(group="SUPPORTER"),
-                            colony_count=10, local_fee_exempt=False)
     errors = validation.readiness_errors(schedule)
     assert any("Stichtag" in error for error in errors)
-    assert any("Betrag ungeklärt" in error for error in errors)
+    assert any("Pflichtposition fehlt" in error for error in errors)
+    assert "project owner" not in schedule.source_note
 
 
 def test_optional_insurance_variants_are_exclusive():
     schedule = seeded()
-    group = AssociationFeeGroup.objects.get(key="FULL")
-    options = list(schedule.rates.filter(item__option_group="IGV_EXTRA").order_by("pk"))
-    for rate in options:
-        rate.association_group = group
-        rate.enabled = True
-        rate.save(update_fields=["association_group", "enabled"])
+    kind = MembershipType.objects.get(key="ORDINARY")
+    templates = list(schedule.rates.filter(item__option_group="IGV_EXTRA").order_by("pk"))
+    options = []
+    for template in templates:
+        template.pk = None
+        template.membership_type = kind
+        template.scope = "type"
+        template.enabled = True
+        options.append(template)
+    FeeRate.objects.bulk_create(options)
     lines = calculation.preview(demo_rates(schedule), **choices(), colony_count=10,
                                 local_fee_exempt=False, selected_items=[options[0].item_id])
     assert sum(value for _, value in lines) == 6488
@@ -89,7 +91,7 @@ def test_optional_insurance_variants_are_exclusive():
         calculation.preview(demo_rates(schedule), **choices(), colony_count=10, local_fee_exempt=False,
                             selected_items=[rate.item_id for rate in options])
     with pytest.raises(ValidationError):
-        calculation.preview(demo_rates(schedule), **choices(group="YOUTH"), colony_count=10,
+        calculation.preview(demo_rates(schedule), **choices("PASSIVE"), colony_count=10,
                             local_fee_exempt=False, selected_items=[options[0].item_id])
 
 
@@ -123,7 +125,7 @@ def test_version_copy_rate_snapshot_and_approved_schedule_guard(local_cms):
     request = request_for(user, client)
     original = seeded()
     copied = catalog.create_schedule(request, 2028, copy_from=original.pk, reason="Vorlage")
-    assert copied.rates.count() == original.rates.count()
+    assert copied.rates.count() == original.rates.filter(scope="type").count()
     assert copied.approved_at is copied.reporting_date is None
     rate = copied.rates.get(item__key="LOCAL_CLUB", membership_type__key="ORDINARY")
     old_name = rate.recipient_name
@@ -161,12 +163,13 @@ def test_readiness_blocks_exemption_conflict_and_missing_required_rate(local_cms
     rate = schedule.rates.get(item__key="LOCAL_CLUB", membership_type=kind)
     rate.annual_cents = 1200
     rate.save(update_fields=["annual_cents"])
-    schedule.rates.filter(item__key="IVR", association_group__key="FULL").update(enabled=False)
+    schedule.rates.filter(item__key="IVR", membership_type__key="ORDINARY").update(enabled=False)
     with CaptureQueriesContext(connection) as captured:
         errors = validation.readiness_errors(schedule)
     assert len(captured) <= 6
     assert any("widerspricht Ortsvereinsbefreiung" in error for error in errors)
-    assert any("IVR-Mitgliedsbeitrag / Vollmitglied: Pflichtposition fehlt" in error for error in errors)
+    ordinary = MembershipType.objects.get(key="ORDINARY")
+    assert f"IVR-Mitgliedsbeitrag / {ordinary.name}: Pflichtposition fehlt" in errors
 
 
 def test_group_history_is_independent_and_cannot_overlap(local_cms):

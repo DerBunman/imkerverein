@@ -26,7 +26,7 @@ def convert(apps, schema_editor):
     schedules = apps.get_model("fees", "FeeSchedule").objects.using(alias)
     rates = apps.get_model("fees", "FeeRate").objects.using(alias)
     ordinary = apps.get_model("members", "MembershipType").objects.using(alias).filter(key="ORDINARY").first()
-    for schedule in schedules.filter(approved_at__isnull=True).iterator():
+    for schedule in schedules.filter(approved_at__isnull=True, matrix_mode=False).iterator():
         # Never change an approved schedule or overwrite a maintained type rate.
         # Only the untouched seed source receives the explicit FULL proposal.
         if schedule.year == 2027 and schedule.version == 1 and schedule.source_note == SOURCE_NOTE:

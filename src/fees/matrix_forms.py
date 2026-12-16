@@ -3,7 +3,7 @@ from decimal import Decimal
 
 from django import forms
 
-from . import matrix, presentation
+from . import presentation
 from .forms import VersionedForm, as_cents, euro_field
 
 
