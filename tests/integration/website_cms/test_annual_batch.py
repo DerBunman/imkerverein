@@ -18,6 +18,7 @@ from fees.models import (
     AnnualChangeRequest,
     AnnualCorrection,
     AnnualSelection,
+    AssessmentDocument,
     FeeItem,
     FeeRate,
     FeeRecipient,
@@ -758,3 +759,54 @@ def test_manual_dispatch_cancels_pending_decision_mail(annual_setup, settings, m
     assert not mailoutbox
     assert notices.schedule_decisions() == 0
     assert manual_delivery.count(Member.objects.filter(pk=member.pk)) == 1
+
+
+
+def test_archived_statement_bytes_remain_unchanged_after_payments_and_corrections(annual_setup):
+    actor, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-archive", campaign)
+    _, stranger = member_for("annual-archive-stranger", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(reviewer, campaign, token_for(reviewer, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    pdf = reverse("accounts:fees_own_pdf", args=[campaign.pk])
+    original = own.get(pdf)
+    assert original.status_code == 200
+    assert original.content.startswith(b"%PDF-")
+    assert bytes(AssessmentDocument.objects.get(notice__assessment=assessment).content) == original.content
+    assert stranger.get(pdf).status_code == 404
+    member.family_name = "Geänderter Name"
+    member.save(update_fields=["family_name"])
+    payment = ledger.record_manual_payment(
+        member=member, source="archive-test", reference="payment", amount_cents=1000,
+        method="cash", reason="Test", actor=actor,
+    )
+    ledger.allocate(payment=payment, receivable=assessment.receivable, source="archive-test",
+                    reference="allocation", amount_cents=1000, reason="Test", actor=actor)
+    assert own.get(pdf).content == original.content
+    revised = report(member, own, schedule, campaign, 12, reviewer=reviewer)
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    assert reviewer.post(detail, {"action": "adjust", "confirm": "on", "expected_revision": revised.pk,
+                                  "expected_previous": 0, "reason": "Nachmeldung geprüft"}).status_code == 302
+    correction = assessment.corrections.get()
+    current = own.get(pdf)
+    assert current.status_code == 200
+    assert current.content != original.content
+    assert own.get(pdf + "?fassung=0").content == original.content
+    assert own.get(pdf + f"?fassung={correction.pk}").content == current.content
+    assert own.get(pdf + "?fassung=99999999").status_code == 404
+    assert own.get(pdf + "?fassung=invalid").status_code == 404
+    assert AssessmentDocument.objects.filter(notice__assessment=assessment).count() == 2
+    notice = assessment.notices.get(revision=0)
+    dispatch_pdf = reverse("member_admin:colony_batch") + f"?zustellung=1&beleg={notice.pk}&pdf=1"
+    assert reviewer.get(dispatch_pdf).content == original.content
+    assert stranger.get(dispatch_pdf).status_code == 403
+    AssessmentDocument.objects.filter(notice=notice).update(sha256="0" * 64)
+    assert own.get(pdf + "?fassung=0").status_code == 400
+    AssessmentDocument.objects.filter(notice=notice).delete()
+    assert own.get(pdf + "?fassung=0").status_code == 400
+    assessment.notices.filter(pk=notice.pk).update(document_required=False)
+    legacy = own.get(pdf + "?fassung=0")
+    assert legacy.status_code == 200
+    assert "Rekonstruktion" in legacy["Content-Disposition"]
+    assert not AssessmentDocument.objects.filter(notice=notice).exists()

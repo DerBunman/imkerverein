@@ -224,6 +224,7 @@ class AssessmentNotice(models.Model):
 
     assessment = models.ForeignKey(AnnualAssessment, on_delete=models.PROTECT, related_name="notices")
     revision = models.PositiveBigIntegerField(default=0)
+    document_required = models.BooleanField(default=False)
     mail_event = models.UUIDField(null=True, blank=True)
     mail_state = models.CharField(max_length=16, blank=True, default="")
     mail_state_at = models.DateTimeField(null=True, blank=True)

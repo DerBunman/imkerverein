@@ -13,7 +13,7 @@ from members import colony_reminders
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
 
-from . import presentation
+from . import presentation, statement_pdf
 from .models import AnnualChangeRequest, AssessmentNotice
 
 
@@ -153,7 +153,9 @@ def history(assessment, requests):
     revisions = dict(assessment.corrections.filter(pk__in=[item.revision for item in events]).values_list(
         "pk", "amount_cents",
     ))
+    archived = statement_pdf.archived_revisions(assessment, [item.revision for item in events])
     for item in events:
+        item.archived_pdf = item.revision in archived
         item.notice_label = "Korrekturabrechnung" if item.revision else "Jahresabrechnung"
         item.amount_label = presentation.money(revisions.get(item.revision) if item.revision else assessment.amount_cents)
     attach_delivery(events + [item for item in requests if item.status != "pending"])

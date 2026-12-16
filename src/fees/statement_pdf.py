@@ -77,7 +77,7 @@ def document(assessment, correction, *, reconstructed=False):
 def archive(assessment, correction=None):
     """Caller holds the issue transaction; a rendering failure rolls back the booking."""
     notice = AssessmentNotice.objects.create(
-        assessment=assessment, revision=correction.pk if correction else 0,
+        assessment=assessment, revision=correction.pk if correction else 0, document_required=True,
     )
     content = document(assessment, correction)
     AssessmentDocument.objects.create(notice=notice, content=content, sha256=sha256(content).hexdigest())
@@ -90,6 +90,8 @@ def archived_content(assessment, correction):
         notice__assessment=assessment, notice__revision=revision,
     ).only("content", "sha256").first()
     if stored is None:
+        if AssessmentNotice.objects.filter(assessment=assessment, revision=revision, document_required=True).exists():
+            raise ValidationError("Erforderliche Archivdatei fehlt. Bitte die Verwaltung informieren.")
         return None
     content = bytes(stored.content)
     if (not content.startswith(b"%PDF-") or len(content) > export_pdf.MAX_BYTES

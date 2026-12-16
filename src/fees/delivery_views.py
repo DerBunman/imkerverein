@@ -7,7 +7,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
-from . import manual_delivery, notices
+from . import account_views, manual_delivery, notices, statement_pdf
 from .models import ManualNoticeDelivery
 
 
@@ -32,7 +32,13 @@ def index(request, members):
         item = get_object_or_404(manual_delivery.rows_for(kind).filter(
             assessment__member__in=members,
         ).select_related("assessment__member", "manual_delivery__actor"), pk=int(target))
+        if kind == "assessment" and request.GET.get("pdf") == "1":
+            if request.method not in {"GET", "HEAD"}:
+                raise Http404
+            return account_views.statement_response(item.assessment, str(item.revision))
         item.label = manual_delivery.label(item)
+        if kind == "assessment":
+            item.archived_pdf = item.revision in statement_pdf.archived_revisions(item.assessment, [item.revision])
         notices.attach_delivery([item])
         form = DeliveryForm(request.POST if request.method == "POST" else None,
                             initial={"occurred_on": timezone.localdate()})
@@ -47,7 +53,7 @@ def index(request, members):
                 messages.success(request, "Externer Versand / Übergabe dokumentiert.")
                 return redirect(base)
         return render(request, "fees/manual_delivery.html", {
-            "item": item, "form": form, "base": base,
+            "item": item, "form": form, "base": base, "kind": kind,
         }, status=400 if request.method == "POST" else 200)
     if request.method == "POST":
         raise Http404
