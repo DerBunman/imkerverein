@@ -8,6 +8,7 @@ urlpatterns = [
     path("aufnehmen/", member_admin_views.manual_admission, name="manual_admission"),
     path("export/", member_export_views.index, name="export"),
     path("voelker/", colony_views.index, name="colony_index"),
+    path("voelker/<int:year>/bearbeiten/", colony_views.year_edit, name="colony_year_edit"),
     path("<uuid:key>/voelker/", colony_views.member_report, name="colony_member"),
     path("aenderungswuensche/", profile_request_views.index, name="profile_requests"),
     path("aenderungswuensche/<int:key>/", profile_request_views.decide, name="profile_request_decide"),

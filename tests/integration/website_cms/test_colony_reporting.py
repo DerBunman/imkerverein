@@ -234,3 +234,62 @@ def test_seeded_reporting_defaults_and_late_self_submission(local_cms):
     assert client.get(home).context["colony_task_count"] == 1
     assert client.post(own_path(year), data(0)).status_code == 302
     assert client.get(home).context["colony_task_count"] == 0
+
+
+def test_year_edit_preserves_reports_audits_changes_and_checks_scope(local_cms):
+    from members.models import ColonyYearChange
+
+    actor, manager = account("colony-year-manager", MANAGE)
+    _, member, client = create_profile("colony-year-member", READ, EDIT)
+    day = timezone.localdate()
+    year = campaign(actor, day)
+    path = reverse("member_admin:colony_year_edit", args=[year.pk])
+    deadline = day + timedelta(days=30)
+    payload = {"expected": 0, "reference_date": day.isoformat(), "opens_on": day.isoformat(),
+               "closes_on": deadline.isoformat(), "notify_on_creation": "on", "reminder_days": 5,
+               "reason": "Frist verlängert"}
+    _, scoped = account("colony-year-scoped", MANAGE, scope=("members", str(member.pk)))
+    assert scoped.get(path).status_code == 403
+    assert scoped.post(path, payload).status_code == 403
+    assert client.post(path, payload).status_code == 403
+    assert manager.get(path).status_code == 200
+    assert manager.post(path, {**payload, "reason": ""}).status_code == 400
+    assert manager.post(path, payload).status_code == 302
+    change = ColonyYearChange.objects.get(reporting_year=year)
+    year.refresh_from_db()
+    assert change.actor == actor and change.reason == "Frist verlängert"
+    assert change.before["reminder_days"] == 7 and change.after["reminder_days"] == 5
+    assert year.closes_on == deadline
+    assert manager.post(path, payload).status_code == 400
+    assert client.post(own_path(year), data(0)).status_code == 302
+    report = ColonyCount.objects.get(member=member, reporting_year=year)
+    assert manager.get(path).context["form"].fields["reference_date"].disabled
+    assert manager.post(path, {**payload, "expected": change.pk,
+                               "reference_date": (day + timedelta(days=1)).isoformat()}).status_code == 400
+    assert manager.post(path, {**payload, "expected": change.pk,
+                               "closes_on": (deadline + timedelta(days=1)).isoformat()}).status_code == 302
+    report.refresh_from_db()
+    assert report.current_revision.count == 0
+    assert report.current_revision.reference_date == day
+    assert ColonyYearChange.objects.filter(reporting_year=year).count() == 2
+
+
+def test_overview_explains_approved_rule_override(local_cms):
+    actor, member, _ = create_profile("colony-override", READ, EDIT)
+    _, manager = account("colony-override-manager", MANAGE)
+    day = timezone.localdate()
+    year = campaign(actor, day)
+    kind = member.memberships.get().membership_type
+    kind.colony_reporting_default = True
+    kind.save(update_fields=["colony_reporting_default"])
+    MembershipTypeVersion.objects.create(
+        membership_type=kind, valid_from=day, approved_at=timezone.now(), approved_by=actor,
+        colony_reporting_required=False,
+    )
+    response = manager.get(reverse("member_admin:colony_index"), {"jahr": year.pk})
+    stats = response.context["stats"]
+    assert stats["member_count"] == 1 and stats["required"] == 0
+    assert stats["optional"] == 1 and stats["unconfirmed"] == 0
+    assert "Meldepflicht prüfen" in response.content.decode()
+    assert manager.get(reverse("member_admin:colony_index"),
+                       {"jahr": year.pk, "status": "freiwillig"}).context["page_obj"].paginator.count == 1

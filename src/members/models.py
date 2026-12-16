@@ -532,3 +532,14 @@ class ColonyReminderEvent(models.Model):
             models.UniqueConstraint(fields=["member", "reporting_year", "phase"],
                                     name="members_colony_reminder_once"),
         ]
+
+
+class ColonyYearChange(models.Model):
+    """Append-only audit of changes to the annual reporting configuration."""
+
+    reporting_year = models.ForeignKey(ColonyReportingYear, on_delete=models.PROTECT, related_name="changes")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    reason = models.CharField(max_length=300)
+    before = models.JSONField()
+    after = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)

@@ -11,8 +11,9 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from accounts import mfa
+from accounts.audit_display import snapshot_changes
 
-from . import audit_history, colonies, member_admin, profile
+from . import audit_history, colonies, member_admin, profile, type_admin
 
 
 def date_field(label):
@@ -32,6 +33,12 @@ class YearForm(forms.Form):
     def clean_reminder_days(self):
         value = self.cleaned_data["reminder_days"]
         return 7 if value is None else value
+
+
+class YearEditForm(YearForm):
+    year = None
+    expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    reason = forms.CharField(label="Begründung der Änderung", max_length=300)
 
 
 class ReportForm(forms.Form):
@@ -100,10 +107,16 @@ def index(request):
     rows = colonies.overview(members, year) if year else members.none()
     stats = colonies.totals(rows) if year else None
     missing = request.GET.get("status") == "fehlend"
+    unconfirmed = request.GET.get("status") == "ungeklaert"
+    optional = request.GET.get("status") == "freiwillig"
     if overdue and year and year.closes_on >= timezone.localdate():
         rows = rows.none()
     elif (missing or overdue) and year:
         rows = rows.filter(report_required=True, reported_count__isnull=True)
+    elif unconfirmed and year:
+        rows = rows.filter(report_required__isnull=True)
+    elif optional and year:
+        rows = rows.filter(report_required=False)
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     query = request.GET.copy()
     query.pop("page", None)
@@ -111,6 +124,47 @@ def index(request):
         "years": colonies.reporting_years()[:100], "year": year, "stats": stats, "page_obj": page,
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
         "today": timezone.localdate(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
+        "unconfirmed": unconfirmed, "optional": optional,
+        "can_manage_types": type_admin.can_list(request) if stats and (stats["optional"] or stats["unconfirmed"]) else False,
+    }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def year_edit(request, year):
+    if member_admin.actor_for(request) is None or member_admin.scopes(request, member_admin.MANAGE) is not None:
+        raise PermissionDenied
+    campaign = get_object_or_404(colonies.reporting_years(), pk=year)
+    initial = {field: getattr(campaign, field) for field in colonies.YEAR_FIELDS}
+    initial["expected"] = colonies.year_revision(campaign)
+    form = YearEditForm(request.POST if request.method == "POST" else None, initial=initial)
+    locked = campaign.reports.exists()
+    if locked:
+        form.fields["reference_date"].disabled = True
+        form.fields["reference_date"].help_text = "Nach der ersten Meldung nicht mehr änderbar."
+    if request.method == "POST" and form.is_valid():
+        try:
+            if locked and request.POST.get("reference_date", campaign.reference_date.isoformat()) != campaign.reference_date.isoformat():
+                raise ValidationError("Der Stichtag ist nach der ersten Meldung nicht mehr änderbar.")
+            colonies.update_year(request, year=year, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Meldejahr gespeichert.")
+            return redirect(reverse("member_admin:colony_index") + f"?jahr={year}")
+    page = Paginator(campaign.changes.select_related("actor").order_by("-pk"), 20).get_page(request.GET.get("page"))
+    events = list(page.object_list)
+    labels = audit_history.actor_labels(request, {event.actor_id: event.actor for event in events},
+                                        reveal_account=True)
+    entries = [{
+        "title": "Meldejahr geändert", "actor": labels[event.actor_id], "created_at": event.created_at,
+        "target": f"Meldejahr {year}", "notes": [{"label": "Grund", "value": event.reason}],
+        "changes": snapshot_changes(event.before, event.after, colonies.YEAR_FIELDS),
+    } for event in events]
+    return render(request, "members/colony_year_edit.html", {
+        "year": campaign, "form": form, "entries": entries, "audit_page": page,
     }, status=400 if request.method == "POST" else 200)
 
 

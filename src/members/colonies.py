@@ -13,6 +13,7 @@ from .models import (
     ColonyCount,
     ColonyCountRevision,
     ColonyReportingYear,
+    ColonyYearChange,
     Member,
     MemberChange,
     Membership,
@@ -104,6 +105,10 @@ def totals(rows):
     return rows.aggregate(
         member_count=Count("pk"), reported=Count("pk", filter=Q(reported_count__isnull=False)),
         missing_required=Count("pk", filter=Q(report_required=True, reported_count__isnull=True)),
+        required=Count("pk", filter=Q(report_required=True)),
+        reported_required=Count("pk", filter=Q(report_required=True, reported_count__isnull=False)),
+        optional=Count("pk", filter=Q(report_required=False)),
+        unconfirmed=Count("pk", filter=Q(report_required__isnull=True)),
         total=Sum("reported_count"),
     )
 
@@ -166,16 +171,75 @@ def may_report(member, year, *, administrator=False):
                        include_suspended=administrator).exists()
 
 
+YEAR_FIELDS = {
+    "reference_date": "Stichtag",
+    "opens_on": "Meldebeginn",
+    "closes_on": "Meldefrist",
+    "notify_on_creation": "E-Mail bei Anlage",
+    "reminder_days": "Erinnerung (Tage vorher)",
+}
+
+
+def validate_year_dates(year, reference_date, opens_on, closes_on, reminder_days):
+    if not 1900 <= year <= 9999 or reference_date.year != year or not reference_date <= opens_on <= closes_on:
+        raise ValidationError("Stichtag muss im Meldejahr liegen; Meldebeginn und Frist dürfen nicht davor liegen.")
+    if not 0 <= reminder_days <= 30:
+        raise ValidationError("Erinnerung muss zwischen 0 und 30 Tagen liegen.")
+
+
+def year_snapshot(campaign):
+    return {
+        "reference_date": campaign.reference_date.isoformat(),
+        "opens_on": campaign.opens_on.isoformat(),
+        "closes_on": campaign.closes_on.isoformat(),
+        "notify_on_creation": campaign.notify_on_creation,
+        "reminder_days": campaign.reminder_days,
+    }
+
+
+def year_revision(campaign):
+    return campaign.changes.order_by("-pk").values_list("pk", flat=True).first() or 0
+
+
+@transaction.atomic
+def update_year(request, *, year, expected, reference_date, opens_on, closes_on,
+                notify_on_creation, reminder_days, reason):
+    role_admin.lock_control()
+    actor = member_admin.actor_for(request, lock=True)
+    if actor is None or member_admin.scopes(request, member_admin.MANAGE) is not None:
+        raise PermissionDenied
+    campaign = ColonyReportingYear.objects.select_for_update().filter(pk=year).first()
+    if campaign is None:
+        raise ValidationError("Meldejahr nicht vorhanden.")
+    if year_revision(campaign) != expected:
+        raise ValidationError("Das Meldejahr wurde inzwischen geändert. Bitte neu laden.")
+    validate_year_dates(year, reference_date, opens_on, closes_on, reminder_days)
+    if reference_date != campaign.reference_date and campaign.reports.exists():
+        raise ValidationError("Der Stichtag ist nach der ersten Meldung nicht mehr änderbar.")
+    reason = reason.strip()
+    if not reason or len(reason) > 300:
+        raise ValidationError("Bitte einen Änderungsgrund mit maximal 300 Zeichen angeben.")
+    before = year_snapshot(campaign)
+    campaign.reference_date = reference_date
+    campaign.opens_on = opens_on
+    campaign.closes_on = closes_on
+    campaign.notify_on_creation = notify_on_creation
+    campaign.reminder_days = reminder_days
+    after = year_snapshot(campaign)
+    if before != after:
+        campaign.save(update_fields=[field for field in YEAR_FIELDS if before[field] != after[field]])
+        ColonyYearChange.objects.create(reporting_year=campaign, actor=actor, reason=reason,
+                                        before=before, after=after)
+    return campaign
+
+
 @transaction.atomic
 def create_year(request, *, year, reference_date, opens_on, closes_on, notify_on_creation=True, reminder_days=7):
     role_admin.lock_control()
     actor = member_admin.actor_for(request, lock=True)
     if actor is None or member_admin.scopes(request, member_admin.MANAGE) is not None:
         raise PermissionDenied
-    if not 1900 <= year <= 9999 or reference_date.year != year or not reference_date <= opens_on <= closes_on:
-        raise ValidationError("Stichtag muss im Meldejahr liegen; Meldebeginn und Frist dürfen nicht davor liegen.")
-    if not 0 <= reminder_days <= 30:
-        raise ValidationError("Erinnerung muss zwischen 0 und 30 Tagen liegen.")
+    validate_year_dates(year, reference_date, opens_on, closes_on, reminder_days)
     if ColonyReportingYear.objects.filter(pk=year).exists():
         raise ValidationError("Dieses Meldejahr ist bereits eingerichtet.")
     return ColonyReportingYear.objects.create(
