@@ -10,3 +10,6 @@
 9d53a36c5b7970ea37a969aafa5fc9bc3cdca198:docs/data/fee-defaults-2027.json:generic-api-key:160
 9d53a36c5b7970ea37a969aafa5fc9bc3cdca198:docs/data/fee-defaults-2027.json:generic-api-key:175
 9d53a36c5b7970ea37a969aafa5fc9bc3cdca198:docs/data/fee-defaults-2027.json:generic-api-key:190
+
+# Historical false positive: public Go module checksum (golang.org/x/sys v0.49.0 go.sum hash) in the Caddy security patch; not a credential.
+a2cf6283934cccc43a641b2796b69e6157cd79c2:deploy/images/caddy-security.patch:generic-api-key:94
