@@ -1,3 +1,4 @@
+from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.shortcuts import redirect, render
@@ -10,8 +11,9 @@ from accounts.audit_display import snapshot_changes
 
 from . import audit_history
 from . import type_admin as service
-from .forms import DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeCreateForm
+from .forms import DemoApprovalForm, MetadataForm, PolicyDraftForm, TypeArchiveForm, TypeCreateForm
 from .models import MembershipType
+from .selectors import type_list_projection, type_list_versions
 
 
 @never_cache
@@ -19,15 +21,27 @@ from .models import MembershipType
 def types(request):
     if not service.can_list(request):
         raise PermissionDenied
-    kinds = service.visible_types(request)
+    manage = service.scopes_many(request, service.MANAGE)[service.MANAGE]
+    archived = request.GET.get("archived") == "1"
+    kinds = service.visible_types(request).filter(archived_at__isnull=not archived)
     search = request.GET.get("q", "")[:120].strip()
     if search:
         kinds = kinds.filter(name__icontains=search)
-    page = Paginator(kinds, 25).get_page(request.GET.get("page"))
-    rows = [{"kind": kind, "latest": service.latest(kind), "current": service.current_version(kind)}
-            for kind in page]
+    page = Paginator(type_list_projection(kinds, timezone.localdate()), 25).get_page(request.GET.get("page"))
+    versions = type_list_versions(page)
+    rows = []
+    for kind in page:
+        can_manage = manage is None or kind.key in manage
+        blocked = service.archive_block_reason(
+            has_memberships=kind.has_memberships, has_applications=kind.has_applications,
+        )
+        rows.append({"kind": kind, "latest": versions.get(kind.latest_version_id),
+                     "current": versions.get(kind.current_version_id),
+                     "can_archive": can_manage and not archived and not blocked,
+                     "archive_blocked": blocked if can_manage and not archived else ""})
     return render(request, "members/types.html", {
-        "rows": rows, "page": page, "search": search, "can_create": service.can_create(request),
+        "rows": rows, "page": page, "search": search, "can_create": manage is None,
+        "archived": archived,
     })
 
 
@@ -53,8 +67,9 @@ def type_audit_entries(request, kind, events):
     actors = {event.actor_id: event.actor for event in events}
     actor_labels = audit_history.actor_labels(request, actors, reveal_account=True)
     titles = {"create": "Typ angelegt", "metadata": "Stammdaten geändert", "draft": "Entwurf gespeichert",
-              "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet"}
-    labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv",
+              "approve_demo": "Regelversion freigegeben", "close_interval": "Gültigkeitszeitraum beendet",
+              "archive": "Mitgliedschaftstyp archiviert"}
+    labels = {"name": "Name", "description": "Beschreibung", "is_active": "Aktiv", "archived_at": "Archiviert am",
               "statutory_class": "Satzungsklasse", "valid_from": "Gültig ab", "valid_until": "Gültig bis",
               "default_association_fee_group": "Verbandsgruppe", "approved": "Freigegeben", **dict(service.FLAGS)}
     result = []
@@ -98,8 +113,11 @@ def detail_context(request, kind):
             initial["local_fee_exempt"] = "yes" if kind.statutory_class == "honorary" else "no"
     current = service.current_version(kind)
     audit_page = Paginator(kind.audit_events.select_related("actor").order_by("-pk"), 20).get_page(request.GET.get("audit_page"))
+    editable = kind.archived_at is None
+    blocked = service.archive_blocked(kind) if can_manage and editable else ""
     return {
-        "kind": kind, "can_manage": can_manage, "can_approve": can_approve,
+        "kind": kind, "can_manage": can_manage and editable, "can_approve": can_approve and editable,
+        "can_archive": can_manage and editable and not blocked, "archive_blocked": blocked,
         "metadata": metadata, "draft": PolicyDraftForm(initial=initial), "latest": latest,
         "current": current, "current_flags": service.flag_rows(current),
         "latest_flags": service.flag_rows(latest),
@@ -144,3 +162,26 @@ def type_detail(request, key):
             return redirect("members:type_detail", key=key)
     ctx[field] = form
     return render(request, "members/type_detail.html", ctx, status=400)
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def type_archive(request, key):
+    if not service.allowed(request, key, service.MANAGE):
+        raise PermissionDenied
+    kind = MembershipType.objects.filter(key=key, archived_at__isnull=True).first()
+    if kind is None:
+        raise PermissionDenied
+    form = TypeArchiveForm(request.POST if request.method == "POST" else None,
+                           initial={"expected": service.revision_token(kind)})
+    if request.method == "POST" and form.is_valid():
+        try:
+            service.archive_type(request, key, form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Mitgliedschaftstyp wurde archiviert.")
+            return redirect("members:types")
+    return render(request, "members/type_archive.html", {
+        "kind": kind, "form": form, "archive_blocked": service.archive_blocked(kind),
+    }, status=400 if request.method == "POST" else 200)

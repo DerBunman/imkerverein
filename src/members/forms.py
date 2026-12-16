@@ -53,3 +53,7 @@ class DemoApprovalForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     version = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
     confirm = forms.BooleanField(label="Regelversion ausdrücklich freigeben")
+
+class TypeArchiveForm(forms.Form):
+    expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
+    confirm = forms.BooleanField(label="Mitgliedschaftstyp dauerhaft archivieren")

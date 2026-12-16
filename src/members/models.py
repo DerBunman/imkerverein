@@ -84,10 +84,13 @@ class MembershipType(models.Model):
     name = models.CharField(max_length=120, unique=True)
     description = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
+    archived_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(name="members_archived_type_inactive", condition=(
+                models.Q(archived_at__isnull=True) | models.Q(is_active=False))),
             models.UniqueConstraint(Lower("name"), name="members_type_name_ci_unique"),
             models.CheckConstraint(name="members_type_statutory_class", condition=models.Q(
                 statutory_class__in=["unclassified", "ordinary", "passive", "honorary"])),

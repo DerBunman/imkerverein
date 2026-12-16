@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliedschaftstyp archivieren{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="archive" only %} Mitgliedschaftstyp archivieren</h1><p class="muted">{{ kind.name }} · {{ kind.key }}</p></div></header>
+<section class="card">
+  <p>Der Typ wird dauerhaft deaktiviert und aus der normalen Übersicht entfernt. Er kann danach nicht mehr bearbeitet oder reaktiviert werden. Alle Regelversionen und die Änderungshistorie bleiben erhalten.</p>
+  {% if archive_blocked %}<p>{{ archive_blocked }} Eine Deaktivierung bleibt möglich.</p>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}{{ form.as_p }}
+    <div class="admin-actions">
+      {% if not archive_blocked %}<button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="archive" only %} Dauerhaft archivieren</button>{% endif %}
+      <a class="button secondary" href="{% url 'members:type_detail' kind.key %}">Abbrechen</a>
+    </div>
+  </form>
+</section>
+{% endblock %}

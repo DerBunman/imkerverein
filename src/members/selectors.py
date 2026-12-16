@@ -1,10 +1,11 @@
 """Read-only domain snapshots, not authentication or authorization decisions."""
-from django.db.models import Prefetch, Q, prefetch_related_objects
+from django.db.models import Exists, OuterRef, Prefetch, Q, Subquery, prefetch_related_objects
 from django.utils import timezone
 
 from .models import (
     HonoraryAward,
     Membership,
+    MembershipApplication,
     MembershipPolicyVersion,
     MembershipStatusPeriod,
     MembershipTypeVersion,
@@ -59,6 +60,22 @@ def approved_type_version(membership_type, day):
         MembershipTypeVersion.objects.filter(membership_type=membership_type, approved_at__isnull=False),
         day,
     )
+
+
+def type_list_projection(queryset, day):
+    versions = MembershipTypeVersion.objects.filter(membership_type_id=OuterRef("pk"))
+    current = effective_periods(versions.filter(approved_at__isnull=False), day)
+    return queryset.annotate(
+        latest_version_id=Subquery(versions.order_by("-pk").values("pk")[:1]),
+        current_version_id=Subquery(current.order_by("pk").values("pk")[:1]),
+        has_memberships=Exists(Membership.objects.filter(membership_type_id=OuterRef("pk"))),
+        has_applications=Exists(MembershipApplication.objects.filter(requested_type_id=OuterRef("pk"))),
+    )
+
+
+def type_list_versions(kinds):
+    ids = {pk for kind in kinds for pk in (kind.latest_version_id, kind.current_version_id) if pk is not None}
+    return MembershipTypeVersion.objects.in_bulk(ids)
 
 
 def honorary_policy(day):

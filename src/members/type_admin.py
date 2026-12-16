@@ -122,6 +122,8 @@ def lock_type(request, key, code, expected):
         raise PermissionDenied
     if revision_token(kind) != expected:
         raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
+    if kind.archived_at is not None:
+        raise ValidationError("Archivierte Mitgliedschaftstypen können nicht mehr geändert werden.")
     return actor, kind
 
 
@@ -145,6 +147,36 @@ def create_type(request, data):
         raise ValidationError("Dieser Name ist bereits vergeben.") from error
     audit(kind, actor, "create", {"after": snapshot(kind)})
     return kind
+
+
+def archive_block_reason(*, has_memberships, has_applications):
+    if has_memberships:
+        return "Der Typ ist in aktuellen oder historischen Mitgliedschaften hinterlegt."
+    if has_applications:
+        return "Der Typ ist in Mitgliedsanträgen hinterlegt."
+    return ""
+
+
+def archive_blocked(kind):
+    return archive_block_reason(
+        has_memberships=kind.memberships.exists(), has_applications=kind.applications.exists(),
+    )
+
+
+@transaction.atomic
+def archive_type(request, key, data):
+    actor, kind = lock_type(request, key, MANAGE, data["expected"])
+    if not data["confirm"]:
+        raise ValidationError("Die Archivierung muss ausdrücklich bestätigt werden.")
+    blocked = archive_blocked(kind)
+    if blocked:
+        raise ValidationError(blocked + " Eine Deaktivierung bleibt möglich.")
+    before = {**snapshot(kind), "archived_at": None}
+    kind.archived_at = timezone.now()
+    kind.is_active = False
+    kind.save(update_fields=["archived_at", "is_active"])
+    audit(kind, actor, "archive", {"before": before,
+                                  "after": {**snapshot(kind), "archived_at": kind.archived_at.isoformat()}})
 
 
 @transaction.atomic

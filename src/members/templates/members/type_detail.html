@@ -1,8 +1,9 @@
 {% extends "website/portal_base.html" %}
 {% block title %}{{ kind.name }} – Mitgliedschaftstyp{% endblock %}
 {% block content %}
-<p><a href="{% url 'members:types' %}">← Mitgliedschaftstypen</a></p>
-<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">Stabile Kennung: {{ kind.key }} · {% if kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}</p></div></header>
+<p><a href="{% url 'members:types' %}{% if kind.archived_at %}?archived=1{% endif %}">← Mitgliedschaftstypen</a></p>
+<header class="admin-heading"><div><h1>{{ kind.name }}</h1><p class="muted">Stabile Kennung: {{ kind.key }} · {% if kind.archived_at %}Archiviert{% elif kind.is_active %}Aktiv{% else %}Inaktiv{% endif %}</p></div>{% if can_archive %}<a class="button secondary icon-label" href="{% url 'members:type_archive' kind.key %}">{% include "website/components/portal_icon.html" with icon="archive" only %} Archivieren</a>{% endif %}</header>
+{% if kind.archived_at %}<p class="muted">Dauerhaft archiviert am {{ kind.archived_at|date:"d.m.Y H:i" }}. Historie und Regelversionen bleiben erhalten.</p>{% elif archive_blocked %}<p class="muted">{{ archive_blocked }} Eine Deaktivierung bleibt möglich.</p>{% endif %}
 <section class="card"><h2>Aktueller Regelstand</h2>{% if current %}{% include "website/components/cms_badge.html" with kind="approved" only %}<p>Gültig ab {{ current.valid_from|date:"d.m.Y" }}</p>{% include "members/flags.html" with rows=current_flags only %}{% else %}<p>Noch keine freigegebene Regelversion.</p>{% endif %}
 {% if latest and not latest.approved_at %}<h3>Letzter gespeicherter Entwurf #{{ latest.pk }}</h3>{% include "website/components/cms_badge.html" with kind="draft" only %}{% include "members/flags.html" with rows=latest_flags only %}
 <p>Gültig ab {{ latest.valid_from|date:"d.m.Y"|default:"Offen" }} · bis {{ latest.valid_until|date:"d.m.Y"|default:"Offen" }} (exklusiv)</p>
