@@ -134,6 +134,8 @@ def test_schedule_actions_distinguish_edit_copy_and_new_version(local_cms):
     )
     legacy_link = url("new_version", legacy)
     assert legacy_link not in client.get(url("index")).content.decode()
+    legacy_html = client.get(url("detail", legacy)).content.decode()
+    assert f'class="button secondary icon-label" href="{url("copy", legacy)}"' in legacy_html
     assert client.post(legacy_link, {"reason": "Alttarif"}).status_code == 403
 
 

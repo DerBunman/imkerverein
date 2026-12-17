@@ -3,14 +3,20 @@ from uuid import uuid4
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
-from django.db.models import OuterRef, Q, Subquery
+from django.db.models import Exists, OuterRef, Q, Subquery
 from django.utils import timezone
 
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 
-from .models import MembershipType, MembershipTypeAudit, MembershipTypeVersion
+from .models import (
+    Membership,
+    MembershipApplication,
+    MembershipType,
+    MembershipTypeAudit,
+    MembershipTypeVersion,
+)
 from .selectors import approved_type_version, effective_periods
 
 MANAGE = PermissionCode.MEMBERSHIP_TYPES_MANAGE
@@ -79,9 +85,19 @@ def allowed(request, key, code):
     return actor is not None and policy.allows_request(request, code, context=context(actor, key))
 
 
+def archive_reference_projection(kinds):
+    from fees.models import FeeRate
+
+    return kinds.annotate(
+        has_memberships=Exists(Membership.objects.filter(membership_type_id=OuterRef("pk"))),
+        has_applications=Exists(MembershipApplication.objects.filter(requested_type_id=OuterRef("pk"))),
+        has_fee_rates=Exists(FeeRate.objects.filter(membership_type_id=OuterRef("pk"))),
+    )
+
+
 def list_projection(kinds, day):
     versions = MembershipTypeVersion.objects.filter(membership_type_id=OuterRef("pk"))
-    return kinds.annotate(
+    return archive_reference_projection(kinds).annotate(
         latest_id=Subquery(versions.order_by("-pk").values("pk")[:1]),
         current_id=Subquery(effective_periods(versions.filter(approved_at__isnull=False), day)
                             .order_by("pk").values("pk")[:1]),
@@ -133,7 +149,42 @@ def lock_type(request, key, code, expected):
         raise PermissionDenied
     if revision_token(kind) != expected:
         raise ValidationError("Der Stand wurde inzwischen geändert. Bitte neu laden.")
+    if kind.archived_at is not None:
+        raise ValidationError("Archivierte Mitgliedschaftstypen können nicht mehr geändert werden.")
     return actor, kind
+
+
+def archive_block_reason(*, has_memberships, has_applications, has_fee_rates):
+    if has_memberships:
+        return "Der Typ ist in aktuellen oder historischen Mitgliedschaften hinterlegt."
+    if has_applications:
+        return "Der Typ ist in Mitgliedsanträgen hinterlegt."
+    if has_fee_rates:
+        return "Der Typ ist in bestehenden Beitragspositionen hinterlegt."
+    return ""
+
+
+def archive_blocked(kind):
+    references = archive_reference_projection(MembershipType.objects.filter(pk=kind.pk)).values(
+        "has_memberships", "has_applications", "has_fee_rates",
+    ).get()
+    return archive_block_reason(**references)
+
+
+@transaction.atomic
+def archive_type(request, key, data):
+    actor, kind = lock_type(request, key, MANAGE, data["expected"])
+    if not data["confirm"]:
+        raise ValidationError("Die Archivierung muss ausdrücklich bestätigt werden.")
+    blocked = archive_blocked(kind)
+    if blocked:
+        raise ValidationError(blocked + " Eine Deaktivierung bleibt möglich.")
+    before = {**snapshot(kind), "archived_at": None}
+    kind.archived_at = timezone.now()
+    kind.is_active = False
+    kind.save(update_fields=["archived_at", "is_active"])
+    audit(kind, actor, "archive", {"before": before,
+                                  "after": {**snapshot(kind), "archived_at": kind.archived_at.isoformat()}})
 
 
 @transaction.atomic
