@@ -19,6 +19,7 @@ dependencies = [
 dev = [
     "pytest>=8.4,<10",
     "pytest-django>=4.11,<5",
+    "pytest-xdist>=3.8,<4",
     "ruff>=0.12,<1",
 ]
 
