@@ -10,9 +10,16 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
-from members import type_admin
 from fees.models import FeeRate
-from members.models import Member, Membership, MembershipApplication, MembershipType, MembershipTypeAudit
+from members import type_admin
+from members.models import (
+    Member,
+    Membership,
+    MembershipApplication,
+    MembershipType,
+    MembershipTypeAudit,
+    MembershipTypeVersion,
+)
 from members.selectors import approved_type_version
 
 from .helpers import account
@@ -325,6 +332,53 @@ def archive_data(kind, **changes):
     return {"expected": type_admin.revision_token(kind), "confirm": "on", **changes}
 
 
+def test_type_list_query_count_is_page_bounded(local_cms):
+    actor, client = account("type-query-list", MANAGE)
+    path = reverse("members:types")
+    existing = MembershipType.objects.count()
+    assert existing <= 5
+    counts = []
+    created = existing
+    created_keys = []
+    for total in (5, 25, 100):
+        additions = [MembershipType(key=f"QUERY-TYPE-{index:03d}", name=f"Query Type {index:03d}")
+                     for index in range(created, total)]
+        kinds = MembershipType.objects.bulk_create(additions)
+        created_keys.extend(kind.key for kind in kinds)
+        MembershipTypeVersion.objects.bulk_create([
+            MembershipTypeVersion(membership_type=kind, valid_from=timezone.localdate(), created_by=actor)
+            for kind in kinds
+        ])
+        created = total
+        with CaptureQueriesContext(connection) as captured:
+            response = client.get(path)
+        assert response.status_code == 200
+        assert response.context["page"].paginator.count == total
+        assert len(response.context["page"]) == min(total, 25)
+        counts.append(len(captured))
+    # One page measured 63 queries; leave only bounded headroom for the shared portal shell.
+    assert max(counts) <= 75, counts
+    assert counts[1] <= counts[0] + 2
+    assert counts[2] <= counts[1] + 2
+
+    archived_counts = []
+    archived_so_far = 0
+    for total in (5, 25, len(created_keys)):
+        MembershipType.objects.filter(key__in=created_keys[archived_so_far:total]).update(
+            is_active=False, archived_at=timezone.now(),
+        )
+        archived_so_far = total
+        with CaptureQueriesContext(connection) as captured:
+            response = client.get(path, {"archived": "1"})
+        assert response.status_code == 200
+        assert response.context["page"].paginator.count == total
+        assert len(response.context["page"]) == min(total, 25)
+        archived_counts.append(len(captured))
+    assert max(archived_counts) <= 75, archived_counts
+    assert archived_counts[1] <= archived_counts[0] + 2
+    assert archived_counts[2] <= archived_counts[1] + 2
+
+
 def test_archive_unused_type_preserves_rules_and_audit(local_cms):
     actor, client = account("types-archive", MANAGE)
     kind = MembershipType.objects.create(key="CUSTOM-ARCHIVE", name="Unbenutzter Typ")
@@ -399,7 +453,7 @@ def test_archive_requires_permissions_csrf_and_no_domain_references(local_cms):
     MembershipApplication.objects.create(
         given_names="Test", family_name="Antrag", email="archive@example.invalid",
         requested_type=application_kind, notice_version="test", created_at=now,
-        expires_at=now + timedelta(days=1),
+        expires_at=now + timedelta(days=1), verified_at=now, token_digest=None,
     )
     assert manager.post(archive_url(application_kind), archive_data(application_kind)).status_code == 400
 

@@ -10,7 +10,13 @@ from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 
-from .models import Membership, MembershipApplication, MembershipType, MembershipTypeAudit, MembershipTypeVersion
+from .models import (
+    Membership,
+    MembershipApplication,
+    MembershipType,
+    MembershipTypeAudit,
+    MembershipTypeVersion,
+)
 from .selectors import approved_type_version, effective_periods
 
 MANAGE = PermissionCode.MEMBERSHIP_TYPES_MANAGE
