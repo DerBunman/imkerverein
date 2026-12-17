@@ -14,6 +14,12 @@ class ChecksOrderTests(unittest.TestCase):
         self.assertIn("needs.main_ci_reuse.result == 'skipped'", workflow)
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("actions: read", workflow)
+        infrastructure = workflow.split("  infrastructure:\n", 1)[1]
+        condition = infrastructure.split("    uses:", 1)[0]
+        self.assertIn("always()", condition)
+        self.assertIn("!cancelled()", condition)
+        self.assertIn("needs.checks.result == 'success'", condition)
+        self.assertIn("needs.checks.outputs.mode == 'full'", condition)
         markers = (
             "Classify exact candidate changes",
             "Test CI scope and vulnerability gate",
