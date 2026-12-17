@@ -7,7 +7,10 @@ ROOT="$(pwd -P)"
 action="${1:-}"
 die() { printf '%s\n' "$*" >&2; exit 1; }
 random_hex() { od -An -N32 -tx1 /dev/urandom | tr -d ' \n'; }
-docker_local() { env -i HOME="$HOME" PATH="$PATH" docker --context default "$@"; }
+docker_local() {
+    env -i HOME="$HOME" PATH="$PATH" PYTEST_XDIST_AUTO_NUM_WORKERS="${PYTEST_XDIST_AUTO_NUM_WORKERS:-}" \
+        docker --context default "$@"
+}
 dc() { docker_local compose --project-directory "$ROOT" --env-file "$ROOT/.env" -p imkerverein-dev -f "$ROOT/compose.yaml" "$@"; }
 tc() { docker_local compose --project-directory "$ROOT" --env-file "$ROOT/.env" -p imkerverein-dev-test -f "$ROOT/compose.test.yaml" "$@"; }
 [ "$(docker_local context inspect default --format '{{.Endpoints.docker.Host}}')" = unix:///var/run/docker.sock ] ||
@@ -220,7 +223,7 @@ case "$action" in
             python src/manage.py migrate --noinput
             python src/manage.py migrate --check
             python src/manage.py check
-            pytest -p no:cacheprovider
+            pytest -n auto --dist load -p no:cacheprovider
         '
         tc down --volumes --remove-orphans
         trap - EXIT

@@ -15,7 +15,7 @@ SMOKE_FILES = (
 
 
 class DevTestCommands(unittest.TestCase):
-    def run_target(self, target, *, fail_test=False):
+    def run_target(self, target, *, fail_test=False, worker_cap=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "deploy/dev").mkdir(parents=True)
@@ -30,6 +30,7 @@ class DevTestCommands(unittest.TestCase):
             docker.write_text(
                 "#!/bin/sh\n"
                 "printf '%s\\n' \"$*\" >> \"$HOME/docker.log\"\n"
+                'printf "worker-cap=%s\\n" "${PYTEST_XDIST_AUTO_NUM_WORKERS:-}" >> "$HOME/docker.log"\n'
                 'case "$*" in\n'
                 '  *" context inspect "*) echo unix:///var/run/docker.sock ;;\n'
                 '  *" volume inspect "*) exit 1 ;;\n'
@@ -40,6 +41,8 @@ class DevTestCommands(unittest.TestCase):
             if fail_test:
                 (root / "fail-test").touch()
             env = {"HOME": directory, "PATH": f"{directory}:{os.environ['PATH']}"}
+            if worker_cap is not None:
+                env["PYTEST_XDIST_AUTO_NUM_WORKERS"] = str(worker_cap)
             result = subprocess.run(
                 ["make", target], cwd=root, env=env, capture_output=True, text=True, check=False,
             )
@@ -49,7 +52,16 @@ class DevTestCommands(unittest.TestCase):
         result, calls = self.run_target("test")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(any(call.endswith("run --rm -T test") for call in calls))
+        compose = (ROOT / "compose.test.yaml").read_text()
+        self.assertIn('command: ["pytest", "-n", "auto", "--dist", "load"', compose)
+        self.assertIn("PYTEST_XDIST_AUTO_NUM_WORKERS: ${PYTEST_XDIST_AUTO_NUM_WORKERS:-}", compose)
+        self.assertIn("worker-cap=", calls)
         self.assertTrue(any(call.endswith("down --volumes --remove-orphans") for call in calls))
+
+    def test_worker_override_survives_local_docker_environment_sanitization(self):
+        result, calls = self.run_target("test", worker_cap=1)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("worker-cap=1", calls)
 
     def test_smoke_target_uses_isolated_built_image_and_fixed_nodes(self):
         result, calls = self.run_target("test-smoke")
