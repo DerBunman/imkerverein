@@ -260,6 +260,37 @@ class AssociationEvidence(models.Model):
         ]
 
 
+class AssociationReport(models.Model):
+    """Explicitly confirmed external membership report, separate from financial evidence."""
+
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    reporting_date = models.DateField()
+    occurred_on = models.DateField()
+    recipient = models.CharField(max_length=180)
+    reference = models.CharField(max_length=160)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["campaign", "recipient", "reference"],
+                                    name="fees_member_report_reference"),
+        ]
+
+
+class AssociationReportRow(models.Model):
+    """Exact submitted values, not a live join to mutable member data."""
+
+    report = models.ForeignKey(AssociationReport, on_delete=models.PROTECT, related_name="rows")
+    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="+")
+    snapshot = models.JSONField()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["report", "member"], name="fees_member_report_row_unique"),
+        ]
+
+
 class AnnualChangeRequest(models.Model):
     """Proposed post-assessment changes; no declaration or ledger effect until reviewed."""
 

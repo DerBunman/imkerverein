@@ -28,6 +28,7 @@ from fees.models import (
     AnnualCorrection,
     AnnualSelection,
     AssessmentDocument,
+    AssociationEvidence,
     FeeAudit,
     FeeItem,
     FeeRate,
@@ -47,7 +48,7 @@ from members.models import (
 from notifications import outbox
 from notifications.models import OutboxMessage
 from payments import balances, ledger
-from payments.models import Receivable, ReceivableAdjustment
+from payments.models import Payment, Receivable, ReceivableAdjustment
 
 from .helpers import account
 from .test_fee_approval import complete_schedule
@@ -440,6 +441,53 @@ def test_association_position_drilldown_matches_booked_snapshots(annual_setup):
     assert response.context["page"][0]["count"] == 20
     assert response.context["page"][0]["corrected"]
     assert response.context["detail"]["total"] == "4,50 €"
+
+
+def test_association_evidence_records_only_verified_external_actions(annual_setup):
+    _, client, schedule, campaign = annual_setup
+    actor, manager = account("association-evidence-manager", PermissionCode.PAYMENTS_MANAGE)
+    member, own = member_for("association-evidence", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(client, campaign, token_for(client, campaign)).context["outcome"]["created"] == 1
+
+    _, reader = account("association-evidence-reader", PermissionCode.PAYMENTS_READ)
+    _, denied = account("association-evidence-denied", READ)
+    url = reverse("payments:association") + f"?jahr={campaign.pk}"
+    payment_count = Payment.objects.count()
+    assert denied.get(url).status_code == 403
+    assert reader.get(url).status_code == 200
+    data = {
+        "kind": "report", "recipient": "IVR", "reference": "Meldung 2027",
+        "occurred_on": "2027-01-02", "amount": "", "confirm": "on",
+    }
+    assert reader.post(url, data).status_code == 403
+    assert manager.post(url, data | {"amount": "12.34"}).status_code == 400
+    assert manager.post(url, data | {"occurred_on": "2027-01-03"}).status_code == 400
+    assert manager.post(url, data).status_code == 302
+    evidence = AssociationEvidence.objects.get(campaign=campaign, kind="report")
+    assert evidence.actor == actor
+    assert evidence.occurred_on == date(2027, 1, 2)
+    assert evidence.amount_cents is None
+    assert evidence.snapshot["members"] == 1
+    assert evidence.snapshot["groups"] == association_views.summarize(campaign)["groups"]
+
+    # Exact replay is idempotent and keeps the original actor/timestamp/snapshot.
+    created_at = evidence.created_at
+    assert manager.post(url, data).status_code == 302
+    evidence.refresh_from_db()
+    assert AssociationEvidence.objects.filter(campaign=campaign, kind="report").count() == 1
+    assert evidence.created_at == created_at
+
+    remittance = data | {
+        "kind": "remittance", "reference": "Überweisung IVR 2027", "amount": "27.50",
+    }
+    assert manager.post(url, remittance).status_code == 302
+    payment_evidence = AssociationEvidence.objects.get(campaign=campaign, kind="remittance")
+    assert payment_evidence.amount_cents == 2750
+    assert payment_evidence.snapshot == evidence.snapshot
+    assert manager.post(url, remittance | {"amount": "27.51"}).status_code == 400
+    assert AssociationEvidence.objects.filter(campaign=campaign, kind="remittance").count() == 1
+    assert Payment.objects.count() == payment_count
 
 
 def test_annual_assessment_and_correction_settle_existing_credit(annual_setup):

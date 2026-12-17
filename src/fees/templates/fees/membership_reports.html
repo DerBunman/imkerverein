@@ -1,0 +1,17 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Personenbezogene Verbandsmeldung{% endblock %}
+{% block content %}
+<p><a href="{% url 'payments:association' %}?jahr={{ year.pk }}">Zurück zu Verbandsabgaben</a></p>
+<header class="admin-heading"><div><h1>Personenbezogene Verbandsmeldung {{ year.pk }}</h1><p class="muted">Tatsächlich extern gemeldete Daten dokumentieren. Es erfolgt keine Übertragung oder Zahlung.</p></div></header>
+<section class="card"><h2>Meldestand prüfen</h2><p>Der Stichtag bestimmt die enthaltenen Mitgliedschaften. Gezeigt werden zum Zeitpunkt der Vorschau gespeicherte Daten; diese können von früher tatsächlich gemeldeten Angaben abweichen. Nur bei vollständiger Übereinstimmung bestätigen. Funktionen sind ungeklärt und werden nicht aus Portalrollen abgeleitet.</p>
+<form method="get" class="admin-form"><label for="stichtag">Meldestichtag</label><input id="stichtag" type="date" name="stichtag" required><button type="submit">Vorschau anzeigen</button></form>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}</section>
+{% if rows is not None %}<section class="card portal-table-card"><h2>Zu bestätigende Daten · {{ rows|length }} Mitglieder</h2><p>„Unbekannt“ ist keine Null oder leere Versicherungswahl. Versicherungswahlen belegen keine Deckung.</p>
+{% include "fees/membership_report_table.html" with entries=rows only %}
+{% if can_manage %}<form method="post" class="admin-form">{% csrf_token %}{{ form.non_field_errors }}{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Tatsächliche Meldung dokumentieren</button></form>{% endif %}</section>{% endif %}
+{% if form.errors and rows is None %}<section class="card"><h2>Nachweis nicht gespeichert</h2>{{ form.errors }}<p>Bitte Stichtag und Vorschau erneut auswählen und prüfen.</p></section>{% endif %}
+{% if saved %}<section class="card portal-table-card"><h2>Gespeicherter Meldestand</h2><p>{{ saved.recipient }} · {{ saved.reference }} · Meldung {{ saved.occurred_on|date:"d.m.Y" }} · Stichtag {{ saved.reporting_date|date:"d.m.Y" }} · erfasst von {{ saved.actor }}</p>
+{% include "fees/membership_report_table.html" with entries=saved_rows saved=True only %}
+{% for page_number in saved_rows.paginator.page_range %}<a href="?bericht={{ saved.pk }}&amp;seite={{ page_number }}">{{ page_number }}</a> {% endfor %}</section>{% endif %}
+<section class="card"><h2>Bestätigte Meldestände</h2><ul>{% for report in reports %}<li><a href="?bericht={{ report.pk }}">{{ report.occurred_on|date:"d.m.Y" }} · {{ report.recipient }} · {{ report.reference }}</a> (Stichtag {{ report.reporting_date|date:"d.m.Y" }})</li>{% empty %}<li>Noch keine personenbezogenen Meldestände erfasst.</li>{% endfor %}</ul><p class="muted">Die letzten 50 Meldungen dieses Jahres.</p></section>
+{% endblock %}
