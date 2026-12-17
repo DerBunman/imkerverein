@@ -351,6 +351,14 @@ def test_archive_unused_type_preserves_rules_and_audit(local_cms):
     archived = client.get(index, {"archived": "1", "q": kind.name})
     assert [row["kind"].pk for row in archived.context["rows"]] == [kind.pk]
     assert not archived.context["can_create"]
+    html = archived.content.decode()
+    assert 'name="archived"' in html and 'value="1" selected' in html
+    assert f'value="{kind.name}"' in html
+    assert 'data-portal-icon="archive"' in html
+    assert 'data-live-reset href="' + index + '"' in html
+    empty = client.get(index, {"q": "nicht-vorhandener-typ"})
+    assert "Keine passenden Typen" in empty.content.decode()
+    assert 'class="portal-empty-state"' in empty.content.decode()
     response = client.get(detail(kind))
     assert response.status_code == 200 and not response.context["can_manage"]
     assert "Mitgliedschaftstyp archiviert" in response.content.decode()

@@ -303,7 +303,8 @@
 .portal-main .portal-toolbar-panel { margin-top:.5rem; padding:.75rem; max-width:36rem; }
 .portal-toolbar-panel form { margin:0; }
 .portal-toolbar-panel form > p { margin:0 0 .4rem; }
-.portal-main > .portal-list-controls {
+.portal-main > .portal-list-controls,
+.portal-main > [data-live-list="membership-types"] > .portal-list-controls {
   display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
   gap:.5rem 1rem; padding:.65rem .85rem; margin-block:.65rem;
 }
@@ -331,7 +332,8 @@
 @media(max-width:520px) { .portal-list-search > select { flex:1 1 100%; } }
 
 /* Member search: reserve the whole first row for filters, not metadata. */
-.portal-main > .member-list-controls {
+.portal-main > .member-list-controls,
+.portal-main > [data-live-list="membership-types"] > .member-list-controls {
   display:grid; grid-template-columns:minmax(0,1fr); gap:.55rem;
 }
 .portal-main .member-list-controls .portal-list-search {

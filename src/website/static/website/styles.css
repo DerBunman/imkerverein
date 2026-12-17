@@ -11,6 +11,7 @@ button,input,select,textarea { font:inherit; }
 button,.button { display:inline-flex; align-items:center; justify-content:center; min-height:44px; padding:.65rem 1rem; border:1px solid var(--primary); border-radius:var(--radius); background:var(--primary); color:var(--on-primary); font-weight:700; text-decoration:none; text-align:center; cursor:pointer; max-width:100%; overflow-wrap:anywhere; }
 button:disabled { opacity:.55; cursor:not-allowed; }
 .button.secondary { background:var(--surface); color:var(--primary); }
+button.danger,.button.danger { background:#8c1919; border-color:#8c1919; color:#fff; }
 :focus-visible { outline:3px solid var(--focus); outline-offset:3px; }
 .dark :focus-visible { outline-color:var(--on-primary); }
 .dark a { color:var(--on-primary); }

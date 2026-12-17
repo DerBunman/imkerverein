@@ -244,3 +244,5 @@ Detailkriterien in #61/#62/#93–96/#66/#67/#124/#127/#182 und BUSINESS_RULES/PA
 ## UI-/UX-Konsolidierung
 
 `ui-consolidation` ist verbindlicher Core-Meilenstein in v0.9.0 und Voraussetzung für `77-prep`. Die systemweite Umsetzung der UI-Q01–11 beginnt bereits im Entwicklungsbranch; die tatsächliche Abnahme einschließlich offener Nacharbeiten erfolgt vor Produktionsvorbereitung. Siehe [UI_CONSOLIDATION.md](UI_CONSOLIDATION.md).
+
+Recovery #89/#94 (17.12.2026): unreferenzierte Mitgliedschaftstypen dauerhaft archivieren, Historie erhalten, Archivansicht schreibgeschützt; keine zusätzliche Freigabeaufgabe. Gemeinsame Filter- und Statusdarstellung sowie historische Tarif-Kopieraktion konsolidiert. Keine Änderung der Meilensteine, Abhängigkeiten oder fachlichen Finanzregeln; lokale Laufzeit-, Qualitäts- und Browserabnahme vor Merge erforderlich.
