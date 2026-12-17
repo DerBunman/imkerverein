@@ -40,6 +40,7 @@ jobs:
       TEST_POSTGRES_USER: imkerverein_ci
       TEST_POSTGRES_PASSWORD: local-ci-only
       TEST_POSTGRES_HOST: 127.0.0.1
+      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -161,7 +162,7 @@ jobs:
         if: ${{ steps.scope.outputs.mode != 'docs' }}
         run: |
           uv run --locked python src/manage.py check
-          uv run --locked pytest
+          uv run --locked pytest -n auto --dist load
       - name: Remove disposable PostgreSQL
         if: ${{ always() && steps.database.outcome != 'skipped' && steps.database.outcome != '' }}
         run: |

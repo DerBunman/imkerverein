@@ -15,7 +15,7 @@ Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8
 | make up | Stack mit Mailpit starten |
 | make update | Aktuellen Checkout bauen, DB migrieren, fehlende Demo-Konten ergänzen und neu starten; Git pull separat |
 | make seed | Nur fehlende synthetische Konten, keine Änderung vorhandener Werte |
-| make test | Separate PostgreSQL-Testinstanz (tmpfs, eigener Benutzer/Passwort/Netz), vollständiges pytest, Cleanup |
+| make test | Separate PostgreSQL-Testinstanz (tmpfs, eigener Benutzer/Passwort/Netz), vollständiges pytest mit CPU-basierter xdist-Workerzahl (`-n auto`), Cleanup |
 | make test-smoke | Dieselbe isolierte Testinstanz und unveränderte gebaute Images; gezielte PostgreSQL-, HTTP-Health- und PDF-/Font-Tests. Kein Ersatz für make test oder make check. |
 | make lint | Ruff im lokalen App-Container (nur Prüfung) |
 | make lint-fix | Sichere Ruff-Autofixes in `src`, `tests`, `devtools`; bestehendes lokales Dev-Image, ohne Netzwerk/DB. Danach `git diff` und `make lint` prüfen. |
@@ -24,6 +24,8 @@ Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8
 | make restore BACKUP=backups/local-... CONFIRM=local-dev | Prüft Archiv/Hashes, erstellt vorher Sicherheitskopie, ersetzt Dump-Objekte und Medien |
 | make reset CONFIRM=local-dev | Löscht ausschließlich geprüfte lokale Compose-Volumes; danach init/up |
 | make payment-mock | Deterministischer Offline-Demo-Beleg, kein echtes Geld und keine Providerintegration |
+
+`make test` und der vollständige Pytest-Lauf in `make check` bzw. GitHub CI verwenden `pytest-xdist -n auto --dist load`. Worker erhalten über pytest-django getrennte PostgreSQL-Testdatenbanken; echte Thread-/Mehrverbindungstests und sämtliche Assertions bleiben aktiv. Es wird nicht mit `Kerne + 1` überbelegt. Für knappe RAM-Systeme kann die Workerzahl pro Aufruf auf einen kleineren Wert überschrieben werden, z. B. `PYTEST_XDIST_AUTO_NUM_WORKERS=1 make test`; ohne Override nutzt xdist die vom Prozess erkannte CPU-Zahl. Der Override ist eine explizite Workerzahl und sollte nicht größer als CPU-/RAM-Kapazität gesetzt werden. Der gezielte `make test-smoke`-Satz und Performance-Benchmark bleiben seriell, da sie klein bzw. vergleichsmessend sind. Lokaler ARM64-Vergleich mit dem gelockten xdist 3.9.0 (2 Worker): 736 bestanden/3 übersprungen in 504,06 s gegenüber 755,53 s seriell; ein einzelner Lauf ist kein allgemeiner Laptop-/CI-Kapazitätsnachweis.
 
 Demo-Konten: demo.anna@example.invalid, demo.ben@example.invalid, demo.clara@example.invalid; normale Konten mit unbrauchbaren Passwörtern. Login ist unter http://127.0.0.1:8000/konto/anmelden/ erreichbar. Bestehende Demo-Passwörter werden durch Updates nicht überschrieben; für einen lokalen Test ein Passwort interaktiv setzen (siehe unten). Mitgliedschaftsdatensätze, Rollenverwaltung, MFA und echte Payment-Adapter folgen ihren eigenen Issues. Der Payment-Mock ist nur ein lokales Testwerkzeug, keine Zahlungsbuchung, kein HTTP-Endpunkt und kein PayPal-Sandbox-Aufruf. Mailpit ist nur lokal/test, keine Live-Email.
 

@@ -21,11 +21,11 @@ class ChecksOrderTests(unittest.TestCase):
             "Start isolated PostgreSQL only for application checks",
             "Check and apply migrations to disposable CI database",
             "Validate application",
-            "uv run --locked pytest",
+            "uv run --locked pytest -n auto --dist load",
         )
         indexes = [workflow.index(marker) for marker in markers]
         self.assertEqual(indexes, sorted(indexes))
-        self.assertEqual(workflow.count("uv run --locked pytest"), 1)
+        self.assertEqual(workflow.count("uv run --locked pytest -n auto --dist load"), 1)
         validate = workflow.split("      - name: Validate application\n", 1)[1]
         conditional = validate.split("        run: |", 1)[0]
         self.assertIn("steps.scope.outputs.mode != 'docs'", conditional)

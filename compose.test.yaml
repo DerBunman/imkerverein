@@ -24,6 +24,7 @@ services:
       TEST_POSTGRES_PASSWORD: ${TEST_POSTGRES_PASSWORD:?Run make init first}
       TEST_POSTGRES_HOST: test-db
       PYTHONDONTWRITEBYTECODE: "1"
+      PYTEST_XDIST_AUTO_NUM_WORKERS: ${PYTEST_XDIST_AUTO_NUM_WORKERS:-}
     # Run migrations and tests against the same immutable build snapshot.
     # Host edits / git pulls must not replace modules during a test run.
     networks: [test]
@@ -33,7 +34,7 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    command: ["pytest", "-p", "no:cacheprovider"]
+    command: ["pytest", "-n", "auto", "--dist", "load", "-p", "no:cacheprovider"]
 networks:
   test:
     internal: true
