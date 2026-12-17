@@ -17,3 +17,7 @@ a2cf6283934cccc43a641b2796b69e6157cd79c2:deploy/images/caddy-security.patch:gene
 # Verified historical false positive in CI 49925982230: public Debian Kerberos
 # package names in a CVE regression test, not a credential. Exact fingerprint only.
 f10a1ef9e19c45332b678a20bd002f2903077acb:deploy/ci/test_vulnerability_gate.py:generic-api-key:123
+
+# Historical false positive: generic-api-key matched CI policy prose in PR #187;
+# reviewed as ordinary documentation, not a credential. Exact fingerprint only.
+b9ee10822dfc774f5f9b9f731092ee79a6127245:docs/CI_SECURITY.md:generic-api-key:5
