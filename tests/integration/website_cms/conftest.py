@@ -11,7 +11,6 @@ def local_cms():
     with (
         patch("accounts.role_admin.local_enabled", return_value=True),
         patch("website.context.local_preview_enabled", return_value=True),
-        patch("website.views.local_preview_enabled", return_value=True),
     ):
         yield
 

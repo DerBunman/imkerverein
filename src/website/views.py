@@ -7,8 +7,8 @@ from django.views.decorators.http import require_POST, require_safe
 
 from accounts import mfa, portal_redirect
 
-from . import cms, news
-from .context import PREVIEW_KEY, local_preview_enabled
+from . import cms, context, news
+from .context import PREVIEW_KEY
 from .theme import PRESETS
 
 # Code-owned SVG placeholder; not the club's approved logo.
@@ -47,7 +47,7 @@ def page(request, key):
 @csrf_protect
 @require_POST
 def preview(request):
-    if not local_preview_enabled():
+    if not context.local_preview_enabled():
         raise PermissionDenied
     preset = request.POST.get("preset")
     target = request.POST.get("return_to")
