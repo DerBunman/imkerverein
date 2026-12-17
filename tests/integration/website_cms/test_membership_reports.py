@@ -4,10 +4,12 @@ import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.permissions import PermissionCode
 from fees import membership_reports
 from fees.models import AssociationReport, AssociationReportRow, FeeAudit
+from members import reporting_clock
 from members.models import (
     ColonyCount,
     ColonyCountRevision,
@@ -94,6 +96,19 @@ def test_confirmed_membership_snapshot_is_separate_and_historical(request):
     new_rows = membership_reports.report_rows(campaign, date(2027, 1, 2))
     assert {row["id"] for row in new_rows} == {str(member.pk), str(later.pk)}
     assert next(row for row in new_rows if row["id"] == str(later.pk))["count"] is None
+
+
+def test_report_preview_respects_simulated_business_date(request, monkeypatch):
+    _, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, manager = account("report-simulated-date", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    monkeypatch.setattr(timezone, "localdate", lambda: date(2026, 12, 17))
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2027, 1, 2))
+    response = manager.get(
+        reverse("payments:association_membership_report", args=[campaign.pk]),
+        {"stichtag": "2027-01-01"},
+    )
+    assert response.status_code == 200
+    assert response.context["form"].initial["occurred_on"] == date(2027, 1, 2)
 
 
 def test_report_preview_queries_are_bounded_by_members_not_per_member(request):

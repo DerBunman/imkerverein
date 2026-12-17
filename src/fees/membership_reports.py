@@ -10,14 +10,13 @@ from django.db import transaction
 from django.db.models import OuterRef, Q, Subquery
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods
 
 from accounts import role_admin
 from accounts.permissions import PermissionCode
-from members import member_admin
+from members import member_admin, reporting_clock
 from members.models import (
     ColonyCountRevision,
     ColonyReportingYear,
@@ -42,7 +41,7 @@ class ReportForm(forms.Form):
 
     def clean(self):
         data = super().clean()
-        if data.get("occurred_on") and data["occurred_on"] > timezone.localdate():
+        if data.get("occurred_on") and data["occurred_on"] > reporting_clock.today():
             self.add_error("occurred_on", "Das Datum darf nicht in der Zukunft liegen.")
         return data
 
@@ -145,10 +144,10 @@ def index(request, year):
     if request.method != "POST" and request.GET.get("stichtag"):
         try:
             day = forms.DateField().clean(request.GET["stichtag"])
-            if day.year != year or day > timezone.localdate():
+            if day.year != year or day > reporting_clock.today():
                 raise ValidationError("Der Stichtag muss im Meldejahr liegen und darf nicht zukünftig sein.")
             rows = report_rows(campaign, day)
-            form = ReportForm(initial={"reporting_date": day, "occurred_on": timezone.localdate(),
+            form = ReportForm(initial={"reporting_date": day, "occurred_on": reporting_clock.today(),
                                        "digest": digest_rows(rows, day)})
         except ValidationError as exc:
             error = " ".join(exc.messages)
