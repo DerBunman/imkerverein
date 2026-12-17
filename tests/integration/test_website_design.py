@@ -31,10 +31,7 @@ class Page(HTMLParser):
 
 @pytest.fixture
 def local_preview():
-    with (
-        patch("website.context.local_preview_enabled", return_value=True),
-        patch("website.views.local_preview_enabled", return_value=True),
-    ):
+    with patch("website.context.local_preview_enabled", return_value=True):
         yield
 
 

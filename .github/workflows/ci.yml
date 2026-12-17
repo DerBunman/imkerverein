@@ -197,7 +197,9 @@ jobs:
         run: docker logout >/dev/null 2>&1 || true
   infrastructure:
     needs: checks
-    if: ${{ needs.checks.outputs.mode == 'full' }}
+    if: >-
+      ${{ always() && !cancelled() && needs.checks.result == 'success' &&
+      needs.checks.outputs.mode == 'full' }}
     uses: ./.github/workflows/infrastructure.yml
     with:
       prepare_artifacts: ${{ inputs.release == true }}

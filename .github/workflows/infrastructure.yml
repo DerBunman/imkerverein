@@ -93,7 +93,7 @@ jobs:
           test "$(docker run --rm --entrypoint id imkerverein-ci:local -u)" = 10001
           docker run --rm --entrypoint sh imkerverein-ci:local -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
           docker run --rm --entrypoint sh imkerverein-ci:postgres -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
-          docker build -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
+          docker build --no-cache-filter caddy-runtime -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
       - name: Verify runtime image repository association
         shell: bash
         run: |
