@@ -1,3 +1,4 @@
+import uuid
 from typing import ClassVar
 
 from django.conf import settings
@@ -306,6 +307,7 @@ class AnnualChangeRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=12, default="pending", choices=[
         ("pending", "In Prüfung"), ("approved", "Meldung freigegeben"), ("rejected", "Abgelehnt"),
+        ("withdrawn", "Zurückgenommen"),
     ])
     decision_reason = models.CharField(max_length=300, blank=True)
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
@@ -315,19 +317,30 @@ class AnnualChangeRequest(models.Model):
     mail_state = models.CharField(max_length=16, blank=True, default="")
     mail_state_at = models.DateTimeField(null=True, blank=True)
     approved_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True,
-                                          on_delete=models.PROTECT, related_name="+")
+                                           on_delete=models.PROTECT, related_name="+")
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="+")
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+    submission_id = models.UUIDField(default=uuid.uuid4, editable=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["assessment", "submission_id"], name="fees_change_submission_unique"),
             models.UniqueConstraint(fields=["assessment"], condition=models.Q(status="pending"),
                                     name="fees_one_pending_change"),
             models.CheckConstraint(condition=(
                 models.Q(status="pending", decided_by__isnull=True, decided_at__isnull=True,
-                         decision_reason="", approved_revision__isnull=True)
+                         decision_reason="", approved_revision__isnull=True,
+                         withdrawn_by__isnull=True, withdrawn_at__isnull=True)
                 | (models.Q(status="approved", decided_by__isnull=False, decided_at__isnull=False,
-                            approved_revision__isnull=False) & ~models.Q(decision_reason=""))
+                            approved_revision__isnull=False, withdrawn_by__isnull=True, withdrawn_at__isnull=True)
+                   & ~models.Q(decision_reason=""))
                 | (models.Q(status="rejected", decided_by__isnull=False, decided_at__isnull=False,
-                            approved_revision__isnull=True) & ~models.Q(decision_reason=""))
+                            approved_revision__isnull=True, withdrawn_by__isnull=True, withdrawn_at__isnull=True)
+                   & ~models.Q(decision_reason=""))
+                | models.Q(status="withdrawn", decided_by__isnull=True, decided_at__isnull=True,
+                           decision_reason="", approved_revision__isnull=True,
+                           withdrawn_by__isnull=False, withdrawn_at__isnull=False)
             ), name="fees_change_decision_consistent"),
         ]
 

@@ -1,3 +1,5 @@
+import uuid
+
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -67,6 +69,7 @@ class ReportForm(forms.Form):
 class AnnualReportForm(ReportForm):
     expected_selection = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     schedule_id = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
+    submission_id = forms.UUIDField(required=False, widget=forms.HiddenInput)
     options = forms.TypedMultipleChoiceField(required=False, coerce=int, widget=forms.CheckboxSelectMultiple)
 
     def __init__(self, state, *args, **kwargs):
@@ -79,6 +82,11 @@ class ChangeDecisionForm(forms.Form):
     key = forms.IntegerField(min_value=1)
     outcome = forms.ChoiceField(choices=[("approved", "Freigeben"), ("rejected", "Ablehnen")])
     reason = forms.CharField(max_length=300)
+
+
+class ChangeWithdrawalForm(forms.Form):
+    key = forms.IntegerField(min_value=1)
+    confirm = forms.BooleanField()
 
 
 class CorrectionForm(forms.Form):
@@ -104,6 +112,21 @@ def _selected_year(request, *, own_member=None):
     if not value.isascii() or not value.isdecimal() or len(value) != 4:
         raise ValidationError("Ungültiges Meldejahr.")
     return get_object_or_404(years, pk=int(value))
+
+
+def _withdraw_change_post(request, member, year, *, administrator):
+    form = ChangeWithdrawalForm(request.POST)
+    if form.is_valid():
+        try:
+            change_requests.withdraw(request, member, year, key=form.cleaned_data["key"])
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, "Änderungsantrag vor der Entscheidung zurückgenommen.")
+    else:
+        messages.error(request, "Bitte die Rücknahme bestätigen.")
+    route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
+    return redirect(route + f"?jahr={year.pk}")
 
 
 @never_cache
@@ -259,6 +282,8 @@ def _report_page(request, member, *, administrator, editable):
     granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
     can_issue = batch.GENERATE in granted
     can_adjust = batch.ADJUST in granted
+    if request.method == "POST" and request.POST.get("action") == "withdraw_change":
+        return _withdraw_change_post(request, member, year, administrator=administrator)
     if request.method == "POST" and request.POST.get("action") == "decide_change":
         if not can_adjust or request.POST.get("confirm") != "on":
             raise PermissionDenied
@@ -308,7 +333,7 @@ def _report_page(request, member, *, administrator, editable):
         if state["selection"]:
             current_option_labels = [labels.get(key, f"Tarifposition #{key}") for key in state["selection"].items]
     requests = list(change_requests.with_billing_state(
-        assessed.change_requests.select_related("base_revision", "base_selection"),
+        assessed.change_requests.select_related("actor", "base_revision", "base_selection", "withdrawn_by"),
     ).order_by("-pk")[:5]) if assessed else []
     for item in requests:
         item.feedback_status = change_requests.status_label(item)
@@ -328,6 +353,11 @@ def _report_page(request, member, *, administrator, editable):
         change_requests.describe(
             pending_change, latest_correction.amount_cents if latest_correction else assessed.amount_cents, labels,
         )
+    can_withdraw_change = bool(
+        pending_change and pending_change.actor_id == request.user.pk
+        and (not administrator and editable
+             or administrator and member_admin.allowed(request, member, member_admin.MANAGE))
+    )
     can_request_change = bool(assessed and integrated and allowed and not pending_change and not unbilled_change)
     show_change_form = bool(can_request_change and (request.GET.get("aenderung") == "1" or request.method == "POST"))
     initial = {"expected": current.pk if current else 0, "count": current.count if current else None}
@@ -336,6 +366,7 @@ def _report_page(request, member, *, administrator, editable):
         initial.update(
             expected_selection=state["selection"].pk if state["selection"] else 0,
             schedule_id=state["schedule"].pk,
+            submission_id=uuid.uuid4(),
             options=[item["id"] for item in state["options"] if item["selected"]],
         )
         form = AnnualReportForm(state, bound, initial=initial)
@@ -371,7 +402,12 @@ def _report_page(request, member, *, administrator, editable):
             form.add_error(None, error)
         else:
             if integrated and isinstance(result, AnnualChangeRequest):
-                messages.success(request, "Änderungsantrag eingereicht. Meldung und Abrechnung bleiben bis zur Prüfung unverändert.")
+                message = (
+                    "Dieser Formularaufruf wurde bereits zurückgenommen; es wurde kein neuer Antrag eröffnet."
+                    if result.status == "withdrawn"
+                    else "Änderungsantrag eingereicht. Meldung und Abrechnung bleiben bis zur Prüfung unverändert."
+                )
+                messages.success(request, message)
             else:
                 messages.success(request, "Jahresmeldung gespeichert." if integrated else "Völkermeldung gespeichert.")
             route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
@@ -425,6 +461,7 @@ def _report_page(request, member, *, administrator, editable):
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed and (not assessed or show_change_form) else None,
         "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
+        "can_withdraw_change": can_withdraw_change,
         "current_option_labels": current_option_labels, "delivery_history": delivery_history,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
         "annual": state, "integrated": integrated, "can_issue": can_issue,

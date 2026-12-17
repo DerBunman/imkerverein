@@ -113,7 +113,7 @@ def projection(member, campaign, *, proposed=None):
 
 @transaction.atomic
 def record(request, member, campaign, *, administrator, count, expected, reason,
-           expected_selection, schedule_id, items):
+           expected_selection, schedule_id, items, submission_id=None):
     """Authorize and serialize both parts; a failed insurance choice rolls back the report."""
     role_admin.lock_control()
     if administrator:
@@ -144,7 +144,9 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
         raise ValidationError("Nicht verfügbare Versicherungsoption.")
     assessment = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
     if assessment is not None:
-        return submit_change(actor, assessment, data, revision, previous, count, items, reason)
+        if submission_id is None:
+            raise ValidationError("Bitte das Formular neu laden.")
+        return submit_change(actor, assessment, data, revision, previous, count, items, reason, submission_id)
     if reporting_clock.today() > campaign.closes_on and not administrator and items != (
         previous.items if previous else []
     ):
@@ -167,7 +169,7 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
     )
 
 
-def submit_change(actor, assessment, data, revision, previous, count, items, reason):
+def submit_change(actor, assessment, data, revision, previous, count, items, reason, submission_id):
     """Caller holds control/member/campaign locks; no effective report is changed."""
     schedule, _, version, _, required = data
     if schedule.pk != assessment.schedule_id or version.pk != assessment.type_version_id:
@@ -190,11 +192,18 @@ def submit_change(actor, assessment, data, revision, previous, count, items, rea
     pending = assessment.change_requests.filter(status="pending").first()
     values = {"base_revision": revision, "base_selection": previous, "proposed_count": count,
               "proposed_items": items, "proposed_cents": total, "reason": reason}
+    replay = assessment.change_requests.filter(submission_id=submission_id).first()
+    if replay:
+        if replay.actor_id == actor.pk and all(getattr(replay, key) == value for key, value in values.items()):
+            return replay
+        raise ValidationError("Dieses Formular wurde bereits mit anderen Angaben verwendet. Bitte neu laden.")
     if pending:
         if pending.actor_id == actor.pk and all(getattr(pending, key) == value for key, value in values.items()):
             return pending
         raise ValidationError("Es liegt bereits ein offener Änderungsantrag vor.")
-    return AnnualChangeRequest.objects.create(assessment=assessment, actor=actor, **values)
+    return AnnualChangeRequest.objects.create(
+        assessment=assessment, actor=actor, submission_id=submission_id, **values,
+    )
 
 
 def line_snapshot(rate, value, count):

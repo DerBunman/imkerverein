@@ -8,11 +8,12 @@ from django.db.models import OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from members import colonies, member_admin, reporting_clock
+from accounts import mfa, role_admin
+from members import colonies, member_admin, profile, reporting_clock
 from members.models import ColonyReportingYear, Member
 
 from . import annual, catalog, corrections, presentation
-from .models import AnnualChangeRequest, AnnualCorrection, AnnualSelection
+from .models import AnnualChangeRequest, AnnualCorrection, AnnualSelection, FeeAudit
 
 
 def pending(members):
@@ -134,4 +135,46 @@ def decide(request, member, campaign, *, key, outcome, reason):
     item.decided_at = timezone.now()
     item.decision_reason = reason
     item.save(update_fields=["status", "decided_by", "decided_at", "decision_reason", "approved_revision"])
+    return item
+
+
+@transaction.atomic
+def withdraw(request, member, campaign, *, key):
+    """Let the original submitter withdraw a still-pending request, never undo a decision."""
+    role_admin.lock_control()
+    actor = mfa.current_account(request, lock=True)
+    if actor is None or not role_admin.eligible_account(actor):
+        raise PermissionDenied
+    member = Member.objects.select_for_update().get(pk=member.pk)
+    campaign = ColonyReportingYear.objects.select_for_update().get(pk=campaign.pk)
+    item = AnnualChangeRequest.objects.select_for_update().filter(
+        pk=key, assessment__member=member, assessment__campaign=campaign,
+    ).first()
+    if item is None or item.actor_id != actor.pk:
+        raise PermissionDenied
+
+    own_member = profile.authorized_member(request, actor)
+    own_allowed = bool(
+        own_member and own_member.pk == member.pk and profile.can_edit_member(request, actor, own_member)
+    )
+    admin_actor = member_admin.actor_for(request, lock=True)
+    admin_allowed = bool(
+        admin_actor and admin_actor.pk == actor.pk and member_admin.allowed(request, member, member_admin.MANAGE)
+    )
+    if not (own_allowed or admin_allowed):
+        raise PermissionDenied
+    if item.status == "withdrawn" and item.withdrawn_by_id == actor.pk:
+        return item
+    if item.status != "pending":
+        raise ValidationError("Der Antrag wurde bereits entschieden und kann nicht zurückgenommen werden.")
+
+    item.status = "withdrawn"
+    item.withdrawn_by = actor
+    item.withdrawn_at = timezone.now()
+    item.save(update_fields=["status", "withdrawn_by", "withdrawn_at"])
+    FeeAudit.objects.create(
+        target_kind="annual-change-request", target_id=item.pk, action="withdraw",
+        before={"status": "pending"}, after={"status": "withdrawn"},
+        reason="Vom Antragsteller vor der Entscheidung zurückgenommen.", actor=actor,
+    )
     return item

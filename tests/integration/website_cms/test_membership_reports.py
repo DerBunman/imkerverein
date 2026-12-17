@@ -1,12 +1,21 @@
 from datetime import date
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from accounts.permissions import PermissionCode
 from fees import membership_reports
 from fees.models import AssociationReport, AssociationReportRow, FeeAudit
-from members.models import ColonyCount, ColonyCountRevision
+from members.models import (
+    ColonyCount,
+    ColonyCountRevision,
+    Member,
+    Membership,
+    MembershipStatusPeriod,
+    MembershipType,
+)
 
 from . import test_annual_batch
 from .helpers import account
@@ -14,6 +23,26 @@ from .helpers import account
 annual_setup = test_annual_batch.annual_setup
 
 pytestmark = pytest.mark.django_db
+
+
+def add_report_members(actor, campaign, start, stop):
+    member_type = MembershipType.objects.get(key="ORDINARY")
+    members = Member.objects.bulk_create([
+        Member(member_number=f"REPORT-{i:04d}", given_names=f"Demo {i:04d}", family_name="Biene",
+               person_kind="adult", contact_email=f"report-{i}@example.invalid")
+        for i in range(start, stop)
+    ])
+    Membership.objects.bulk_create([
+        Membership(member=member, membership_type=member_type, valid_from=campaign.reference_date,
+                   recorded_by=actor)
+        for member in members
+    ])
+    MembershipStatusPeriod.objects.bulk_create([
+        MembershipStatusPeriod(member=member, status="active", valid_from=campaign.reference_date,
+                               recorded_by=actor)
+        for member in members
+    ])
+    return members
 
 
 def test_confirmed_membership_snapshot_is_separate_and_historical(request):
@@ -65,3 +94,19 @@ def test_confirmed_membership_snapshot_is_separate_and_historical(request):
     new_rows = membership_reports.report_rows(campaign, date(2027, 1, 2))
     assert {row["id"] for row in new_rows} == {str(member.pk), str(later.pk)}
     assert next(row for row in new_rows if row["id"] == str(later.pk))["count"] is None
+
+
+def test_report_preview_queries_are_bounded_by_members_not_per_member(request):
+    _, _, _, campaign = request.getfixturevalue("annual_setup")
+    actor, manager = account("report-query-manager", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    add_report_members(actor, campaign, 0, 25)
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    with CaptureQueriesContext(connection) as small:
+        response = manager.get(path, {"stichtag": "2027-01-01"})
+        assert response.status_code == 200
+    add_report_members(actor, campaign, 25, 100)
+    with CaptureQueriesContext(connection) as large:
+        response = manager.get(path, {"stichtag": "2027-01-01"})
+        assert response.status_code == 200
+    assert len(response.context["rows"]) == 100
+    assert len(large) <= len(small) + 2, (len(small), len(large))
