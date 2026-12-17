@@ -1,11 +1,14 @@
 """Fail-closed proof that a main merge commit is already covered by its PR CI."""
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
+import sys
 import urllib.parse
 import urllib.request
+import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -14,6 +17,17 @@ SHA = re.compile(r"[0-9a-f]{40}")
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 WORKFLOW_PATH = ".github/workflows/ci.yml"
 MERGE_PARENT_COUNT = 2
+ARTIFACT_PREFIX = "main-ci-proof-"
+MAX_PROOF_BYTES = 16384
+
+
+def _unique_json_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    result: dict[str, Any] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON key")
+        result[key] = value
+    return result
 
 
 def _is_sha(value: Any) -> bool:
@@ -27,31 +41,6 @@ def _tree_sha(commit: dict[str, Any]) -> str | None:
     return value if _is_sha(value) else None
 
 
-def _run_matches_pr(
-    run: dict[str, Any], pr_number: int, base_sha: str, head_sha: str, workflow_id: int,
-) -> bool:
-    if not (
-        run.get("event") == "pull_request"
-        and run.get("workflow_id") == workflow_id
-        and run.get("path") == WORKFLOW_PATH
-        and run.get("head_sha") == head_sha
-    ):
-        return False
-    associations = run.get("pull_requests")
-    if not isinstance(associations, list):
-        return False
-    return any(
-        isinstance(item, dict)
-        and item.get("number") == pr_number
-        and isinstance(item.get("base"), dict)
-        and item["base"].get("ref") == "main"
-        and item["base"].get("sha") == base_sha
-        and isinstance(item.get("head"), dict)
-        and item["head"].get("sha") == head_sha
-        for item in associations
-    )
-
-
 @dataclass(frozen=True)
 class MainCIReuseEvidence:
     event: dict[str, Any]
@@ -60,6 +49,7 @@ class MainCIReuseEvidence:
     pull_requests: list[dict[str, Any]]
     workflow_runs: list[dict[str, Any]]
     workflow_id: int
+    proof: dict[str, Any]
 
 
 def _parent_shas(evidence: MainCIReuseEvidence) -> tuple[str, str] | None:
@@ -117,12 +107,60 @@ def _latest_pr_run_succeeded(
         if isinstance(run, dict)
         and type(run.get("id")) is int
         and type(run.get("run_attempt")) is int
-        and _run_matches_pr(run, pr_number, base_sha, head_sha, evidence.workflow_id)
+        and run.get("event") == "pull_request"
+        and run.get("workflow_id") == evidence.workflow_id
+        and run.get("path") == WORKFLOW_PATH
+        and run.get("head_sha") == head_sha
     ]
     if not matching:
         return False
     latest = max(matching, key=lambda run: (run["id"], run["run_attempt"]))
-    return latest.get("status") == "completed" and latest.get("conclusion") == "success"
+    expected = {
+        "pr_number": pr_number, "base_sha": base_sha, "head_sha": head_sha,
+        "tree_sha": evidence.parent_commit.get("tree_sha"),
+        "run_id": latest["id"], "run_attempt": latest["run_attempt"],
+        "workflow_id": evidence.workflow_id, "base_ref": "main",
+    }
+    return (
+        latest.get("status") == "completed"
+        and latest.get("conclusion") == "success"
+        and evidence.proof == expected
+        and all(type(evidence.proof.get(key)) is int for key in
+                ("pr_number", "run_id", "run_attempt", "workflow_id"))
+    )
+
+
+def _candidate_runs(
+    runs: list[dict[str, Any]], workflow_id: int, head_sha: str,
+) -> list[dict[str, Any]]:
+    return [
+        run for run in runs
+        if isinstance(run, dict)
+        and run.get("event") == "pull_request"
+        and run.get("workflow_id") == workflow_id
+        and run.get("path") == WORKFLOW_PATH
+        and run.get("head_sha") == head_sha
+    ]
+
+
+def _select_latest_run(runs_response: Any, workflow_id: int, head_sha: str) -> dict[str, Any]:
+    if not isinstance(runs_response, dict):
+        raise ProofUnavailable
+    runs = runs_response.get("workflow_runs")
+    if (not isinstance(runs, list) or type(runs_response.get("total_count")) is not int
+            or runs_response["total_count"] != len(runs)):
+        raise ProofUnavailable
+    candidates = _candidate_runs(runs, workflow_id, head_sha)
+    if (not candidates or len(candidates) != len(runs)
+            or any(type(run.get("id")) is not int or run["id"] <= 0
+                   or type(run.get("run_attempt")) is not int or run["run_attempt"] <= 0
+                   for run in candidates)
+            or len({run["id"] for run in candidates}) != len(candidates)):
+        raise ProofUnavailable
+    latest = max(candidates, key=lambda run: (run["id"], run["run_attempt"]))
+    if latest.get("status") != "completed" or latest.get("conclusion") != "success":
+        raise ProofUnavailable
+    return latest
 
 
 def can_reuse_main_push(evidence: MainCIReuseEvidence) -> bool:
@@ -151,7 +189,7 @@ class GitHubAPI:
         self.repository = repository
         self.token = token
 
-    def get(self, path: str) -> dict[str, Any] | list[Any]:
+    def _request(self, path: str) -> bytes:
         request = urllib.request.Request(
             f"{self.base_url}/repos/{self.repository}/{path.lstrip('/')}",
             headers={
@@ -160,8 +198,55 @@ class GitHubAPI:
                 "X-GitHub-Api-Version": "2022-11-28",
             },
         )
-        with urllib.request.urlopen(request, timeout=10) as response:
-            return json.load(response)
+        opener = urllib.request.build_opener(_SafeRedirect())
+        with opener.open(request, timeout=10) as response:
+            data = response.read(MAX_PROOF_BYTES * 128 + 1)
+            if len(data) > MAX_PROOF_BYTES * 128:
+                raise ProofUnavailable
+            return data
+
+    def get(self, path: str) -> dict[str, Any] | list[Any]:
+        return json.loads(self._request(path))
+
+    def artifact_proof(self, run_id: int, attempt: int) -> dict[str, Any]:
+        response = self.get(f"actions/runs/{run_id}/artifacts?per_page=100")
+        if not isinstance(response, dict) or type(response.get("total_count")) is not int:
+            raise ProofUnavailable
+        artifacts = response.get("artifacts")
+        if not isinstance(artifacts, list) or response["total_count"] != len(artifacts):
+            raise ProofUnavailable
+        matches = [a for a in artifacts if isinstance(a, dict)
+                   and a.get("name") == f"{ARTIFACT_PREFIX}{attempt}"]
+        if len(matches) != 1 or matches[0].get("expired") is not False:
+            raise ProofUnavailable
+        artifact_id = matches[0].get("id")
+        if type(artifact_id) is not int or artifact_id <= 0:
+            raise ProofUnavailable
+        with zipfile.ZipFile(io.BytesIO(self._request(
+            f"actions/artifacts/{artifact_id}/zip"
+        ))) as archive:
+            entries = archive.infolist()
+            if (len(entries) != 1 or entries[0].filename != "proof.json"
+                    or entries[0].file_size > MAX_PROOF_BYTES):
+                raise ProofUnavailable
+            proof = json.loads(archive.read(entries[0]), object_pairs_hook=_unique_json_object)
+        if not isinstance(proof, dict):
+            raise ProofUnavailable
+        return proof
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> Any:
+        req, newurl = args[0], args[5]
+        redirected = super().redirect_request(*args, **kwargs)
+        if redirected is not None:
+            old = urllib.parse.urlsplit(req.full_url)
+            new = urllib.parse.urlsplit(newurl)
+            if new.scheme != "https":
+                raise ProofUnavailable
+            if (old.scheme, old.netloc) != (new.scheme, new.netloc):
+                redirected.remove_header("Authorization")
+        return redirected
 
 
 class ProofUnavailable(Exception):
@@ -199,11 +284,9 @@ def _collect_main_ci_evidence(event: dict[str, Any], api: GitHubAPI) -> MainCIRe
             "per_page": 100,
         })
     )
-    if not isinstance(runs_response, dict):
-        raise ProofUnavailable
-    runs = runs_response.get("workflow_runs")
-    if not isinstance(runs, list):
-        raise ProofUnavailable
+    latest = _select_latest_run(runs_response, workflow["id"], head_sha)
+    runs = runs_response["workflow_runs"]
+    proof = api.artifact_proof(latest["id"], latest["run_attempt"])
     return MainCIReuseEvidence(
         event=event,
         merged_commit={
@@ -215,6 +298,7 @@ def _collect_main_ci_evidence(event: dict[str, Any], api: GitHubAPI) -> MainCIRe
         pull_requests=associated_prs,
         workflow_runs=runs,
         workflow_id=workflow["id"],
+        proof=proof,
     )
 
 
@@ -222,7 +306,8 @@ def should_skip_main_ci(event: dict[str, Any], api: GitHubAPI) -> bool:
     """Query exact merge ancestry, PR state and passing CI; errors fail closed."""
     try:
         evidence = _collect_main_ci_evidence(event, api)
-    except (OSError, ValueError, TypeError, KeyError, AttributeError, ProofUnavailable):
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, ProofUnavailable,
+            zipfile.BadZipFile, RuntimeError, EOFError):
         return False
     return can_reuse_main_push(evidence)
 
@@ -247,5 +332,34 @@ def main() -> None:
         print("::notice::No exact successful PR CI proof found; running normal main CI.")
 
 
+def write_pr_proof() -> None:
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    pr = event["pull_request"]
+    base, head = pr["base"], pr["head"]
+    repository = os.environ["GITHUB_REPOSITORY"]
+    if not REPO.fullmatch(repository) or base["ref"] != "main":
+        raise ProofUnavailable
+    api = GitHubAPI(os.environ["GITHUB_API_URL"], repository, os.environ["GITHUB_TOKEN"])
+    head_sha, base_sha = head["sha"], base["sha"]
+    if not _is_sha(head_sha) or not _is_sha(base_sha):
+        raise ProofUnavailable
+    commit = api.get(f"commits/{head_sha}")
+    workflow = api.get("actions/workflows/ci.yml")
+    tree = _tree_sha(commit) if isinstance(commit, dict) else None
+    workflow_id = workflow.get("id") if isinstance(workflow, dict) else None
+    number = pr["number"]
+    run_id, attempt = int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
+    if (not tree or type(workflow_id) is not int or type(number) is not int
+            or min(workflow_id, number, run_id, attempt) <= 0):
+        raise ProofUnavailable
+    proof = {"pr_number": number, "base_ref": "main", "base_sha": base_sha,
+             "head_sha": head_sha, "tree_sha": tree, "run_id": run_id,
+             "run_attempt": attempt, "workflow_id": workflow_id}
+    Path(os.environ["RUNNER_TEMP"], "proof.json").write_text(json.dumps(proof), encoding="utf-8")
+
+
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["write-pr-proof"]:
+        write_pr_proof()
+    else:
+        main()
