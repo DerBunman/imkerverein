@@ -282,8 +282,6 @@ def _report_page(request, member, *, administrator, editable):
     granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
     can_issue = batch.GENERATE in granted
     can_adjust = batch.ADJUST in granted
-    if request.method == "POST" and request.POST.get("action") == "withdraw_change":
-        return _withdraw_change_post(request, member, year, administrator=administrator)
     if request.method == "POST" and request.POST.get("action") == "decide_change":
         if not can_adjust or request.POST.get("confirm") != "on":
             raise PermissionDenied
@@ -388,11 +386,11 @@ def _report_page(request, member, *, administrator, editable):
     elif request.method == "POST" and form.is_valid():
         try:
             if integrated:
-                data = form.cleaned_data.copy()
-                items = data.pop("options")
                 if assessed and request.POST.get("action") != "request":
                     raise ValidationError("Abrechnung vorhanden. Bitte ausdrücklich einen Änderungsantrag stellen.")
-                result = annual.record(request, member, year, administrator=administrator, items=items, **data)
+                result = annual.record(
+                    request, member, year, administrator=administrator, submission=form.cleaned_data,
+                )
             else:
                 if "schedule_id" in request.POST:
                     raise ValidationError("Der Jahrestarif ist nicht mehr verfügbar. Bitte neu laden.")
@@ -482,6 +480,11 @@ def own(request):
     if member is None:
         raise PermissionDenied
     editable = colonies.own_editable(request) is not None
+    if request.method == "POST" and request.POST.get("action") == "withdraw_change":
+        year = _selected_year(request, own_member=member if editable else None)
+        if year is None:
+            raise PermissionDenied
+        return _withdraw_change_post(request, member, year, administrator=False)
     return _report_page(request, member, administrator=False, editable=editable)
 
 
@@ -494,4 +497,9 @@ def member_report(request, key):
     editable = member_admin.allowed(request, member, member_admin.MANAGE)
     if not editable and not member_admin.allowed(request, member, member_admin.READ):
         raise PermissionDenied
+    if request.method == "POST" and request.POST.get("action") == "withdraw_change":
+        year = _selected_year(request)
+        if year is None:
+            raise PermissionDenied
+        return _withdraw_change_post(request, member, year, administrator=True)
     return _report_page(request, member, administrator=True, editable=editable)

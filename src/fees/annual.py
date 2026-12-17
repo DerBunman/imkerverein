@@ -112,9 +112,15 @@ def projection(member, campaign, *, proposed=None):
 
 
 @transaction.atomic
-def record(request, member, campaign, *, administrator, count, expected, reason,
-           expected_selection, schedule_id, items, submission_id=None):
+def record(request, member, campaign, *, administrator, submission):
     """Authorize and serialize both parts; a failed insurance choice rolls back the report."""
+    submission = submission.copy()
+    count = submission["count"]
+    expected = submission["expected"]
+    expected_selection = submission.get("expected_selection", 0)
+    schedule_id = submission["schedule_id"]
+    reason = submission["reason"]
+    items = submission.get("options", [])
     role_admin.lock_control()
     if administrator:
         actor = member_admin.actor_for(request, lock=True)
@@ -144,9 +150,12 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
         raise ValidationError("Nicht verfügbare Versicherungsoption.")
     assessment = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
     if assessment is not None:
-        if submission_id is None:
+        if submission.get("submission_id") is None:
             raise ValidationError("Bitte das Formular neu laden.")
-        return submit_change(actor, assessment, data, revision, previous, count, items, reason, submission_id)
+        proposal = {
+            "count": count, "items": items, "reason": reason, "submission_id": submission["submission_id"],
+        }
+        return submit_change(actor, assessment, data, revision, previous, proposal)
     if reporting_clock.today() > campaign.closes_on and not administrator and items != (
         previous.items if previous else []
     ):
@@ -169,9 +178,12 @@ def record(request, member, campaign, *, administrator, count, expected, reason,
     )
 
 
-def submit_change(actor, assessment, data, revision, previous, count, items, reason, submission_id):
+def submit_change(actor, assessment, data, revision, previous, proposal):
     """Caller holds control/member/campaign locks; no effective report is changed."""
     schedule, _, version, _, required = data
+    count, items, reason, submission_id = (
+        proposal["count"], proposal["items"], proposal["reason"], proposal["submission_id"],
+    )
     if schedule.pk != assessment.schedule_id or version.pk != assessment.type_version_id:
         raise ValidationError("Tarif oder Mitgliedschaftsregel geändert. Bitte mit dem Vorstand klären.")
     latest = assessment.corrections.order_by("-pk").first()
