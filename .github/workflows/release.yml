@@ -4,7 +4,9 @@ on:
   push:
     tags: ['v*']
 permissions:
+  actions: read
   contents: read
+  pull-requests: read
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false

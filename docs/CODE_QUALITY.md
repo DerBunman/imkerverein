@@ -29,15 +29,15 @@ Für dieses laufende Integrationspaket vom Owner am 15.12.2026 bestätigter, fes
 - AGENTS, relevante Anforderungen, Architektur, Modulverträge, Roadmap/Issue und Abhängigkeiten lesen; bestätigte und offene Regeln unterscheiden.
 - Vorhandene Services/Selektoren/Policy/Registries/UI und wiederverwendbare Tests identifizieren. Sicherheits-, Datenschutz-, Audit- und Datenintegritätsgrenzen sowie mögliche Migrationen benennen.
 - Erwartete Datenmengen, SQL-Wachstum, Payload-/Ressourcenauswirkungen und gemeinsame Navigation/Dashboard berücksichtigen. Abnahmetests und Route-Budgets definieren.
-- Fokus/Branch, exakte Basis, Qualitätsvergleichsbasis, lokale Prüfbefehle und CI-Trigger feststellen; keine CI auslösen.
+- Fokus/Branch, exakte Basis, Qualitätsvergleichsbasis, lokale Prüfbefehle und CI-Trigger feststellen; vor dem PR keine zusätzliche CI auslösen.
 
 ## Definition of Done
 
 Vor CI-Freigabe: fachliche Kriterien, wiederverwendete Architektur, Query-Budgets und Wachstum, kein neuer unbegründeter Qualitätsbefund, positive/negative Tests einschließlich MFA/Widerruf/Feldrechte, atomarer Audit-Delta, Migration/Bestandserhalt falls relevant, mobile/desktop UI und Fehlerpfade, bewertete Security-/Dependency-/Image-Befunde, konsistente Doku/Issue und lokal nachgewiesene Checks am exakten Kandidaten. Nicht anwendbare Prüfschritte begründen.
 
-Jeder Agent bietet dem Owner lokale Tests mit kopierbarem Befehl an und fragt vor jedem freiwilligen GitHub-CI-Start, ob zuerst lokal getestet werden soll. Bei fehlender eigener Laufzeitumgebung die lokale Ausführung durch den Owner anfordern und tatsächliche Ausgabe abwarten. Standard ist lokal; keine CI auf Verdacht. Lokales Grün ist keine CI-Freigabe.
+Jeder Agent bietet dem Owner lokale Tests mit kopierbarem Befehl an und führt verfügbare lokale Checks zuerst aus. Bei fehlender eigener Laufzeitumgebung die lokale Ausführung durch den Owner anfordern und tatsächliche Ausgabe abwarten. Nach lokalem Grün startet die Owner-autorisierte PR-Erstellung genau den normalen PR-CI-Lauf; kein manueller Vorab-Lauf, keine redundante Wiederholung. Zusätzliche freiwillige CI nur nach ausdrücklicher Anfrage oder dokumentierter Ausnahme. Lokales Grün ersetzt nicht die erforderliche PR-CI.
 
-Vor Merge zusätzlich: explizite menschliche CI-Freigabe, erforderliche unabhängige CI am aktuellen Merge-Kandidaten, fachlicher/technischer Review und dokumentierte Restpunkte. Release/Produktion bleiben separat nach RELEASE_GATES freigabepflichtig.
+Vor Merge zusätzlich: erfolgreicher erforderlicher PR-CI-Lauf für den aktuellen Kandidaten, fachlicher/technischer Review und dokumentierte Restpunkte. Main-CI darf diesen Lauf nach PR-Merge nur unter der exakten fail-closed Tree/Base/Head-Prüfung in ADR-0019 wiederverwenden. Release/Produktion bleiben separat nach RELEASE_GATES freigabepflichtig.
 
 ### Verbindliche visuelle und interaktive Abnahme (UI-Q01–UI-Q11)
 
