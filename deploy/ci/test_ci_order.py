@@ -6,6 +6,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class ChecksOrderTests(unittest.TestCase):
+    def test_caddy_apk_upgrade_is_not_reused_from_build_cache(self):
+        dockerfile = (ROOT / "deploy/images/caddy.Dockerfile").read_text()
+        local_dev = (ROOT / "deploy/dev/dev.sh").read_text()
+        infrastructure = (ROOT / ".github/workflows/infrastructure.yml").read_text()
+        self.assertIn("AS caddy-runtime", dockerfile)
+        self.assertIn("RUN apk upgrade --no-cache", dockerfile)
+        self.assertEqual(local_dev.count("--no-cache-filter caddy-runtime"), 2)
+        self.assertIn("--no-cache-filter caddy-runtime", infrastructure)
+
     def test_expensive_work_follows_early_checks(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertIn("main_ci_reuse", workflow)

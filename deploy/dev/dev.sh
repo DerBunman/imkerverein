@@ -133,7 +133,8 @@ local_images() (
     # Never deploy or touch production volumes. Use dedicated local image tags.
     docker_local build --target production -t imkerverein-local-check:app .
     docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
-    docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
+    docker_local build --no-cache-filter caddy-runtime \
+        -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
     # Image archives and the unpacked vulnerability DB can exceed a tmpfs /tmp.
     scan_root="${TMPDIR:-${XDG_CACHE_HOME:-$HOME/.cache}/imkerverein-scans}"
     mkdir -p "$scan_root"
@@ -187,7 +188,8 @@ benchmark_runtime() {
         die "Remove the previous isolated performance volume first."
     docker_local build --target production -t imkerverein-local-check:app .
     docker_local build -f deploy/images/postgres.Dockerfile -t imkerverein-local-check:postgres .
-    docker_local build -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
+    docker_local build --no-cache-filter caddy-runtime \
+        -f deploy/images/caddy.Dockerfile -t imkerverein-local-check:caddy deploy/images
     for mode in sync gthread gthread-persistent; do
         worker_class=sync; threads=1; db_age=0
         if [ "$mode" != sync ]; then worker_class=gthread; threads=4; fi
