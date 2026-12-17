@@ -8,6 +8,12 @@ ROOT = Path(__file__).resolve().parents[2]
 class ChecksOrderTests(unittest.TestCase):
     def test_expensive_work_follows_early_checks(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        self.assertIn("main_ci_reuse", workflow)
+        self.assertIn("deploy/ci/main_ci_reuse.py", workflow)
+        self.assertIn("needs.main_ci_reuse.outputs.reuse != 'true'", workflow)
+        self.assertIn("needs.main_ci_reuse.result == 'skipped'", workflow)
+        self.assertIn("pull-requests: read", workflow)
+        self.assertIn("actions: read", workflow)
         markers = (
             "Classify exact candidate changes",
             "Test CI scope and vulnerability gate",

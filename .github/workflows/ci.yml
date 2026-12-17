@@ -23,12 +23,34 @@ on:
         description: Result of the full runtime vulnerability gate
         value: ${{ jobs.infrastructure.outputs.release_ready }}
 permissions:
+  actions: read
   contents: read
+  pull-requests: read
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
+  main_ci_reuse:
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      reuse: ${{ steps.proof.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify identical successful PR CI for main merge
+        id: proof
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 deploy/ci/main_ci_reuse.py
   checks:
+    needs: main_ci_reuse
+    if: >-
+      ${{ always() && !cancelled() &&
+          (needs.main_ci_reuse.result == 'skipped' || needs.main_ci_reuse.outputs.reuse != 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
