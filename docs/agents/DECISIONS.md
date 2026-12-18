@@ -58,9 +58,51 @@ Owner decision 2026-12-18: `make quality-check` läuft vor der Übergabe an den 
 
 Umfang/Betroffene Regel: Qualitätsprüfung/Übergabe; [PERFORMANCE_AND_CODE.md](PERFORMANCE_AND_CODE.md).
 
-## Aus Audit 2026-12-18 abgeleitet, Owner-Bestätigung ausstehend
+### 2026-12-18 — Abgestufte Browserabnahme
 
-Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die folgenden Regeln sind aus den dortigen Befunden abgeleitet und noch nicht durch den Owner bestätigt; sie stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigung-ausstehend):
+Owner decision 2026-12-18: Die vollständige visuelle Browserabnahme (Desktop/360 px, Tastatur/Zoom, Fehler-/Rechtezustände) ist für neue Screens und wesentliche UI-Änderungen Pflicht; für kleine Text-/Wording-Änderungen genügt eine gezielte Prüfung der betroffenen Darstellung und Funktion. Siehe [UI_ACCEPTANCE.md](UI_ACCEPTANCE.md).
+
+Umfang/Betroffene Regel: UI-Abnahme; [UI_ACCEPTANCE.md](UI_ACCEPTANCE.md).
+
+### 2026-12-18 — `[skip ci]` geklärt
+
+Owner decision 2026-12-18: `[skip ci]` ist ausschließlich auf Zwischen-Commits ohne PR erlaubt, nie auf dem Head-Commit eines PR, nie auf `main`. Pflicht-Checks und Release-Gates bleiben unverändert. Siehe docs/RELEASE_GATES.md.
+
+Umfang/Betroffene Regel: CI-/Release-Abnahme; [CI_AND_TESTS.md](CI_AND_TESTS.md) und docs/RELEASE_GATES.md.
+
+### 2026-12-18 — Lokale Einzelanfrage bleibt Richtlinie
+
+Owner decision 2026-12-18: „höchstens eine lokale Modellanfrage gleichzeitig" bleibt verbindliche Orchestrierungsrichtlinie; keine technische Sperre über zusätzliche Infrastruktur. Die Einschränkung bleibt als nicht sitzungsübergreifend technisch garantiert dokumentiert.
+
+Umfang/Betroffene Regel: lokale Agenten; [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md).
+
+### 2026-12-18 — Provider-Allowlist und Auswahlreihenfolge bestätigt
+
+Owner decision 2026-12-18: Provider-Allowlist und Auswahlreihenfolge sind bestätigt: lokal zuerst; GPT-Terra für Orchestrierung und normale Aufgaben, GPT-Sol für komplexe Aufgaben; jeweils im freien Kontingent, sonst DeepSeek-Fallback (Lokal → GPT → DeepSeek; Orchestrierung mit DeepSeek nutzt Flash); keine Zukäufe; erlaubt nur Quellcode/Doku des Repos und synthetische Daten, nie echte Mitgliedsdaten, Zahlungsdaten oder Zugangsdaten. Der Owner bestätigte außerdem, dass bei ChatGPT-Abos die Datenfreigabe für Modelltraining deaktiviert ist. Siehe [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md).
+
+Umfang/Betroffene Regel: Modell-/Providerwahl; [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md).
+
+### 2026-12-18 — Aus Audit 2026-12-18 abgeleitete Invarianten bestätigt
+
+Owner decision 2026-12-18: Die fünf aus dem Audit abgeleiteten Invarianten (Bestätigungs-Bindung FIN-04/FIN-11, zentrale MFA-Frische FIN-01, Unbekannt ≠ Null FIN-10, Seed-/Datenmigrationen FIN-08, konsistente Lesesicht FIN-06) sind verbindliche Regeln. Siehe [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18).
+
+Umfang/Betroffene Regel: Finanz-/Dateninvarianten; [DOMAIN_RULES.md](DOMAIN_RULES.md).
+
+### 2026-12-18 — Kalender: CMS-Linkadapter und Serien-Ausnahmen
+
+Owner decision 2026-12-18: Termine werden als typisiertes Linkziel im CMS-Linkpicker auswählbar (öffentliche Termine serverseitig aufgelöst, keine geschützten Titel in öffentlicher Suche). Der aktuelle Serien-Ausnahmenumfang (Einzeltermin, dieser und folgende, alle künftigen für Titel, Zeiten, Datum, Zielgruppe, Kapazität, Veröffentlichung, Absage) genügt; keine weiteren Ausnahmen nötig.
+
+Umfang/Betroffene Regel: Kalender #49; docs/CALENDAR_IMPLEMENTATION.md.
+
+### 2026-12-18 — Repository-Sichtbarkeit öffentlich
+
+Owner decision 2026-12-18: Das Repository bleibt öffentlich; der entsprechende Satz in README.md wird an die tatsächliche öffentliche Sichtbarkeit angepasst. Eine Open-Source-Lizenz bedarf weiterhin einer eigenen Entscheidung.
+
+Umfang/Betroffene Regel: README.md; keine Repository-Berechtigungsänderung.
+
+## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
+
+Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):
 
 - Bestätigungs-Bindung (FIN-04, FIN-11)
 - MFA-Frische zentral (FIN-01)
@@ -68,15 +110,6 @@ Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-repo
 - Seed- und Datenmigrationen (FIN-08)
 - Konsistente Lesesicht für zahlungsleitende Ausgaben (FIN-06)
 
-## Vorschläge zur Owner-Bestätigung
-
-- **Provider-Allowlist und Auswahlreihenfolge** ([MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md)): Tabelle und Reihenfolge sind Vorschläge; der Owner trägt die endgültigen Werte ein. Offener Punkt: Bei ChatGPT-Abos prüfen, ob die Datenfreigabe für Modelltraining ausgeschaltet ist (Datenschutzeinstellungen des Kontos); das kann der Agent nicht feststellen.
-- **`[skip ci]`-Klärung (nicht in Kraft):** Vorschlag: `[skip ci]` ist nur auf Zwischen-Commits ohne PR erlaubt, nie auf dem Head-Commit eines PR, nie auf `main`. Der Wortlaut in docs/RELEASE_GATES.md („keine Umgehung mit Skip-Direktiven") und die Praxis (rund 58 Commit-Titel mit `[skip ci]`) passen derzeit nicht zusammen. Dieser Vorschlag ist nicht in Kraft und wartet auf eine Owner-Entscheidung.
-
 ## Offene Entscheidungen
 
-1. **Visuelle Browser-Abnahme:** Die visuelle Browserabnahme ist Pflicht ([UI_ACCEPTANCE.md](UI_ACCEPTANCE.md)); das Audit nennt aber keinen aktuellen Nachweis (EVID-01) und der Owner hat Teile per Ausnahme zurückgestellt. Frage: Pflicht beibehalten und Werkzeug bereitstellen, oder abgestufte Abnahme (Pflicht nur für neue Screens)?
-2. **Lesepflicht vor jeder Aufgabe:** Die pauschale Lesepflicht ist sehr breit; siehe die aufgabentypspezifische Tabelle in [README.md](README.md).
-3. **`[skip ci]`:** siehe Vorschlag oben; Wortlaut in docs/RELEASE_GATES.md und Praxis passen nicht zusammen.
-4. **Lokale Einzelanfrage:** Die Regel „höchstens eine lokale Modellanfrage gleichzeitig" ist laut eigener Formulierung nicht sitzungsübergreifend technisch garantiert. Frage: beibehalten (als Richtlinie) oder technisch absichern? Die Fünf-Minuten-Pause nach jeder Anfrage ist auf feature/49-calendar bereits entfernt und kein offener Punkt mehr.
-5. **Provider-Allowlist/Auswahlreihenfolge:** Vorschlag in [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md) bestätigen oder anpassen; endgültige Provider-/Datenumfangs-Werte und die ChatGPT-Trainingsdaten-Einstellung sind vom Owner festzulegen.
+Keine offenen Entscheidungen aus den zuvor gelisteten Punkten; alle wurden am 18.12.2026 entschieden. Außerhalb der Agentenregeln bleibt die FIN-01-Frage zur Frischematrix bzw. zum 60-Minuten-Wunsch ein separates, unabhängig zu prüfendes Sicherheitsthema gemäß Auditbericht.

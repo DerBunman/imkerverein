@@ -28,9 +28,9 @@ Core member fees, notifications, printable/PDF statements, association reporting
 
 Follow docs/ROADMAP.md and the hardening issue checklists. Every monetary operation must preserve exact-cent conservation, atomicity, historical evidence and fresh authorization under the common member lock; verify replay, races, correction/refund and cross-member denial. Never silently consume donations, create payout orders, infer external waivers or repair inconsistent ledgers on read. Manual banking/cash, association evidence and annual audit must work without providers. No production finance or closure of required hardening packages without documented local/CI/independent review evidence; #182 blocks #68/G3/G4, board integration repeats affected tests. Add a negative and a regression test for every discovered invariant breach; use reproducible generated sequences and separate PostgreSQL connections. Preserve local-first CI permission and pico limits.
 
-## Aus Audit 2026-12-18 abgeleitete Invarianten (Owner-Bestätigung ausstehend)
+## Aus Audit 2026-12-18 abgeleitete Invarianten (Owner-bestätigt 2026-12-18)
 
-Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Diese Regeln sind aus den dort dokumentierten Befunden abgeleitet; die Owner-Bestätigung steht aus.
+Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Diese Regeln sind aus den dort dokumentierten Befunden abgeleitet und am 2026-12-18 durch den Owner bestätigt.
 
 - **Bestätigungs-Bindung (FIN-04, FIN-11):** Jede bestätigende Schreibaktion trägt einen Fingerprint des geprüften Zustands, rechnet unter der gemeinsamen Sperre neu und zeigt bei Abweichung die aktuelle Aufschlüsselung zur erneuten Bestätigung. Pflichttest: zwei Clients, getrennte PostgreSQL-Verbindungen, Stale-POST ohne Forderung/Nachweis/Auditdelta.
 - **MFA-Frische zentral (FIN-01):** Das Frischefenster wird an einer zentralen Stelle vor der Mutation durchgesetzt. Pflichttest an der Grenze (vor, an, nach dem Fenster) für jeden Finanz-Einstieg.

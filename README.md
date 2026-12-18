@@ -2,7 +2,7 @@
 
 Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
 
-Status: **Technische Entwicklung (EPIC-03 / Portal und CMS; EPIC-02 lokal abgeschlossen)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository bleibt privat; eine spätere Open-Source-Lizenz bedarf einer Entscheidung.
+Status: **Technische Entwicklung (EPIC-03 / Portal und CMS; EPIC-02 lokal abgeschlossen)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository ist öffentlich; eine Open-Source-Lizenz bedarf einer Entscheidung.
 
 ## Projektgrundlagen
 - [Lastenheft](docs/LASTENHEFT.md)

@@ -49,11 +49,11 @@ Nachweis der migrationsbedingten Aufteilung der `AGENTS.md` (Stand vor der Neust
 
 | Neuer Inhalt | Zieldatei | Vermerk |
 |---|---|---|
-| Aus Audit 2026-12-18 abgeleitete Invarianten (FIN-01/04/06/08/10/11) | docs/agents/DOMAIN_RULES.md; Hinweis in docs/agents/DECISIONS.md | Owner-Bestätigung ausstehend |
+| Aus Audit 2026-12-18 abgeleitete Invarianten (FIN-01/04/06/08/10/11) | docs/agents/DOMAIN_RULES.md; Hinweis in docs/agents/DECISIONS.md | Owner-bestätigt 2026-12-18 |
 | Qualitätsprüfung vor Übergabe (`make quality-check`) | docs/agents/PERFORMANCE_AND_CODE.md; Protokolleintrag in docs/agents/DECISIONS.md | neu |
-| Provider-Allowlist | docs/agents/MODELS_AND_PROVIDERS.md | Vorschlag, Owner-Bestätigung ausstehend |
-| Auswahlreihenfolge für Aufgaben | docs/agents/MODELS_AND_PROVIDERS.md | Vorschlag, Owner-Bestätigung ausstehend |
-| Unabhängiger Review / Messung statt Bauchgefühl | docs/agents/MODELS_AND_PROVIDERS.md | Vorschlag, Owner-Bestätigung ausstehend |
-| `[skip ci]`-Klärung | docs/agents/DECISIONS.md | Vorschlag, nicht in Kraft |
-| Offene Entscheidungen | docs/agents/DECISIONS.md | offen |
+| Provider-Allowlist | docs/agents/MODELS_AND_PROVIDERS.md | Owner-bestätigt 2026-12-18 |
+| Auswahlreihenfolge für Aufgaben | docs/agents/MODELS_AND_PROVIDERS.md | Owner-bestätigt 2026-12-18 |
+| Unabhängiger Review / Messung statt Bauchgefühl | docs/agents/MODELS_AND_PROVIDERS.md | Bestandteil der bestätigten Modellregeln 2026-12-18 |
+| `[skip ci]`-Klärung | docs/agents/DECISIONS.md; docs/RELEASE_GATES.md | beschlossen 2026-12-18 |
+| Offene Entscheidungen | docs/agents/DECISIONS.md | 2026-12-18 entschieden (keine offenen) |
 | Ladetabelle / Pflichtlektüre nach Aufgabentyp | docs/agents/README.md | neu |
