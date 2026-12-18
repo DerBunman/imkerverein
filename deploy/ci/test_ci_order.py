@@ -53,7 +53,17 @@ class ChecksOrderTests(unittest.TestCase):
         self.assertNotIn("always()", conditional)
         self.assertNotIn("!cancelled()", conditional)
         self.assertIn("needs: checks", workflow)
-        self.assertNotIn("continue-on-error", workflow)
+        proof_steps = workflow.split("      - name: Create PR CI identity proof\n", 1)[1]
+        proof_step = proof_steps.split("      - name: Upload PR CI identity proof\n", 1)[0]
+        upload_step = proof_steps.split("      - name: Upload PR CI identity proof\n", 1)[1]
+        upload_step = upload_step.split("      - name: Log in to Docker Hub", 1)[0]
+        checks_steps = workflow.split("      - name: Classify exact candidate changes\n", 1)[1]
+        self.assertIn("id: pr_proof", proof_step)
+        self.assertIn("continue-on-error: true", proof_step)
+        self.assertIn('rm -f -- "$RUNNER_TEMP/proof.json"', proof_step)
+        self.assertIn("steps.pr_proof.outcome == 'success'", upload_step)
+        self.assertIn("continue-on-error: true", upload_step)
+        self.assertNotIn("continue-on-error", checks_steps)
 
 
 if __name__ == "__main__":

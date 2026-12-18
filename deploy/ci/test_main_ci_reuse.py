@@ -21,11 +21,14 @@ from main_ci_reuse import (
 BASE = "a" * 40
 HEAD = "b" * 40
 MERGE = "c" * 40
+CHECKOUT = "e" * 40
 TREE = "d" * 40
 WORKFLOW_ID = 123
 PR_NUMBER = 186
 PROOF = {"pr_number": PR_NUMBER, "base_ref": "main", "base_sha": BASE,
          "head_sha": HEAD, "tree_sha": TREE, "run_id": 100,
+         "checkout_sha": CHECKOUT, "checkout_tree_sha": TREE,
+         "checkout_parents": [BASE, HEAD],
          "run_attempt": 1, "workflow_id": WORKFLOW_ID}
 
 
@@ -65,6 +68,11 @@ def reuse(parts, proof=None):
         event=event,
         merged_commit=merge,
         parent_commit=parent,
+        checkout_commit={
+            "sha": CHECKOUT,
+            "parents": [{"sha": BASE}, {"sha": HEAD}],
+            "commit": {"tree": {"sha": TREE}},
+        },
         pull_requests=pull_requests,
         workflow_runs=runs,
         workflow_id=WORKFLOW_ID,
@@ -74,6 +82,7 @@ def reuse(parts, proof=None):
 
 class FakeGitHubAPI:
     def __init__(self):
+        run_response = {"workflow_runs": fixtures()[4], "total_count": 1}
         self.responses = {
             f"commits/{MERGE}": {
                 "sha": MERGE,
@@ -81,16 +90,29 @@ class FakeGitHubAPI:
                 "commit": {"tree": {"sha": TREE}},
             },
             f"commits/{HEAD}": {"commit": {"tree": {"sha": TREE}}},
+            f"commits/{CHECKOUT}": {
+                "sha": CHECKOUT, "parents": [{"sha": BASE}, {"sha": HEAD}],
+                "commit": {"tree": {"sha": TREE}},
+            },
             "actions/workflows/ci.yml": {"id": WORKFLOW_ID},
             f"commits/{MERGE}/pulls?per_page=100": [fixtures()[3][0]],
-        "actions/workflows/ci.yml/runs?head_sha=" + HEAD
-            + "&event=pull_request&per_page=100": {
-                "workflow_runs": fixtures()[4],
-                "total_count": 1,
+            f"pulls/{PR_NUMBER}": {
+                "number": PR_NUMBER, "state": "closed", "merged": True,
+                "merge_commit_sha": MERGE,
+                "base": {"ref": "main", "sha": MERGE},
+                "head": {"sha": HEAD},
             },
+        "actions/workflows/ci.yml/runs?head_sha=" + HEAD
+            + "&event=pull_request&per_page=100": run_response,
         }
+        self.run_responses = [run_response, run_response]
+        self.on_pr_fetch = None
 
     def get(self, path):
+        if path.startswith("pulls/") and self.on_pr_fetch:
+            self.on_pr_fetch()
+        if path.startswith("actions/workflows/ci.yml/runs?") and self.run_responses:
+            return self.run_responses.pop(0)
         return self.responses[path]
 
     def artifact_proof(self, run_id, attempt):
@@ -121,6 +143,83 @@ class MainCIReuseTests(unittest.TestCase):
         event, merge, parent, prs, runs = fixtures()
         proof = dict(PROOF, base_sha="e" * 40)
         self.assertFalse(reuse((event, merge, parent, prs, runs), proof))
+
+    def test_push_before_must_be_first_parent_and_multi_commit_push_falls_back(self):
+        for before in (None, "e" * 40):
+            event, merge, parent, prs, runs = fixtures()
+            if before is None:
+                event.pop("before")
+            else:
+                event["before"] = before
+            self.assertFalse(reuse((event, merge, parent, prs, runs)))
+
+    def test_pr_checkout_proof_must_bind_exact_merge_tree_and_parents(self):
+        for changes in (
+            {"checkout_tree_sha": "e" * 40},
+            {"checkout_sha": "f" * 40},
+            {"checkout_parents": [HEAD, BASE]},
+            {"checkout_parents": [BASE, "e" * 40]},
+        ):
+            with self.subTest(changes=changes):
+                self.assertFalse(reuse(fixtures(), dict(PROOF, **changes)))
+
+    def test_merge_and_checkout_commit_parents_reject_null_invalid_and_extra_parents(self):
+        for invalid_parents in (
+            [{"sha": BASE}, None],
+            [{"sha": BASE}, {"sha": None}],
+            [{"sha": BASE}, {"sha": HEAD}, {"sha": CHECKOUT}],
+        ):
+            with self.subTest(invalid_parents=invalid_parents):
+                event, merge, parent, prs, runs = fixtures()
+                merge["parents"] = invalid_parents
+                self.assertFalse(reuse((event, merge, parent, prs, runs)))
+                api = FakeGitHubAPI()
+                api.responses[f"commits/{MERGE}"] = {
+                    "sha": MERGE, "parents": invalid_parents,
+                    "commit": {"tree": {"sha": TREE}},
+                }
+                self.assertFalse(should_skip_main_ci(event, api))
+                api = FakeGitHubAPI()
+                api.responses[f"commits/{CHECKOUT}"]["parents"] = invalid_parents
+                self.assertFalse(should_skip_main_ci(event, api))
+
+    def test_newer_run_or_attempt_appearing_during_artifact_fetch_fails_closed(self):
+        key = ("actions/workflows/ci.yml/runs?head_sha=" + HEAD
+               + "&event=pull_request&per_page=100")
+        for update in ("newer_run", "new_attempt", "pending"):
+            with self.subTest(update=update):
+                api = FakeGitHubAPI()
+                changed = dict(fixtures()[4][0])
+                if update == "newer_run":
+                    changed.update(id=101, status="completed", conclusion="success")
+                elif update == "new_attempt":
+                    changed.update(run_attempt=2)
+                else:
+                    changed.update(id=101, status="in_progress", conclusion=None)
+                api.run_responses = [
+                    api.responses[key],
+                    {"workflow_runs": [changed], "total_count": 1},
+                ]
+                self.assertFalse(should_skip_main_ci(fixtures()[0], api))
+
+    def test_new_attempt_starting_during_pr_fetch_is_caught_by_final_run_read(self):
+        api = FakeGitHubAPI()
+        changed = dict(fixtures()[4][0], run_attempt=2)
+        api.on_pr_fetch = lambda: api.run_responses.__setitem__(
+            -1, {"workflow_runs": [changed], "total_count": 1},
+        )
+        self.assertFalse(should_skip_main_ci(fixtures()[0], api))
+
+    def test_live_pr_head_or_base_change_during_proof_fails_closed(self):
+        for mutation in (
+            {"head": {"sha": BASE}},
+            {"base": {"ref": "release", "sha": MERGE}},
+            {"base": {"ref": "main", "sha": "f" * 40}},
+        ):
+            with self.subTest(mutation=mutation):
+                api = FakeGitHubAPI()
+                api.responses[f"pulls/{PR_NUMBER}"].update(mutation)
+                self.assertFalse(should_skip_main_ci(fixtures()[0], api))
 
     def test_cancelled_failed_dispatch_stale_or_other_workflow_run_never_reuses(self):
         for field, value in (
@@ -231,13 +330,18 @@ class MainCIReuseTests(unittest.TestCase):
             env = {"GITHUB_EVENT_PATH": str(event_path), "GITHUB_REPOSITORY": "owner/repo",
                    "GITHUB_API_URL": "https://api.github.com", "GITHUB_TOKEN": "test",
                    "GITHUB_RUN_ID": "100", "GITHUB_RUN_ATTEMPT": "1",
-                   "RUNNER_TEMP": directory, "GITHUB_SHA": MERGE}
-            with patch.dict(os.environ, env), patch("main_ci_reuse.GitHubAPI.get") as get:
+                   "RUNNER_TEMP": directory, "GITHUB_SHA": CHECKOUT}
+            with (patch.dict(os.environ, env),
+                  patch("main_ci_reuse.GitHubAPI.get") as get,
+                  patch("main_ci_reuse.subprocess.check_output") as check_output):
                 get.side_effect = lambda path: (
                     {"commit": {"tree": {"sha": TREE}}} if path == f"commits/{HEAD}"
                     else {"id": WORKFLOW_ID} if path == "actions/workflows/ci.yml"
                     else self.fail(f"unexpected API path: {path}")
                 )
+                check_output.side_effect = [
+                    CHECKOUT + "\n", TREE + "\n", BASE + " " + HEAD + "\n",
+                ]
                 write_pr_proof()
             self.assertEqual(json.loads(Path(directory, "proof.json").read_text()), PROOF)
 
