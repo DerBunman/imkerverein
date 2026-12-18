@@ -66,7 +66,15 @@
 <label><input type="checkbox" name="confirm" required> Ich bestätige, dass genau diese Daten tatsächlich eingereicht wurden.</label><button type="submit">Einreichung dokumentieren</button></form></section>{% endif %}
 {% if form.errors and not preview %}<section class="card"><h2>Nachweis nicht gespeichert</h2>{{ form.errors }}<p>Bitte Stichtag und Vorschau erneut auswählen und prüfen.</p></section>{% endif %}
 {% if saved %}<section class="card portal-table-card"><h2>Gespeicherter Meldestand</h2><p>{{ saved.get_kind_display }} · {{ saved.recipient }} · {{ saved.reference }} · eingereicht am {{ saved.occurred_on|date:"d.m.Y" }} · Stichtag {{ saved.reporting_date|date:"d.m.Y" }} · erfasst von {{ saved.actor }} am {{ saved.created_at|date:"d.m.Y H:i" }}</p>
-{% if saved.original_reviewed %}<p>Originalprüfung bestätigt (persönliche Bestätigung und externe Belegreferenz).</p>{% endif %}
+{% if saved.original_reviewed %}<p>Bei Erfassung bestätigte Originalprüfung der Vollmeldung: externe Referenz „{{ saved.reference }}“ · erfasst von {{ saved.actor }} am {{ saved.created_at|date:"d.m.Y H:i:s" }}. Dies belegt die damalige Portalbestätigung, nicht eine unabhängige Prüfung durch das Portal.</p>{% endif %}
+{% if saved.snapshot_evidence_status == "legacy" and can_manage and saved.kind != "unknown" %}
+<p class="form-errors"><strong>Integritätsnachweis fehlt:</strong> Dieser bekannte Altbericht blockiert den Vergleichsverlauf. Nur nach vollständigem manuellen Feld-für-Feld-Abgleich mit dem tatsächlichen externen Original fortfahren.</p>
+<p><a class="button secondary" href="{% url 'payments:association_report_attestation' year.pk saved.pk %}">Altbericht gegen externes Original prüfen</a></p>
+{% elif saved.snapshot_evidence_status == "verified" and saved_attestation %}
+<p>Manuelle Legacy-Attestierung: {{ saved_attestation.actor }} am {{ saved_attestation.created_at|date:"d.m.Y H:i:s" }} · externe Originalreferenz „{{ saved_attestation.after.external_original_reference }}“. Dies ist die persönliche Bestätigung des Abgleichs, keine unabhängige Portalprüfung des Originals.</p>
+{% elif saved.snapshot_evidence_status == "verified" %}
+<p>Snapshot-Integritätsnachweis gespeichert. Im Audit ist keine separate manuelle Legacy-Attestierung hinterlegt; der Status allein beweist keinen externen Originalabgleich.</p>
+{% endif %}
 {% if saved_coverage %}<details><summary>Abgedeckte Altberichte · {{ saved_coverage|length }}</summary><ul>{% for reference, occurred_on in saved_coverage %}<li>{{ reference }} · eingereicht am {{ occurred_on|date:"d.m.Y" }}</li>{% endfor %}</ul></details>{% endif %}
 {% include "fees/membership_report_table.html" with entries=saved_rows saved=True only %}
 {% for page_number in saved_rows.paginator.page_range %}<a href="?bericht={{ saved.pk }}&amp;seite={{ page_number }}">{{ page_number }}</a> {% endfor %}</section>{% endif %}

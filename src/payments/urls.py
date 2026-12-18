@@ -25,6 +25,11 @@ urlpatterns = [
     path("guthaben/", credit_views.index, name="credit"),
     path("verbandsabgaben/", association_views.index, name="association"),
     path("verbandsabgaben/<int:year>/mitgliedermeldung/", membership_reports.index, name="association_membership_report"),
+    path(
+        "verbandsabgaben/<int:year>/mitgliedermeldung/<int:report_id>/originalabgleich/",
+        membership_reports.attest_legacy_report,
+        name="association_report_attestation",
+    ),
     path("verbandsabgaben/<int:year>/csv/", association_views.export, name="association_export"),
     path("verbandsabgaben/<int:year>/position/<str:key>/", association_views.position, name="association_position"),
     path("abrechnung/<int:assessment_id>/pdf/", account_views.admin_pdf, name="assessment_pdf"),

@@ -282,6 +282,16 @@ class AssociationReport(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # When true, actor and created_at identify who recorded the original review and when.
     original_reviewed = models.BooleanField(default=False)
+    snapshot_count = models.PositiveIntegerField(null=True, blank=True, editable=False)
+    snapshot_digest = models.CharField(max_length=64, null=True, blank=True, editable=False)
+    snapshot_digest_version = models.PositiveSmallIntegerField(null=True, blank=True, editable=False)
+    snapshot_key_id = models.CharField(max_length=16, null=True, blank=True, editable=False)
+    snapshot_evidence_status = models.CharField(
+        max_length=12, default="legacy", choices=[
+            ("legacy", "Ungeprüfter Altbestand"),
+            ("verified", "Integritätsnachweis geprüft"),
+        ],
+    )
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -303,6 +313,23 @@ class AssociationReport(models.Model):
             models.CheckConstraint(
                 condition=models.Q(original_reviewed=False) | models.Q(kind="full"),
                 name="fees_report_review_is_full",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(snapshot_evidence_status="legacy", snapshot_count__isnull=True,
+                             snapshot_digest__isnull=True, snapshot_digest_version__isnull=True,
+                             snapshot_key_id__isnull=True)
+                    | models.Q(
+                        snapshot_evidence_status="verified",
+                        kind__in=["full", "partial"],
+                        snapshot_count__isnull=False,
+                        snapshot_digest__isnull=False,
+                        snapshot_digest_version__isnull=False,
+                        snapshot_digest_version=2,
+                        snapshot_key_id__isnull=False,
+                    )
+                ),
+                name="fees_report_snapshot_evidence_consistent",
             ),
         ]
 

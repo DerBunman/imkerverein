@@ -21,7 +21,9 @@ services:
   app:
     image: ${RESOURCE_APP_IMAGE:-imkerverein-ci:local}
     environment:
+      DJANGO_SETTINGS_MODULE: config.settings
       DJANGO_SECRET_KEY: local-ci-only-not-production
+      DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS: resource-test:0000000000000000000000000000000000000000000000000000000000000000
       DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
       POSTGRES_HOST: db
       DJANGO_DB_CONN_MAX_AGE: ${RESOURCE_DB_AGE:-0}

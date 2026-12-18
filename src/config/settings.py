@@ -2,9 +2,23 @@
 import os
 from pathlib import Path
 
+from django.core.exceptions import ImproperlyConfigured
+
+from .report_keyring import parse_report_hmac_keys
+
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
+SECRET_KEY_FALLBACKS = [
+    key.strip() for key in os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", "").split(",") if key.strip()
+]
+try:
+    MEMBERSHIP_REPORT_HMAC_KEYS = parse_report_hmac_keys(
+        os.environ.get("DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS"),
+        required=os.environ.get("DJANGO_SETTINGS_MODULE") != "config.settings_test",
+    )
+except ValueError:
+    raise ImproperlyConfigured("DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS must be a non-empty valid key ring.") from None
 DEBUG = os.environ.get("DJANGO_DEBUG") == "1"
 ALLOWED_HOSTS = [
     host.strip()

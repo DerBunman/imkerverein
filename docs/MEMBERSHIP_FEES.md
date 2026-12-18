@@ -164,3 +164,128 @@ Mitgliedsauswahl noch Altberichtabdeckung werden über die URL weitergegeben.
 Aus offenen Altberichten allein entsteht keine Portalaufgabe:
 Erst eine tatsächlich eingereichte Vollmeldung samt Original ermöglicht die
 optionale Dokumentation durch eine berechtigte Person.
+
+## Integrität und Grenzen personenbezogener Verbandsmeldungen (#96)
+
+Bekannte gespeicherte Voll-/Teilmeldungen ohne Snapshot-Nachweis können durch
+eine global für `payments.manage` und Mitgliederverwaltung berechtigte Person
+einzeln manuell attestiert werden. Die Person muss alle Berichtsmetadaten,
+gespeicherten Zeilen/Felder und Abdeckungsbeziehungen gegen das tatsächliche
+externe Original prüfen. Alle Zeilen werden gemeinsam und vollständig angezeigt
+(maximal 250 Zeilen und 2 MiB Prüfansicht); vor der Anzeige signiert das Portal
+den exakten Stand. `prepare` und `save` müssen genau diesen Erst-Stand erneut
+bestätigen; Änderungen erfordern einen ausdrücklichen Neustart der vollständigen
+Prüfung und werden nicht still neu signiert. Referenz und Originalumfang werden
+erfasst; die Zeilenanzahl muss exakt übereinstimmen. Abweichungen,
+unvollständige/beschädigte oder fachlich unmögliche Daten, veraltete
+Bestätigungen, unbekannte Berichtstypen und bereits attestierte Datensätze
+bleiben gesperrt. Die Aktion ändert keine gespeicherten Berichtszeilen oder
+sonstigen Meldungen. Sie ist eine menschliche Attestierung, keine unabhängige
+Portalverifikation, keine Annahme durch den Verband und kein Beleg dafür, dass
+ein fehlendes Original tatsächlich vollständig war. Bei fehlendem Original oder
+Zweifel keine Attestierung vornehmen; der Verlauf bleibt blockiert.
+
+Eine gespeicherte bekannte Meldung ist nur vergleichbar, wenn Anzahl, exakter
+Payload-Digest, Digestversion, Schlüsselkennung und sämtliche Felder jeder
+Snapshotzeile zusammenpassen. Der Digest bindet die nach Mitglied-ID sortierten
+gespeicherten Snapshotwerte; er rekonstruiert keine historischen Daten. Aktuell
+ist ausschließlich Digestversion 2 zugelassen. Ein beschädigter oder nicht
+prüfbarer Bestand sperrt Vorschau, Vergleich und Nachmeldung; die Detailansicht
+bleibt lesbar. GET verändert weder Daten noch Nachweise.
+
+Ein neu bestätigter Bericht wird innerhalb einer Datenbanktransaktion zunächst
+als unbekannter, nicht attestierter Zwischenstand angelegt. Erst nach dem
+Schreiben der begrenzten Snapshotzeilen werden Berichtstyp, Vorgänger und
+vollständiger Integritätsnachweis gemeinsam festgeschrieben; Audit und alle
+Schreibvorgänge rollen bei Fehlern gemeinsam zurück. Datenbank-Constraints
+verhindern unvollständige als „geprüft“ markierte Nachweise sowie einzelne
+NULL-/Nicht-NULL-Felder. Die Kampagnensperre serialisiert Schreibvorgänge.
+Ein Bericht darf höchstens 250 Fälle enthalten, eine Empfänger-/Jahreshistorie
+höchstens 250 Berichte und 5.000 Snapshotzeilen. Geprüft wird der resultierende
+Gesamtumfang; es gibt keine stille Abschneidung. Bei ausgeschöpfter oder bereits
+überschrittener Grenze bleibt die Erfassung gesperrt und muss fachlich
+dokumentiert geklärt werden.
+
+Migration `fees.0024` ergänzt nullable Integritätsfelder, ohne alte Zeilen zu
+verändern oder Nachweise nachzustempeln. `fees.0025` kennzeichnet alle bereits
+vorhandenen Berichte als ungeprüften Altbestand; `unknown`, bekannte Berichte
+und deren Snapshotzeilen bleiben unverändert erhalten. Bekannte Altberichte
+ohne Integritätsnachweis sind absichtlich nicht vergleichbar. Ein passender
+heutiger Datenbankstand beweist nicht, welche Daten historisch tatsächlich
+gemeldet wurden. Bekannte Altberichte ohne Integritätsnachweis bleiben bis zum
+expliziten vollständigen externen Originalabgleich nicht vergleichbar. Die
+manuelle Attestierung dokumentiert ausschließlich diesen Abgleich durch die
+berechtigte Person; unbekannte oder unklare Berichte bleiben gesperrt.
+
+### Schlüsselrotation, Backup und Restore
+
+Digest v2 verwendet HMAC-SHA256 über die sortierte vollständige Zeilenmenge
+und den unveränderlichen Berichtskontext: Bericht-ID und Kampagnen-ID
+(die ID ist zugleich das Berichtsjahr),
+Empfänger, Typ, Vorgänger, Stichtag, tatsächliches Meldedatum, Referenz, Akteur,
+Erstellzeit, Originalprüfung, Anzahl, Schlüssel-ID sowie sortierte
+Altberichts-Abdeckungslinks. Ein leeres Snapshotset wird ebenso gebunden.
+Abgedeckte Altberichte werden dabei mit ihrer eigenen unveränderlichen
+Identität und Belegmetadaten gebunden.
+Ein Vertauschen von Zeilen/Nachweis zwischen Berichten, Empfängern, Jahren oder
+Ketten sowie Kontext-/Abdeckungsänderungen macht die Prüfung ungültig.
+Der Digest verwendet einen eigenständigen
+Mitgliedermeldungs-Integritätsschlüssel, nicht Django `SECRET_KEY` oder dessen
+Fallbacks. Der Bericht enthält Digestversion und nicht geheime Schlüssel-ID;
+kein Schlüsselmaterial wird in Datenbank, Audit oder Logs abgelegt. Die
+Laufzeitkonfiguration `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS` ist eine geordnete,
+kommagetrennte Liste `id:64-stellige-kleinschreibung-Hexbytes`; der erste
+Eintrag signiert neue Nachweise, alle Einträge prüfen vorhandene Nachweise.
+IDs sind kanonische Kleinbuchstaben-ASCII-IDs der Form
+`[a-z0-9][a-z0-9_-]{0,15}` und müssen eindeutig sein. Es findet kein Trimmen,
+Unicode-Normalisieren oder stilles Umwandeln statt. Ein fehlender/leer
+konfigurierter Schlüsselring lässt den Produktionsstart scheitern; Tests
+verwenden einen isolierten synthetischen Schlüssel, lokale Installationen
+erzeugen einen eigenen zufälligen Schlüssel mit `make init`. Das Setzen eines
+neuen ersten Eintrags bei Beibehaltung der alten IDs ermöglicht die Rotation
+ohne Änderung von Django-Session-, MFA- oder Mail-Schlüsseln.
+
+Der Schlüsselring muss außerhalb der Datenbank und des Codes in einer
+genehmigten, zugriffsbeschränkten Laufzeitkonfiguration gesichert werden.
+Backups der Konfiguration/Schlüssel gehören verschlüsselt und getrennt von
+Datenbank- und Medienbackups zur Recovery-Kopie. Das Produktions-Compose
+verlangt `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS`; tatsächliche Provisionierung,
+Custody, Verschlüsselungsverfahren und Wiederherstellung sind noch nicht
+qualifiziert. Produktion/Restore bleiben hierfür gesperrt, bis der Owner den
+externen Secretstore-/Recovery-Prozess freigibt und eine Wiederherstellung
+erfolgreich geprüft wurde. Bei fehlender Schlüssel-ID wird fail-closed
+abgebrochen; kein Ersatzdigest und kein Neuberechnen.
+
+Für Rotation den neuen Schlüssel als ersten Eintrag ergänzen und alte Schlüssel
+bis zum Ablauf aller abhängigen Berichtsnachweise behalten. Für das Entfernen
+eines Schlüssels muss nachgewiesen sein, dass keine aufzubewahrenden Nachweise
+seine ID tragen. Nach jeder Rotation und jedem Restore müssen eine alte
+synthetische Kette, neue Erfassung, Detailansicht eines `legacy`-Falls und
+Fehlerschlüssel-Sperre auf isoliertem PostgreSQL geprüft werden.
+
+### Begrenzte manuelle Attestierung bekannter Altberichte
+
+Für bekannte, strukturell konsistente Voll- und Teilmeldungen ohne
+Integritätsnachweis gibt es einen einzelberichtbezogenen Portalpfad zur
+menschlichen Attestierung (siehe oben). Jede Meldung muss separat mit ihrem
+tatsächlichen externen Original abgeglichen werden. Eine noch nicht attestierte
+Nachbar-Meldung verhindert diesen Einzelabgleich nicht; bis sämtliche für den
+Verlauf nötigen Meldungen und Abdeckungen gültige Nachweise haben, bleiben
+Vergleich und Nachmeldung des Verlaufs gesperrt. Die Attestierung eines
+Einzelberichts verifiziert weder andere Meldungen noch die Kette als Ganzes.
+
+Der Portalpfad repariert oder importiert keine Daten und kann fehlende,
+widersprüchliche, beschädigte oder fachlich unmögliche Inhalte nicht
+attestieren. Stimmen Original und gespeicherter Stand nicht vollständig
+überein, fehlt das Original oder besteht Zweifel, ist abzubrechen; es gibt
+keinen stillen Datenabgleich, kein Neuberechnen, keine manuelle SQL-Reparatur
+und keine automatische Attestierung. Korrekturbedarf bleibt ein separater,
+gesperrter Vorgang und erfordert einen ausdrücklich genehmigten, auditierten
+Korrekturpfad mit frischer Berechtigung/MFA und fachlicher Prüfung.
+
+Diese manuelle Portalbestätigung ersetzt weder unabhängige HMAC-Schlüssel-
+Custody noch Backup-/Restore-Qualifikation. Produktion und Restore bleiben
+gesperrt, bis der separate Secretstore-/Recovery-Prozess freigegeben und
+erfolgreich geprüft wurde; Details stehen unter „Integrität und Grenzen“ sowie
+in `OPERATIONS.md`. Ein erfolgreicher Einzelabgleich erteilt keine
+Produktionsfreigabe.

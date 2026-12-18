@@ -10,6 +10,8 @@ from members.models import ColonyReportingYear, Member
 LEGACY = ("fees", "0021_annualchangerequest_submission_id_and_more")
 CHAIN = ("fees", "0022_association_report_chain")
 COVERAGE = ("fees", "0023_association_report_coverage")
+EVIDENCE = ("fees", "0024_association_report_snapshot_evidence")
+KEYS = ("fees", "0025_association_report_evidence_keys")
 
 
 def migrate(target):
@@ -48,6 +50,21 @@ def test_upgrade_preserves_legacy_report_and_exact_rows_without_inventing_covera
         )
         assert list(coverage.get_model("fees", "AssociationReportRow").objects.values()) == rows_before
         assert not coverage.get_model("fees", "AssociationReportCoverage").objects.exists()
+        # A known historical report is not silently attested during upgrade.
+        historical_report = coverage.get_model("fees", "AssociationReport")
+        historical_report.objects.filter(pk=report.pk).update(kind="full", original_reviewed=True)
+        before_evidence = historical_report.objects.values().get(pk=report.pk)
+        evidence = migrate(EVIDENCE)
+        assert evidence.get_model("fees", "AssociationReport").objects.values().get(pk=report.pk) == (
+            before_evidence | {"snapshot_count": None, "snapshot_digest": None}
+        )
+        keyed = migrate(KEYS)
+        upgraded = keyed.get_model("fees", "AssociationReport").objects.values().get(pk=report.pk)
+        assert upgraded == before_evidence | {
+            "snapshot_count": None, "snapshot_digest": None, "snapshot_digest_version": None,
+            "snapshot_key_id": None, "snapshot_evidence_status": "legacy",
+        }
+        assert list(keyed.get_model("fees", "AssociationReportRow").objects.values()) == rows_before
     finally:
         executor = MigrationExecutor(connection)
         executor.migrate(executor.loader.graph.leaf_nodes())

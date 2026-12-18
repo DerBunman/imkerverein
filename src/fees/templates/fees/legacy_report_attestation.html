@@ -1,0 +1,126 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Altbericht gegen externes Original prüfen{% endblock %}
+{% block content %}
+<p><a href="{% url 'payments:association_membership_report' year.pk %}?bericht={{ report.pk }}">Zur Meldung zurück</a></p>
+<header class="admin-heading"><div><h1>Altbericht {{ report.reference }} prüfen</h1><p class="muted">Ein Bericht je Vorgang. Die gespeicherten Angaben und der Umfang werden vollständig gegen das externe Original verglichen.</p></div></header>
+
+<section class="card" aria-labelledby="external-source-warning">
+  <h2 id="external-source-warning" class="icon-label">{% include "website/components/portal_icon.html" with icon="warning" only %} Externes Original bleibt maßgeblich</h2>
+  <p>Das Original bleibt außerhalb des Portals. Es wird hier weder hochgeladen noch vom Portal eingesehen oder unabhängig verifiziert. Die Aktion speichert ausschließlich Ihre manuelle Bestätigung, dass Sie alle gespeicherten Angaben und den Umfang selbst mit dem tatsächlichen Original abgeglichen haben.</p>
+  <p><strong>Diese Bestätigung ist keine Annahme durch den Verband und ändert weder die externe Meldung noch andere Berichte oder die Kette.</strong> Bei jeder Abweichung oder Unsicherheit abbrechen; der Bericht bleibt dann gesperrt.</p>
+</section>
+
+{% if error %}<p class="form-errors" role="alert">{{ error }}</p>{% endif %}
+{% if blocked %}
+<section class="card">
+  <h2>Keine Attestierung möglich</h2>
+  <p>{{ error }}</p>
+  {% if verified_existing %}<p>Der vorhandene Snapshot-Nachweis wird nicht erneut geschrieben oder überschrieben.</p>{% endif %}
+  {% if restart_required %}<p><a class="button secondary" href="{% url 'payments:association_report_attestation' year.pk report.pk %}">Vollständige Prüfung neu beginnen</a></p>{% endif %}
+</section>
+{% else %}
+<section class="card portal-table-card">
+  <h2>Berichtsmetadaten</h2>
+  <dl class="portal-fields">
+    <div><dt>Berichts-ID / Meldejahr</dt><dd>{{ report.pk }} / {{ report.campaign_id }}</dd></div>
+    <div><dt>Meldeart / Vorgänger</dt><dd>{{ report.get_kind_display }} / {{ report.predecessor_id|default:"Keine" }}</dd></div>
+    <div><dt>Mitgliedschaftsstichtag</dt><dd>{{ report.reporting_date|date:"d.m.Y" }}</dd></div>
+    <div><dt>Tatsächliches Meldedatum</dt><dd>{{ report.occurred_on|date:"d.m.Y" }}</dd></div>
+    <div><dt>Tatsächlicher Empfänger</dt><dd>{{ report.recipient }}</dd></div>
+    <div><dt>Gespeicherte Meldungsreferenz</dt><dd>{{ report.reference }}</dd></div>
+    <div><dt>Erfasst von / am</dt><dd>Konto #{{ report.actor_id }} · <time datetime="{{ report.created_at|date:'c' }}">{{ report.created_at|date:"d.m.Y H:i:s.u T" }}</time> · exakter ISO-Zeitstempel unten</dd></div>
+    <div><dt>Bisherige Originalprüfungsmarkierung</dt><dd>{{ report.original_reviewed|yesno:"Ja,Nein" }} (kein Beleg für diese Prüfung)</dd></div>
+    <div><dt>Bisheriger Integritätsstatus</dt><dd>Ungeprüfter Altbestand; keine Integritätsevidenz gespeichert</dd></div>
+    <div><dt>Vorhandene Snapshot-Metadaten</dt><dd>Anzahl: {{ report.snapshot_count|default:"—" }} · Digestversion: {{ report.snapshot_digest_version|default:"—" }} · Schlüssel-ID: {{ report.snapshot_key_id|default:"—" }} · Digest: {{ report.snapshot_digest|default:"—" }}</dd></div>
+    <div><dt>Gespeicherte Zeilen</dt><dd>{{ review_count }}</dd></div>
+  </dl>
+</section>
+
+<section class="card portal-table-card">
+  <h2>Exakte signierte Metadaten</h2>
+  <p>Diese JSON-Felder entsprechen dem gebundenen Prüfmanifest; Zeitstempel enthalten Mikrosekunden und Zeitzonenoffset. Die ursprüngliche Originalprüfungsmarkierung ist historische Meldungsmetadaten, keine Attestierung.</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Exakte signierte Meldungs- und Kettenmetadaten">
+    <h3>Geprüfter Bericht</h3><pre class="portal-break legacy-attestation-manifest">{{ report_metadata_json }}</pre>
+    <h3>Strukturierte Empfängerkette (Nachweise jedes Berichts separat)</h3><pre class="portal-break legacy-attestation-manifest">{{ chain_metadata_json }}</pre>
+  </div>
+</section>
+
+{% if outgoing_coverage %}
+<section class="card portal-table-card">
+  <h2>Von diesem Bericht abgedeckte Altberichte · {{ outgoing_coverage|length }}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Gespeicherte Altbericht-Abdeckung">
+    <table class="portal-table"><thead><tr><th scope="col">Link-ID / Altbericht-ID</th><th scope="col">Meldejahr / Art</th><th scope="col">Empfänger / Referenz</th><th scope="col">Meldedatum / Stichtag</th><th scope="col">Vorgänger / erfasst</th></tr></thead>
+      <tbody>{% for link in outgoing_coverage %}<tr>
+        <td>{{ link.link.pk }} / {{ link.link.legacy_report_id }}</td>
+        <td colspan="4"><p>Exakte signierte Metadaten des abgedeckten Altberichts:</p><pre class="portal-break legacy-attestation-manifest">{{ link.metadata_json }}</pre></td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+{% else %}<section class="card"><h2>Abdeckung</h2><p>Für diesen Bericht sind keine ausgehenden Altbericht-Abdeckungslinks gespeichert.</p></section>{% endif %}
+
+{% if incoming_coverage %}
+<section class="card portal-table-card">
+  <h2>Andere Berichte, die auf diesen Datensatz verweisen · {{ incoming_coverage|length }}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Eingehende Berichtsverweise">
+    <table class="portal-table"><thead><tr><th scope="col">Link-ID / Anker-ID</th><th scope="col">Meldejahr / Art</th><th scope="col">Empfänger / Referenz</th><th scope="col">Meldedatum / Stichtag</th><th scope="col">Vorgänger / erfasst</th></tr></thead>
+      <tbody>{% for link in incoming_coverage %}<tr>
+        <td>{{ link.link.pk }} / {{ link.link.anchor_id }}</td>
+        <td colspan="4"><p>Exakte signierte Metadaten des verweisenden Berichts:</p><pre class="portal-break legacy-attestation-manifest">{{ link.metadata_json }}</pre></td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+
+<section class="card portal-table-card">
+  <h2>Alle gespeicherten Zeilen · {{ review_count }}</h2>
+  <p>Alle Zeilen werden gemeinsam und vollständig angezeigt (maximal 250; Prüfansicht maximal 2 MiB). Der erste angezeigte Stand wird vor dem Rendern signiert und bis zum Speichern erneut verglichen. Ist er veraltet, muss die Prüfung ausdrücklich neu begonnen werden.</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Alle gespeicherten Snapshot-Zeilen">
+    <table class="portal-table legacy-attestation-rows"><thead><tr><th scope="col">Mitgliedsnummer / Name</th><th scope="col">Personenart / Status / Typ</th><th scope="col">Völker</th><th scope="col">Versicherung</th><th scope="col">Exakter Nachweis</th></tr></thead><tbody>
+      {% for entry in review_rows %}<tr>
+        <th scope="row">{{ entry.row.snapshot.member_number }}<small>Vorname(n): {{ entry.row.snapshot.given_names|default:"(leer)" }}<br>Nachname: {{ entry.row.snapshot.family_name|default:"(leer)" }}<br>Organisation: {{ entry.row.snapshot.organization_name|default:"(leer)" }}</small></th>
+        <td>Personenart: {% if entry.row.snapshot.person_kind == "adult" %}Erwachsen{% elif entry.row.snapshot.person_kind == "minor" %}Minderjährig{% elif entry.row.snapshot.person_kind == "legal" %}Juristische Person{% else %}Unbekannt{% endif %}<br>Status: {% if entry.row.snapshot.effective_status == "active" %}Aktiv{% elif entry.row.snapshot.effective_status == "suspended" %}Gesperrt{% else %}{{ entry.row.snapshot.effective_status }}{% endif %}<br>Typ: {{ entry.row.snapshot.type_name|default_if_none:"Unbekannt (null)" }}</td>
+        <td>{{ entry.row.snapshot.count|default_if_none:"Unbekannt (null)" }}</td>
+        <td>{% if entry.row.snapshot.insurance == None %}Unbekannt (null){% elif entry.row.snapshot.insurance %}{% for insurance in entry.row.snapshot.insurance %}{{ insurance.name|default:"(leer)" }}{% if not forloop.last %}<br>{% endif %}{% endfor %}{% else %}Keine (leere Liste){% endif %}</td>
+        <td><details><summary>Exakte Felder anzeigen</summary><p>Zeile #{{ entry.row.pk }} · Mitglied-ID {{ entry.row.member_id }} · Bericht-ID {{ entry.row.report_id }}</p><pre class="portal-break legacy-attestation-manifest">{{ entry.snapshot_json }}</pre></details></td>
+      </tr>{% empty %}<tr><td colspan="5">Keine gespeicherten Zeilen. Eine leere Vollmeldung kann nur mit externer Anzahl 0 und vollständiger manueller Prüfung bestätigt werden.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+
+{% if confirmation %}
+<section class="card" aria-labelledby="final-attestation-title">
+  <h2 id="final-attestation-title">Manuellen Abgleich abschließend bestätigen</h2>
+  <p><strong>Externe Originalreferenz:</strong> {{ confirmation.external_reference }} · <strong>Originalumfang:</strong> {{ confirmation.external_count }} · <strong>lokal gespeicherte Zeilen:</strong> {{ confirmation.reviewed_count }}</p>
+  <p>Der exakte Datenstand ist für 30 Minuten an diesen Bericht, alle Zeilen/Seiten, Metadaten, Abdeckungen, Ihr Konto und den globalen Berechtigungsumfang gebunden. Änderungen erfordern einen neuen vollständigen Abgleich. Nach Fehlern wird kein Schreibvorgang automatisch wiederholt.</p>
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="save">
+    <input type="hidden" name="token" value="{{ confirmation.token }}">
+    <input type="hidden" name="review_token" value="{{ confirmation.source_review_token }}">
+    <label><input type="checkbox" name="confirm" required> Ich habe alle Seiten und Metadaten mit dem tatsächlichen externen Original verglichen. Alle gespeicherten Angaben und die angegebene Anzahl stimmen vollständig überein. Das Portal hat das Original nicht selbst verifiziert.</label>
+    <button type="submit">Manuelle Bestätigung und Snapshot-Integrität speichern</button>
+  </form>
+</section>
+{% elif can_manage %}
+<section class="card">
+  <h2>Prüfung vorbereiten</h2>
+  <p>Die eingegebene Anzahl muss exakt der Zahl gespeicherter Zeilen entsprechen. Damit wird nicht unabhängig bewiesen, dass eine fehlende lokale Zeile im Original vorhanden war; diese Vollständigkeitsprüfung und der Feld-für-Feld-Abgleich liegen bei Ihnen.</p>
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="prepare">
+    <input type="hidden" name="review_token" value="{{ review_token }}">
+    <div class="portal-form-fields">
+      {% include "website/components/form_field.html" with field=form.external_reference only %}
+      {% include "website/components/form_field.html" with field=form.external_count only %}
+    </div>
+    <fieldset>
+      <legend>Vollständiger manueller Originalabgleich</legend>
+      <label><input type="checkbox" name="confirm_all" required> Ich habe alle gespeicherten Angaben und Seiten einschließlich Metadaten und Abdeckung einzeln mit dem tatsächlichen externen Original verglichen; sämtliche Angaben stimmen vollständig überein. Das Original bleibt extern und wird vom Portal nicht unabhängig verifiziert.</label>
+    </fieldset>
+    {% if form.errors %}<div role="alert">{{ form.errors }}</div>{% endif %}
+    <button type="submit">Prüfung vollständig bestätigen</button>
+  </form>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

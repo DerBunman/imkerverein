@@ -1,12 +1,18 @@
-from datetime import date, datetime
+from concurrent.futures import ThreadPoolExecutor
+from copy import copy
+from datetime import date, datetime, timedelta
 from datetime import timezone as datetime_timezone
+from threading import Barrier
 
 import pytest
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, close_old_connections, connection, connections, transaction
+from django.test import Client, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.html import escape
 
 from accounts import mfa
 from accounts.models import DirectPermissionGrant
@@ -40,7 +46,7 @@ pytestmark = pytest.mark.django_db
 
 def prepare_confirmation(client, path, data, *, summary=None):
     response = client.post(path, data | {"action": "prepare"})
-    assert response.status_code == 200
+    assert response.status_code == 200, response.content
     if summary is not None:
         assert summary in response.content.decode()
     return data | {"signature": response.context["confirmation"]["signature"]}
@@ -64,6 +70,21 @@ def add_report_members(actor, campaign, start, stop):
         for member in members
     ])
     return members
+
+
+def create_report_campaign(actor):
+    MembershipType.objects.get_or_create(
+        key="ORDINARY",
+        defaults={
+            "name": "Ordentliche Mitgliedschaft",
+            "statutory_class": MembershipType.StatutoryClass.ORDINARY,
+            "colony_reporting_default": True,
+        },
+    )
+    day = date(2027, 1, 1)
+    return ColonyReportingYear.objects.create(
+        year=day.year, reference_date=day, opens_on=day, closes_on=date(2027, 12, 31), recorded_by=actor,
+    )
 
 
 def test_confirmed_membership_snapshot_is_separate_and_historical(request):
@@ -125,6 +146,726 @@ def test_confirmed_membership_snapshot_is_separate_and_historical(request):
     new_rows = membership_reports.report_rows(campaign, date(2027, 1, 2))
     assert {row["id"] for row in new_rows} == {str(member.pk), str(later.pk)}
     assert next(row for row in new_rows if row["id"] == str(later.pk))["count"] is None
+
+
+def test_legacy_report_attestation_requires_full_signed_review_and_writes_separate_evidence(request, monkeypatch):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    manager_user, manager = account("legacy-attestation-manager", PermissionCode.PAYMENTS_MANAGE,
+                                    PermissionCode.MEMBERS_READ)
+    _, other_manager = account("legacy-attestation-other-manager", PermissionCode.PAYMENTS_MANAGE,
+                               PermissionCode.MEMBERS_READ)
+    members = add_report_members(actor, campaign, 710, 736)
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    filters = {"stichtag": "2027-01-01", "recipient": "Legacy-IVR", "kind": "full"}
+    preview = manager.get(path, filters)
+    data = {
+        "action": "save", "reporting_date": filters["stichtag"], "occurred_on": "2027-01-02",
+        "recipient": filters["recipient"], "kind": "full", "predecessor": "",
+        "reference": "Extern-Legacy-1", "original_reviewed": "on", "confirm": "on",
+        "digest": preview.context["form"].initial["digest"],
+    }
+    assert manager.post(path, prepare_confirmation(manager, path, data)).status_code == 302
+    report = AssociationReport.objects.get(reference="Extern-Legacy-1")
+    report.snapshot_count = None
+    report.snapshot_digest = None
+    report.snapshot_digest_version = None
+    report.snapshot_key_id = None
+    report.snapshot_evidence_status = "legacy"
+    report.save(update_fields=[
+        "snapshot_count", "snapshot_digest", "snapshot_digest_version",
+        "snapshot_key_id", "snapshot_evidence_status",
+    ])
+    before_rows = list(report.rows.order_by("pk").values_list("pk", "member_id", "snapshot"))
+    expected_count = len(before_rows)
+    review_path = reverse("payments:association_report_attestation", args=[campaign.pk, report.pk])
+    page = manager.get(review_path)
+    assert page.status_code == 200
+    assert all(f"Mitglied-ID {member.pk}" in page.content.decode() for member in members)
+    assert "<pre" in page.content.decode() and "&quot;family_name&quot;" in page.content.decode()
+    assert report.created_at.isoformat() in page.content.decode()
+    assert "&quot;original_reviewed&quot;: true" in page.content.decode()
+    assert "&quot;snapshot_evidence_status&quot;: &quot;legacy&quot;" in page.content.decode()
+    assert len(page.context["review_rows"]) == expected_count
+    initial_review_token = page.context["review_token"]
+    csrf_client = Client(enforce_csrf_checks=True)
+    csrf_client.cookies = manager.cookies.copy()
+    assert csrf_client.post(review_path, {
+        "action": "prepare", "external_reference": "Originalordner 2027 / Blatt 4",
+        "external_count": expected_count, "confirm_all": "on", "review_token": initial_review_token,
+    }).status_code == 403
+    cross_actor = other_manager.post(review_path, {
+        "action": "prepare", "external_reference": "Originalordner 2027 / Blatt 4",
+        "external_count": expected_count, "confirm_all": "on", "review_token": initial_review_token,
+    })
+    assert cross_actor.status_code == 400
+    assert cross_actor.context["restart_required"] is True
+    review_for_expiry = membership_reports.legacy_report_review_data(campaign, report)
+    real_time = membership_reports.signing.time.time
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            membership_reports.signing.time, "time",
+            lambda: real_time() + membership_reports.LEGACY_ATTESTATION_TOKEN_AGE + 1,
+        )
+        with pytest.raises(ValidationError, match="ungültig oder abgelaufen"):
+            membership_reports.verify_legacy_review_token(
+                initial_review_token, page.wsgi_request, campaign, report,
+                review_for_expiry, manager_user,
+            )
+    row = report.rows.order_by("pk").last()
+    stored_snapshot = row.snapshot
+    row.snapshot = stored_snapshot | {"family_name": "nach Anzeige geändert"}
+    row.save(update_fields=["snapshot"])
+
+    stale_before_prepare = manager.post(review_path, {
+        "action": "prepare", "external_reference": "Originalordner 2027 / Blatt 4",
+        "external_count": expected_count, "confirm_all": "on", "review_token": initial_review_token,
+    })
+    assert stale_before_prepare.status_code == 400
+    assert stale_before_prepare.context["restart_required"] is True
+    assert not FeeAudit.objects.filter(
+        target_kind="association_report", target_id=report.pk, action="attest_original",
+    ).exists()
+    row.snapshot = stored_snapshot
+    row.save(update_fields=["snapshot"])
+    page = manager.get(review_path)
+    assert page.status_code == 200
+    review_token = page.context["review_token"]
+
+    prepared = manager.post(review_path, {
+        "action": "prepare", "external_reference": "Originalordner 2027 / Blatt 4",
+        "external_count": expected_count, "confirm_all": "on", "review_token": review_token,
+    })
+    assert prepared.status_code == 200, prepared.context.get("error") if prepared.context else prepared.content
+    token = prepared.context["confirmation"]["token"]
+    assert "Das Portal" in prepared.content.decode()
+    mismatch = manager.post(review_path, {
+        "action": "prepare", "external_reference": "Originalordner 2027 / Blatt 4",
+        "external_count": expected_count + 1, "confirm_all": "on", "review_token": review_token,
+    })
+    assert mismatch.status_code == 400
+    row = report.rows.order_by("pk").first()
+    stored_snapshot = row.snapshot
+    row.snapshot = stored_snapshot | {"family_name": "zwischenzeitlich geändert"}
+    row.save(update_fields=["snapshot"])
+    stale = manager.post(review_path, {
+        "action": "save", "token": token, "review_token": review_token, "confirm": "on",
+    })
+    assert stale.status_code == 400
+    assert "Prüfstand" in stale.context["error"]
+    report.refresh_from_db()
+    assert report.snapshot_evidence_status == "legacy"
+    row.snapshot = stored_snapshot
+    row.save(update_fields=["snapshot"])
+    assert manager.post(review_path, {
+        "action": "save", "token": token, "review_token": review_token, "confirm": "",
+    }).status_code == 400
+    assert AssociationReport.objects.get(pk=report.pk).snapshot_evidence_status == "legacy"
+    DirectPermissionGrant.objects.filter(user=manager_user).update(revoked_at=timezone.now())
+    assert manager.post(review_path, {
+        "action": "save", "token": token, "review_token": review_token, "confirm": "on",
+    }).status_code == 403
+    DirectPermissionGrant.objects.filter(user=manager_user).update(revoked_at=None)
+
+    assert manager.post(review_path, {
+        "action": "save", "token": token, "review_token": review_token, "confirm": "on",
+    }).status_code == 302
+    report.refresh_from_db()
+    assert report.snapshot_evidence_status == "verified"
+    assert report.snapshot_count == expected_count
+    assert report.snapshot_digest_version == 2
+    assert list(report.rows.order_by("pk").values_list("pk", "member_id", "snapshot")) == before_rows
+    audit = FeeAudit.objects.get(
+        target_kind="association_report", target_id=report.pk, action="attest_original",
+    )
+    assert audit.after["external_original_reference"] == "Originalordner 2027 / Blatt 4"
+    assert audit.after["manual_external_original_attestation"] is True
+    assert audit.after["portal_independently_verified_original"] is False
+    assert manager.post(review_path, {
+        "action": "save", "token": token, "review_token": review_token, "confirm": "on",
+    }).status_code == 400
+    assert FeeAudit.objects.filter(
+        target_kind="association_report", target_id=report.pk, action="attest_original",
+    ).count() == 1
+
+
+def test_legacy_review_renders_complete_escaped_snapshots_and_metadata(request, monkeypatch):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2028, 1, 2))
+    _, manager = account("legacy-render-manager", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    members = add_report_members(actor, campaign, 990, 992)
+    report = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+        occurred_on=date(2027, 1, 2), recipient="Legacy-render", reference="Original <Nachweis>",
+        kind=AssociationReport.Kind.FULL, original_reviewed=True, snapshot_evidence_status="legacy",
+    )
+    snapshots = []
+    for member, count in zip(members, (None, 0), strict=True):
+        snapshot = {
+            "id": str(member.pk), "member_number": member.member_number,
+            "given_names": "Lang" * 60 + '<script>alert("x")</script>',
+            "family_name": "Biene & Co", "organization_name": "", "person_kind": "adult",
+            "effective_status": "active", "type_name": None, "count": count,
+            "revision_id": None if count is None else 42, "selection_id": 17,
+            "insurance": None if count is None else [{"id": 9, "name": "Schutz <A>"}],
+        }
+        AssociationReportRow.objects.create(report=report, member=member, snapshot=snapshot)
+        snapshots.append(snapshot)
+    page = manager.get(reverse("payments:association_report_attestation", args=[campaign.pk, report.pk]))
+    assert page.status_code == 200
+    html = page.content.decode()
+    assert "Unbekannt (null)" in html and ">0</td>" in html
+    assert "&lt;script&gt;" in html and "<script>alert" not in html
+    assert "Schutz &lt;A&gt;" in html
+    assert report.created_at.isoformat() in html
+    assert "&quot;original_reviewed&quot;: true" in html
+    assert escape(page.context["report_metadata_json"]) in html
+    assert escape(page.context["chain_metadata_json"]) in html
+    assert len(page.context["review_rows"]) == len(snapshots)
+    for entry, snapshot in zip(page.context["review_rows"], snapshots, strict=True):
+        assert entry["row"].snapshot == snapshot
+        assert escape(entry["snapshot_json"]) in html
+        assert "Mitglied-ID " + str(entry["row"].member_id) in html
+    assert html.count("<details><summary>Exakte Felder anzeigen</summary>") == 2
+
+
+def test_legacy_empty_full_is_attestable_but_empty_partial_and_impossible_dates_are_not(request, monkeypatch):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2028, 1, 2))
+    _, manager = account("legacy-empty-attestation-manager", PermissionCode.PAYMENTS_MANAGE,
+                         PermissionCode.MEMBERS_READ)
+    empty_full = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+        occurred_on=date(2027, 1, 2), recipient="Legacy-empty-IVR", reference="Legacy-empty-full",
+        kind=AssociationReport.Kind.FULL, original_reviewed=True,
+        snapshot_evidence_status="legacy",
+    )
+    path = reverse(
+        "payments:association_report_attestation", args=[campaign.pk, empty_full.pk],
+    )
+    page = manager.get(path)
+    assert page.status_code == 200
+    assert page.context["review_count"] == 0
+    prepared = manager.post(path, {
+        "action": "prepare", "external_reference": "Leeres Original 2027",
+        "external_count": 0, "confirm_all": "on", "review_token": page.context["review_token"],
+    })
+    assert prepared.status_code == 200, prepared.context.get("error") if prepared.context else prepared.content
+    confirmation = prepared.context["confirmation"]
+    assert manager.post(path, {
+        "action": "save", "token": confirmation["token"],
+        "review_token": confirmation["source_review_token"], "confirm": "on",
+    }).status_code == 302
+    empty_full.refresh_from_db()
+    assert empty_full.snapshot_evidence_status == "verified"
+    assert empty_full.snapshot_count == 0
+
+    empty_partial = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+        occurred_on=date(2027, 1, 3), recipient="Legacy-empty-IVR", reference="Legacy-empty-partial",
+        kind=AssociationReport.Kind.PARTIAL, predecessor=empty_full, original_reviewed=False,
+        snapshot_evidence_status="legacy",
+    )
+    partial_page = manager.get(reverse(
+        "payments:association_report_attestation", args=[campaign.pk, empty_partial.pk],
+    ))
+    assert partial_page.status_code == 400
+    assert "Teilmeldung ohne gespeicherte Fälle" in partial_page.context["error"]
+
+    impossible = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2028, 1, 1),
+        occurred_on=date(2028, 1, 2), recipient="Legacy-invalid-date", reference="Future-year",
+        kind=AssociationReport.Kind.FULL, original_reviewed=True,
+        snapshot_evidence_status="legacy",
+    )
+    impossible_page = manager.get(reverse(
+        "payments:association_report_attestation", args=[campaign.pk, impossible.pk],
+    ))
+    assert impossible_page.status_code == 400
+    assert "Meldejahr oder zeitliche Reihenfolge" in impossible_page.context["error"]
+    impossible.reporting_date = date(2027, 1, 2)
+    impossible.occurred_on = date(2027, 1, 1)
+    impossible.save(update_fields=["reporting_date", "occurred_on"])
+    earlier_page = manager.get(reverse(
+        "payments:association_report_attestation", args=[campaign.pk, impossible.pk],
+    ))
+    assert earlier_page.status_code == 400
+    assert "Meldejahr oder zeitliche Reihenfolge" in earlier_page.context["error"]
+
+
+@pytest.mark.parametrize("attest_second_first", [False, True])
+def test_legacy_full_chain_reports_can_be_attested_independently(request, attest_second_first, monkeypatch):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2028, 1, 2))
+    _, manager = account(
+        f"legacy-chain-manager-{attest_second_first}",
+        PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ,
+    )
+    first = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+        occurred_on=date(2027, 1, 2), recipient=f"Legacy-chain-{attest_second_first}",
+        reference=f"Legacy-chain-first-{attest_second_first}", kind=AssociationReport.Kind.FULL,
+        original_reviewed=True, snapshot_evidence_status="legacy",
+    )
+    second = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+        occurred_on=date(2027, 1, 3), recipient=first.recipient,
+        reference=f"Legacy-chain-second-{attest_second_first}", kind=AssociationReport.Kind.FULL,
+        predecessor=first, original_reviewed=True, snapshot_evidence_status="legacy",
+    )
+
+    def attest(report):
+        path = reverse(
+            "payments:association_report_attestation", args=[campaign.pk, report.pk],
+        )
+        page = manager.get(path)
+        assert page.status_code == 200, page.context.get("error")
+        prepared = manager.post(path, {
+            "action": "prepare", "external_reference": f"Original-{report.reference}",
+            "external_count": 0, "confirm_all": "on",
+            "review_token": page.context["review_token"],
+        })
+        assert prepared.status_code == 200, prepared.context.get("error")
+        confirmation = prepared.context["confirmation"]
+        return manager.post(path, {
+            "action": "save", "token": confirmation["token"],
+            "review_token": confirmation["source_review_token"], "confirm": "on",
+        })
+
+    reports = [first, second]
+    with pytest.raises(ValidationError, match="Integritätsnachweis"):
+        membership_reports.previous_snapshot(campaign, first.recipient, reports, second.pk)
+    order = [second, first] if attest_second_first else [first, second]
+    remaining = order[1]
+    remaining_path = reverse(
+        "payments:association_report_attestation", args=[campaign.pk, remaining.pk],
+    )
+    stale_page = manager.get(remaining_path)
+    assert stale_page.status_code == 200
+    assert attest(order[0]).status_code == 302
+    with pytest.raises(ValidationError, match="Integritätsnachweis"):
+        membership_reports.previous_snapshot(campaign, first.recipient, reports, second.pk)
+    stale_prepare = manager.post(remaining_path, {
+        "action": "prepare", "external_reference": f"Original-{remaining.reference}",
+        "external_count": 0, "confirm_all": "on",
+        "review_token": stale_page.context["review_token"],
+    })
+    assert stale_prepare.status_code == 400
+    assert stale_prepare.context["restart_required"] is True
+    assert attest(remaining).status_code == 302
+    first.refresh_from_db()
+    second.refresh_from_db()
+    assert first.snapshot_evidence_status == second.snapshot_evidence_status == "verified"
+    snapshot, _ = membership_reports.previous_snapshot(
+        campaign, first.recipient, reports, second.pk,
+    )
+    assert snapshot == {}
+
+
+def test_snapshot_rows_require_matching_count_digest_and_complete_payload(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, client = account("report-integrity", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    members = add_report_members(actor, campaign, 700, 702)
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    filters = {"stichtag": "2027-01-01", "recipient": "Integritaetsprobe", "kind": "full"}
+    preview = client.get(path, filters)
+    data = {"action": "save", "reporting_date": filters["stichtag"], "occurred_on": "2027-01-01",
+            "recipient": filters["recipient"], "kind": "full", "predecessor": "", "reference": "Voll",
+            "original_reviewed": "on", "confirm": "on", "digest": preview.context["form"].initial["digest"]}
+    assert client.post(path, prepare_confirmation(client, path, data)).status_code == 302
+    report = AssociationReport.objects.get(reference="Voll")
+    assert report.snapshot_count == len(preview.context["rows"])
+    assert len(report.snapshot_digest) == 64
+    baseline = FeeAudit.objects.get(target_kind="association_report", target_id=report.pk).after
+    followup = filters | {"kind": "partial", "predecessor": str(report.pk)}
+    assert client.get(path, followup).context["comparison"]["unchanged"]
+
+    removed_snapshot = report.rows.get(member=members[0]).snapshot
+    report.rows.filter(member=members[0]).delete()
+    rejected = client.get(path, followup)
+    assert rejected.status_code == 400
+    assert "unvollständig oder beschädigt" in rejected.context["error"]
+    assert report.rows.count() == 1
+    assert FeeAudit.objects.get(target_kind="association_report", target_id=report.pk).after == baseline
+    AssociationReportRow.objects.create(report=report, member=members[0], snapshot=removed_snapshot)
+
+    row = report.rows.get(member=members[1])
+    snapshot = row.snapshot
+    row.snapshot = snapshot | {"family_name": "manipuliert"}
+    row.save(update_fields=["snapshot"])
+    rejected = client.get(path, followup)
+    assert rejected.status_code == 400
+    assert "unvollständig oder beschädigt" in rejected.context["error"]
+    row.snapshot = snapshot | {"unexpected": "field"}
+    row.save(update_fields=["snapshot"])
+    rejected = client.get(path, followup)
+    assert rejected.status_code == 400
+    assert "beschädigte oder unvollständige Angaben" in rejected.context["error"]
+
+
+def test_snapshot_with_unresolved_membership_type_round_trips_as_unknown(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, client = account("report-unknown-type", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    member = add_report_members(actor, campaign, 705, 706)[0]
+    member.memberships.update(valid_from=date(2027, 1, 2))
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    preview = full_preview(client, path, recipient="Ungeklärter Typ")
+    assert preview.context["rows"][0]["type_name"] is None
+    data = full_submission(
+        preview, recipient="Ungeklärter Typ", occurred_on="2027-01-01", reference="Typ unbekannt",
+    )
+    assert client.post(path, prepare_confirmation(client, path, data)).status_code == 302
+    report = AssociationReport.objects.get(reference="Typ unbekannt")
+    assert report.rows.get(member=member).snapshot["type_name"] is None
+    response = client.get(path, {
+        "stichtag": "2027-01-01", "recipient": report.recipient, "kind": "partial",
+        "predecessor": report.pk,
+    })
+    assert response.status_code == 200
+    assert response.context["comparison"]["unchanged"][0]["id"] == str(member.pk)
+
+
+def test_historical_known_report_without_provenance_fails_closed(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, client = account("report-unproven-legacy", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    legacy = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+        occurred_on=date(2027, 1, 1), recipient="Ungepruefter Altbestand", reference="Alt",
+        kind=AssociationReport.Kind.FULL, original_reviewed=True, snapshot_evidence_status="legacy",
+    )
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    response = client.get(path, {"stichtag": "2027-01-01", "recipient": legacy.recipient,
+                                 "kind": "partial", "predecessor": legacy.pk})
+    assert response.status_code == 400
+    assert "fehlt ein geprüfter Integritätsnachweis" in response.context["error"]
+    assert client.get(path, {"bericht": legacy.pk}).status_code == 200
+    assert legacy.kind == AssociationReport.Kind.FULL
+    assert legacy.snapshot_count is None and legacy.snapshot_digest is None
+
+
+def test_legitimate_empty_full_report_has_verifiable_provenance(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, client = account("report-empty-full", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    Membership.objects.filter(valid_from=campaign.reference_date).update(valid_from=date(2027, 1, 2))
+    MembershipStatusPeriod.objects.filter(valid_from=campaign.reference_date).update(valid_from=date(2027, 1, 2))
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    filters = {"stichtag": "2027-01-01", "recipient": "Leere Vollmeldung", "kind": "full"}
+    preview = client.get(path, filters)
+    assert preview.context["rows"] == []
+    data = {"action": "save", "reporting_date": filters["stichtag"], "occurred_on": "2027-01-01",
+            "recipient": filters["recipient"], "kind": "full", "predecessor": "", "reference": "Leer",
+            "original_reviewed": "on", "confirm": "on", "digest": preview.context["form"].initial["digest"]}
+    assert client.post(path, prepare_confirmation(client, path, data)).status_code == 302
+    report = AssociationReport.objects.get(reference="Leer")
+    assert report.snapshot_count == 0
+    assert report.snapshot_digest == membership_reports.snapshot_digest(
+        report, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+    )
+    comparison = client.get(
+        path, filters | {"kind": "partial", "predecessor": str(report.pk)},
+    )
+    assert comparison.status_code == 200
+    assert comparison.context["comparison"]["added"] == []
+
+
+def test_snapshot_provenance_database_constraint_rejects_partial_null_pairs(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    values = {
+        "campaign": campaign, "actor": actor, "reporting_date": date(2027, 1, 1),
+        "occurred_on": date(2027, 1, 1), "recipient": "Constraint", "reference": "Teilweise",
+        "kind": AssociationReport.Kind.FULL, "original_reviewed": True,
+    }
+    with pytest.raises(IntegrityError), transaction.atomic():
+        AssociationReport.objects.create(
+            **values, snapshot_evidence_status="legacy", snapshot_count=0,
+        )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        AssociationReport.objects.create(
+            **(values | {"reference": "Ungeprüft"}), snapshot_evidence_status="verified",
+            snapshot_count=0, snapshot_digest=None, snapshot_digest_version=2,
+            snapshot_key_id="0123456789abcdef",
+        )
+    with pytest.raises(IntegrityError), transaction.atomic():
+        AssociationReport.objects.create(
+            **(values | {"reference": "Nullversion"}), snapshot_evidence_status="verified",
+            snapshot_count=0, snapshot_digest="0" * 64, snapshot_digest_version=None,
+            snapshot_key_id="0123456789abcdef",
+        )
+
+
+def test_snapshot_integrity_survives_independent_key_rotation(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    user, client = account("report-key-rotation", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    member = add_report_members(actor, campaign, 710, 711)[0]
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    filters = {"stichtag": "2027-01-01", "recipient": "Keyrotation", "kind": "full"}
+    preview = client.get(path, filters)
+    data = {"action": "save", "reporting_date": filters["stichtag"], "occurred_on": "2027-01-01",
+            "recipient": filters["recipient"], "kind": "full", "predecessor": "", "reference": "Original",
+            "original_reviewed": "on", "confirm": "on", "digest": preview.context["form"].initial["digest"]}
+    assert client.post(path, prepare_confirmation(client, path, data)).status_code == 302
+    report = AssociationReport.objects.get(reference="Original")
+    count, digest, key_id = report.snapshot_count, report.snapshot_digest, report.snapshot_key_id
+    old_key = dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"]
+
+    def relogin():
+        client.force_login(user)
+        session = client.session
+        session[mfa.MARKER] = {
+            "user": user.pk, "epoch": user.mfa_epoch, "at": int(timezone.now().timestamp()),
+        }
+        session.save()
+
+    with override_settings(MEMBERSHIP_REPORT_HMAC_KEYS=[("rotated", b"r" * 32)]):
+        relogin()
+        assert client.get(path, filters | {"kind": "partial", "predecessor": str(report.pk)}).status_code == 400
+    with override_settings(MEMBERSHIP_REPORT_HMAC_KEYS=[("rotated", b"r" * 32), ("test-key", old_key)]):
+        relogin()
+        response = client.get(path, filters | {"kind": "partial", "predecessor": str(report.pk)})
+        assert response.status_code == 200
+        assert response.context["comparison"]["unchanged"][0]["id"] == str(member.pk)
+    report.refresh_from_db()
+    assert (report.snapshot_count, report.snapshot_digest, report.snapshot_key_id) == (count, digest, key_id)
+
+
+def test_snapshot_hmac_binds_report_identity_chain_metadata_and_coverage(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, campaign_client = account("report-context-binding", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    Membership.objects.filter(valid_from__lte=campaign.reference_date).update(valid_from=date(2027, 1, 2))
+    MembershipStatusPeriod.objects.filter(valid_from__lte=campaign.reference_date).update(
+        valid_from=date(2027, 1, 2),
+    )
+    root = create_verified_empty_report(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1), occurred_on=date(2027, 1, 2),
+        recipient="Kontext-A", reference="Kontext-Root",
+    )
+    successor = create_verified_empty_report(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 2), occurred_on=date(2027, 1, 3),
+        recipient="Kontext-A", reference="Kontext-Child", predecessor=root,
+    )
+    recipient_root = create_verified_empty_report(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1), occurred_on=date(2027, 1, 2),
+        recipient="Kontext-B", reference="Kontext-B-Root",
+    )
+    other_campaign = ColonyReportingYear.objects.create(
+        year=2026, reference_date=date(2026, 1, 1), opens_on=date(2026, 1, 1),
+        closes_on=date(2026, 12, 31), recorded_by=actor,
+    )
+    other_year_root = create_verified_empty_report(
+        campaign=other_campaign, actor=actor, reporting_date=date(2026, 1, 1), occurred_on=date(2026, 1, 2),
+        recipient="Kontext-A", reference="Kontext-2026",
+    )
+
+    def assert_chain_denied(report, recipient, *, year=2027):
+        report_path = reverse("payments:association_membership_report", args=[report.campaign_id])
+        response = campaign_client.get(report_path, {
+            "stichtag": f"{year}-01-01", "recipient": recipient, "kind": "partial",
+            "predecessor": report.pk,
+        })
+        assert response.status_code == 400
+
+    original_evidence = (successor.snapshot_count, successor.snapshot_digest,
+                         successor.snapshot_digest_version, successor.snapshot_key_id)
+    AssociationReport.objects.filter(pk=successor.pk).update(
+        snapshot_count=root.snapshot_count, snapshot_digest=root.snapshot_digest,
+        snapshot_digest_version=root.snapshot_digest_version, snapshot_key_id=root.snapshot_key_id,
+    )
+    assert_chain_denied(successor, "Kontext-A")
+    AssociationReport.objects.filter(pk=successor.pk).update(
+        snapshot_count=original_evidence[0], snapshot_digest=original_evidence[1],
+        snapshot_digest_version=original_evidence[2], snapshot_key_id=original_evidence[3],
+    )
+
+    for target, recipient, year in (
+        (recipient_root, "Kontext-B", 2027),
+        (other_year_root, "Kontext-A", 2026),
+    ):
+        AssociationReport.objects.filter(pk=target.pk).update(
+            snapshot_count=root.snapshot_count, snapshot_digest=root.snapshot_digest,
+            snapshot_digest_version=root.snapshot_digest_version, snapshot_key_id=root.snapshot_key_id,
+        )
+        assert_chain_denied(target, recipient, year=year)
+
+    root.refresh_from_db()
+    before = membership_reports.snapshot_digest(root, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"])
+    context_changes = (
+        ("pk", root.pk + 100000), ("campaign_id", other_campaign.pk), ("recipient", "Other"),
+        ("kind", AssociationReport.Kind.PARTIAL), ("predecessor_id", successor.pk),
+        ("reporting_date", date(2027, 1, 5)), ("occurred_on", date(2027, 1, 5)),
+        ("reference", "Other reference"), ("original_reviewed", False), ("snapshot_count", 1),
+        ("snapshot_digest_version", 3), ("snapshot_key_id", "other-key"),
+    )
+    for field, value in context_changes:
+        altered = copy(root)
+        setattr(altered, field, value)
+        assert membership_reports.snapshot_digest(
+            altered, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+        ) != before, field
+    for field, value in (("reference", "Geänderte Referenz"),
+                         ("reporting_date", date(2027, 1, 5))):
+        AssociationReport.objects.filter(pk=root.pk).update(**{field: value})
+        root.refresh_from_db()
+        assert membership_reports.snapshot_digest(
+            root, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+        ) != before
+        assert_chain_denied(root, "Kontext-A")
+        AssociationReport.objects.filter(pk=root.pk).update(**{
+            field: "Kontext-Root" if field == "reference" else date(2027, 1, 1),
+        })
+    root.refresh_from_db()
+
+    legacy = stored_report(actor, campaign, "Kontext-Alt", occurred_on=date(2026, 12, 31))
+    coverage_anchor = create_verified_empty_report(
+        campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1), occurred_on=date(2027, 1, 4),
+        recipient="Kontext-Coverage", reference="Kontext-Coverage-Root", coverage=(legacy,),
+    )
+    coverage_digest = coverage_anchor.snapshot_digest
+    AssociationReport.objects.filter(pk=legacy.pk).update(reference="Geänderter Altbeleg")
+    assert membership_reports.snapshot_digest(
+        coverage_anchor, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+    ) != coverage_digest
+    AssociationReport.objects.filter(pk=legacy.pk).update(reference="Kontext-Alt")
+    AssociationReportCoverage.objects.filter(anchor=coverage_anchor).delete()
+    coverage_anchor.refresh_from_db()
+    assert membership_reports.snapshot_digest(
+        coverage_anchor, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+    ) != coverage_digest
+    assert_chain_denied(coverage_anchor, "Kontext-Coverage")
+
+
+@pytest.mark.django_db(transaction=True)
+def test_report_count_boundary_is_serialized_and_rejects_second_http_write(local_cms, monkeypatch):
+    actor, first_client = account(
+        "report-boundary-writer-a", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ,
+    )
+    campaign = create_report_campaign(actor)
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    _, second_client = account("report-boundary-racer", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2028, 1, 2))
+    head = None
+    for index in range(membership_reports.MAX_REPORTS - 1):
+        head = AssociationReport.objects.create(
+            campaign=campaign, actor=actor, reporting_date=campaign.reference_date,
+            occurred_on=campaign.reference_date + timedelta(days=index), recipient="Grenze-Berichte",
+            reference=f"Synth-{index}", kind=AssociationReport.Kind.UNKNOWN,
+            original_reviewed=False, snapshot_evidence_status="legacy",
+        )
+        head.kind = AssociationReport.Kind.FULL
+        head.predecessor_id = None if index == 0 else AssociationReport.objects.get(
+            campaign=campaign, recipient="Grenze-Berichte", reference=f"Synth-{index - 1}",
+        ).pk
+        head.original_reviewed = index == 0
+        head.snapshot_count = 0
+        head.snapshot_digest_version = 2
+        head.snapshot_key_id = "test-key"
+        head.snapshot_evidence_status = "verified"
+        head.snapshot_digest = membership_reports.snapshot_digest(
+            head, [], key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+        )
+        head.save(update_fields=[
+            "kind", "predecessor", "original_reviewed", "snapshot_count", "snapshot_digest",
+            "snapshot_digest_version", "snapshot_key_id", "snapshot_evidence_status",
+        ])
+    filters = {"stichtag": "2027-01-01", "recipient": "Grenze-Berichte",
+               "kind": "full", "predecessor": str(head.pk)}
+    submissions = []
+    for client, reference in ((first_client, "249-250-A"), (second_client, "249-250-B")):
+        preview = full_preview(client, path, predecessor=head.pk, recipient="Grenze-Berichte")
+        data = full_submission(
+            preview, occurred_on="2027-12-30", predecessor=head.pk, reference=reference,
+            recipient="Grenze-Berichte",
+        )
+        submissions.append((client.cookies.copy(), prepare_confirmation(client, path, data)))
+    assert AssociationReport.objects.filter(campaign=campaign, recipient=filters["recipient"]).count() == 249
+    barrier = Barrier(2, timeout=10)
+
+    def submit(payload):
+        close_old_connections()
+        try:
+            parallel = Client()
+            parallel.cookies = payload[0]
+            barrier.wait()
+            response = parallel.post(path, payload[1])
+            return response.status_code, response.content.decode()
+        finally:
+            connections.close_all()
+
+    assert connection.vendor == "postgresql"
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(submit, item) for item in submissions]
+        outcomes = [future.result(timeout=60) for future in futures]
+    assert sorted(status for status, _ in outcomes) == [302, 400]
+    assert any("250 Meldungen" in content for status, content in outcomes if status == 400)
+    assert AssociationReport.objects.filter(campaign=campaign, recipient=filters["recipient"]).count() == 250
+    assert AssociationReportRow.objects.filter(report__campaign=campaign, report__recipient=filters["recipient"]).count() == 0
+    assert FeeAudit.objects.filter(target_kind="association_report").count() == 1
+
+
+@pytest.mark.django_db(transaction=True)
+def test_snapshot_row_boundaries_4999_to_5000_and_5000_to_5001(local_cms, monkeypatch):
+    actor, client = account("report-row-boundary-writer", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    campaign = create_report_campaign(actor)
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    monkeypatch.setattr(reporting_clock, "today", lambda: date(2028, 1, 2))
+    members = add_report_members(actor, campaign, 0, membership_reports.MAX_MEMBERS)
+    snapshots = membership_reports.report_rows(campaign, campaign.reference_date)
+    assert len(snapshots) == membership_reports.MAX_MEMBERS
+    head = None
+    total_rows = 0
+    for index in range(20):
+        included = snapshots if index < 19 else snapshots[:-1]
+        report = AssociationReport.objects.create(
+            campaign=campaign, actor=actor, reporting_date=campaign.reference_date,
+            occurred_on=campaign.reference_date + timedelta(days=index), recipient="Grenze-Zeilen",
+            reference=f"Synth-{index}", kind=AssociationReport.Kind.UNKNOWN, predecessor=None,
+            original_reviewed=False, snapshot_evidence_status="legacy",
+        )
+        stored = AssociationReportRow.objects.bulk_create([
+            AssociationReportRow(report=report, member_id=row["id"], snapshot=row) for row in included
+        ])
+        report.kind = AssociationReport.Kind.FULL
+        report.predecessor = head
+        report.original_reviewed = index == 0
+        report.snapshot_count = len(stored)
+        report.snapshot_digest_version = 2
+        report.snapshot_key_id = "test-key"
+        report.snapshot_evidence_status = "verified"
+        report.snapshot_digest = membership_reports.snapshot_digest(
+            report, list(report.rows.order_by("pk")), key=dict(settings.MEMBERSHIP_REPORT_HMAC_KEYS)["test-key"],
+        )
+        report.save(update_fields=[
+            "kind", "predecessor", "original_reviewed", "snapshot_count", "snapshot_digest",
+            "snapshot_digest_version", "snapshot_key_id", "snapshot_evidence_status",
+        ])
+        head = report
+        total_rows += len(stored)
+    assert total_rows == 4999
+    Membership.objects.filter(member__in=members[1:]).update(valid_from=date(2027, 1, 2))
+    MembershipStatusPeriod.objects.filter(member__in=members[1:]).update(valid_from=date(2027, 1, 2))
+    recipient = "Grenze-Zeilen"
+
+    def confirmed_full(reference, occurred_on):
+        preview = full_preview(client, path, predecessor=head.pk, recipient=recipient)
+        data = full_submission(
+            preview, occurred_on=occurred_on, predecessor=head.pk, reference=reference,
+            recipient=recipient,
+        )
+        return prepare_confirmation(client, path, data)
+
+    before_audits = FeeAudit.objects.filter(target_kind="association_report").count()
+    at_4999 = confirmed_full("4999-5000", "2027-12-31")
+    assert client.post(path, at_4999).status_code == 302
+    head = AssociationReport.objects.get(reference="4999-5000")
+    assert AssociationReportRow.objects.filter(report__recipient=recipient).count() == 5000
+    assert AssociationReport.objects.filter(reporting_date=campaign.reference_date, recipient=recipient).count() == 21
+    assert FeeAudit.objects.filter(target_kind="association_report").count() == before_audits + 1
+
+    at_5000 = confirmed_full("5000-5001", "2028-01-01")
+    rejected = client.post(path, at_5000)
+    assert rejected.status_code == 400
+    assert "5.000 Snapshotzeilen" in str(rejected.context["form"].non_field_errors())
+    assert AssociationReportRow.objects.filter(report__recipient=recipient).count() == 5000
+    assert AssociationReport.objects.filter(reporting_date=campaign.reference_date, recipient=recipient).count() == 21
+    assert FeeAudit.objects.filter(target_kind="association_report").count() == before_audits + 1
 
 
 def test_report_preview_respects_simulated_business_date(request, monkeypatch):
@@ -196,6 +937,38 @@ def test_report_preview_queries_are_bounded_by_members_not_per_member(request):
     assert len(large) <= len(small) + 2, (len(small), len(large))
     assert len(large) <= 90
     assert connection.vendor == "postgresql"
+
+
+def test_verified_report_chain_query_budget_is_bounded_by_history_length(request):
+    actor, _, _, campaign = request.getfixturevalue("annual_setup")
+    _, manager = account("report-history-query-budget", PermissionCode.PAYMENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    Membership.objects.filter(valid_from__lte=campaign.reference_date).update(valid_from=date(2027, 1, 2))
+    MembershipStatusPeriod.objects.filter(valid_from__lte=campaign.reference_date).update(
+        valid_from=date(2027, 1, 2),
+    )
+    path = reverse("payments:association_membership_report", args=[campaign.pk])
+    previous = None
+    created = []
+    counts = {}
+    for history_size in (1, 5, 25):
+        while len(created) < history_size:
+            previous = create_verified_empty_report(
+                campaign=campaign, actor=actor, reporting_date=date(2027, 1, 1),
+                occurred_on=date(2027, 1, 2) + timedelta(days=len(created)),
+                recipient="Querybudget", reference=f"Bericht-{len(created)}", predecessor=previous,
+            )
+            created.append(previous)
+        with CaptureQueriesContext(connection) as captured:
+            response = manager.get(path, {
+                "stichtag": "2027-01-01", "recipient": "Querybudget", "kind": "partial",
+                "predecessor": previous.pk,
+            })
+        assert response.status_code == 200
+        counts[history_size] = len(captured)
+    assert connection.vendor == "postgresql"
+    assert counts[5] <= counts[1] + 2, counts
+    assert counts[25] <= counts[1] + 2, counts
+    assert counts[25] <= 75, counts
 
 
 def test_partial_report_requires_explicit_predecessor(request):
@@ -309,11 +1082,36 @@ def test_partial_selection_is_exact_and_bound_to_preview(request):
 def test_only_one_known_full_root_per_recipient_and_campaign(request):
     actor, _, _, campaign = request.getfixturevalue("annual_setup")
     values = {"campaign": campaign, "actor": actor, "reporting_date": date(2027, 1, 1),
-              "occurred_on": date(2027, 1, 1), "recipient": "IVR", "kind": AssociationReport.Kind.FULL}
-    AssociationReport.objects.create(**values, reference="Erste")
+              "occurred_on": date(2027, 1, 1), "recipient": "IVR"}
+    create_verified_empty_report(**values, reference="Erste")
     with pytest.raises(IntegrityError), transaction.atomic():
-        AssociationReport.objects.create(**values, reference="Zweite")
-    AssociationReport.objects.create(**(values | {"recipient": "Andere"}), reference="Andere")
+        create_verified_empty_report(**values, reference="Zweite")
+    create_verified_empty_report(**(values | {"recipient": "Andere"}), reference="Andere")
+
+
+def create_verified_empty_report(*, campaign, actor, reporting_date, occurred_on, recipient, reference,
+                                 predecessor=None, coverage=()):
+    report = AssociationReport.objects.create(
+        campaign=campaign, actor=actor, reporting_date=reporting_date, occurred_on=occurred_on,
+        recipient=recipient, reference=reference, kind=AssociationReport.Kind.UNKNOWN,
+        snapshot_evidence_status="legacy",
+    )
+    report.kind = AssociationReport.Kind.FULL
+    report.predecessor = predecessor
+    report.original_reviewed = predecessor is None
+    report.snapshot_count = 0
+    report.snapshot_digest_version = 2
+    report.snapshot_key_id, key = settings.MEMBERSHIP_REPORT_HMAC_KEYS[0]
+    report.snapshot_evidence_status = "verified"
+    AssociationReportCoverage.objects.bulk_create([
+        AssociationReportCoverage(anchor=report, legacy_report=legacy) for legacy in coverage
+    ])
+    report.snapshot_digest = membership_reports.snapshot_digest(report, [], key=key)
+    report.save(update_fields=[
+        "kind", "predecessor", "original_reviewed", "snapshot_count", "snapshot_digest",
+        "snapshot_digest_version", "snapshot_key_id", "snapshot_evidence_status",
+    ])
+    return report
 
 
 def test_invalid_or_unknown_base_fails_closed(request):
@@ -365,20 +1163,21 @@ def stored_report(actor, campaign, reference, **changes):
     return AssociationReport.objects.create(**({
         "campaign": campaign, "actor": actor, "recipient": "IVR", "reference": reference,
         "reporting_date": campaign.reference_date, "occurred_on": campaign.reference_date,
+        "snapshot_evidence_status": "legacy",
     } | changes))
 
 
-def full_preview(client, path, *, predecessor=""):
-    response = client.get(path, {"stichtag": "2027-01-01", "recipient": "IVR",
+def full_preview(client, path, *, predecessor="", recipient="IVR"):
+    response = client.get(path, {"stichtag": "2027-01-01", "recipient": recipient,
                                  "kind": "full", "predecessor": predecessor})
-    assert response.status_code == 200
+    assert response.status_code == 200, response.context.get("error") if response.context else response.content
     return response
 
 
-def full_submission(preview, **changes):
+def full_submission(preview, *, recipient="IVR", **changes):
     return {
         "action": "save", "reporting_date": "2027-01-01", "occurred_on": "2027-01-03",
-        "recipient": "IVR", "kind": "full", "predecessor": "", "reference": "Neuer Vollstand",
+        "recipient": recipient, "kind": "full", "predecessor": "", "reference": "Neuer Vollstand",
         "original_reviewed": "on", "confirm": "on", "digest": preview.context["form"].initial["digest"],
     } | changes
 
@@ -615,13 +1414,16 @@ def test_stored_invalid_coverage_cannot_open_comparison(anchor_setup):
     actor, client, campaign, path = anchor_setup
     anchor = stored_report(actor, campaign, "Anker", kind=AssociationReport.Kind.FULL,
                            original_reviewed=True, occurred_on=date(2027, 1, 2))
-    legacy = stored_report(actor, campaign, "Alt", recipient="Anderer Verband")
+    legacy = stored_report(actor, campaign, "FOREIGN-COVERAGE-REFERENCE-7F3D",
+                           recipient="Anderer Verband")
     AssociationReportCoverage.objects.create(anchor=anchor, legacy_report=legacy)
     assert client.get(path, {"stichtag": "2027-01-01", "recipient": "IVR",
                              "kind": "partial", "predecessor": anchor.pk}).status_code == 400
     assert client.get(path, {"stichtag": "2027-01-01", "recipient": legacy.recipient,
                              "kind": "full"}).status_code == 400
-    assert legacy.reference not in client.get(path, {"bericht": anchor.pk}).content.decode()
+    rendered = client.get(path, {"bericht": anchor.pk}).content.decode()
+    assert "Altbericht" in rendered and "Anker" in rendered
+    assert escape(legacy.reference) not in rendered
 
 
 def test_legacy_coverage_queries_do_not_grow_with_record_count(anchor_setup):

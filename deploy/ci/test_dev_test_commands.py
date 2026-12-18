@@ -19,10 +19,13 @@ class DevTestCommands(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "deploy/dev").mkdir(parents=True)
+            (root / "src/config").mkdir(parents=True)
             shutil.copyfile(ROOT / "deploy/dev/dev.sh", root / "deploy/dev/dev.sh")
+            shutil.copyfile(ROOT / "src/config/report_keyring.py", root / "src/config/report_keyring.py")
             shutil.copyfile(ROOT / "Makefile", root / "Makefile")
             (root / ".env").write_text(
                 "POSTGRES_DB=imkerverein_dev\nPOSTGRES_USER=imkerverein_dev\n"
+                + f"DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=test-only:{'b' * 64}\n"
                 + "".join(f"{key}={'a' * 64}\n" for key in
                           ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "TEST_POSTGRES_PASSWORD"))
             )
@@ -62,6 +65,19 @@ class DevTestCommands(unittest.TestCase):
         result, calls = self.run_target("test", worker_cap=1)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("worker-cap=1", calls)
+
+    def test_production_compose_keyring_requirement_has_synthetic_workflow_input(self):
+        compose = (ROOT / "compose.production.yaml").read_text()
+        workflow = (ROOT / ".github/workflows/infrastructure.yml").read_text()
+
+        self.assertIn(
+            "DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS: ${DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS:?Set dedicated report integrity keyring}",
+            compose,
+        )
+        self.assertIn(
+            "export DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=ci-only:$CI_REPORT_HMAC_KEY",
+            workflow,
+        )
 
     def test_smoke_target_uses_isolated_built_image_and_fixed_nodes(self):
         result, calls = self.run_target("test-smoke")

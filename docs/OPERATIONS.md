@@ -36,3 +36,64 @@ Planning limits, not measurements: 30 GB disk; proposed allocation OS/logs 6 GB,
 ## Mailworker #47 (Compose, Owner-Freigabe)
 `worker` nutzt dasselbe App-Image und läuft automatisch mit Compose, ohne Host-Timer. Ein Shell-Scheduler startet jeweils einen begrenzten `mail_outbox --scheduled`-Durchlauf (55s Timeout, spätestens nach weiteren 5s Kill), danach 60s Pause. SIGTERM stoppt weitere Durchläufe und wartet auf den begrenzten laufenden Child; Compose gewährt 70s. Datenbank-Leases und SKIP LOCKED bleiben die Autoritätsgrenze; abgebrochene Sendungen werden nicht blind wiederholt. Keine zusätzlichen Ports, Volumes oder Images. Produktions-Worker ist auf dem internen Netz und bleibt ohne freigegebenen Transport inaktiv. 128 MiB Worker-Limit ist ein Startwert, keine Messung; Ressourcenabnahme muss ihn im 1-GiB-Gesamtstack berücksichtigen.
 Bei Update/Migration, Backup/Restore und Wartung zuerst Worker stoppen und anschließend Anwendungsschreibpause sicherstellen. Lokale Make-Guards stoppen beide Dienste; ein Recovery-Backup startet sie nicht vor dem Restore. Beim expliziten lokalen Restore werden alte wartende, laufende und sicher wiederholbare Mailaufträge als unklar markiert und Nutzdaten entfernt, um Replay zu verhindern. Produktiv ist vor Wiederanlauf externe Reconciliation nach #73 zwingend. Keine automatische produktive Migration oder Freigabe. Status dead/uncertain und älteste fällige Aufträge überwachen; Retention, Schlüsselrotation, Egress und Produktions-SMTP separat qualifizieren.
+
+### Dedizierter Schlüsselring und Wiederherstellung von #96-Nachweisen
+
+Ein berechtigter Nutzer kann einen einzelnen bekannten Legacy-Bericht nur nach
+vollständigem manuellen Vergleich mit dem tatsächlichen externen Original
+attestieren. Das ist keine DB-/SQL-Reparatur und keine unabhängige Prüfung durch
+die Anwendung. Mismatch, fehlende Originale, ungültige Zeilen oder unklare
+Abdeckung bleiben fail-closed; niemals manuell Snapshot-Felder stempeln oder
+Berichtszeilen zur Reparatur verändern. Die separate Audit-Evidenz und der
+Snapshot-Nachweis werden gemeinsam geschrieben. Diese Möglichkeit hebt weder
+Schlüssel-Custody- noch Backup-/Restore-Freigaben auf.
+
+`fees.0024` und `fees.0025` ergänzen Snapshot-Integritätsmetadaten und deren
+Konsistenz-Constraint additiv. Bei einem befüllten Upgrade werden vorhandene
+Zeilen weder umgeschrieben noch als geprüft markiert; Berichte ohne belegbaren
+Nachweis bleiben `legacy` und sind nicht vergleichbar. Die neue Erfassung ist
+eine transaktionale Zwischenanlage als `unknown`/`legacy`, gefolgt von einem
+atomaren Statuswechsel auf bekannte Meldeart plus vollständigen Nachweis und
+Audit. Keine Migration und kein Lesezugriff rekonstruiert alte Meldedaten.
+Grenzen pro Empfänger/Jahr: 250 Berichte und 5.000 Snapshotzeilen, pro Bericht
+250 Zeilen. Der resultierende Bestand muss vor dem Commit darunter bleiben.
+
+Digestversion 2 speichert nur Versionsnummer und Schlüssel-ID, niemals
+Schlüsselmaterial. Die HMAC-Schlüssel sind unabhängig von Django-`SECRET_KEY`,
+Sessions, MFA und Mailverschlüsselung. `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS`
+ist eine geordnete Liste `id:64-stellige-kleinschreibung-Hexbytes`; der erste
+Eintrag signiert, alle Einträge prüfen. Rotation ergänzt den neuen aktiven
+Eintrag an Position eins und behält bisherige Schlüssel-IDs zum Prüfen alter
+Berichte. Kein Schlüssel gelangt in DB, Audit oder Logs. IDs sind strikt
+kanonisch (`[a-z0-9][a-z0-9_-]{0,15}`): keine Unicode-IDs, Großschreibung,
+Leerzeichen oder stillen Normalisierungen. App und Worker starten fail-closed
+bei fehlendem, leerem oder fehlerhaftem Schlüsselring. Der imageinterne
+`build-only`-Wert wird nur beim `collectstatic`-Build verwendet und ersetzt
+nicht die verpflichtende Produktionsvariable.
+
+Der Produktions-Compose verlangt die Variable explizit. Ein genehmigter
+externer Secretstore, Recovery-Custody, Verschlüsselung des Schlüsselbackups
+und Wiederherstellungsverfahren sind noch nicht festgelegt/qualifiziert;
+deshalb ist Produktion bzw. Restore mit #96-Nachweisen bis zur Owner-Freigabe
+und erfolgreichen Wiederherstellungsprobe gesperrt. Keine neue Infrastruktur
+oder automatische Schlüsselgenerierung dafür einführen. Lokale Entwicklung
+erzeugt bei `make init` einen eigenen synthetischen Schlüssel in der privaten
+`.env`.
+
+Bei DB-/Medienrestore muss der passende unabhängige Schlüsselring aus einer
+separat verschlüsselten und gesicherten Laufzeitkonfiguration wiederhergestellt
+werden. Danach alte synthetische Kette, neue Erfassung, Detailansicht eines
+`legacy`-Berichts und Fehlerschlüssel-Sperre prüfen. Fehlender Schlüssel oder
+beschädigter Digest bedeutet fail-closed; keinen Ersatzschlüssel, kein
+Neuberechnen und keine SQL-Attestierung verwenden. Schlüssel erst entfernen,
+wenn nachweislich keine aufzubewahrenden Digest-IDs mehr davon abhängen. Ohne
+Schlüsselring ist eine erfolgreiche DB-Wiederherstellung allein keine #96-
+Nachweis-Wiederherstellung. Für bekannte Legacy-Berichte gibt es einen
+einzelberichtbezogenen, berechtigungsgeschützten manuellen Attestierungsweg:
+vollständigen Abgleich des zuerst angezeigten Datenstands mit dem tatsächlichen
+externen Original, danach atomarer Snapshot-Nachweis samt separatem Audit.
+Das Portal prüft das externe Original nicht selbst. Mismatch, fehlende oder
+unmögliche Daten und unklare Ketten bleiben unverändert blockiert. Dieser Weg
+ersetzt weder den unabhängigen HMAC-Schlüssel noch die offenen Custody-,
+Backup-/Restore- und Produktionsfreigaben. Details und Grenzen siehe
+`MEMBERSHIP_FEES.md`.

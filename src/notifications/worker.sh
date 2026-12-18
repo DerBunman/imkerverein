@@ -4,6 +4,9 @@
 set -eu
 stopping=0
 trap 'stopping=1' TERM INT
+# Use Django's management entry point so its config.settings default applies
+# consistently with app startup when DJANGO_SETTINGS_MODULE is absent.
+python src/manage.py check
 printf '%s\n' 'Mailworker gestartet (Intervall 60s).'
 while [ "$stopping" -eq 0 ]; do
     timeout -k 5s 55s python src/manage.py mail_outbox --scheduled &

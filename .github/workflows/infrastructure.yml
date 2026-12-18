@@ -116,6 +116,8 @@ jobs:
           export DOMAIN=example.invalid IMKERVEREIN_INSTANCE_ID=ci-only POSTGRES_SYSTEM_IDENTIFIER=0
           export POSTGRES_DB=imkerverein_ci POSTGRES_USER=imkerverein_ci POSTGRES_PASSWORD=ci-only
           export DJANGO_SECRET_KEY=ci-only-not-production
+          CI_REPORT_HMAC_KEY="$(printf '%064d' 0)"
+          export DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=ci-only:$CI_REPORT_HMAC_KEY
           docker compose -f compose.production.yaml config --quiet
           # Compensating controls for the reviewed SQL/XML and Caddy PKI risks.
           docker compose -f compose.production.yaml config --format json | jq -e '
