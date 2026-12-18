@@ -53,7 +53,7 @@ oder entfernen. Umsetzung erst nach ausdrücklicher Freigabe.
 | E | Architekturqualität, UI, Accessibility, Performance-Evidenz | Teilreview eingegangen; Befunde verifizieren |
 | F | #96-Meldungskette: bestehender unabhängiger Sicherheitsreview | Review eingegangen; Befunde verifizieren |
 | G | Requirements-/Roadmap-/Issue-Abgleich und Konsolidierung | Teilreview eingegangen; Befunde verifizieren |
-| H | Priorisierter Gesamtbericht und Maßnahmenplan | offen |
+| H | Priorisierter Gesamtbericht und Maßnahmenplan | Zwischenbericht erstellt; Vollständigkeitseinschränkungen dokumentiert |
 
 Die Pakete arbeiten lesend und sollen Überschneidungen begrenzen. „Läuft“
 ist bei Unterbrechung kein Nachweis eines aktiven Prozesses: Ergebnisse bzw.
@@ -112,6 +112,34 @@ separaten PostgreSQL-Verbindungen, Widerruf zwischen Vorbereitung und
 Speicherung, Browser-/Lasttests. Der als `sha256` bezeichnete Auditwert ist
 laut Review ein HMAC über die gesamte Vorschau und kein unabhängig
 reproduzierbarer Nachweis des gespeicherten Teilinhalts.
+
+#### Unabhängige Verifikation A96-01/02
+
+Auf HEAD `98f051f` über reguläre HTTP-Route und isoliertes synthetisches
+PostgreSQL 17.12: 12 gezielte Prüfungen bestanden, inkl. temporärer Probe und
+elf bestehender Baseline-Tests. Nach Speicherung erneut über neue Verbindung
+gelesen; keine CI oder Produktionszugriffe.
+
+- **A96-01 bestätigt, P2:** 249 → 250 Berichte und 4.999 → 5.000 Zeilen
+  funktionieren. 250 → 251 bzw. 5.000 → 5.001 werden noch gespeichert
+  (HTTP 302), danach scheitern Voll- und Teilvergleiche (400); gespeicherte
+  Detailansicht bleibt erreichbar (200). Grenzen werden vor Hinzufügen statt
+  für resultierenden Zustand geprüft. 21 Vollmeldungen à 250 können genügen.
+  Grenzregressionen inkl. unveränderter Audits nach Ablehnung und ein
+  begrenzter Weg für bereits lange Historien erforderlich.
+- **A96-02 bestätigt, P1 bei korrumpierten Daten:** Nach direkter Simulation
+  von fehlenden Snapshotzeilen im isolierten Test-DB wurden zuvor gemeldete
+  Mitglieder als neu bzw. Änderungen erneut angeboten und weitere Nachweise
+  gespeichert. Es ist **kein regulärer Löschpfad** und kein echter Datenverlust
+  nachgewiesen. Eine gültige leere Vollmeldung blieb benutzbar; leere
+  Teilmeldung wurde beim Vorbereiten abgewiesen. Unvollständige JSON-Payload
+  mit korrekter ID wurde akzeptiert. Erwartete Zeilenanzahl und Payload-
+  Integrität nachweisen, beschädigte Stände sperren, keine Rekonstruktion aus
+  heutigen Daten; gültige leere Vollmeldungen weiter zulassen.
+
+Temporäre Reproduktion: `/tmp/opencode/a96-verify-E8x60C/test_a96_probe.py`;
+Laufprotokoll `/tmp/opencode/a96-verify-E8x60C/result.log`. Diese temporären
+Dateien sind keine dauerhafte Repository-Evidenz.
 
 Weitere Befunde noch nicht konsolidiert. Den früher lokal gemeldeten
 CVE-Gate-Fehler nicht ohne aktuellen Nachweis als gegenwärtig bestätigte
@@ -345,6 +373,56 @@ Sicherheitsproblem, Datenverlust oder fundamentaler Funktionsfehler. Für die
 endgültige Priorisierung sind Schwere, derzeitige lokale Exposition und
 Produktionsblocker getrennt zu bewerten; eine Freigabe folgt daraus nicht.
 
+#### Unabhängige Verifikation FIN-06–11
+
+Auf HEAD `98f051f` synthetisch reproduziert: neun gezielte pytest-Proben und
+eine separate PostgreSQL-17.12-Migrationsprobe. Im kombinierten Lauf scheiterte
+eine transaktionale Variante im Setup an zuvor geleerten Seeds; isolierter
+Wiederholungslauf der PDF-Variante bestand. Keine Vollsuite, keine Browser-,
+CI- oder Produktionsprüfung. Temporäre Prüfdateien:
+`/tmp/opencode/fin-06-11-98f051f/`; kein dauerhaftes Repo-Artefakt.
+
+- **FIN-06 bestätigt, P1:** Zwei getrennte READ-COMMITTED-Verbindungen,
+  deterministischer Commit zwischen Aggregaten: tatsächlich vor/nach
+  Korrektur 0,00 EUR offen, eigene Abrechnungsseite zeigte 10,00 EUR offen
+  **mit Überweisungshinweisen**. Bei synthetischem Altbestand ohne Archiv
+  enthielt ein als Rekonstruktion gekennzeichnetes PDF ebenfalls 10,00 EUR
+  offen und Bankhinweis. Keine Ledgerabweichung, Änderung eines originalen
+  Archiv-PDFs oder Versand nachgewiesen. Neuausstellung/Korrektur archivieren
+  unter Mitgliedssperre; Erinnerungen nutzen laut Review Einzel-SQL-Projektion.
+  Owner toleriert keine falschen zahlungsleitenden Ausgaben.
+- **FIN-07 bestätigt, P1:** Reguläre synthetische Zahlungen erzeugten
+  99/100/101/250 Zuordnungen. Bei 99/100 funktionierten Teilrefund und
+  Einzelrücknahme; bei 101/250 blockierten Korrekturformulare GET und POST
+  selbst bei einer ausgewählten Zuordnung. Kein Refund/keine Freigabe, Guthaben
+  und Spendenanteil blieben unverändert. Paginierte Einzel-/Gruppenkorrektur
+  entsprechend Owner-Wunsch bleibt umzusetzen.
+- **FIN-08 bestätigt, P1, Zeitpunkt präzisiert:** In isoliertem
+  MigrationExecutor-Upgrade `0003 → 0004 → 0005` wurde eine vor `0004`
+  administrativ umbenannte und deaktivierte Option nach `0005` überschrieben
+  und reaktiviert; ein 200-Cent-Satz entstand im unfreigegebenen Entwurf.
+  Reguläre Änderung zwischen `0004`/`0005` auf Revision 2 blieb erhalten;
+  synthetischer Import ohne Revisionserhöhung wurde überschrieben. Kein
+  betroffener realer Bestand nachgewiesen. Historischen Modellzustand des
+  früheren Schreibpfads beachten, Daten nicht pauschal reparieren.
+- **FIN-09 bestätigt nach geltender Regel, P1:** Auf ein Mitglied begrenzter
+  Leser sah Namen eines fremden Bearbeiters bei Antragsrücknahme und dessen
+  Konto-E-Mail sogar bei vorhandenem Namen in Korrekturtabelle; direkte fremde
+  Mitgliedsrouten blieben 404. Neuer Owner-Wunsch ist eine Ausnahme für
+  berechtigte Verlaufsleser mit E-Mail nur bei fehlendem Namen; aktuelle
+  Korrekturtabelle erfüllt selbst diese gewünschte Begrenzung nicht.
+  Datenschutz- und Quellenabgleich offen.
+- **FIN-10 bestätigt, P2:** Drei gebuchte Positionen unbekannt/0/10 ergaben
+  in Positionssumme und CSV nur 10 bei drei Mitgliedern; globaler Hinweis
+  „1 ohne Völkerangabe“ und Einzel-Drilldown existieren. Fehlende Anzahl pro
+  Positionssumme und CSV nicht erkennbar. Keine falschen Eurobeträge oder
+  veränderten Rohdaten belegt.
+- **FIN-11 bestätigt, P2:** Zwei Portal-Clients: nach Prüfung 10 Völker /
+  62,88 EUR erfolgte eine Korrektur auf 15 / 71,68 EUR; alter Abführungs-POST
+  speicherte mit 302 den neuen Snapshot. Extern eingegebener Zahlbetrag blieb
+  gleich, Replay idempotent, keine Zahlung angelegt. Owner verlangt Bindung
+  an den geprüften Stand. Personenbezogene #96-Meldung ist gesonderter Pfad.
+
 #### Owner-Rückmeldungen zu FIN-02–05
 
 Im Auditgespräch festgehalten; noch keine Umsetzung oder Änderung bestehender
@@ -359,7 +437,9 @@ verbindlicher Quellen. Der gepushte Audit-Checkpoint kann älter sein.
   Einstellungen seien geprüft. Auf Nachfrage wünscht der Owner, auch eine
   tatsächliche Forderung zuzulassen; die dokumentierte Satzungskollision und
   die Zuständigkeit für eine verbindliche Vereinsentscheidung bleiben offen.
-  Keine Aktivierung oder Umsetzung im Audit.
+  Owner bestätigt Klärung durch das zuständige Vereinsorgan anhand des
+  Satzungsoriginals, bevor echte Forderungen betroffen sind. Keine Aktivierung
+  oder Umsetzung im Audit.
 - **FIN-04:** Abgerechnet wird der aktuelle Stand. Ändert sich nach der
   Vorschau der Betrag oder seine Grundlage, wird vor der Buchung die neue
   Aufschlüsselung gezeigt und ausdrücklich bestätigt. Bis dahin keine Buchung.
@@ -403,7 +483,16 @@ verbindlicher Quellen. Der gepushte Audit-Checkpoint kann älter sein.
   verbindlichen Quellen stehen aus; unabhängige technische Recovery-Konten
   bleiben getrennt. Das Konto muss laut Owner aktiviert und eindeutig einem
   Mitglied zugeordnet sein; MFA sowie Rechte-/Scope-Prüfungen bleiben bestehen.
-  Keine Umsetzung oder eigenständige Risikoakzeptanz.
+  Keine vertraulichen oder sicherheitsrelevanten Informationen allein aufgrund
+  der unbestätigten Adresse versenden; Einladungs- und Wiederherstellungspfade
+  bleiben gesondert geschützt. Für Wiederzugang bei fehlender Verifikation
+  wünscht der Owner persönliche Identitätsprüfung durch Berechtigte außerhalb
+  des Portals und danach sicheren auditierten Aktivierungs-/Adressprozess;
+  konkreter Prozess und Nachweis noch zu definieren. Der Owner möchte keine
+  Ausnahmen für sensible Rechte wie Rollenverwaltung und Bankdatenpflege;
+  Aktivierung, eindeutige Mitgliedsbindung, MFA und Scope bleiben erforderlich.
+  Sicherheitsbewertung weiterhin offen. Keine Umsetzung oder eigenständige
+  Risikoakzeptanz.
 - **SEC-02:** Owner wünscht derzeit nur Dokumentation des Logfilter-Befunds,
   keine unmittelbare Behebung. Der Befund bleibt offen; reale Logexposition
   und Sicherheits-/Produktivfreigabe sind nicht geprüft. Keine Aussage, dass
@@ -418,6 +507,10 @@ verbindlicher Quellen. Der gepushte Audit-Checkpoint kann älter sein.
 - **OPS-02:** Owner bestätigt Härtung der Scanbericht-Vollständigkeitsprüfung
   vor Release-Qualifikation. Ein realer Scannerfehler bleibt unbewiesen;
   gültige Nullbefundberichte müssen weiterhin möglich sein.
+- **OPS-03:** Owner wünscht einen gemeinsamen Release-Nachweis, der die exakten
+  Digests von App-, PostgreSQL- und Caddy-Image an Commit und Prüfungen bindet.
+  Nur eine vollständig veröffentlichte und geprüfte Dreiergruppe soll für
+  Deployment auswählbar sein. Keine Änderung während der Auditphase.
 - **A96-02:** Owner bestätigt: Bei fehlenden/beschädigten Snapshot-Zeilen
   Vergleich und Nachmeldung auf dieser Basis sperren und dokumentierte
   Prüfung verlangen; keine automatische Rekonstruktion aus heutigen Daten.
@@ -697,6 +790,17 @@ nach Scope-Entscheidungen konsistent halten.
   Last-, Restore- oder Security-Prüfung in diesem Paket.
 - FIN-01–05 unabhängig mittels synthetischer PostgreSQL-Proben und
   Aufrufpfad-/Anforderungsprüfung verifiziert; Differenzierung oben gesichert.
+- Owner hat Fortsetzung mit Verifikation gewählt. FIN-06–11 und A96-01/02
+  werden gezielt read-only bzw. mit isolierten synthetischen lokalen Tests
+  nachgeprüft. Keine CI-/Produktionsaktionen. Gesprächsentscheidungen nach
+  `98f051f` sind aktuell nur im lokalen Arbeitsbaum dokumentiert.
+- Konsolidierter Zwischenbericht und Maßnahmenplan:
+  `docs/audits/2026-12-18-audit-report.md`. Qualitätsvergleich auf HEAD
+  `98f051f` gegen festen Checkpoint `ef334a95d35d4c83ba53b4a49cdb892591a804dd`
+  nicht bestanden: 1.208 Basis-, 2.013 Kandidatenbefunde, 943 hinzugefügt,
+  138 entfernt. Vollständige lokale Suite am exakten HEAD und umfassende
+  Einzelprüfung aller Codepfade bleiben offen. Beide Auditdateien nach
+  `98f051f` lokal geändert bzw. neu und nicht gepusht.
 
 ## Nächste Schritte und Wiederaufnahme
 
