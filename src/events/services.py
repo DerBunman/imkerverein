@@ -17,6 +17,32 @@ from . import access, notifications
 from .models import Event, EventAudit, GuestRegistration, ManualNotice, Registration
 
 MAX_PROMOTIONS_PER_WRITE = 50
+MAX_REMINDER_HOURS = 168
+
+
+def _normalize_reminder(enabled, hours):
+    """Return (enabled, hours) with sensible bounds; disabled means no lead time."""
+    if not enabled:
+        return False, None
+    if type(hours) is not int or not 1 <= hours <= MAX_REMINDER_HOURS:
+        raise ValidationError("Bitte einen Vorlauf zwischen 1 und 168 Stunden angeben.")
+    return True, hours
+
+
+def _normalize_guest_email(email):
+    if email is None:
+        return None
+    if not isinstance(email, str):
+        raise ValidationError("Ungültige Gast-E-Mail-Adresse.")
+    email = email.strip()
+    if not email:
+        return None
+    if len(email) > 254:
+        raise ValidationError("Ungültige Gast-E-Mail-Adresse.")
+    from django.core.validators import validate_email
+
+    validate_email(email)
+    return email.lower()
 
 
 def _actor(request):
@@ -107,7 +133,8 @@ def _promote(event, actor):
 
 
 @transaction.atomic
-def create_event(request, *, title, starts_at, ends_at, audience, capacity):
+def create_event(request, *, title, starts_at, ends_at, audience, capacity,
+                 reminder_enabled=False, reminder_hours=None):
     role_admin.lock_control()
     actor = _actor(request)
     if policy.object_scopes_request(request, PermissionCode.EVENTS_MANAGE, context=policy.AccessContext(
@@ -116,8 +143,10 @@ def create_event(request, *, title, starts_at, ends_at, audience, capacity):
         raise PermissionDenied
     if timezone.is_naive(starts_at) or timezone.is_naive(ends_at):
         raise ValidationError("Terminzeiten müssen eine Zeitzone enthalten.")
+    reminder_enabled, reminder_hours = _normalize_reminder(reminder_enabled, reminder_hours)
     event = Event(title=title.strip(), starts_at=starts_at, ends_at=ends_at,
-                  audience=audience, capacity=capacity)
+                  audience=audience, capacity=capacity,
+                  reminder_enabled=reminder_enabled, reminder_hours=reminder_hours)
     _manage(request, actor, event.pk)
     _audience(request, actor, event)
     event.full_clean()
@@ -126,6 +155,7 @@ def create_event(request, *, title, starts_at, ends_at, audience, capacity):
         "title": event.title, "starts_at": event.starts_at.isoformat(),
         "ends_at": event.ends_at.isoformat(), "audience": event.audience,
         "capacity": event.capacity, "published": False,
+        "reminder": {"enabled": reminder_enabled, "hours": reminder_hours},
     })
     return event
 
@@ -143,6 +173,31 @@ def publish_event(request, event_id):
         event.published = True
         event.save(update_fields=["published"])
         _audit(event, actor, None, "published", {"published": {"before": False, "after": True}})
+    return event
+
+
+@transaction.atomic
+def set_reminder(request, event_id, *, enabled, hours=None):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    if event.cancelled or event.starts_at <= timezone.now():
+        raise ValidationError("Für diesen Termin ist keine Erinnerung mehr möglich.")
+    enabled, hours = _normalize_reminder(enabled, hours)
+    if event.reminder_enabled == enabled and event.reminder_hours == hours:
+        return event
+    before = {"enabled": event.reminder_enabled, "hours": event.reminder_hours}
+    event.reminder_enabled = enabled
+    event.reminder_hours = hours
+    event.reminder_version += 1
+    event.save(update_fields=["reminder_enabled", "reminder_hours", "reminder_version"])
+    _audit(event, actor, None, "reminder_changed", {
+        "reminder": {"before": before, "after": {"enabled": enabled, "hours": hours},
+                     "version": {"before": event.reminder_version - 1, "after": event.reminder_version}},
+    })
+    _supersede_notices(event, actor, kind="reminder")
     return event
 
 
@@ -220,16 +275,21 @@ def confirm_member(request, event_id, member_id, *, allow_overbooking=False):
         registration.save(update_fields=["state", "generation"])
     else:
         registration = Registration.objects.create(event=event, member=member, state="confirmed")
-    _audit(event, actor, member, "manual_confirmation", {
+    audit = _audit(event, actor, member, "manual_confirmation", {
         "state": {"before": before, "after": "confirmed"},
         "overbooking": overbooking,
         "waitlist_override": before == "waiting",
         "confirmed_before": confirmed, "capacity": event.capacity,
     })
+    notice = notifications.notify_member(registration, audit, "event_confirm")
+    if isinstance(notice, ManualNotice):
+        _audit(event, actor, member, "notice_created", {
+            "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
+        })
     return registration
 
 
-def _cancel(event, actor, registration):
+def _cancel(event, actor, registration, *, notify=False):
     if registration is None or registration.state == "cancelled":
         return registration
     before = registration.state
@@ -237,9 +297,15 @@ def _cancel(event, actor, registration):
     registration.state = "cancelled"
     registration.generation += 1
     registration.save(update_fields=["state", "generation"])
-    _audit(event, actor, registration.member, "cancelled_registration", {
+    audit = _audit(event, actor, registration.member, "cancelled_registration", {
         "state": {"before": before, "after": "cancelled"},
     })
+    if notify:
+        notice = notifications.notify_member(registration, audit, "event_removed")
+        if isinstance(notice, ManualNotice):
+            _audit(event, actor, registration.member, "notice_created", {
+                "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
+            })
     if before == "confirmed":
         _promote(event, actor)
     return registration
@@ -269,11 +335,11 @@ def cancel_member(request, event_id, member_id):
     _audience(request, actor, event)
     _open(event)
     registration = event.registrations.select_related("member").filter(member=member).first()
-    return _cancel(event, actor, registration)
+    return _cancel(event, actor, registration, notify=True)
 
 
 @transaction.atomic
-def confirm_guest(request, event_id, guest_id, name, *, allow_overbooking=False):
+def confirm_guest(request, event_id, guest_id, name, *, allow_overbooking=False, email=None):
     role_admin.lock_control()
     actor = _actor(request)
     event = _locked_event(event_id)
@@ -285,6 +351,7 @@ def confirm_guest(request, event_id, guest_id, name, *, allow_overbooking=False)
     name = name.strip()
     if not name or len(name) > 200:
         raise ValidationError("Bitte einen gültigen Gastnamen eingeben.")
+    email = _normalize_guest_email(email)
     existing = GuestRegistration.objects.filter(pk=guest_id).first()
     if existing:
         if existing.event_id != event.pk or existing.name != name:
@@ -298,14 +365,21 @@ def confirm_guest(request, event_id, guest_id, name, *, allow_overbooking=False)
         raise ValidationError("Der Termin ist voll. Überbuchung ausdrücklich bestätigen.")
     try:
         with transaction.atomic():
-            guest = GuestRegistration.objects.create(id=guest_id, event=event, name=name, state="confirmed")
+            guest = GuestRegistration.objects.create(id=guest_id, event=event, name=name, email=email,
+                                                     state="confirmed")
     except IntegrityError:
         if GuestRegistration.objects.filter(pk=guest_id).exists():
             raise ValidationError("Diese Gastkennung wurde bereits verwendet.") from None
         raise
-    _audit(event, actor, None, "guest_confirmed", {
+    audit = _audit(event, actor, None, "guest_confirmed", {
         "guest_id": str(guest.pk), "name": name, "state": {"before": None, "after": "confirmed"},
         "overbooking": overbooking, "confirmed_before": confirmed, "capacity": event.capacity,
+        "email_recorded": email is not None,
+    })
+    notice, _ = notifications.notify_guest(guest, audit, "event_guest")
+    _audit(event, actor, None, "notice_created", {
+        "notice_id": notice.pk, "guest_id": str(guest.pk), "kind": notice.kind,
+        "state": {"before": None, "after": "pending"},
     })
     return guest
 
@@ -323,9 +397,14 @@ def cancel_guest(request, event_id, guest_id):
         _supersede_notices(event, actor, guest=guest)
         guest.state = "cancelled"
         guest.save(update_fields=["state"])
-        _audit(event, actor, None, "guest_cancelled", {
+        audit = _audit(event, actor, None, "guest_cancelled", {
             "guest_id": str(guest.pk), "name": guest.name,
             "state": {"before": "confirmed", "after": "cancelled"},
+        })
+        notice, _ = notifications.notify_guest(guest, audit, "event_guest_removed")
+        _audit(event, actor, None, "notice_created", {
+            "notice_id": notice.pk, "guest_id": str(guest.pk), "kind": notice.kind,
+            "state": {"before": None, "after": "pending"},
         })
         _promote(event, actor)
     return guest
@@ -406,8 +485,8 @@ def record_manual_notice(request, notice_id, *, method, note, occurred_on):
         job.save(update_fields=["state", "encrypted_payload", "error_code", "updated_at"])
     if job and job.state in {"pending", "sending", "sent"}:
         raise ValidationError("Der Mailauftrag ist noch aktiv oder wurde bereits angenommen.")
-    if notice.kind == "promotion" and event.starts_at <= timezone.now():
-        raise ValidationError("Dieser Nachrückhinweis ist nicht mehr aktuell.")
+    if notice.kind in {"promotion", "reminder"} and event.starts_at <= timezone.now():
+        raise ValidationError("Dieser Hinweis ist nicht mehr aktuell.")
     if method not in {"personal", "post", "phone"} or not isinstance(note, str) or not note.strip() or len(note.strip()) > 300:
         raise ValidationError("Bitte Zustellweg und einen kurzen tatsächlichen Nachweis angeben.")
     occasion_at = notice.occasion_at or notice.created_at
@@ -437,5 +516,60 @@ def record_manual_notice(request, notice_id, *, method, note, occurred_on):
         "notice_id": notice.pk, "state": {"before": "pending", "after": "done"},
         "method": method, "note": notice.note, "occurred_on": occurred_on.isoformat(),
         "recorded_at": notice.delivered_at.isoformat(),
+    })
+    return notice
+
+
+@transaction.atomic
+def correct_manual_notice(request, notice_id, *, method, note, occurred_on, reason):
+    """Correct a documented manual delivery without losing prior audit evidence."""
+    role_admin.lock_control()
+    actor = _actor(request)
+    reference = ManualNotice.objects.select_related("event").filter(pk=notice_id).first()
+    if reference is None:
+        raise PermissionDenied
+    event = _locked_event(reference.event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    notice = ManualNotice.objects.select_for_update().get(pk=reference.pk)
+    if notice.state != "done":
+        raise ValidationError("Nur dokumentierte Zustellnachweise können korrigiert werden.")
+    if method not in {"personal", "post", "phone"}:
+        raise ValidationError("Bitte einen zulässigen Zustellweg angeben.")
+    if not isinstance(note, str) or not note.strip() or len(note.strip()) > 300:
+        raise ValidationError("Bitte einen kurzen tatsächlichen Nachweis angeben.")
+    if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 300:
+        raise ValidationError("Bitte einen Grund für die Korrektur angeben.")
+    note = note.strip()
+    reason = reason.strip()
+    occasion_at = notice.occasion_at or notice.created_at
+    if type(occurred_on) is not date or not (
+        timezone.localtime(occasion_at).date() <= occurred_on <= timezone.localdate()
+    ):
+        raise ValidationError("Bitte ein gültiges Zustelldatum zwischen Erstellung und heute angeben.")
+    changes = {}
+    if notice.method != method:
+        changes["method"] = {"before": notice.method, "after": method}
+    if notice.note != note:
+        changes["note"] = {"before": notice.note, "after": note}
+    if notice.occurred_on != occurred_on:
+        changes["occurred_on"] = {
+            "before": notice.occurred_on.isoformat() if notice.occurred_on else None,
+            "after": occurred_on.isoformat(),
+        }
+    if not changes:
+        previous = EventAudit.objects.filter(
+            event=event, action="notice_corrected", details__notice_id=notice.pk,
+        ).order_by("-pk").first()
+        if previous is not None and previous.details.get("reason") == reason:
+            return notice
+        raise ValidationError("Die Angaben entsprechen bereits dem dokumentierten Nachweis.")
+    notice.method = method
+    notice.note = note
+    notice.occurred_on = occurred_on
+    notice.save(update_fields=["method", "note", "occurred_on"])
+    _audit(event, actor, None, "notice_corrected", {
+        "notice_id": notice.pk, "changes": changes, "reason": reason,
+        "recorded_at": timezone.now().isoformat(),
     })
     return notice

@@ -95,6 +95,19 @@ def visible(request):
     )
 
 
+def documented(request):
+    """Documented manual notices in the current authorized manage/audience scope."""
+    scopes = scope_set(request)
+    board = _matches(scopes[PermissionCode.EVENTS_READ_BOARD])
+    member = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER])
+    audience = Q(event__audience="public") | (Q(event__audience="member") & (member | board)) | (
+        Q(event__audience="board") & board
+    )
+    return ManualNotice.objects.filter(state="done").filter(
+        _matches(scopes[PermissionCode.EVENTS_MANAGE]), audience,
+    )
+
+
 def can_list(request):
     allowed = scope_set(request)[PermissionCode.EVENTS_MANAGE]
     return allowed is None or bool(allowed)

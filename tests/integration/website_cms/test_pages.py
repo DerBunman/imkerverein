@@ -355,10 +355,10 @@ def test_editor_link_targets_grouped_and_prefixed(local_cms):
     assert publish(editor, key, draft).status_code == 302
     response = editor.get(path("edit", "goals"))
     groups = response.context["editor_target_groups"]
-    assert [group["kind"] for group in groups] == ["page", "news", "action"]
+    assert [group["kind"] for group in groups] == ["page", "news", "event", "action"]
     assert ("page:history", "Geschichte") in groups[0]["targets"]
     assert ("news:" + key, "Bienenkunde News") in groups[1]["targets"]
-    assert ("action:account", "Mitgliederbereich") in groups[2]["targets"]
+    assert ("action:account", "Mitgliederbereich") in groups[3]["targets"]
     html = response.content.decode()
     assert "Seite: Geschichte" in html
     assert "News: Bienenkunde News" in html

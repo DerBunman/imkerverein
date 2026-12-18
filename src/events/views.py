@@ -7,6 +7,7 @@ from django.db.models import Q
 from django.http import HttpResponse, HttpResponseNotFound
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_variables
@@ -16,13 +17,25 @@ from accounts import mfa, role_admin
 from members import colonies, member_admin
 from notifications import mail
 
-from . import access, batches, ical, manual_delivery, personal_feed, selectors, series, services
+from . import (
+    access,
+    audit_history,
+    batches,
+    ical,
+    manual_delivery,
+    personal_feed,
+    selectors,
+    series,
+    services,
+)
 from .forms import (
     CapacityForm,
     EventCreateForm,
     GuestForm,
+    ManualNoticeCorrectionForm,
     ManualNoticeForm,
     MemberRegistrationForm,
+    ReminderForm,
     SeriesChangeForm,
     SeriesCreateForm,
     SeriesScopeForm,
@@ -142,7 +155,10 @@ def create(request):
     if request.method == "POST" and form.is_valid():
         try:
             event = services.create_event(request, **{
-                key: form.cleaned_data[key] for key in ("title", "starts_at", "ends_at", "audience", "capacity")
+                key: form.cleaned_data[key] for key in (
+                    "title", "starts_at", "ends_at", "audience", "capacity",
+                    "reminder_enabled", "reminder_hours",
+                )
             })
         except ValidationError as error:
             form.add_error(None, error)
@@ -168,6 +184,7 @@ def create_series(request):
                 frequency=data["frequency"], count=data["count"], until=data["until"],
                 start_occurrence=data["start_occurrence"] or None,
                 end_occurrence=data["end_occurrence"] or None,
+                reminder_enabled=data["reminder_enabled"], reminder_hours=data["reminder_hours"],
             )
         except ValidationError as error:
             form.add_error(None, error)
@@ -221,8 +238,14 @@ def series_detail(request, event_id):
                     "cancel": "Die ausgewählten Termine wurden abgesagt.",
                 }[action])
                 return redirect("events:series_detail", event_id=event.pk)
+    audit_page, audit = audit_history.paginated_audit(
+        request, selectors.event_audit_queryset(request, series_id=event.series_id),
+    )
+    audit_query = request.GET.copy()
+    audit_query.pop("audit_page", None)
     return render(request, "events/series_detail.html", {
         "event": event, "change_form": change_form, "scope_form": scope_form,
+        "audit": audit, "audit_page": audit_page, "audit_query": audit_query.urlencode(),
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -232,6 +255,10 @@ def series_detail(request, event_id):
 def detail(request, event_id):
     event, member, manager = selectors.event_detail(request, event_id)
     form = GuestForm(request.POST if request.method == "POST" else None, initial={"guest_id": uuid4()})
+    reminder_form = ReminderForm(
+        request.POST if request.method == "POST" and request.POST.get("action") == "reminder" else None,
+        initial={"reminder_enabled": event.reminder_enabled, "reminder_hours": event.reminder_hours},
+    )
     if request.method == "POST":
         action = request.POST.get("action")
         try:
@@ -247,6 +274,14 @@ def detail(request, event_id):
                 services.cancel_event(request, event.pk)
             elif action == "guest" and form.is_valid():
                 services.confirm_guest(request, event.pk, **form.cleaned_data)
+            elif action == "reminder" and manager:
+                if not reminder_form.is_valid():
+                    raise ValidationError("Bitte die Erinnerungsangaben prüfen.")
+                services.set_reminder(
+                    request, event.pk,
+                    enabled=reminder_form.cleaned_data["reminder_enabled"],
+                    hours=reminder_form.cleaned_data["reminder_hours"],
+                )
             elif action == "member":
                 member_form = MemberRegistrationForm(request.POST)
                 if not member_form.is_valid():
@@ -314,13 +349,25 @@ def detail(request, event_id):
     guest_query = request.GET.copy()
     member_query.pop("members_page", None)
     guest_query.pop("guests_page", None)
+    audit = []
+    audit_page = None
+    audit_query = ""
+    if manager:
+        audit_page, audit = audit_history.paginated_audit(
+            request, selectors.event_audit_queryset(request, event=event),
+        )
+        query = request.GET.copy()
+        query.pop("audit_page", None)
+        audit_query = query.urlencode()
     return render(request, "events/detail.html", {
         "event": event, "member": member, "manager": manager, "participants": participants,
-        "own": own, "guest_form": form, "calendar_access": access.can_calendar(request),
+        "own": own, "guest_form": form, "reminder_form": reminder_form,
+        "calendar_access": access.can_calendar(request),
         "member_search": search, "member_candidates": candidates,
         "can_search_members": manager and member_admin.can_list(request),
         "managed_members": managed_members, "managed_guests": managed_guests,
         "member_query": member_query.urlencode(), "guest_query": guest_query.urlencode(),
+        "audit": audit, "audit_page": audit_page, "audit_query": audit_query,
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -330,38 +377,71 @@ def detail(request, event_id):
 def manual_notices(request):
     if not manual_delivery.can_list(request):
         raise PermissionDenied
-    if request.method == "POST" and request.POST.get("action") == "process_batch":
-        try:
-            result = batches.process_authorized(request, request.POST.get("batch", ""))
-        except ValidationError as error:
-            messages.error(request, "; ".join(error.messages))
-        else:
-            processed, deferred = result["processed"], result["deferred"]
-            if deferred:
-                messages.warning(request, (
-                    f"{processed} Benachrichtigungen verarbeitet, {deferred} zurückgestellt. "
-                    "Bitte nach Freigabe der Mailwarteschlange erneut verarbeiten."
-                ))
-            elif processed:
-                messages.success(request, f"{processed} Benachrichtigungen verarbeitet.")
+    form = ManualNoticeForm()
+    correction_form = ManualNoticeCorrectionForm()
+    if request.method == "POST":
+        action = request.POST.get("action")
+        if action == "process_batch":
+            try:
+                result = batches.process_authorized(request, request.POST.get("batch", ""))
+            except ValidationError as error:
+                messages.error(request, "; ".join(error.messages))
             else:
-                messages.info(request, "Keine offenen Sammelzustellungen zu verarbeiten.")
-        return redirect("events:manual_notices")
-    form = ManualNoticeForm(request.POST if request.method == "POST" else None)
-    if request.method == "POST" and form.is_valid():
-        try:
-            services.record_manual_notice(request, request.POST.get("notice", ""), **form.cleaned_data)
-        except (ValidationError, ValueError) as error:
-            form.add_error(None, error)
-        else:
+                processed, deferred = result["processed"], result["deferred"]
+                if deferred:
+                    messages.warning(request, (
+                        f"{processed} Benachrichtigungen verarbeitet, {deferred} zurückgestellt. "
+                        "Bitte nach Freigabe der Mailwarteschlange erneut verarbeiten."
+                    ))
+                elif processed:
+                    messages.success(request, f"{processed} Benachrichtigungen verarbeitet.")
+                else:
+                    messages.info(request, "Keine offenen Sammelzustellungen zu verarbeiten.")
             return redirect("events:manual_notices")
+        if action == "correct":
+            correction_form = ManualNoticeCorrectionForm(request.POST)
+            if correction_form.is_valid():
+                try:
+                    services.correct_manual_notice(
+                        request, request.POST.get("notice", ""), **correction_form.cleaned_data,
+                    )
+                except (ValidationError, ValueError) as error:
+                    correction_form.add_error(None, error)
+                else:
+                    messages.success(request, "Der Zustellnachweis wurde korrigiert.")
+                    return redirect("events:manual_notices")
+        else:
+            form = ManualNoticeForm(request.POST)
+            if form.is_valid():
+                try:
+                    services.record_manual_notice(
+                        request, request.POST.get("notice", ""), **form.cleaned_data,
+                    )
+                except (ValidationError, ValueError) as error:
+                    form.add_error(None, error)
+                else:
+                    return redirect("events:manual_notices")
     rows = manual_delivery.visible(request).select_related(
         "event", "registration__member", "guest",
     ).order_by("created_at", "pk")
     page = Paginator(rows, 20).get_page(request.GET.get("page"))
+    documented_rows = manual_delivery.documented(request).select_related(
+        "event", "registration__member", "guest", "delivered_by",
+    ).order_by("-delivered_at", "-pk")
+    documented_page = Paginator(documented_rows, 20).get_page(request.GET.get("done_page"))
+    documented_notices = list(documented_page)
+    labels = audit_history.actor_labels_for_notices(request, documented_notices)
+    for notice in documented_notices:
+        notice.actor_label = labels.get(notice.delivered_by_id, f"Konto #{notice.delivered_by_id}")
+        notice.method_label = audit_history.method_label(notice.method)
+        notice.min_occurred_on = timezone.localtime(notice.occasion_at or notice.created_at).date()
     open_batches = list(batches.open_batches(request)[:51])
+    done_query = request.GET.copy()
+    done_query.pop("done_page", None)
     return render(request, "events/manual_notices.html", {
-        "page": page, "form": form,
+        "page": page, "form": form, "correction_form": correction_form,
+        "documented_page": documented_page, "documented_query": done_query.urlencode(),
+        "today": timezone.localdate(),
         "open_batches": open_batches[:50],
         "open_batches_truncated": len(open_batches) > 50,
         "batch_item_count": batches.pending_count(request),

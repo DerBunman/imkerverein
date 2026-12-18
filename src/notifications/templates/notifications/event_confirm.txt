@@ -1,0 +1,8 @@
+Hallo,
+
+deine Teilnahme an einem Termin wurde bestätigt. Bitte melde dich im
+Mitgliederbereich an, um den aktuellen Stand einzusehen.
+
+{{ url }}
+
+Imkerverein

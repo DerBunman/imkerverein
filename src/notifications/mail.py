@@ -26,7 +26,15 @@ SUBJECTS = {
     "event_promotion": "Teilnahme an einem Termin bestätigt",
     "event_cancel": "Ein Termin wurde abgesagt",
     "event_change": "Ein Termin wurde geändert",
+    "event_confirm": "Teilnahme an einem Termin bestätigt",
+    "event_removed": "Abmeldung von einem Termin",
+    "event_reminder": "Erinnerung an einen Termin",
+    "event_guest": "Anmeldung zu einem Termin bestätigt",
+    "event_guest_removed": "Abmeldung von einem Termin",
 }
+
+# Guest notices are informational and carry no member-area link.
+GUEST_KINDS = frozenset({"event_guest", "event_guest_removed"})
 
 
 def synthetic_address(value):
@@ -104,7 +112,7 @@ def message_for(kind, recipients, context, *, reply_to=None):
     if kind != "contact" and len(recipients) != 1:
         raise ValidationError("Persönliche Nachrichten benötigen genau einen Empfänger.")
     context = dict(context)
-    if kind != "contact":
+    if kind != "contact" and kind not in GUEST_KINDS:
         path = context.pop("path", "")
         if kind == "reminder" and path != reverse("accounts:login"):
             raise ValidationError("Anmeldeerinnerung darf nur auf die Anmeldung verweisen.")

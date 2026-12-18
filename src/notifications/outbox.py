@@ -241,10 +241,10 @@ def enqueue_colony_reminder(member, year, phase, context):
 
 @sensitive_variables()
 def delivery_allowed(job, payload):
-    if job.kind in {"event_promotion", "event_cancel", "event_change"}:
-        from events import notifications
+    from events import notifications as event_notifications
 
-        return notifications.delivery_allowed(payload)
+    if job.kind in event_notifications.EVENT_KINDS:
+        return event_notifications.delivery_allowed(payload)
     if job.kind == "fee_reminder":
         from fees import reminders
 
@@ -354,7 +354,9 @@ def lease_valid(job):
 
 
 def _cancel_unavailable(job):
-    if job.kind in {"event_promotion", "event_cancel", "event_change"}:
+    from events import notifications as event_notifications
+
+    if job.kind in event_notifications.EVENT_KINDS:
         return finish(job, "cancelled", "event_unavailable")
     if job.kind in {"assessment", "annual_decision", "fee_reminder"}:
         return finish(job, "cancelled", "assessment_unavailable")
@@ -383,10 +385,11 @@ def _deliver(job, payload, message):
             from fees import reminders
 
             guard = reminders.delivery_guard(payload)
-        elif job.kind in {"event_promotion", "event_cancel", "event_change"}:
-            from events import notifications
+        else:
+            from events import notifications as event_notifications
 
-            guard = notifications.delivery_guard()
+            if job.kind in event_notifications.EVENT_KINDS:
+                guard = event_notifications.delivery_guard()
         with guard:
             if job.expires_at <= timezone.now():
                 return finish(job, "expired", "expired")

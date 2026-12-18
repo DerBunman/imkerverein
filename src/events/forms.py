@@ -11,6 +11,24 @@ class ManualNoticeForm(forms.Form):
     occurred_on = forms.DateField(label="Datum der Zustellung", widget=forms.DateInput(attrs={"type": "date"}))
 
 
+class ManualNoticeCorrectionForm(ManualNoticeForm):
+    reason = forms.CharField(
+        label="Grund der Korrektur", max_length=300,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+
+
+def _clean_reminder(data):
+    """Validate the optional reminder pairing: enabled implies a bounded lead time."""
+    enabled = bool(data.get("reminder_enabled"))
+    hours = data.get("reminder_hours")
+    if enabled and hours is None:
+        raise forms.ValidationError("Bitte einen Vorlauf in Stunden angeben, wenn die Erinnerung aktiviert ist.")
+    if not enabled and hours is not None:
+        raise forms.ValidationError("Bitte die Erinnerung aktivieren oder den Vorlauf leeren.")
+    return data
+
+
 class EventCreateForm(forms.Form):
     title = forms.CharField(label="Titel", max_length=200)
     date = forms.DateField(label="Datum", widget=forms.DateInput(attrs={"type": "date"}))
@@ -26,11 +44,16 @@ class EventCreateForm(forms.Form):
         ("public", "Öffentlich"), ("member", "Mitglieder"), ("board", "Vorstand"),
     ])
     capacity = forms.IntegerField(label="Teilnahmeplätze", min_value=1)
+    reminder_enabled = forms.BooleanField(label="Erinnerung an bestätigte Teilnehmende aktivieren", required=False)
+    reminder_hours = forms.IntegerField(
+        label="Vorlauf in Stunden vor Beginn", min_value=1, max_value=168, required=False,
+    )
 
     def clean(self):
         from datetime import datetime
 
         data = super().clean()
+        data = _clean_reminder(data)
         if not all(data.get(field) for field in ("date", "start", "end")):
             return data
         try:
@@ -49,10 +72,23 @@ class EventCreateForm(forms.Form):
 
 class GuestForm(forms.Form):
     name = forms.CharField(label="Name des Gastes", max_length=200)
+    email = forms.EmailField(
+        label="E-Mail des Gastes (optional, nur für sichere Testzustellung)", required=False,
+    )
     guest_id = forms.UUIDField(widget=forms.HiddenInput)
     allow_overbooking = forms.BooleanField(
         label="Überbuchung ausdrücklich bestätigen, falls kein Platz frei ist", required=False,
     )
+
+
+class ReminderForm(forms.Form):
+    reminder_enabled = forms.BooleanField(label="Erinnerung an bestätigte Teilnehmende aktivieren", required=False)
+    reminder_hours = forms.IntegerField(
+        label="Vorlauf in Stunden vor Beginn", min_value=1, max_value=168, required=False,
+    )
+
+    def clean(self):
+        return _clean_reminder(super().clean())
 
 
 class MemberRegistrationForm(forms.Form):
@@ -72,7 +108,7 @@ class SeriesCreateForm(EventCreateForm):
     until = forms.DateField(label="Oder Enddatum", required=False, widget=forms.DateInput(attrs={"type": "date"}))
 
     def clean(self):
-        data = forms.Form.clean(self)
+        data = _clean_reminder(forms.Form.clean(self))
         if (data.get("count") is None) == (data.get("until") is None):
             raise forms.ValidationError("Bitte genau eine Anzahl oder ein Enddatum angeben.")
         return data

@@ -46,6 +46,9 @@ class Event(models.Model):
     published = models.BooleanField(default=False)
     cancelled = models.BooleanField(default=False)
     capacity = models.PositiveIntegerField()
+    reminder_enabled = models.BooleanField(default=False)
+    reminder_hours = models.PositiveSmallIntegerField(null=True, blank=True)
+    reminder_version = models.PositiveIntegerField(default=0)
     revision = models.PositiveIntegerField(default=0)
     series = models.ForeignKey(EventSeries, on_delete=models.PROTECT, null=True, blank=True,
                                related_name="occurrences")
@@ -61,6 +64,12 @@ class Event(models.Model):
                 condition=(Q(series__isnull=True, series_position__isnull=True)
                            | Q(series__isnull=False, series_position__isnull=False, series_position__gt=0)),
                 name="event_series_position_pair",
+            ),
+            models.CheckConstraint(
+                condition=(Q(reminder_enabled=False, reminder_hours__isnull=True)
+                           | Q(reminder_enabled=True, reminder_hours__isnull=False,
+                               reminder_hours__gte=1, reminder_hours__lte=168)),
+                name="event_reminder_pair",
             ),
             models.UniqueConstraint(fields=("series", "series_position"), name="event_series_position_unique"),
         ]
@@ -86,6 +95,7 @@ class GuestRegistration(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name="guests")
     name = models.CharField(max_length=200)
+    email = models.EmailField(null=True, blank=True)
     state = models.CharField(max_length=12, choices=[("confirmed", "Bestätigt"), ("cancelled", "Abgemeldet")])
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -113,6 +123,8 @@ class ManualNotice(models.Model):
     mail_state = models.CharField(max_length=16, blank=True, default="")
     kind = models.CharField(max_length=20, choices=[
         ("promotion", "Nachgerückt"), ("cancellation", "Termin abgesagt"), ("change", "Termin geändert"),
+        ("confirmation", "Bestätigt"), ("removal", "Abgemeldet"), ("reminder", "Erinnerung"),
+        ("guest", "Gast bestätigt"), ("guest_removal", "Gast abgemeldet"),
     ])
     state = models.CharField(max_length=12, default="pending", choices=[
         ("pending", "Offen"), ("done", "Dokumentiert"), ("superseded", "Überholt"),
@@ -229,3 +241,31 @@ class CalendarFeedAudit(models.Model):
     revision = models.PositiveIntegerField()
     operation_id = models.UUIDField(unique=True, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class EventReminder(models.Model):
+    """One durable reminder obligation per confirmed registration and event revision.
+
+    The reminder is scheduled lazily once its due time arrives, so a time or
+    series change that bumps the event revision, a re-registration that bumps
+    the registration generation, or a reminder-configuration change that bumps
+    ``Event.reminder_version`` can never re-send a stale reminder. The delivery
+    obligation itself (mail or manual task) lives on ``ManualNotice``.
+    """
+
+    event = models.ForeignKey(Event, on_delete=models.PROTECT, related_name="reminders")
+    registration = models.ForeignKey(Registration, on_delete=models.PROTECT, related_name="reminders")
+    generation = models.PositiveIntegerField()
+    revision = models.PositiveIntegerField()
+    reminder_version = models.PositiveIntegerField(default=0)
+    due_at = models.DateTimeField()
+    mail_event = models.UUIDField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=("registration", "generation", "revision", "reminder_version"),
+                name="event_reminder_once",
+            ),
+        ]

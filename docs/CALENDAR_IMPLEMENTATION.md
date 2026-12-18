@@ -1,6 +1,6 @@
 # Kalender #49: Umsetzungsstand und offene Abnahme
 
-Stand: lokaler Kalender-Grundablauf mit Zustellarbeitsliste, kein vollständiger Kalender und keine Freigabe.
+Stand 18.12.2026: Entwicklungsumfang mit öffentlicher/Portal-Ansicht, Serien, persönlichem Feed, Benachrichtigungen, Erinnerungen, Auditdarstellung, Zustellnachweis-Korrektur und CMS-Linkziel; keine Abnahme- oder Releasefreigabe.
 Basis `2043c350e91c9dca66909028371659f26251bc99`. Die nachfolgenden
 Auftraggeberentscheidungen ersetzen keine Berechtigungs-, Datenschutz- oder
 Releaseprüfung.
@@ -103,10 +103,7 @@ Klartext-Inhalte in Logs. Migration `events.0012` legt die beiden
 Snapshot-Tabellen an und ergänzt `ManualNotice.occasion_at`, damit eine vor der
 Auslieferung erfolgte tatsächliche Zustellung mit dem zuverlässigen
 Snapshot-Zeitpunkt statt des späteren Materialisierungszeitpunkts nachweisbar
-bleibt. Elektronische Gästenachrichten sowie
-Benachrichtigungen bei manueller Bestätigung/Abmeldung sind weiterhin nicht
-implementiert. Die Outbox nutzt nur lokale Testzustellung, keine
-Live-SMTP-Freigabe. Auditwerte sind geschützte Fachdaten, keine technischen Logs.
+bleibt. Benachrichtigungen bei manueller Bestätigung/Abmeldung und elektronische Gästenachrichten (nur bei synthetisch hinterlegter Gast-E-Mail; sonst manuelle Zustellaufgabe) sowie optionale Erinnerungen je Termin sind am 18.12.2026 ergänzt. Die Outbox nutzt nur lokale Testzustellung, keine Live-SMTP-Freigabe. Auditwerte sind geschützte Fachdaten, keine technischen Logs.
 Die Teilnehmerprojektion ist auf je 100 bestätigte Mitglieder, Gäste und
 gegebenenfalls Wartende begrenzt und kennzeichnet Abschneidung; sie ist noch
 keine paginierte Oberfläche. Nur aktive gebundene Mitglieder oder für den Termin
@@ -185,11 +182,7 @@ nach Outbox-Bereinigung als angenommen erkennbar. Keine automatische Wiederholun
 
 ## Noch umzusetzen und nachzuweisen
 
-Unabhängige Prüfung der Kalender-Leserechte und Zielgruppen-/Objektpolicy, gemeinsame
-Auditdarstellung, Korrektur von Zustellnachweisen, vollständige
-Benachrichtigung, weitere Serien-Ausnahmen, CMS-Linkadapter und unabhängige
-Feed-/Securityprüfung fehlen; Portal- und öffentliche Ansichten sind nur
-teilweise implementiert.
+Am 18.12.2026 ergänzt: gemeinsame Auditdarstellung (Termin- und Seriendetail mit Shared-Component und Pagination), Korrektur dokumentierter Zustellnachweise (Grund, atomarer Audit-Vorher/Nachher-Verlauf, keine Löschung), Benachrichtigungen/Erinnerungen (`events.0013`/`0014`, optionale Erinnerung mit Versionsschutz bei Vorlaufänderung, Gast-E-Mail optional, manuelle Bestätigung/Abmeldung), typisiertes CMS-Linkziel (`event:<uuid>`, `action:calendar`) und Task-Registry-Regressionstests. Ein unabhängiger Review fand keinen Security-/Autorisierungsblocker; der gefundene Reminder-Dedup-Fehler bei Vorlaufänderung wurde behoben und getestet. Der aktuelle Serien-Ausnahmenumfang genügt laut Owner-Entscheidung 18.12.2026. Die Feed-/Securityprüfung des persönlichen Feeds wurde unabhängig durchgeführt (keine reproduzierbaren Blocker; MFA-Epoch-Bindung anschließend gehärtet). Unabhängige Gesamtprüfung und vollständige Browserabnahme des finalen Kandidaten stehen noch aus.
 Ein nach Einreihung entzogener Empfänger-Grant verhindert den Mailversand;
 der zugeordnete offene Zustellvorgang wird danach zur manuellen Aufgabe. Bereits
 abgelaufene Pending-Aufträge werden auch bei angehaltenem Worker als offen
@@ -232,5 +225,6 @@ Vor Abnahme unter anderem PostgreSQL-Negativ-, Scope-, MFA-, Widerrufs-,
 Parallelitäts-, Überbuchungs-, Kapazitätsabbau-, Audit-, DST-, Serien-,
 Feed- und Datenschutztests sowie begrenzte Query-Wachstumstests durchführen.
 Aktuelle Tool- und Versionsdokumentation vor Integration neuer Bibliotheks-APIs
-prüfen. Die vollständigen lokalen Qualitäts-, Sicherheits- und Browsernachweise
-und bestehende menschliche Freigaben bleiben offen.
+prüfen. Browser-Evidenz 18.12.2026 (isolierter synthetischer Stack `127.0.0.1:8765`, synthetische Konten/Gastdaten, Migrationen bis `events.0014` angewandt):
+Termin-Detailseite bei Desktop- und 360-px-Ansicht ohne globalen horizontalen Überlauf geprüft; Erinnerungsformular, Gast-E-Mail-Feld und Änderungsprotokoll sichtbar. Änderungsprotokoll per Tastatur (Fokus + Enter) geöffnet; Einträge mit Vorher/Nachher und Grund kontrolliert. Dokumentierte Nachweise enthielten eine Korrektur mit Pflichtgrund; die Korrektur wurde im Browser abgeschickt und erzeugte einen neuen Audit-Eintrag „Zustellnachweis korrigiert" mit Vorher/Nachher, Grund und Akteur; kein Mailversand. CMS-Linkpicker zeigte die Gruppe „Termine" und den öffentlichen Termin als Ziel. Screenshots: `/tmp/opencode/event49-audit-desktop.png`, `event49-audit-expanded-desktop.png`, `event49-detail-360-audit.png`, `event49-notices-desktop.png`, `event49-notices-360.png`.
+Noch offen bleiben eine vollständige 200-%-Zoomprüfung, weitere Fehler-/Rennzustände und die volle Rollenmatrix der neuen Ansichten.

@@ -82,3 +82,26 @@ def test_internal_link_count_is_bounded():
     value = doc(para(*([node] * (richtext.MAX_CLUB_LINKS + 1))))
     with pytest.raises(ValidationError):
         richtext.validate_document(value)
+
+
+@pytest.mark.parametrize("target", [
+    "event:",
+    "event:00000000-0000-0000-0000-000000000000/",
+    "event:00000000-0000-0000-0000-00000000000g",
+    "event:00000000-0000-0000-0000-000000000000?x=1",
+    "event:00000000-0000-0000-0000-000000000000\n",
+    "event:00000000000000000000000000000000",
+    "event:AAAAAAAA-AAAA-AAAA-AAAA-AAAAAAAAAAAA",
+    "event:{00000000-0000-0000-0000-000000000000}",
+])
+def test_malformed_event_targets_are_rejected(target):
+    node = {"type": "clubLink", "attrs": {"target": target, "label": "Termin", "button": False}}
+    with pytest.raises(ValidationError):
+        richtext.validate_document(doc(para(node)))
+
+
+def test_only_canonical_event_target_format_is_valid():
+    valid = "event:00000000-0000-0000-0000-000000000000"
+    assert richtext.valid_target(valid)
+    assert not richtext.valid_target(valid + "x")
+    assert not richtext.valid_target("event:not-a-uuid")

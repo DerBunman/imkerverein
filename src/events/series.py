@@ -65,17 +65,20 @@ def _dates(start, *, frequency, count, until):
 
 @transaction.atomic
 def create_weekly(request, *, title, start_date, start_time, end_time, audience, capacity,
-                  count=None, until=None, start_occurrence=None, end_occurrence=None):
+                  count=None, until=None, start_occurrence=None, end_occurrence=None,
+                  reminder_enabled=False, reminder_hours=None):
     return create_recurring(
         request, title=title, start_date=start_date, start_time=start_time, end_time=end_time,
         audience=audience, capacity=capacity, frequency="weekly", count=count, until=until,
         start_occurrence=start_occurrence, end_occurrence=end_occurrence,
+        reminder_enabled=reminder_enabled, reminder_hours=reminder_hours,
     )
 
 
 @transaction.atomic
 def create_recurring(request, *, title, start_date, start_time, end_time, audience, capacity,
-                     frequency, count=None, until=None, start_occurrence=None, end_occurrence=None):
+                     frequency, count=None, until=None, start_occurrence=None, end_occurrence=None,
+                     reminder_enabled=False, reminder_hours=None):
     if type(start_time) is not time or type(end_time) is not time:
         raise ValidationError("Bitte gültige Ortszeiten angeben.")
     if start_time.tzinfo is not None or end_time.tzinfo is not None:
@@ -99,6 +102,7 @@ def create_recurring(request, *, title, start_date, start_time, end_time, audien
     for position, (start, end) in enumerate(intervals, 1):
         event = services.create_event(
             request, title=title, starts_at=start, ends_at=end, audience=audience, capacity=capacity,
+            reminder_enabled=reminder_enabled, reminder_hours=reminder_hours,
         )
         event.series = series
         event.series_position = position
@@ -193,6 +197,7 @@ def change(request, event_id, *, scope, title, audience=None, capacity=None,
         if not changed:
             continue
         services._supersede_notices(event, actor, kind="change")
+        services._supersede_notices(event, actor, kind="reminder")
         for field in changed:
             setattr(event, field, getattr(proposed, field))
         event.revision += 1

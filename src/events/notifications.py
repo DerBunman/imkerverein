@@ -1,4 +1,4 @@
-"""Synthetic-only promotion messages using the shared durable outbox."""
+"""Synthetic-only event messages using the shared durable outbox."""
 from contextlib import contextmanager
 from uuid import uuid4
 
@@ -15,7 +15,26 @@ from notifications import mail, outbox
 from notifications.models import OutboxMessage
 
 from . import access
-from .models import EventNoticeBatch, EventNoticeBatchItem, ManualNotice, Registration
+from .models import (
+    EventNoticeBatch,
+    EventNoticeBatchItem,
+    GuestRegistration,
+    ManualNotice,
+    Registration,
+)
+
+MEMBER_KINDS = {
+    "event_promotion", "event_cancel", "event_change",
+    "event_confirm", "event_removed", "event_reminder",
+}
+GUEST_KINDS = {"event_guest", "event_guest_removed"}
+EVENT_KINDS = MEMBER_KINDS | GUEST_KINDS
+
+NOTICE_KIND = {
+    "event_promotion": "promotion", "event_cancel": "cancellation", "event_change": "change",
+    "event_confirm": "confirmation", "event_removed": "removal", "event_reminder": "reminder",
+    "event_guest": "guest", "event_guest_removed": "guest_removal",
+}
 
 
 @contextmanager
@@ -28,33 +47,69 @@ def delivery_guard():
 @sensitive_variables()
 def delivery_allowed(payload):
     kind = payload["kind"]
-    if kind not in {"event_promotion", "event_cancel", "event_change"}:
+    if kind in GUEST_KINDS:
+        return _guest_delivery_allowed(payload)
+    if kind not in MEMBER_KINDS:
         return False
-    expected_state = "confirmed" if kind == "event_promotion" else payload["state"]
-    if expected_state not in {"confirmed", "waiting"}:
-        return False
+    state = payload["state"]
+    if kind in {"event_cancel", "event_change"}:
+        if state not in {"confirmed", "waiting"}:
+            return False
+    elif kind in {"event_promotion", "event_confirm", "event_reminder"}:
+        if state != "confirmed":
+            return False
+    else:  # event_removed
+        if state != "cancelled":
+            return False
     registration = Registration.objects.select_related("event", "member__user").filter(
-        pk=payload["registration_id"], generation=payload["generation"], state=expected_state,
+        pk=payload["registration_id"], generation=payload["generation"], state=state,
         event__published=True, event__cancelled=kind == "event_cancel",
     ).first()
     if not registration or not role_admin.local_enabled():
         return False
-    if kind == "event_change" and registration.event.revision != payload["event_revision"]:
+    event = registration.event
+    if kind == "event_change" and event.revision != payload["event_revision"]:
         return False
-    if kind == "event_promotion" and registration.event.starts_at <= timezone.now():
+    if kind in {"event_promotion", "event_confirm"} and event.starts_at <= timezone.now():
+        return False
+    if kind == "event_reminder" and (
+        event.revision != payload["event_revision"]
+        or event.reminder_version != payload["reminder_version"]
+        or not event.reminder_enabled or event.reminder_hours != payload["reminder_hours"]
+        or event.starts_at <= timezone.now()
+    ):
         return False
     member = registration.member
     return bool(
         colony_reminders.recipient_allowed(member)
-        and access.notification_audience_allowed(member.user, registration.event)
+        and access.notification_audience_allowed(member.user, event)
         and payload["recipients"] == [member.contact_email.strip().lower()]
         and payload["context"] == {"path": reverse("accounts:login")}
     )
 
 
 @sensitive_variables()
+def _guest_delivery_allowed(payload):
+    kind = payload["kind"]
+    guest = GuestRegistration.objects.select_related("event").filter(pk=payload["guest_id"]).first()
+    if not guest or not role_admin.local_enabled():
+        return False
+    state = "confirmed" if kind == "event_guest" else "cancelled"
+    if guest.state != state or not guest.event.published or guest.event.cancelled:
+        return False
+    if kind == "event_guest" and guest.event.starts_at <= timezone.now():
+        return False
+    email = (guest.email or "").strip().lower()
+    return bool(
+        mail.synthetic_address(email)
+        and payload["recipients"] == [email]
+        and payload["context"] == {}
+    )
+
+
+@sensitive_variables()
 def enqueue_notice(registration, audit, kind):
-    if kind not in {"event_promotion", "event_cancel", "event_change"}:
+    if kind not in MEMBER_KINDS:
         raise ValidationError("Ungültige Terminbenachrichtigung.")
     member = registration.member
     event_id = uuid4()
@@ -65,15 +120,44 @@ def enqueue_notice(registration, audit, kind):
         "recipients": [member.contact_email.strip().lower()],
         "context": {"path": reverse("accounts:login")}, "reply_to": [],
     }
+    if kind == "event_reminder":
+        payload["reminder_hours"] = registration.event.reminder_hours
+        payload["reminder_version"] = registration.event.reminder_version
     if not delivery_allowed(payload):
         raise ValidationError("Terminbenachrichtigung benötigt einen verifizierten Test-E-Mail-Zugang.")
     mail.message_for(kind, payload["recipients"], payload["context"])
     with connection.cursor() as cursor:
         cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
-        raise ValidationError("Nachrücken nicht möglich: Mailwarteschlange ausgelastet.")
+        raise ValidationError("Terminbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
     now = timezone.now()
     key = outbox.digest(f"{audit.pk}:{registration.pk}", kind + ".event")
+    return OutboxMessage.objects.create(
+        id=event_id, dedup_key=key, payload_digest=outbox.digest(key, kind + ".contents"),
+        kind=kind, encrypted_payload=outbox.encode(payload),
+        available_at=now, expires_at=now + outbox.LIFETIME,
+    )
+
+
+@sensitive_variables()
+def enqueue_guest_notice(guest, audit, kind):
+    if kind not in GUEST_KINDS:
+        raise ValidationError("Ungültige Gastbenachrichtigung.")
+    email = (guest.email or "").strip().lower()
+    event_id = uuid4()
+    payload = {
+        "event": str(event_id), "kind": kind, "guest_id": str(guest.pk),
+        "recipients": [email], "context": {}, "reply_to": [],
+    }
+    if not _guest_delivery_allowed(payload):
+        raise ValidationError("Gastbenachrichtigung benötigt eine verifizierte Test-E-Mail-Adresse.")
+    mail.message_for(kind, payload["recipients"], payload["context"])
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
+        raise ValidationError("Gastbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    key = outbox.digest(f"{audit.pk}:{guest.pk}", kind + ".event")
     return OutboxMessage.objects.create(
         id=event_id, dedup_key=key, payload_digest=outbox.digest(key, kind + ".contents"),
         kind=kind, encrypted_payload=outbox.encode(payload),
@@ -128,7 +212,7 @@ def deliver_recipient(registration, audit, kind):
     can leave the snapshot item open instead of reporting it as delivered.
     """
     member = registration.member
-    notice_kind = {"event_promotion": "promotion", "event_cancel": "cancellation", "event_change": "change"}[kind]
+    notice_kind = NOTICE_KIND[kind]
     if (not colony_reminders.recipient_allowed(member)
             or not access.notification_audience_allowed(member.user, registration.event)):
         return ManualNotice.objects.create(
@@ -146,6 +230,20 @@ def deliver_recipient(registration, audit, kind):
 def notify_member(registration, audit, kind):
     notice, _ = deliver_recipient(registration, audit, kind)
     return notice
+
+
+def notify_guest(guest, audit, kind):
+    """Enqueue the guest mail job or fall back to a manual notice."""
+    notice_kind = NOTICE_KIND[kind]
+    email = (guest.email or "").strip().lower()
+    if not mail.synthetic_address(email):
+        return ManualNotice.objects.create(
+            event=guest.event, guest=guest, kind=notice_kind,
+        ), "manual"
+    job = enqueue_guest_notice(guest, audit, kind)
+    return ManualNotice.objects.create(
+        event=guest.event, guest=guest, kind=notice_kind, mail_event=job.pk,
+    ), "mail"
 
 
 def retain_terminal_history(job_ids):
