@@ -48,9 +48,9 @@ class ScheduleCreateForm(ReasonForm):
     field_order = ("year", "reason")
 
 
-def date_field(label):
+def date_field(label, *, required=False):
     return forms.DateField(
-        label=label, required=False, input_formats=["%Y-%m-%d"],
+        label=label, required=required, input_formats=["%Y-%m-%d"],
         widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}),
     )
 

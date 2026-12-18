@@ -264,18 +264,61 @@ class AssociationEvidence(models.Model):
 class AssociationReport(models.Model):
     """Explicitly confirmed external membership report, separate from financial evidence."""
 
+    class Kind(models.TextChoices):
+        UNKNOWN = "unknown", "Unbekannt"
+        FULL = "full", "Vollmeldung"
+        PARTIAL = "partial", "Teilmeldung"
+
     campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.UNKNOWN)
+    predecessor = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="successors",
+    )
     reporting_date = models.DateField()
     occurred_on = models.DateField()
     recipient = models.CharField(max_length=180)
     reference = models.CharField(max_length=160)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+    # When true, actor and created_at identify who recorded the original review and when.
+    original_reviewed = models.BooleanField(default=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["campaign", "recipient", "reference"],
                                     name="fees_member_report_reference"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["unknown", "full", "partial"]),
+                name="fees_report_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(kind="partial") | models.Q(predecessor__isnull=False),
+                name="fees_report_partial_has_base",
+            ),
+            models.UniqueConstraint(fields=["predecessor"], condition=models.Q(predecessor__isnull=False),
+                                    name="fees_report_single_successor"),
+            models.UniqueConstraint(fields=["campaign", "recipient"],
+                                    condition=models.Q(kind="full", predecessor__isnull=True),
+                                    name="fees_report_single_full_root"),
+            models.CheckConstraint(
+                condition=models.Q(original_reviewed=False) | models.Q(kind="full"),
+                name="fees_report_review_is_full",
+            ),
+        ]
+
+
+class AssociationReportCoverage(models.Model):
+    """An individually attested link from a full report to a superseded unknown report."""
+
+    anchor = models.ForeignKey(AssociationReport, on_delete=models.PROTECT, related_name="legacy_coverage")
+    legacy_report = models.ForeignKey(AssociationReport, on_delete=models.PROTECT, related_name="+", db_index=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["legacy_report"], name="fees_report_legacy_covered_once"),
+            models.CheckConstraint(
+                condition=~models.Q(anchor=models.F("legacy_report")), name="fees_report_coverage_not_self",
+            ),
         ]
 
 

@@ -100,7 +100,11 @@ Die Sammelabrechnung zeigt in der Bestätigung pro Mitglied die vollständigen v
 
 Ergänzung: #95-base PDF und eigene Abrechnung, lokale asynchrone Mailereignisse je Basis/Korrektur; keine Wiederholung nach Outbox-Retention, nur verifizierte synthetische Empfänger. #96-base CSV der finanziellen Positionsauswertung und manuelle externe Nachweise mit Belegreferenz, Datum, Empfänger, Betrag (nur Abführung), Akteur und finanzieller Momentaufnahme. Keine tatsächliche Überweisung/Übermittlung. Vollständige personenbezogene Verbandsmeldeliste, Soll/Ist je bestätigtem Abführungsweg, Bankdatenkonfiguration und Erinnerungsregeln bleiben abzunehmen.
 
-Personenbezogener Meldestand: Getrennt vom finanziellen Nachweis wird nach expliziter Prüfung der angezeigte Datenstand mit ausgewähltem Mitgliedschaftsstichtag und tatsächlichem externem Meldedatum unveränderlich dokumentiert. Aktive und ruhende Mitgliedschaften am Stichtag, einschließlich später im Jahr aufgenommener Mitglieder, werden berücksichtigt; fehlende Völker- und Versicherungsangaben bleiben unbekannt. Die Auswahl ist keine Deckungszusage; Funktionen bleiben unbekannt und werden nicht aus Rollen abgeleitet. Die Vorschau ist kein historischer Wiederaufbau eines früheren Datenbankzustands: Nur exakt tatsächlich gemeldete Angaben dürfen bestätigt werden. Änderungen seit der Vorschau verhindern die Speicherung. Es erfolgen weder Versand noch Zahlung. Noch offen sind der Vergleich mit der letzten gültigen Meldung, Nachmeldedifferenzen, die Trennung von Stichtags- und Erfassungszeit sowie ein revisionssicherer Korrekturpfad für Erfassungsfehler bzw. tatsächlich extern korrigierte Meldungen. Migration `fees.0019` ergänzt neue Snapshot-Tabellen; `fees.0020`/`0021` ergänzen ausschließlich die offene Antragsrücknahme und Replay-Schutz.
+Personenbezogener Meldestand: Getrennt vom finanziellen Nachweis wird nach expliziter Prüfung der angezeigte Datenstand mit ausgewähltem Mitgliedschaftsstichtag und tatsächlichem externem Meldedatum unveränderlich dokumentiert. Aktive und ruhende Mitgliedschaften am Stichtag, einschließlich später im Jahr aufgenommener Mitglieder, werden berücksichtigt; fehlende Völker- und Versicherungsangaben bleiben unbekannt. Die Auswahl ist keine Deckungszusage; Funktionen bleiben unbekannt und werden nicht aus Rollen abgeleitet. Die Vorschau ist kein historischer Wiederaufbau eines früheren Datenbankzustands: Nur exakt tatsächlich gemeldete Angaben dürfen bestätigt werden. Änderungen seit der Vorschau verhindern die Speicherung. Es erfolgen weder Versand noch Zahlung. Ein revisionssicherer Korrekturpfad für Erfassungsfehler bzw. tatsächlich extern korrigierte Meldungen fehlt. Migration `fees.0019` ergänzt neue Snapshot-Tabellen; `fees.0020`/`0021` ergänzen ausschließlich die offene Antragsrücknahme und Replay-Schutz.
+
+Auftraggeberentscheidung #96-base: Voll- und Teilmeldungen sind zu unterscheiden; eine Teilmeldung ändert ausschließlich ausdrücklich enthaltene Mitgliedsfälle, Abwesenheit ist keine Abmeldung. Vergleichsbasis ist der letzte belegte Stand je Meldejahr und tatsächlichem Empfänger; bei mehrdeutiger Basis oder Reihenfolge bleibt der Vergleich offen. Für historische Angaben sind gespeicherte Snapshots oder geeignete Originalbelege erforderlich. Lokale Erfassungskorrekturen und tatsächlich extern erfolgte Korrekturen benötigen getrennte, belegte und auditierte Ereignisse mit unverändertem Original; die lokale Korrektur ändert den externen Stand nicht. Amtsfunktionen bleiben unbekannt und ihre fachliche Abnahme offen.
+
+**Umsetzungsstand:** Die Wahlprojektion verwendet die zuletzt lokal gespeicherte Jahreswahl statt deren Erfassungszeit als vermeintliches fachliches Stichtagskriterium. Sie ist weiterhin eine heutige Arbeitsprojektion ohne historische Rekonstruktion oder Versicherungszusage. Migration `fees.0022` ergänzt Meldungsart und expliziten Vorgänger; bestehende Meldungen bleiben unbekannt. `fees.0023` ergänzt die Bestätigung der Originalprüfung und einzelne Abdeckungsbeziehungen; bestehende Meldungen und Snapshot-Zeilen behalten ihre bisherigen Werte. Nach Eingabe von Meldedatum und Belegreferenz folgt eine abschließende Bestätigung. Die Signatur bindet Konto, Jahr, Vorschauangaben, ausgewählte Mitgliedsfälle und die konkret bestätigten Altberichte. Getrennte lokale und externe Korrekturereignisse bleiben offen. Keine fachliche oder produktive Freigabe.
 
 Offene Jahresmeldungsänderungsanträge kann der ursprüngliche Antragsteller vor einer Entscheidung ausdrücklich und auditiert zurücknehmen. Eine bereits entschiedene Meldung wird dadurch nicht geändert. Ein stabiler Formularschlüssel verhindert, dass ein verspäteter Replay des ursprünglichen POSTs den zurückgenommenen Antrag erneut eröffnet; eine neue bewusste Einreichung erhält einen neuen Schlüssel. Ob eine andere berechtigte Verwaltung den Rücknahmewunsch eines Offline-Mitglieds dokumentieren darf, ist noch fachlich zu bestätigen.
 
@@ -112,3 +116,49 @@ Der Positionsdrilldown öffnet direkt unter der angeklickten Tabellenzeile (loka
 Entwürfe können über „Ansehen / Bearbeiten“ in der Detailansicht einschließlich Beitragsmatrix bearbeitet werden; ohne Schreibrecht heißt die Aktion „Ansehen“. Kopieren ist für ein anderes Beitragsjahr; eine neue Version eines freigegebenen Mitgliedschaftstyp-Tarifs erzeugt einen nicht freigegebenen Entwurf für dasselbe Jahr über die bestehende Kopier- und Auditlogik. Stichtage, Fälligkeit und Beschluss sind neu zu prüfen. Freigegebene Stände und vorhandene Abrechnungssnapshots bleiben unverändert.
 
 #95-base/#95: Versionierte Vereinsbankverbindung und Erinnerungsregeln unter Finanzen → Beitragszahlungen; Standard ohne Bankdaten und ohne Erinnerungen. Archivierte PDFs behalten ihre historische Bankangabe, neue Fassungen speichern die beim Ausstellen gültige Zahlungsinformation; aktueller Portalstand bleibt getrennt. Zahlungserinnerungen vor/nach Fälligkeit aus offenen Ledger-Forderungen, manuelle Nachhaltung und Versandverlauf ohne weitere Forderung oder Mahngebühr. Externe Versandnachweise korrigierbar mit unverändertem Original, Neubenachrichtigung nach dokumentierter Klärung getrennt vom sicheren Retry. Siehe PAYMENT_FLOW für Fristfenster, Rechte und offene Abnahmegates.
+# Verbandsmeldungen: Vergleichsbasis
+
+Die abschließende Bestätigung zeigt „Vollmeldung“ oder „Teilmeldung“ und die externe Belegreferenz der geprüften Basis-Meldung an. Liegt keine Basis vor, steht dort „Keine“.
+
+Eine ausdrücklich bestätigte Vollmeldung ersetzt den bisherigen Vergleichsstand.
+Eine Teilmeldung enthält ausschließlich einzeln ausgewählte, als neu oder geändert ausgewiesene
+Personen; nicht enthaltene Personen bleiben im bisherigen Stand erhalten und
+werden nicht als Abmeldungen interpretiert. Für bestehende Ketten muss der
+aktuelle Kopf für denselben tatsächlichen Empfänger ausgewählt werden. Alte
+Meldungen unbekannter Art bleiben lesbar. Ohne bestätigte Abdeckung oder bei
+uneindeutiger Kette bleibt der Vergleich offen. Es findet keine externe
+Übertragung statt.
+
+Auftraggeberentscheidung 18.12.2026: Eine berechtigte Person darf eine erste
+bekannte Vollbasis nach Prüfung des Originals der tatsächlich übermittelten
+vollständigen Meldung bestätigen, auch wenn noch keine Altberichte vorliegen.
+Die erste Vollvorschau ohne Altberichte zeigt alle enthaltenen Daten und weist
+„Keine Vergleichsbasis“ aus, ohne die Fälle als neu zu zählen.
+Externe Referenz, Stichtag, tatsächliches Meldedatum, prüfende Person und
+Erfassungszeit werden gespeichert. Die Abdeckung jedes offenen Altberichts
+muss einzeln bestätigt werden und erscheint im Fachprotokoll. Ein offener
+Altbericht desselben Jahres und Empfängers kann nur von einer später
+eingereichten Vollmeldung abgedeckt werden; bei gleichem Datum fehlt eine
+eindeutige Reihenfolge. Unbekannte Altmeldungen werden nicht umklassifiziert.
+Eine neu hinzukommende unberücksichtigte Altmeldung öffnet den Vergleich erneut.
+Eine weitere geprüfte Vollmeldung kann den Vergleich wiederherstellen, wenn
+sie am aktuellen Kopf ansetzt und alle offenen Altberichte abdeckt.
+
+Referenz und Bestätigung dokumentieren eine Erklärung der prüfenden Person,
+keinen unabhängigen kryptografischen Nachweis von Empfang oder Inhalt. Der
+Digest erkennt Änderungen an den lokalen Vorschau-Daten. Ein Original wird
+derzeit nicht hochgeladen oder gespeichert. Der gespeicherte Status bezeichnet
+die Einreichung.
+Empfängertexte werden nicht automatisch zusammengeführt. Teilmeldungen betreffen
+ausgewählte vollständige Mitgliedsfälle; Feldpatches und Abmeldungen werden
+nicht unterstellt. Amtsfunktionen bleiben unbekannt.
+
+Die erfassende Person bestätigt den Abgleich direkt im vorhandenen Formular;
+die native Einzelauswahl und der anschließende Serverabgleich brauchen keine
+Live-Abfragen. Die begrenzten Vorschau- und Vergleichstabellen stehen gemeinsam
+auf einer Seite. Nach korrigierbaren Eingabefehlern bleiben Auswahl und
+Eingaben im Formular, solange die geprüfte Vorschau aktuell ist. Weder
+Mitgliedsauswahl noch Altberichtabdeckung werden über die URL weitergegeben.
+Aus offenen Altberichten allein entsteht keine Portalaufgabe:
+Erst eine tatsächlich eingereichte Vollmeldung samt Original ermöglicht die
+optionale Dokumentation durch eine berechtigte Person.

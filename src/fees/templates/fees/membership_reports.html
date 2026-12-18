@@ -2,16 +2,73 @@
 {% block title %}Personenbezogene Verbandsmeldung{% endblock %}
 {% block content %}
 <p><a href="{% url 'payments:association' %}?jahr={{ year.pk }}">Zurück zu Verbandsabgaben</a></p>
-<header class="admin-heading"><div><h1>Personenbezogene Verbandsmeldung {{ year.pk }}</h1><p class="muted">Tatsächlich extern gemeldete Daten dokumentieren. Es erfolgt keine Übertragung oder Zahlung.</p></div></header>
+<header class="admin-heading"><div><h1>Personenbezogene Verbandsmeldung {{ year.pk }}</h1><p class="muted">Extern eingereichte Meldungen dokumentieren. Das Portal überträgt keine Meldung und löst keine Zahlung aus.</p></div></header>
 <section class="card"><h2>Meldestand prüfen</h2><p>Der Stichtag bestimmt die enthaltenen Mitgliedschaften. Gezeigt werden zum Zeitpunkt der Vorschau gespeicherte Daten; diese können von früher tatsächlich gemeldeten Angaben abweichen. Nur bei vollständiger Übereinstimmung bestätigen. Funktionen sind ungeklärt und werden nicht aus Portalrollen abgeleitet.</p>
-<form method="get" class="admin-form"><label for="stichtag">Meldestichtag</label><input id="stichtag" type="date" name="stichtag" required><button type="submit">Vorschau anzeigen</button></form>
+<form method="get" action="{{ request.path }}" class="admin-form"><label for="stichtag">Mitgliedschaftsstichtag</label><input id="stichtag" type="date" name="stichtag" value="{{ filters.day }}" required>
+<label for="recipient">Tatsächlicher Empfänger</label><input id="recipient" name="recipient" maxlength="180" value="{{ filters.recipient }}" required>
+<label for="kind">Meldeart</label><select id="kind" name="kind" required><option value="">Bitte auswählen</option><option value="full"{% if filters.kind == "full" %} selected{% endif %}>Vollmeldung</option><option value="partial"{% if filters.kind == "partial" %} selected{% endif %}>Teilmeldung</option></select>
+<label for="predecessor">Basis-Meldung (bei bestehender Kette erforderlich)</label><select id="predecessor" name="predecessor"><option value="">Keine – erste Vollmeldung</option>{% if head %}<option value="{{ head.pk }}"{% if filters.predecessor == head.pk|stringformat:"s" %} selected{% endif %}>{{ head.reference }} · {{ head.occurred_on|date:"d.m.Y" }} · {{ head.get_kind_display }}</option>{% endif %}</select>
+<button type="submit">Vorschau anzeigen</button></form>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}</section>
-{% if rows is not None %}<section class="card portal-table-card"><h2>Zu bestätigende Daten · {{ rows|length }} Mitglieder</h2><p>„Unbekannt“ ist keine Null oder leere Versicherungswahl. Versicherungswahlen belegen keine Deckung.</p>
+{% if preview %}<section class="card portal-table-card"><h2>Vergleich und zu bestätigende Daten</h2>
+{% if uncovered %}<p><strong>Vergleich offen:</strong> Für {{ uncovered|length }} Altberichte fehlt die bestätigte Abdeckung. Die Vorschau zeigt nur die Daten für die Vollmeldung.</p>
+{% elif comparison is None %}<p><strong>Keine Vergleichsbasis.</strong> Es liegt keine frühere belegte Meldung für diesen Empfänger und dieses Meldejahr vor.</p>
+{% else %}<p>Neu: {{ comparison.added|length }} · Geändert: {{ comparison.changed|length }} · Unverändert: {{ comparison.unchanged|length }} · Nicht im aktuellen Stand: {{ comparison.not_in_projection|length }}. Fehlende Mitglieder werden nicht als abgemeldet interpretiert.</p>{% endif %}
+<p>{% if preview.kind == "partial" %}Ausgewählt: {{ included|length }} tatsächlich gemeldete Fälle. Nicht ausgewählte Fälle bleiben unverändert.{% else %}Die Vollmeldung enthält alle {{ rows|length }} aktuellen Zeilen.{% endif %} „Unbekannt“ ist keine Null oder leere Versicherungswahl. Versicherungswahlen belegen keine Deckung.</p>
+{% if comparison is not None %}
+<details><summary>Neu · {{ comparison.added|length }}</summary>{% include "fees/membership_report_table.html" with entries=comparison.added only %}</details>
+<details><summary>Geändert · {{ comparison.changed|length }}</summary><h3>Bisheriger Stand</h3>{% include "fees/membership_report_table.html" with entries=comparison.changed_before only %}<h3>Aktueller Stand</h3>{% include "fees/membership_report_table.html" with entries=comparison.changed only %}</details>
+<details><summary>Nicht im aktuellen Stand · {{ comparison.not_in_projection|length }}</summary>{% include "fees/membership_report_table.html" with entries=comparison.not_in_projection only %}</details>
+{% endif %}
+{% if preview.kind == "partial" %}
+{% if can_manage and not included %}
+{% if comparison.added or comparison.changed %}<form method="post" action="{{ request.path }}#meldedaten" class="admin-form">{% csrf_token %}
+<input type="hidden" name="action" value="select"><input type="hidden" name="stichtag" value="{{ preview.reporting_date|date:'Y-m-d' }}"><input type="hidden" name="recipient" value="{{ preview.recipient }}"><input type="hidden" name="kind" value="partial"><input type="hidden" name="predecessor" value="{{ preview.predecessor|default_if_none:'' }}"><input type="hidden" name="digest" value="{{ preview.digest }}">
+<fieldset><legend>Tatsächlich extern enthaltene Fälle einzeln auswählen</legend>
+{% for row in comparison.added %}<label><input type="checkbox" name="selected" value="{{ row.id }}"> Neu: {{ row.given_names }} {{ row.family_name }} {{ row.organization_name }} · {{ row.member_number }}</label>{% endfor %}
+{% for row in comparison.changed %}<label><input type="checkbox" name="selected" value="{{ row.id }}"> Geändert: {{ row.given_names }} {{ row.family_name }} {{ row.organization_name }} · {{ row.member_number }}</label>{% endfor %}
+</fieldset><button type="submit">Auswahl prüfen</button></form>{% else %}<p>Keine neuen oder geänderten Fälle zur Auswahl.</p>{% endif %}
+{% endif %}
+{% if included %}<h3>Ausgewählte Fälle · {{ included|length }}</h3>{% include "fees/membership_report_table.html" with entries=included only %}{% endif %}
+{% endif %}
+<h3>Aktueller Stand · {{ rows|length }} Mitglieder</h3>
 {% include "fees/membership_report_table.html" with entries=rows only %}
-{% if can_manage %}<form method="post" class="admin-form">{% csrf_token %}{{ form.non_field_errors }}{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Tatsächliche Meldung dokumentieren</button></form>{% endif %}</section>{% endif %}
-{% if form.errors and rows is None %}<section class="card"><h2>Nachweis nicht gespeichert</h2>{{ form.errors }}<p>Bitte Stichtag und Vorschau erneut auswählen und prüfen.</p></section>{% endif %}
-{% if saved %}<section class="card portal-table-card"><h2>Gespeicherter Meldestand</h2><p>{{ saved.recipient }} · {{ saved.reference }} · Meldung {{ saved.occurred_on|date:"d.m.Y" }} · Stichtag {{ saved.reporting_date|date:"d.m.Y" }} · erfasst von {{ saved.actor }}</p>
+{% if can_manage %}{% if preview.kind != "partial" or included %}<form method="post" action="{{ request.path }}#meldedaten" class="admin-form">{% csrf_token %}
+<h3 id="meldedaten" tabindex="-1">Angaben zur tatsächlichen Einreichung</h3>
+{% if form.errors %}<p role="alert">Nachweis nicht gespeichert. Bitte die Hinweise zur Korrektur beachten.</p>{{ form.non_field_errors }}{% endif %}
+<p>{% if preview.kind == "partial" %}Teilmeldung{% else %}Vollmeldung{% endif %} · Basis: {% if preview.predecessor %}{{ head.reference }}{% else %}Keine{% endif %}</p>
+<p class="muted">Stichtag, Empfänger, Meldeart und Basis stammen aus der geprüften Vorschau. Änderungen daran erfordern eine neue Vorschau.</p>
+<input type="hidden" name="action" value="prepare">{% if preview.kind == "partial" %}{% for row in included %}<input type="hidden" name="selected" value="{{ row.id }}">{% endfor %}{% endif %}
+{{ form.digest }}{{ form.kind }}{{ form.predecessor }}
+<div class="portal-form-fields">{% include "website/components/form_field.html" with field=form.reporting_date only %}{% include "website/components/form_field.html" with field=form.recipient only %}{% include "website/components/form_field.html" with field=form.occurred_on only %}{% include "website/components/form_field.html" with field=form.reference only %}</div>
+{% if review_required %}
+<fieldset><legend>Originalprüfung der Vollmeldung</legend>
+<p>Der Nachweis besteht aus Ihrer Bestätigung und der externen Belegreferenz. Das Original wird nicht hochgeladen oder vom Portal verifiziert.</p>
+<label><input type="checkbox" name="original_reviewed" required{% if form.original_reviewed.value %} checked{% endif %}> Original der eingereichten Meldung geprüft</label>
+{% if uncovered %}
+<p>Bestätigen Sie jeden Altbericht nur, wenn das Original ihn vollständig abdeckt. Gleich datierte oder spätere Meldungen lassen sich auf dieser Basis nicht eindeutig einordnen.</p>
+{% for legacy in uncovered %}
+<label><input type="checkbox" name="coverage" value="{{ legacy.pk }}" required{% if legacy.pk|stringformat:"s" in checked_coverage %} checked{% endif %}> Deckt Altbericht „{{ legacy.reference }}“ ab · eingereicht am {{ legacy.occurred_on|date:"d.m.Y" }} · Stichtag {{ legacy.reporting_date|date:"d.m.Y" }}</label>
+{% endfor %}
+{% endif %}
+</fieldset>
+{% endif %}
+<button type="submit">Angaben zur Bestätigung prüfen</button></form>{% endif %}{% endif %}</section>{% endif %}
+{% if confirmation %}<section class="card portal-table-card"><h2 id="meldedaten" tabindex="-1">Einreichung abschließend bestätigen</h2>
+<p>Empfänger: {{ confirmation.data.recipient }} · Beleg: {{ confirmation.data.reference }} · Meldedatum: {{ confirmation.data.occurred_on|date:"d.m.Y" }} · Mitgliedschaftsstichtag: {{ confirmation.data.reporting_date|date:"d.m.Y" }} · Meldeart: {{ confirmation.kind_label }} · Basis: {{ confirmation.basis_reference|default_if_none:"Keine" }}</p>
+{% if confirmation.data.original_reviewed %}<p>Originalprüfung bestätigt. Grundlage sind Ihre Bestätigung und die externe Belegreferenz.</p>{% endif %}
+{% if uncovered %}<h3>Bestätigte Abdeckung · {{ uncovered|length }} Altberichte</h3><ul>{% for legacy in uncovered %}<li>{{ legacy.reference }} · eingereicht am {{ legacy.occurred_on|date:"d.m.Y" }} · Stichtag {{ legacy.reporting_date|date:"d.m.Y" }}</li>{% endfor %}</ul>{% endif %}
+{% include "fees/membership_report_table.html" with entries=included only %}
+<form method="post" action="{{ request.path }}" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="save">
+<input type="hidden" name="reporting_date" value="{{ confirmation.data.reporting_date|date:'Y-m-d' }}"><input type="hidden" name="occurred_on" value="{{ confirmation.data.occurred_on|date:'Y-m-d' }}"><input type="hidden" name="recipient" value="{{ confirmation.data.recipient }}"><input type="hidden" name="kind" value="{{ confirmation.data.kind }}"><input type="hidden" name="predecessor" value="{{ confirmation.data.predecessor|default_if_none:'' }}"><input type="hidden" name="reference" value="{{ confirmation.data.reference }}"><input type="hidden" name="digest" value="{{ confirmation.data.digest }}"><input type="hidden" name="signature" value="{{ confirmation.signature }}">{% for id in confirmation.data.selected %}<input type="hidden" name="selected" value="{{ id }}">{% endfor %}
+{% if confirmation.data.original_reviewed %}<input type="hidden" name="original_reviewed" value="on">{% endif %}
+{% for id in confirmation.data.coverage %}<input type="hidden" name="coverage" value="{{ id }}">{% endfor %}
+<label><input type="checkbox" name="confirm" required> Ich bestätige, dass genau diese Daten tatsächlich eingereicht wurden.</label><button type="submit">Einreichung dokumentieren</button></form></section>{% endif %}
+{% if form.errors and not preview %}<section class="card"><h2>Nachweis nicht gespeichert</h2>{{ form.errors }}<p>Bitte Stichtag und Vorschau erneut auswählen und prüfen.</p></section>{% endif %}
+{% if saved %}<section class="card portal-table-card"><h2>Gespeicherter Meldestand</h2><p>{{ saved.get_kind_display }} · {{ saved.recipient }} · {{ saved.reference }} · eingereicht am {{ saved.occurred_on|date:"d.m.Y" }} · Stichtag {{ saved.reporting_date|date:"d.m.Y" }} · erfasst von {{ saved.actor }} am {{ saved.created_at|date:"d.m.Y H:i" }}</p>
+{% if saved.original_reviewed %}<p>Originalprüfung bestätigt (persönliche Bestätigung und externe Belegreferenz).</p>{% endif %}
+{% if saved_coverage %}<details><summary>Abgedeckte Altberichte · {{ saved_coverage|length }}</summary><ul>{% for reference, occurred_on in saved_coverage %}<li>{{ reference }} · eingereicht am {{ occurred_on|date:"d.m.Y" }}</li>{% endfor %}</ul></details>{% endif %}
 {% include "fees/membership_report_table.html" with entries=saved_rows saved=True only %}
 {% for page_number in saved_rows.paginator.page_range %}<a href="?bericht={{ saved.pk }}&amp;seite={{ page_number }}">{{ page_number }}</a> {% endfor %}</section>{% endif %}
-<section class="card"><h2>Bestätigte Meldestände</h2><ul>{% for report in reports %}<li><a href="?bericht={{ report.pk }}">{{ report.occurred_on|date:"d.m.Y" }} · {{ report.recipient }} · {{ report.reference }}</a> (Stichtag {{ report.reporting_date|date:"d.m.Y" }})</li>{% empty %}<li>Noch keine personenbezogenen Meldestände erfasst.</li>{% endfor %}</ul><p class="muted">Die letzten 50 Meldungen dieses Jahres.</p></section>
+<section class="card"><h2>Bestätigte Meldestände</h2>{% if recipient_filter %}<ul>{% for report in reports %}<li><a href="?bericht={{ report.pk }}&amp;recipient={{ recipient_filter|urlencode }}">{{ report.occurred_on|date:"d.m.Y" }} · {{ report.recipient }} · {{ report.reference }}</a> (Mitgliedschaftsstichtag {{ report.reporting_date|date:"d.m.Y" }})</li>{% empty %}<li>Keine Meldestände für diesen Empfänger.</li>{% endfor %}</ul><p class="muted">Die letzten 50 Meldungen dieses Jahres für {{ recipient_filter }}.</p>{% else %}<p>Empfänger für die Liste auswählen.</p>{% endif %}</section>
 {% endblock %}
