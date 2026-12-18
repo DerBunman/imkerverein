@@ -29,6 +29,11 @@ G3 und G4 setzen #182 sowie erneuten Nachweis betroffener Tests nach board-integ
 
 ## Runtime-CVE-Qualifikation (Ownerentscheidung 18.12.2026)
 
-Gültige Runtime-Image-CVE-Befunde warnen nur während der Entwicklung und werden vor Release gebündelt geprüft; Scanner- und Berichtsfehler bleiben immer blockierend. Release bleibt strikt: alle bestehenden Gates sowie unabhängige aktuelle AMD64- und ARM64-Evidenz für App, PostgreSQL und Caddy sind erforderlich. Der aktuelle Einzelarchitektur-Workflow kann dies nicht nachweisen und blockiert Release und Publikation ausdrücklich. Nur der Owner entscheidet ausdrücklich pro CVE und Frist über Restrisiko; vollständige Nicht-Erreichbarkeit ist dafür nicht erforderlich. Keine autonome Risikoakzeptanz, automatische Verlängerung oder Produktivfreigabe.
+Gültige Runtime-Image-CVE-Befunde warnen nur während der Entwicklung und werden vor Release gebündelt geprüft; Scanner- und Berichtsfehler bleiben immer blockierend. Release bleibt strikt: alle bestehenden Gates sowie unabhängige aktuelle AMD64- und ARM64-Evidenz für App, PostgreSQL und Caddy sind erforderlich. Release remains strict, requires release_ready=true and all CI checks, and is currently blocked because independent app/postgres/caddy AMD64 and ARM64 qualification is not implemented. Der aktuelle Einzelarchitektur-Workflow kann dies nicht nachweisen und blockiert Release und Publikation ausdrücklich. Nur der Owner entscheidet ausdrücklich pro CVE und Frist über Restrisiko; vollständige Nicht-Erreichbarkeit ist dafür nicht erforderlich. Keine autonome Risikoakzeptanz, automatische Verlängerung oder Produktivfreigabe.
 
 **Operative Sperre historischer Workflows:** Keine Release-Tags, Releases oder Wiederholungsläufe historischer Commits/Workflows, bis ein unabhängig durchgesetztes Repository-Gate oder ein vom Owner qualifizierter Schutz alte Workflow-Versionen zuverlässig an der Umgehung der aktuellen Qualifikation hindert. Änderungen im aktuellen Checkout wirken nicht rückwirkend auf alte Tags oder Reruns. Ein solcher Schutz ist nicht nachgewiesen; keine Repository-Berechtigungen eigenmächtig ändern.
+
+## Temporäre Statusaussagen aus den Agentenregeln (Stand 18.12.2026)
+
+- #141 is a mandatory blocker before G4 and automerge stays disabled until #138/#141 qualify it.
+- reassess before automerge/G4 (#138/#141).
