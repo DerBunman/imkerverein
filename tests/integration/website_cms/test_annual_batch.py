@@ -138,7 +138,8 @@ def test_batch_all_replay_and_single_issue_share_one_assessment(annual_setup):
     token = token_for(client, campaign)
     assert not AnnualAssessment.objects.exists()
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
-    assert client.post(detail, {"action": "issue", "confirm": "on"}).status_code == 302
+    preview = client.get(detail).context["annual"]["issue"]
+    assert client.post(detail, {"action": "issue", "confirm": "on", "issue_preview": preview["token"]}).status_code == 302
     response = confirm(client, campaign, token)
     assert response.context["outcome"] == {"created": 1, "existing": 1, "skipped": []}
     assert AnnualAssessment.objects.filter(member=member).get().amount_cents == 6288

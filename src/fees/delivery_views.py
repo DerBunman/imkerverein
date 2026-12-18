@@ -8,7 +8,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from . import account_views, mail_reissue, mail_retry, manual_delivery, notices, statement_pdf
-from .models import ManualNoticeDelivery
+from .models import AnnualAssessment, ManualNoticeDelivery
 
 
 class DeliveryForm(forms.Form):
@@ -56,7 +56,9 @@ def index(request, members):
         if kind == "assessment" and request.GET.get("pdf") == "1":
             if request.method not in {"GET", "HEAD"}:
                 raise Http404
-            return account_views.statement_response(item.assessment, str(item.revision))
+            return account_views.statement_response(
+                AnnualAssessment.objects.filter(pk=item.assessment_id, member__in=members), str(item.revision),
+            )
         item.label = manual_delivery.label(item)
         if kind == "assessment":
             item.archived_pdf = item.revision in statement_pdf.archived_revisions(item.assessment, [item.revision])

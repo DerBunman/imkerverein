@@ -33,7 +33,9 @@ def assigned(receivable):
 
 
 def outstanding(receivable):
-    return liability(receivable) - assigned(receivable)
+    """Read the base, adjustments, allocations and releases from one SQL snapshot."""
+    rows = Receivable.objects.filter(pk=receivable.pk, member_id=receivable.member_id)
+    return receivable_rows(rows).values_list("open_cents", flat=True).get()
 
 
 def releasable(allocation):

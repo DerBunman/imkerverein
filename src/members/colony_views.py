@@ -267,6 +267,23 @@ def _report_page(request, member, *, administrator, editable):
         year = _selected_year(request, own_member=member if not administrator and editable else None)
     except ValidationError as error:
         return render(request, "members/colony_report.html", {"error": error.messages[0]}, status=400)
+    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
+    can_issue = batch.GENERATE in granted
+    can_adjust = batch.ADJUST in granted
+    if request.method == "POST" and request.POST.get("action") == "issue":
+        if not can_issue or request.POST.get("confirm") != "on":
+            raise PermissionDenied
+        route = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}"
+        try:
+            created = annual.issue(
+                request, member, year, token=request.POST.get("issue_preview", ""),
+                confirm_options=request.POST.get("confirm_options") == "on",
+            )
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+            return redirect(route)
+        messages.success(request, "Jahresabrechnung erstellt." if created else "Jahresabrechnung liegt bereits vor.")
+        return redirect(route)
     report = colonies.report_for(member, year) if year else None
     current = report.current_revision if report else None
     today = reporting_clock.today()
@@ -277,11 +294,9 @@ def _report_page(request, member, *, administrator, editable):
         colonies.required_at(type(member).objects.filter(pk=member.pk), year.reference_date)
         .values_list("report_required", flat=True).get() if year else None
     )
-    state = annual.projection(member, year) if year and member_at_reference else None
+    issue_actor = request.user.pk if can_issue and request.method in {"GET", "HEAD"} else None
+    state = annual.projection(member, year, issue_actor=issue_actor) if year and member_at_reference else None
     integrated = bool(state and state.get("schedule"))
-    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
-    can_issue = batch.GENERATE in granted
-    can_adjust = batch.ADJUST in granted
     if request.method == "POST" and request.POST.get("action") == "decide_change":
         if not can_adjust or request.POST.get("confirm") != "on":
             raise PermissionDenied
@@ -309,16 +324,6 @@ def _report_page(request, member, *, administrator, editable):
                 messages.error(request, " ".join(error.messages))
             else:
                 messages.success(request, "Nachmeldung als Korrekturposten erfasst.")
-        return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
-    if request.method == "POST" and request.POST.get("action") == "issue":
-        if not can_issue or request.POST.get("confirm") != "on":
-            raise PermissionDenied
-        try:
-            annual.issue(request, member, year, confirm_options=request.POST.get("confirm_options") == "on")
-        except ValidationError as error:
-            messages.error(request, " ".join(error.messages))
-        else:
-            messages.success(request, "Jahresabrechnung erstellt.")
         return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
     if request.method == "POST" and not allowed:
         raise PermissionDenied
@@ -462,7 +467,7 @@ def _report_page(request, member, *, administrator, editable):
         "can_withdraw_change": can_withdraw_change,
         "current_option_labels": current_option_labels, "delivery_history": delivery_history,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
-        "annual": state, "integrated": integrated, "can_issue": can_issue,
+        "annual": state, "integrated": integrated,
         "assessment_amount": presentation.money(state["assessment"].amount_cents)
         if state and state["assessment"] else None,
         "editable": editable, "today": today,

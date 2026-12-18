@@ -1,4 +1,5 @@
 .portal-main .fee-preview-form { max-width:none; }
+.portal-list-controls.colony-report-controls > p { white-space:normal; }
 .fee-preview-inputs { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap:.65rem 1rem; align-items:start; }
 .fee-preview-inputs label,.fee-preview-inputs small { display:block; }
 .fee-preview-controls { align-self:center; display:flex; flex-wrap:wrap; align-items:center; gap:.3rem .6rem; }

@@ -1,7 +1,5 @@
 """Bounded annual assessment preview and transactional, replay-safe batch creation."""
 
-import hashlib
-import json
 from collections import defaultdict
 from dataclasses import dataclass
 from uuid import UUID
@@ -132,17 +130,11 @@ def plan(members, campaign, *, keys=None):
     return rows
 
 
-def fingerprint(prepared):
-    data = [prepared.schedule.pk, prepared.schedule.due_date.isoformat(), prepared.version.pk,
-            prepared.revision.pk if prepared.revision else None,
-            prepared.selection.pk if prepared.selection else None, prepared.lines, prepared.total]
-    return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
-
-
 def confirmation(request, campaign, rows):
     return signing.dumps({
         "actor": str(request.user.pk), "year": campaign.pk,
-        "rows": {str(row.member.pk): fingerprint(row.prepared) for row in rows if row.status == "ready"},
+        "rows": {str(row.member.pk): annual.assessment_fingerprint(row.prepared)
+                 for row in rows if row.status == "ready"},
     }, salt=SALT, compress=True)
 
 
@@ -176,7 +168,7 @@ def execute(request, campaign, token, *, confirm_options):
             result["existing"] += 1
         elif row.status != "ready":
             result["skipped"].append(f"{row.member.display_name}: {row.reason}")
-        elif fingerprint(row.prepared) != expected[str(row.member.pk)]:
+        elif annual.assessment_fingerprint(row.prepared) != expected[str(row.member.pk)]:
             result["skipped"].append(f"{row.member.display_name}: Meldung oder Tarif geändert; erneut prüfen.")
         elif row.prepared.selection and row.prepared.selection.items and not confirm_options:
             result["skipped"].append(f"{row.member.display_name}: Versicherungswahl nicht bestätigt.")

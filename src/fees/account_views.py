@@ -11,7 +11,7 @@ from members import profile
 from payments import access, balances
 from payments.models import Receivable
 
-from . import payment_policy, presentation, statement_pdf
+from . import presentation, statement_pdf, statement_read
 from .models import AnnualAssessment
 
 
@@ -41,9 +41,10 @@ def index(request):
 @require_safe
 def detail(request, year):
     member = own_member(request)
-    assessment = get_object_or_404(AnnualAssessment.objects.select_related("schedule", "colony_revision"),
-                                   member=member, campaign_id=year)
-    latest = assessment.corrections.select_related("receivable", "colony_revision").order_by("-pk").first()
+    assessment = get_object_or_404(statement_read.statements(
+        AnnualAssessment.objects.filter(member=member, campaign_id=year).select_related("schedule", "colony_revision"),
+    ))
+    latest = statement_read.correction_for(assessment)
     current = latest or assessment
     history = Paginator(assessment.corrections.order_by("-pk"), 25).get_page(request.GET.get("page"))
     entries = list(history)
@@ -59,7 +60,7 @@ def detail(request, year):
         entry.total_label = presentation.money(entry.amount_cents)
     required = [presentation.assessment_line(line) for line in current.lines if line["required"]]
     optional = [presentation.assessment_line(line) for line in current.lines if not line["required"]]
-    open_cents = balances.outstanding(current.receivable) if current.receivable_id else 0
+    instructions = statement_read.payment_instructions(assessment)
     return render(request, "fees/own_assessment.html", {
         "assessment": assessment, "current": current, "history": history,
         "lines": [presentation.assessment_line(line) for line in current.lines],
@@ -67,8 +68,8 @@ def detail(request, year):
         "required_total": presentation.money(sum(line["amount_cents"] for line in required)),
         "optional_total": presentation.money(sum(line["amount_cents"] for line in optional)),
         "total": presentation.money(current.amount_cents),
-        "open": presentation.money(open_cents), "has_open": open_cents > 0,
-        "payment_policy": payment_policy.current() if open_cents > 0 else None,
+        "open": presentation.money(instructions.open_cents), "has_open": instructions.open_cents > 0,
+        "payment_reference": instructions.reference, "payment_policy": instructions.bank,
         "original": presentation.money(assessment.amount_cents),
         "base_pdf_state": states.get(0, "legacy"), "current_pdf_state": states.get(current_revision, "legacy"),
     })
@@ -83,22 +84,26 @@ def pending_count(request):
     )).filter(open_cents__gt=0).count()
 
 
-def statement_response(assessment, revision=None):
-    if revision is None:
-        correction = assessment.corrections.select_related("receivable", "colony_revision").order_by("-pk").first()
-    elif revision == "0":
-        correction = None
-    elif revision.isascii() and revision.isdecimal() and len(revision) <= 18:
-        correction = get_object_or_404(
-            assessment.corrections.select_related("receivable", "colony_revision"), pk=int(revision),
-        )
-    else:
+def statement_response(assessments, revision=None):
+    if revision is not None:
+        if not revision.isascii() or not revision.isdecimal() or len(revision) > 18:
+            raise Http404
+        if revision != "0" and int(revision) == 0:
+            raise Http404
+        revision = int(revision)
+    assessment = get_object_or_404(statement_read.statements(
+        assessments.select_related("member", "schedule", "colony_revision"), revision=revision,
+    ))
+    if revision and assessment.statement_correction_id is None:
         raise Http404
+    correction = statement_read.correction_for(assessment)
     try:
         content = statement_pdf.archived_content(assessment, correction)
         reconstructed = content is None
         if reconstructed:
-            content = statement_pdf.document(assessment, correction, reconstructed=True)
+            content = statement_pdf.document(
+                assessment, correction, statement_read.payment_instructions(assessment), reconstructed=True,
+            )
     except ValidationError as error:
         return HttpResponse(" ".join(error.messages), status=400, content_type="text/plain")
     version = f"Korrektur-{correction.pk}" if correction else "Original"
@@ -114,17 +119,13 @@ def statement_response(assessment, revision=None):
 @require_safe
 def pdf(request, year):
     member = own_member(request)
-    return statement_response(get_object_or_404(
-        AnnualAssessment.objects.select_related("member", "schedule", "receivable", "colony_revision"),
-        member=member, campaign_id=year,
-    ), request.GET.get("fassung"))
+    return statement_response(
+        AnnualAssessment.objects.filter(member=member, campaign_id=year), request.GET.get("fassung"),
+    )
 
 
 @never_cache
 @require_safe
 def admin_pdf(request, assessment_id):
     access.require(request)
-    return statement_response(get_object_or_404(
-        AnnualAssessment.objects.select_related("member", "schedule", "receivable", "colony_revision"),
-        pk=assessment_id,
-    ), request.GET.get("fassung"))
+    return statement_response(AnnualAssessment.objects.filter(pk=assessment_id), request.GET.get("fassung"))
