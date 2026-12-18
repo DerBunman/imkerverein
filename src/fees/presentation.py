@@ -242,15 +242,13 @@ def assessment_line(line):
     return {**line, "amount": money(line["amount_cents"]), "calculation": " + ".join(parts)}
 
 
-def assessment_review(row):
-    prepared = row.prepared
+def assessment_review(prepared, membership_type):
     required = [assessment_line(line) for line in prepared.lines if line["required"]]
     optional = [assessment_line(line) for line in prepared.lines if not line["required"]]
     required_cents = sum(line["amount_cents"] for line in required)
     optional_cents = sum(line["amount_cents"] for line in optional)
     return {
-        "row": row, "amount": money(prepared.total),
-        "membership_type": prepared.version.membership_type.name,
+        "amount": money(prepared.total), "membership_type": membership_type,
         "required_lines": required, "optional_lines": optional,
         "required_cents": required_cents, "optional_cents": optional_cents,
         "required_total": money(required_cents), "optional_total": money(optional_cents),
@@ -258,7 +256,10 @@ def assessment_review(row):
 
 
 def assessment_review_summary(rows):
-    entries = [assessment_review(row) for row in rows]
+    entries = [
+        {"row": row, **assessment_review(row.prepared, row.prepared.version.membership_type.name)}
+        for row in rows
+    ]
     return {
         "rows": entries,
         "required_total": money(sum(item["required_cents"] for item in entries)),

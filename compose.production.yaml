@@ -26,7 +26,9 @@ services:
     command: ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s", "--error-logfile", "-", "config.wsgi:application"]
     environment: &app-environment
       DJANGO_DEBUG: "0"
+      DJANGO_SETTINGS_MODULE: config.settings
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set production secret}
+      DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS: ${DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS:?Set dedicated report integrity keyring}
       DJANGO_ALLOWED_HOSTS: ${DOMAIN:?Set approved domain},localhost
       DJANGO_TRUST_PROXY: "1"
       DJANGO_AUTH_RESET_ORIGIN: https://${DOMAIN:?Set approved domain}

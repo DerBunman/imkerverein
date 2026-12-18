@@ -17,9 +17,12 @@ tc() { docker_local compose --project-directory "$ROOT" --env-file "$ROOT/.env" 
     die "Only the default local Unix Docker socket is supported."
 [ ! -L .env ] || die "Refusing a symlink .env."
 if [ "$action" = init ] && [ ! -e .env ]; then
-    (set -C; printf '%s\n' "DJANGO_SECRET_KEY=$(random_hex)" POSTGRES_DB=imkerverein_dev POSTGRES_USER=imkerverein_dev "POSTGRES_PASSWORD=$(random_hex)" "TEST_POSTGRES_PASSWORD=$(random_hex)" DEV_PORT=8000 MAILPIT_PORT=8025 > .env)
+    (set -C; printf '%s\n' "DJANGO_SECRET_KEY=$(random_hex)" "DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=local:$(random_hex)" POSTGRES_DB=imkerverein_dev POSTGRES_USER=imkerverein_dev "POSTGRES_PASSWORD=$(random_hex)" "TEST_POSTGRES_PASSWORD=$(random_hex)" DEV_PORT=8000 MAILPIT_PORT=8025 > .env)
 fi
 [ -f .env ] || die "Run make init first."
+if [ "$action" = init ] && ! grep -q '^DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=' .env; then
+    printf '\nDJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=local:%s\n' "$(random_hex)" >> .env
+fi
 # Only the fixed local database identity, literal secrets and localhost port overrides.
 # No interpolation, arbitrary environment assignment, shell expansion or production credentials.
 awk -F= '
@@ -29,6 +32,14 @@ awk -F= '
     $1=="DJANGO_SECRET_KEY" || $1=="POSTGRES_PASSWORD" || $1=="TEST_POSTGRES_PASSWORD" {
         if (length($2)!=64 || $2 !~ /^[0-9a-f]+$/) bad=1; next
     }
+    $1=="DJANGO_SECRET_KEY_FALLBACKS" {
+        count=split($2, keys, ",")
+        for (i=1; i<=count; i++) {
+            if (length(keys[i])!=64 || keys[i] !~ /^[0-9a-f]+$/) bad=1
+        }
+        next
+    }
+    $1=="DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS" {next}
     $1=="DEV_ANNUAL_DATE" {
         if ($2!="" && $2 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) bad=1; next
     }
@@ -37,11 +48,16 @@ awk -F= '
     }
     {bad=1}
     END {
-        if (!seen["DJANGO_SECRET_KEY"] || !seen["POSTGRES_PASSWORD"] ||
+        if (!seen["DJANGO_SECRET_KEY"] || !seen["DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS"] ||
+            !seen["POSTGRES_PASSWORD"] ||
             !seen["POSTGRES_DB"] || !seen["POSTGRES_USER"]) bad=1
         exit bad
     }
 ' .env || die "Invalid local .env. See docs/LOCAL_DEVELOPMENT.md; no values changed."
+if ! awk -F= '$1=="DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS" {printf "%s", substr($0, index($0, "=") + 1)}' .env |
+    python3 src/config/report_keyring.py; then
+    die "Invalid local report integrity key ring; no values changed."
+fi
 if ! grep -q '^TEST_POSTGRES_PASSWORD=' .env; then
     [ "$action" = init ] || die "Run make init to add an isolated test secret."
     printf '\nTEST_POSTGRES_PASSWORD=%s\n' "$(random_hex)" >> .env
@@ -157,14 +173,19 @@ local_images() (
                 aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
                 --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output" &&
                 [ -s "$report_dir/reports/$output" ]; then
-                if [ "$format" = json ]; then json_ok=1; fi
+                if [ "$format" = json ]; then
+                    json_ok=1
+                elif ! python3 deploy/ci/validate_runtime_sbom.py "$name" "$report_dir/reports/$output"; then
+                    printf 'Invalid CycloneDX report: %s\n' "$name" >&2
+                    status=1
+                fi
             else
                 printf 'Local Trivy scan failed: %s (%s); see %s/reports\n' "$name" "$format" "$report_dir" >&2
                 status=1
             fi
         done
         if [ "$json_ok" -eq 1 ]; then
-            python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+            python3 deploy/ci/runtime_gate.py development "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
         else
             printf 'Vulnerability gate not run for %s: no successful Trivy JSON report\n' "$name" >&2
         fi

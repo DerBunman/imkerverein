@@ -67,5 +67,7 @@ RUN ! command -v sqlite3 \
     && test ! -e /usr/local/bin/sqlite3 \
     && test "$(dpkg-query -W -f='${db:Status-Status}' sqlite3 2>/dev/null || true)" != installed
 USER 10001:10001
-RUN DJANGO_SECRET_KEY=build-only-not-for-runtime python src/manage.py collectstatic --noinput
+RUN DJANGO_SECRET_KEY=build-only-not-for-runtime \
+    DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=build-only:0000000000000000000000000000000000000000000000000000000000000000 \
+    python src/manage.py collectstatic --noinput
 CMD ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s", "--error-logfile", "-", "config.wsgi:application"]

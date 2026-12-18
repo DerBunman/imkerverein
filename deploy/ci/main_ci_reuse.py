@@ -5,6 +5,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import urllib.parse
 import urllib.request
@@ -41,11 +42,22 @@ def _tree_sha(commit: dict[str, Any]) -> str | None:
     return value if _is_sha(value) else None
 
 
+def _exact_parent_shas(commit: dict[str, Any]) -> tuple[str, str] | None:
+    parents = commit.get("parents")
+    if not isinstance(parents, list) or len(parents) != MERGE_PARENT_COUNT:
+        return None
+    shas = [parent.get("sha") if isinstance(parent, dict) else None for parent in parents]
+    if not all(_is_sha(sha) for sha in shas):
+        return None
+    return shas[0], shas[1]
+
+
 @dataclass(frozen=True)
 class MainCIReuseEvidence:
     event: dict[str, Any]
     merged_commit: dict[str, Any]
     parent_commit: dict[str, Any]
+    checkout_commit: dict[str, Any]
     pull_requests: list[dict[str, Any]]
     workflow_runs: list[dict[str, Any]]
     workflow_id: int
@@ -53,20 +65,30 @@ class MainCIReuseEvidence:
 
 
 def _parent_shas(evidence: MainCIReuseEvidence) -> tuple[str, str] | None:
-    parents = evidence.merged_commit.get("parents")
-    if not isinstance(parents, list) or len(parents) != MERGE_PARENT_COUNT:
-        return None
-    base = parents[0].get("sha") if isinstance(parents[0], dict) else None
-    head = parents[1].get("sha") if isinstance(parents[1], dict) else None
-    if not _is_sha(base) or not _is_sha(head):
-        return None
-    return base, head
+    return _exact_parent_shas(evidence.merged_commit)
 
 
 def _trees_match(evidence: MainCIReuseEvidence) -> bool:
     merge_tree = evidence.merged_commit.get("tree_sha")
     head_tree = evidence.parent_commit.get("tree_sha")
     return _is_sha(merge_tree) and merge_tree == head_tree
+
+
+def _checkout_matches_pr(
+    proof: dict[str, Any], commit: dict[str, Any], base_sha: str, head_sha: str,
+    merge_tree_sha: str,
+) -> bool:
+    parents = proof.get("checkout_parents")
+    api_parent_shas = _exact_parent_shas(commit)
+    return (
+        _is_sha(proof.get("checkout_sha"))
+        and commit.get("sha") == proof.get("checkout_sha")
+        and _is_sha(proof.get("checkout_tree_sha"))
+        and parents == [base_sha, head_sha]
+        and proof.get("checkout_tree_sha") == merge_tree_sha
+        and _tree_sha(commit) == merge_tree_sha
+        and api_parent_shas == (base_sha, head_sha)
+    )
 
 
 def _pr_matches_merge(
@@ -118,6 +140,9 @@ def _latest_pr_run_succeeded(
     expected = {
         "pr_number": pr_number, "base_sha": base_sha, "head_sha": head_sha,
         "tree_sha": evidence.parent_commit.get("tree_sha"),
+        "checkout_sha": evidence.proof.get("checkout_sha"),
+        "checkout_tree_sha": evidence.proof.get("checkout_tree_sha"),
+        "checkout_parents": evidence.proof.get("checkout_parents"),
         "run_id": latest["id"], "run_attempt": latest["run_attempt"],
         "workflow_id": evidence.workflow_id, "base_ref": "main",
     }
@@ -172,14 +197,20 @@ def can_reuse_main_push(evidence: MainCIReuseEvidence) -> bool:
     commit_sha = evidence.event.get("after")
     if not (
         evidence.event.get("ref") == "refs/heads/main"
+        and evidence.event.get("before") == base_sha
         and _is_sha(commit_sha)
         and evidence.merged_commit.get("sha") == commit_sha
         and _trees_match(evidence)
     ):
         return False
     pr_number = _matching_pr_number(evidence, head_sha)
-    return pr_number is not None and _latest_pr_run_succeeded(
-        evidence, pr_number, base_sha, head_sha,
+    return (
+        pr_number is not None
+        and _checkout_matches_pr(
+            evidence.proof, evidence.checkout_commit, base_sha, head_sha,
+            evidence.merged_commit.get("tree_sha"),
+        )
+        and _latest_pr_run_succeeded(evidence, pr_number, base_sha, head_sha)
     )
 
 
@@ -260,13 +291,10 @@ def _collect_main_ci_evidence(event: dict[str, Any], api: GitHubAPI) -> MainCIRe
     commit = api.get(f"commits/{after}")
     if not isinstance(commit, dict):
         raise ProofUnavailable
-    parents = commit.get("parents")
-    if not isinstance(parents, list) or len(parents) != MERGE_PARENT_COUNT:
+    parent_shas = _exact_parent_shas(commit)
+    if parent_shas is None:
         raise ProofUnavailable
-    base_sha = parents[0].get("sha") if isinstance(parents[0], dict) else None
-    head_sha = parents[1].get("sha") if isinstance(parents[1], dict) else None
-    if not _is_sha(base_sha) or not _is_sha(head_sha):
-        raise ProofUnavailable
+    base_sha, head_sha = parent_shas
 
     parent = api.get(f"commits/{head_sha}")
     workflow = api.get("actions/workflows/ci.yml")
@@ -275,6 +303,14 @@ def _collect_main_ci_evidence(event: dict[str, Any], api: GitHubAPI) -> MainCIRe
         raise ProofUnavailable
     if not isinstance(associated_prs, list) or type(workflow.get("id")) is not int:
         raise ProofUnavailable
+    matching_prs = [
+        pr for pr in associated_prs
+        if isinstance(pr, dict) and _pr_matches_merge(pr, after, head_sha)
+    ]
+    if (len(matching_prs) != 1
+            or type(matching_prs[0].get("number")) is not int):
+        raise ProofUnavailable
+    pr_number = matching_prs[0]["number"]
 
     runs_response = api.get(
         "actions/workflows/ci.yml/runs?"
@@ -285,18 +321,46 @@ def _collect_main_ci_evidence(event: dict[str, Any], api: GitHubAPI) -> MainCIRe
         })
     )
     latest = _select_latest_run(runs_response, workflow["id"], head_sha)
-    runs = runs_response["workflow_runs"]
     proof = api.artifact_proof(latest["id"], latest["run_attempt"])
+    checkout_sha = proof.get("checkout_sha") if isinstance(proof, dict) else None
+    if not _is_sha(checkout_sha):
+        raise ProofUnavailable
+    checkout_commit = api.get(f"commits/{checkout_sha}")
+    if not isinstance(checkout_commit, dict):
+        raise ProofUnavailable
+    pr_now = api.get(f"pulls/{pr_number}")
+    if (not isinstance(pr_now, dict) or type(pr_number) is not int
+            or pr_now.get("state") != "closed" or not pr_now.get("merged")
+            or pr_now.get("merge_commit_sha") != after):
+        raise ProofUnavailable
+    live_base, live_head = pr_now.get("base"), pr_now.get("head")
+    if (not isinstance(live_base, dict) or live_base.get("ref") != "main"
+            or live_base.get("sha") not in (base_sha, after)
+            or not isinstance(live_head, dict) or live_head.get("sha") != head_sha):
+        raise ProofUnavailable
+    latest_response = api.get(
+        "actions/workflows/ci.yml/runs?"
+        + urllib.parse.urlencode({
+            "head_sha": head_sha,
+            "event": "pull_request",
+            "per_page": 100,
+        })
+    )
+    latest_after_fetch = _select_latest_run(latest_response, workflow["id"], head_sha)
+    if (latest_after_fetch["id"], latest_after_fetch["run_attempt"]) != (
+            latest["id"], latest["run_attempt"]):
+        raise ProofUnavailable
     return MainCIReuseEvidence(
         event=event,
         merged_commit={
             "sha": after,
-            "parents": parents,
+            "parents": [{"sha": base_sha}, {"sha": head_sha}],
             "tree_sha": _tree_sha(commit),
         },
         parent_commit={"tree_sha": _tree_sha(parent)},
+        checkout_commit=checkout_commit,
         pull_requests=associated_prs,
-        workflow_runs=runs,
+        workflow_runs=latest_response["workflow_runs"],
         workflow_id=workflow["id"],
         proof=proof,
     )
@@ -352,8 +416,28 @@ def write_pr_proof() -> None:
     if (not tree or type(workflow_id) is not int or type(number) is not int
             or min(workflow_id, number, run_id, attempt) <= 0):
         raise ProofUnavailable
+    checkout_sha = os.environ.get("GITHUB_SHA", "")
+    try:
+        checked_out_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        checkout_tree_sha = subprocess.check_output(
+            ["git", "rev-parse", "HEAD^{tree}"], text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        checkout_parents = subprocess.check_output(
+            ["git", "show", "-s", "--format=%P", "HEAD"],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip().split()
+    except (OSError, subprocess.SubprocessError):
+        raise ProofUnavailable from None
+    if (not _is_sha(checkout_sha) or checked_out_sha != checkout_sha
+            or not _is_sha(checkout_tree_sha)
+            or checkout_parents != [base_sha, head_sha]):
+        raise ProofUnavailable
     proof = {"pr_number": number, "base_ref": "main", "base_sha": base_sha,
-             "head_sha": head_sha, "tree_sha": tree, "run_id": run_id,
+             "head_sha": head_sha, "tree_sha": tree,
+             "checkout_sha": checkout_sha, "checkout_tree_sha": checkout_tree_sha,
+             "checkout_parents": checkout_parents, "run_id": run_id,
              "run_attempt": attempt, "workflow_id": workflow_id}
     Path(os.environ["RUNNER_TEMP"], "proof.json").write_text(json.dumps(proof), encoding="utf-8")
 

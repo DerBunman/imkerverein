@@ -1,3 +1,4 @@
+import uuid
 from typing import ClassVar
 
 from django.conf import settings
@@ -260,6 +261,107 @@ class AssociationEvidence(models.Model):
         ]
 
 
+class AssociationReport(models.Model):
+    """Explicitly confirmed external membership report, separate from financial evidence."""
+
+    class Kind(models.TextChoices):
+        UNKNOWN = "unknown", "Unbekannt"
+        FULL = "full", "Vollmeldung"
+        PARTIAL = "partial", "Teilmeldung"
+
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    kind = models.CharField(max_length=8, choices=Kind.choices, default=Kind.UNKNOWN)
+    predecessor = models.ForeignKey(
+        "self", null=True, blank=True, on_delete=models.PROTECT, related_name="successors",
+    )
+    reporting_date = models.DateField()
+    occurred_on = models.DateField()
+    recipient = models.CharField(max_length=180)
+    reference = models.CharField(max_length=160)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    # When true, actor and created_at identify who recorded the original review and when.
+    original_reviewed = models.BooleanField(default=False)
+    snapshot_count = models.PositiveIntegerField(null=True, blank=True, editable=False)
+    snapshot_digest = models.CharField(max_length=64, null=True, blank=True, editable=False)
+    snapshot_digest_version = models.PositiveSmallIntegerField(null=True, blank=True, editable=False)
+    snapshot_key_id = models.CharField(max_length=16, null=True, blank=True, editable=False)
+    snapshot_evidence_status = models.CharField(
+        max_length=12, default="legacy", choices=[
+            ("legacy", "Ungeprüfter Altbestand"),
+            ("verified", "Integritätsnachweis geprüft"),
+        ],
+    )
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["campaign", "recipient", "reference"],
+                                    name="fees_member_report_reference"),
+            models.CheckConstraint(
+                condition=models.Q(kind__in=["unknown", "full", "partial"]),
+                name="fees_report_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(kind="partial") | models.Q(predecessor__isnull=False),
+                name="fees_report_partial_has_base",
+            ),
+            models.UniqueConstraint(fields=["predecessor"], condition=models.Q(predecessor__isnull=False),
+                                    name="fees_report_single_successor"),
+            models.UniqueConstraint(fields=["campaign", "recipient"],
+                                    condition=models.Q(kind="full", predecessor__isnull=True),
+                                    name="fees_report_single_full_root"),
+            models.CheckConstraint(
+                condition=models.Q(original_reviewed=False) | models.Q(kind="full"),
+                name="fees_report_review_is_full",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(snapshot_evidence_status="legacy", snapshot_count__isnull=True,
+                             snapshot_digest__isnull=True, snapshot_digest_version__isnull=True,
+                             snapshot_key_id__isnull=True)
+                    | models.Q(
+                        snapshot_evidence_status="verified",
+                        kind__in=["full", "partial"],
+                        snapshot_count__isnull=False,
+                        snapshot_digest__isnull=False,
+                        snapshot_digest_version__isnull=False,
+                        snapshot_digest_version=2,
+                        snapshot_key_id__isnull=False,
+                    )
+                ),
+                name="fees_report_snapshot_evidence_consistent",
+            ),
+        ]
+
+
+class AssociationReportCoverage(models.Model):
+    """An individually attested link from a full report to a superseded unknown report."""
+
+    anchor = models.ForeignKey(AssociationReport, on_delete=models.PROTECT, related_name="legacy_coverage")
+    legacy_report = models.ForeignKey(AssociationReport, on_delete=models.PROTECT, related_name="+", db_index=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["legacy_report"], name="fees_report_legacy_covered_once"),
+            models.CheckConstraint(
+                condition=~models.Q(anchor=models.F("legacy_report")), name="fees_report_coverage_not_self",
+            ),
+        ]
+
+
+class AssociationReportRow(models.Model):
+    """Exact submitted values, not a live join to mutable member data."""
+
+    report = models.ForeignKey(AssociationReport, on_delete=models.PROTECT, related_name="rows")
+    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="+")
+    snapshot = models.JSONField()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["report", "member"], name="fees_member_report_row_unique"),
+        ]
+
+
 class AnnualChangeRequest(models.Model):
     """Proposed post-assessment changes; no declaration or ledger effect until reviewed."""
 
@@ -275,6 +377,7 @@ class AnnualChangeRequest(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     status = models.CharField(max_length=12, default="pending", choices=[
         ("pending", "In Prüfung"), ("approved", "Meldung freigegeben"), ("rejected", "Abgelehnt"),
+        ("withdrawn", "Zurückgenommen"),
     ])
     decision_reason = models.CharField(max_length=300, blank=True)
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
@@ -284,19 +387,30 @@ class AnnualChangeRequest(models.Model):
     mail_state = models.CharField(max_length=16, blank=True, default="")
     mail_state_at = models.DateTimeField(null=True, blank=True)
     approved_revision = models.ForeignKey("members.ColonyCountRevision", null=True, blank=True,
-                                          on_delete=models.PROTECT, related_name="+")
+                                           on_delete=models.PROTECT, related_name="+")
+    withdrawn_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+                                     related_name="+")
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+    submission_id = models.UUIDField(default=uuid.uuid4, editable=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(fields=["assessment", "submission_id"], name="fees_change_submission_unique"),
             models.UniqueConstraint(fields=["assessment"], condition=models.Q(status="pending"),
                                     name="fees_one_pending_change"),
             models.CheckConstraint(condition=(
                 models.Q(status="pending", decided_by__isnull=True, decided_at__isnull=True,
-                         decision_reason="", approved_revision__isnull=True)
+                         decision_reason="", approved_revision__isnull=True,
+                         withdrawn_by__isnull=True, withdrawn_at__isnull=True)
                 | (models.Q(status="approved", decided_by__isnull=False, decided_at__isnull=False,
-                            approved_revision__isnull=False) & ~models.Q(decision_reason=""))
+                            approved_revision__isnull=False, withdrawn_by__isnull=True, withdrawn_at__isnull=True)
+                   & ~models.Q(decision_reason=""))
                 | (models.Q(status="rejected", decided_by__isnull=False, decided_at__isnull=False,
-                            approved_revision__isnull=True) & ~models.Q(decision_reason=""))
+                            approved_revision__isnull=True, withdrawn_by__isnull=True, withdrawn_at__isnull=True)
+                   & ~models.Q(decision_reason=""))
+                | models.Q(status="withdrawn", decided_by__isnull=True, decided_at__isnull=True,
+                           decision_reason="", approved_revision__isnull=True,
+                           withdrawn_by__isnull=False, withdrawn_at__isnull=False)
             ), name="fees_change_decision_consistent"),
         ]
 

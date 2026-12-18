@@ -17,10 +17,14 @@ from .models import FeePaymentPolicy
 FIELDS = ("valid_from", "recipient", "iban", "before_days", "after_days")
 
 
-def current(today=None):
+def effective_rows(today=None):
     return FeePaymentPolicy.objects.filter(valid_from__lte=today or timezone.localdate()).order_by(
         "-valid_from", "-pk",
-    ).first()
+    )
+
+
+def current(today=None):
+    return effective_rows(today).first()
 
 
 def latest():

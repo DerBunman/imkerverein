@@ -93,12 +93,22 @@ Vor Basisabrechnung wird die neueste gespeicherte Meldung verwendet. Danach blei
 
 Die Sammelabrechnung zeigt in der Bestätigung pro Mitglied die vollständigen vorbereiteten Tarifpositionen mit Empfänger, Berechnungsbasis, Einzelbetrag und getrennten Pflicht-/Optionszwischensummen. Gesamtübersicht und Mitgliedssummen stammen ausschließlich aus denselben vorbereiteten Positionen wie die signierte Freigabe; keine neue Tarifabfrage oder Berechnung im Template. Mitgliedschaftstyp, gemeldete Völkerzahl (fehlend bleibt fehlend), Tarifversion, Melderevision, Auswahlbestätigung und Fälligkeit sind sichtbar. Die Liste enthält nur die zu bestätigende Auswahl, nicht erneut alle übrigen Mitglieder. Bestehende Sperren, Rechte, Bestätigung und Idempotenz bleiben unverändert.
 
+Die Einzelabrechnung zeigt die vollständige Aufschlüsselung für die gespeicherte Meldung direkt im Mitgliedsdetail. Die signierte Vorschau gilt 30 Minuten und bindet das Konto, Mitglied, Meldejahr, die geprüften Mitgliedschafts-, Tarif-, Völker- und Versicherungsgrundlagen sowie die Beträge. Dazu zählt auch die angezeigte Satzungszuordnung des Mitgliedschaftstyps. Bei Änderungen wird der aktuelle Stand erneut angezeigt und muss ausdrücklich bestätigt werden, auch wenn die Summe gleich geblieben ist. Bis dahin entstehen weder Forderung, Verrechnung, PDF noch Buchungsnachweis. Der normale Formular-POST mit anschließender Seitenanzeige genügt: Die Vorschau enthält keine interaktiv zu ändernden Eingaben, und die Buchung wird nie automatisch wiederholt. Die bestehende Portalaufgabe für offene Jahresabrechnungen gilt bis zur tatsächlichen Buchung weiter. Keine neue Aufgabe oder Migration.
+
 ## Priorisierung 16.12.2026
 #95-base (v0.3): eigene aufgeschlüsselte Abrechnung, PDF auch für Offline-Mitglieder, sicherer individueller Mailauftrag für Erst-/Korrekturabrechnung über vorhandene Outbox, Versand-/Fehlerstatus, keine doppelte Nachricht bei Replay, konfigurierbare Vereinsbankverbindung und offene Beiträge. Fehlende Mailadresse/kein Konto als Offline-Fall, keine Deckungszusage. #95 (v0.4): Zahlungserinnerungen und Nachhaltung. #96-base (v0.3): nachvollziehbare Verbandsmeldungen inkl. Vorstandsfunktionen, Nachmeldungen und Empfängersummen aus historisierten Positionen, Abführungen getrennt von Mitgliedszahlungen; Abweichungen und unvollständige Fälle sichtbar. #96 (v0.6): vollständiger Soll/Ist-Abgleich und Finanzexport. Keine Abhängigkeit von PayPal/Bankimport, keine automatische externe Übermittlung oder Zahlung. Format, tatsächliche Abführungswege und Datenschutz vor Echtbetrieb klären.
 
 #95-base/#96-base: Eigenes Beitragskonto und Jahresdetail aus gespeicherten Abrechnungen und Ledger-Salden; Verbandsauswertung über aktuelle abgerechnete Positionssnapshots (letzte Korrektur ersetzt für die Darstellung die Basis, keine Doppelzählung). Vorläufig nur wirtschaftliche Empfänger, keine Übermittlungs-/Zahlungsbestätigung, keine vollständige Verbandsmeldeliste. PDF, Mail, Erinnerungen, Melde-/Abführungsnachweise und Exporte bleiben separat abzunehmen.
 
 Ergänzung: #95-base PDF und eigene Abrechnung, lokale asynchrone Mailereignisse je Basis/Korrektur; keine Wiederholung nach Outbox-Retention, nur verifizierte synthetische Empfänger. #96-base CSV der finanziellen Positionsauswertung und manuelle externe Nachweise mit Belegreferenz, Datum, Empfänger, Betrag (nur Abführung), Akteur und finanzieller Momentaufnahme. Keine tatsächliche Überweisung/Übermittlung. Vollständige personenbezogene Verbandsmeldeliste, Soll/Ist je bestätigtem Abführungsweg, Bankdatenkonfiguration und Erinnerungsregeln bleiben abzunehmen.
+
+Personenbezogener Meldestand: Getrennt vom finanziellen Nachweis wird nach expliziter Prüfung der angezeigte Datenstand mit ausgewähltem Mitgliedschaftsstichtag und tatsächlichem externem Meldedatum unveränderlich dokumentiert. Aktive und ruhende Mitgliedschaften am Stichtag, einschließlich später im Jahr aufgenommener Mitglieder, werden berücksichtigt; fehlende Völker- und Versicherungsangaben bleiben unbekannt. Die Auswahl ist keine Deckungszusage; Funktionen bleiben unbekannt und werden nicht aus Rollen abgeleitet. Die Vorschau ist kein historischer Wiederaufbau eines früheren Datenbankzustands: Nur exakt tatsächlich gemeldete Angaben dürfen bestätigt werden. Änderungen seit der Vorschau verhindern die Speicherung. Es erfolgen weder Versand noch Zahlung. Ein revisionssicherer Korrekturpfad für Erfassungsfehler bzw. tatsächlich extern korrigierte Meldungen fehlt. Migration `fees.0019` ergänzt neue Snapshot-Tabellen; `fees.0020`/`0021` ergänzen ausschließlich die offene Antragsrücknahme und Replay-Schutz.
+
+Auftraggeberentscheidung #96-base: Voll- und Teilmeldungen sind zu unterscheiden; eine Teilmeldung ändert ausschließlich ausdrücklich enthaltene Mitgliedsfälle, Abwesenheit ist keine Abmeldung. Vergleichsbasis ist der letzte belegte Stand je Meldejahr und tatsächlichem Empfänger; bei mehrdeutiger Basis oder Reihenfolge bleibt der Vergleich offen. Für historische Angaben sind gespeicherte Snapshots oder geeignete Originalbelege erforderlich. Lokale Erfassungskorrekturen und tatsächlich extern erfolgte Korrekturen benötigen getrennte, belegte und auditierte Ereignisse mit unverändertem Original; die lokale Korrektur ändert den externen Stand nicht. Amtsfunktionen bleiben unbekannt und ihre fachliche Abnahme offen.
+
+**Umsetzungsstand:** Die Wahlprojektion verwendet die zuletzt lokal gespeicherte Jahreswahl statt deren Erfassungszeit als vermeintliches fachliches Stichtagskriterium. Sie ist weiterhin eine heutige Arbeitsprojektion ohne historische Rekonstruktion oder Versicherungszusage. Migration `fees.0022` ergänzt Meldungsart und expliziten Vorgänger; bestehende Meldungen bleiben unbekannt. `fees.0023` ergänzt die Bestätigung der Originalprüfung und einzelne Abdeckungsbeziehungen; bestehende Meldungen und Snapshot-Zeilen behalten ihre bisherigen Werte. Nach Eingabe von Meldedatum und Belegreferenz folgt eine abschließende Bestätigung. Die Signatur bindet Konto, Jahr, Vorschauangaben, ausgewählte Mitgliedsfälle und die konkret bestätigten Altberichte. Getrennte lokale und externe Korrekturereignisse bleiben offen. Keine fachliche oder produktive Freigabe.
+
+Offene Jahresmeldungsänderungsanträge kann der ursprüngliche Antragsteller vor einer Entscheidung ausdrücklich und auditiert zurücknehmen. Eine bereits entschiedene Meldung wird dadurch nicht geändert. Ein stabiler Formularschlüssel verhindert, dass ein verspäteter Replay des ursprünglichen POSTs den zurückgenommenen Antrag erneut eröffnet; eine neue bewusste Einreichung erhält einen neuen Schlüssel. Ob eine andere berechtigte Verwaltung den Rücknahmewunsch eines Offline-Mitglieds dokumentieren darf, ist noch fachlich zu bestätigen.
 
 Verbandsauswertung: Anzahl der Mitgliedspositionen ist ein Drilldown zur jeweiligen historischen Positionsidentität (Empfänger, Tarifposten-ID, Label). Die globale Finanzleseberechtigung gilt auch für Details. Paginierte Mitgliederliste mit gebuchter Völkerzahl, Rechenbasis, Betrag, letztem Abrechnungsstand und PDF-Beleg; gleiche begrenzte Snapshot-Projektion wie Summen, keine ungeprüften Nachmeldungen oder doppelte Basis-/Korrekturzählung. Keine personenbezogenen Detaildaten in den aggregierten Nachweis-Snapshots.
 
@@ -108,3 +118,174 @@ Der Positionsdrilldown öffnet direkt unter der angeklickten Tabellenzeile (loka
 Entwürfe können über „Ansehen / Bearbeiten“ in der Detailansicht einschließlich Beitragsmatrix bearbeitet werden; ohne Schreibrecht heißt die Aktion „Ansehen“. Kopieren ist für ein anderes Beitragsjahr; eine neue Version eines freigegebenen Mitgliedschaftstyp-Tarifs erzeugt einen nicht freigegebenen Entwurf für dasselbe Jahr über die bestehende Kopier- und Auditlogik. Stichtage, Fälligkeit und Beschluss sind neu zu prüfen. Freigegebene Stände und vorhandene Abrechnungssnapshots bleiben unverändert.
 
 #95-base/#95: Versionierte Vereinsbankverbindung und Erinnerungsregeln unter Finanzen → Beitragszahlungen; Standard ohne Bankdaten und ohne Erinnerungen. Archivierte PDFs behalten ihre historische Bankangabe, neue Fassungen speichern die beim Ausstellen gültige Zahlungsinformation; aktueller Portalstand bleibt getrennt. Zahlungserinnerungen vor/nach Fälligkeit aus offenen Ledger-Forderungen, manuelle Nachhaltung und Versandverlauf ohne weitere Forderung oder Mahngebühr. Externe Versandnachweise korrigierbar mit unverändertem Original, Neubenachrichtigung nach dokumentierter Klärung getrennt vom sicheren Retry. Siehe PAYMENT_FLOW für Fristfenster, Rechte und offene Abnahmegates.
+# Verbandsmeldungen: Vergleichsbasis
+
+Die abschließende Bestätigung zeigt „Vollmeldung“ oder „Teilmeldung“ und die externe Belegreferenz der geprüften Basis-Meldung an. Liegt keine Basis vor, steht dort „Keine“.
+
+Eine ausdrücklich bestätigte Vollmeldung ersetzt den bisherigen Vergleichsstand.
+Eine Teilmeldung enthält ausschließlich einzeln ausgewählte, als neu oder geändert ausgewiesene
+Personen; nicht enthaltene Personen bleiben im bisherigen Stand erhalten und
+werden nicht als Abmeldungen interpretiert. Für bestehende Ketten muss der
+aktuelle Kopf für denselben tatsächlichen Empfänger ausgewählt werden. Alte
+Meldungen unbekannter Art bleiben lesbar. Ohne bestätigte Abdeckung oder bei
+uneindeutiger Kette bleibt der Vergleich offen. Es findet keine externe
+Übertragung statt.
+
+Auftraggeberentscheidung 18.12.2026: Eine berechtigte Person darf eine erste
+bekannte Vollbasis nach Prüfung des Originals der tatsächlich übermittelten
+vollständigen Meldung bestätigen, auch wenn noch keine Altberichte vorliegen.
+Die erste Vollvorschau ohne Altberichte zeigt alle enthaltenen Daten und weist
+„Keine Vergleichsbasis“ aus, ohne die Fälle als neu zu zählen.
+Externe Referenz, Stichtag, tatsächliches Meldedatum, prüfende Person und
+Erfassungszeit werden gespeichert. Die Abdeckung jedes offenen Altberichts
+muss einzeln bestätigt werden und erscheint im Fachprotokoll. Ein offener
+Altbericht desselben Jahres und Empfängers kann nur von einer später
+eingereichten Vollmeldung abgedeckt werden; bei gleichem Datum fehlt eine
+eindeutige Reihenfolge. Unbekannte Altmeldungen werden nicht umklassifiziert.
+Eine neu hinzukommende unberücksichtigte Altmeldung öffnet den Vergleich erneut.
+Eine weitere geprüfte Vollmeldung kann den Vergleich wiederherstellen, wenn
+sie am aktuellen Kopf ansetzt und alle offenen Altberichte abdeckt.
+
+Referenz und Bestätigung dokumentieren eine Erklärung der prüfenden Person,
+keinen unabhängigen kryptografischen Nachweis von Empfang oder Inhalt. Der
+Digest erkennt Änderungen an den lokalen Vorschau-Daten. Ein Original wird
+derzeit nicht hochgeladen oder gespeichert. Der gespeicherte Status bezeichnet
+die Einreichung.
+Empfängertexte werden nicht automatisch zusammengeführt. Teilmeldungen betreffen
+ausgewählte vollständige Mitgliedsfälle; Feldpatches und Abmeldungen werden
+nicht unterstellt. Amtsfunktionen bleiben unbekannt.
+
+Die erfassende Person bestätigt den Abgleich direkt im vorhandenen Formular;
+die native Einzelauswahl und der anschließende Serverabgleich brauchen keine
+Live-Abfragen. Die begrenzten Vorschau- und Vergleichstabellen stehen gemeinsam
+auf einer Seite. Nach korrigierbaren Eingabefehlern bleiben Auswahl und
+Eingaben im Formular, solange die geprüfte Vorschau aktuell ist. Weder
+Mitgliedsauswahl noch Altberichtabdeckung werden über die URL weitergegeben.
+Aus offenen Altberichten allein entsteht keine Portalaufgabe:
+Erst eine tatsächlich eingereichte Vollmeldung samt Original ermöglicht die
+optionale Dokumentation durch eine berechtigte Person.
+
+## Integrität und Grenzen personenbezogener Verbandsmeldungen (#96)
+
+Bekannte gespeicherte Voll-/Teilmeldungen ohne Snapshot-Nachweis können durch
+eine global für `payments.manage` und Mitgliederverwaltung berechtigte Person
+einzeln manuell attestiert werden. Die Person muss alle Berichtsmetadaten,
+gespeicherten Zeilen/Felder und Abdeckungsbeziehungen gegen das tatsächliche
+externe Original prüfen. Alle Zeilen werden gemeinsam und vollständig angezeigt
+(maximal 250 Zeilen und 2 MiB Prüfansicht); vor der Anzeige signiert das Portal
+den exakten Stand. `prepare` und `save` müssen genau diesen Erst-Stand erneut
+bestätigen; Änderungen erfordern einen ausdrücklichen Neustart der vollständigen
+Prüfung und werden nicht still neu signiert. Referenz und Originalumfang werden
+erfasst; die Zeilenanzahl muss exakt übereinstimmen. Abweichungen,
+unvollständige/beschädigte oder fachlich unmögliche Daten, veraltete
+Bestätigungen, unbekannte Berichtstypen und bereits attestierte Datensätze
+bleiben gesperrt. Die Aktion ändert keine gespeicherten Berichtszeilen oder
+sonstigen Meldungen. Sie ist eine menschliche Attestierung, keine unabhängige
+Portalverifikation, keine Annahme durch den Verband und kein Beleg dafür, dass
+ein fehlendes Original tatsächlich vollständig war. Bei fehlendem Original oder
+Zweifel keine Attestierung vornehmen; der Verlauf bleibt blockiert.
+
+Eine gespeicherte bekannte Meldung ist nur vergleichbar, wenn Anzahl, exakter
+Payload-Digest, Digestversion, Schlüsselkennung und sämtliche Felder jeder
+Snapshotzeile zusammenpassen. Der Digest bindet die nach Mitglied-ID sortierten
+gespeicherten Snapshotwerte; er rekonstruiert keine historischen Daten. Aktuell
+ist ausschließlich Digestversion 2 zugelassen. Ein beschädigter oder nicht
+prüfbarer Bestand sperrt Vorschau, Vergleich und Nachmeldung; die Detailansicht
+bleibt lesbar. GET verändert weder Daten noch Nachweise.
+
+Ein neu bestätigter Bericht wird innerhalb einer Datenbanktransaktion zunächst
+als unbekannter, nicht attestierter Zwischenstand angelegt. Erst nach dem
+Schreiben der begrenzten Snapshotzeilen werden Berichtstyp, Vorgänger und
+vollständiger Integritätsnachweis gemeinsam festgeschrieben; Audit und alle
+Schreibvorgänge rollen bei Fehlern gemeinsam zurück. Datenbank-Constraints
+verhindern unvollständige als „geprüft“ markierte Nachweise sowie einzelne
+NULL-/Nicht-NULL-Felder. Die Kampagnensperre serialisiert Schreibvorgänge.
+Ein Bericht darf höchstens 250 Fälle enthalten, eine Empfänger-/Jahreshistorie
+höchstens 250 Berichte und 5.000 Snapshotzeilen. Geprüft wird der resultierende
+Gesamtumfang; es gibt keine stille Abschneidung. Bei ausgeschöpfter oder bereits
+überschrittener Grenze bleibt die Erfassung gesperrt und muss fachlich
+dokumentiert geklärt werden.
+
+Migration `fees.0024` ergänzt nullable Integritätsfelder, ohne alte Zeilen zu
+verändern oder Nachweise nachzustempeln. `fees.0025` kennzeichnet alle bereits
+vorhandenen Berichte als ungeprüften Altbestand; `unknown`, bekannte Berichte
+und deren Snapshotzeilen bleiben unverändert erhalten. Bekannte Altberichte
+ohne Integritätsnachweis sind absichtlich nicht vergleichbar. Ein passender
+heutiger Datenbankstand beweist nicht, welche Daten historisch tatsächlich
+gemeldet wurden. Bekannte Altberichte ohne Integritätsnachweis bleiben bis zum
+expliziten vollständigen externen Originalabgleich nicht vergleichbar. Die
+manuelle Attestierung dokumentiert ausschließlich diesen Abgleich durch die
+berechtigte Person; unbekannte oder unklare Berichte bleiben gesperrt.
+
+### Schlüsselrotation, Backup und Restore
+
+Digest v2 verwendet HMAC-SHA256 über die sortierte vollständige Zeilenmenge
+und den unveränderlichen Berichtskontext: Bericht-ID und Kampagnen-ID
+(die ID ist zugleich das Berichtsjahr),
+Empfänger, Typ, Vorgänger, Stichtag, tatsächliches Meldedatum, Referenz, Akteur,
+Erstellzeit, Originalprüfung, Anzahl, Schlüssel-ID sowie sortierte
+Altberichts-Abdeckungslinks. Ein leeres Snapshotset wird ebenso gebunden.
+Abgedeckte Altberichte werden dabei mit ihrer eigenen unveränderlichen
+Identität und Belegmetadaten gebunden.
+Ein Vertauschen von Zeilen/Nachweis zwischen Berichten, Empfängern, Jahren oder
+Ketten sowie Kontext-/Abdeckungsänderungen macht die Prüfung ungültig.
+Der Digest verwendet einen eigenständigen
+Mitgliedermeldungs-Integritätsschlüssel, nicht Django `SECRET_KEY` oder dessen
+Fallbacks. Der Bericht enthält Digestversion und nicht geheime Schlüssel-ID;
+kein Schlüsselmaterial wird in Datenbank, Audit oder Logs abgelegt. Die
+Laufzeitkonfiguration `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS` ist eine geordnete,
+kommagetrennte Liste `id:64-stellige-kleinschreibung-Hexbytes`; der erste
+Eintrag signiert neue Nachweise, alle Einträge prüfen vorhandene Nachweise.
+IDs sind kanonische Kleinbuchstaben-ASCII-IDs der Form
+`[a-z0-9][a-z0-9_-]{0,15}` und müssen eindeutig sein. Es findet kein Trimmen,
+Unicode-Normalisieren oder stilles Umwandeln statt. Ein fehlender/leer
+konfigurierter Schlüsselring lässt den Produktionsstart scheitern; Tests
+verwenden einen isolierten synthetischen Schlüssel, lokale Installationen
+erzeugen einen eigenen zufälligen Schlüssel mit `make init`. Das Setzen eines
+neuen ersten Eintrags bei Beibehaltung der alten IDs ermöglicht die Rotation
+ohne Änderung von Django-Session-, MFA- oder Mail-Schlüsseln.
+
+Der Schlüsselring muss außerhalb der Datenbank und des Codes in einer
+genehmigten, zugriffsbeschränkten Laufzeitkonfiguration gesichert werden.
+Backups der Konfiguration/Schlüssel gehören verschlüsselt und getrennt von
+Datenbank- und Medienbackups zur Recovery-Kopie. Das Produktions-Compose
+verlangt `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS`; tatsächliche Provisionierung,
+Custody, Verschlüsselungsverfahren und Wiederherstellung sind noch nicht
+qualifiziert. Produktion/Restore bleiben hierfür gesperrt, bis der Owner den
+externen Secretstore-/Recovery-Prozess freigibt und eine Wiederherstellung
+erfolgreich geprüft wurde. Bei fehlender Schlüssel-ID wird fail-closed
+abgebrochen; kein Ersatzdigest und kein Neuberechnen.
+
+Für Rotation den neuen Schlüssel als ersten Eintrag ergänzen und alte Schlüssel
+bis zum Ablauf aller abhängigen Berichtsnachweise behalten. Für das Entfernen
+eines Schlüssels muss nachgewiesen sein, dass keine aufzubewahrenden Nachweise
+seine ID tragen. Nach jeder Rotation und jedem Restore müssen eine alte
+synthetische Kette, neue Erfassung, Detailansicht eines `legacy`-Falls und
+Fehlerschlüssel-Sperre auf isoliertem PostgreSQL geprüft werden.
+
+### Begrenzte manuelle Attestierung bekannter Altberichte
+
+Für bekannte, strukturell konsistente Voll- und Teilmeldungen ohne
+Integritätsnachweis gibt es einen einzelberichtbezogenen Portalpfad zur
+menschlichen Attestierung (siehe oben). Jede Meldung muss separat mit ihrem
+tatsächlichen externen Original abgeglichen werden. Eine noch nicht attestierte
+Nachbar-Meldung verhindert diesen Einzelabgleich nicht; bis sämtliche für den
+Verlauf nötigen Meldungen und Abdeckungen gültige Nachweise haben, bleiben
+Vergleich und Nachmeldung des Verlaufs gesperrt. Die Attestierung eines
+Einzelberichts verifiziert weder andere Meldungen noch die Kette als Ganzes.
+
+Der Portalpfad repariert oder importiert keine Daten und kann fehlende,
+widersprüchliche, beschädigte oder fachlich unmögliche Inhalte nicht
+attestieren. Stimmen Original und gespeicherter Stand nicht vollständig
+überein, fehlt das Original oder besteht Zweifel, ist abzubrechen; es gibt
+keinen stillen Datenabgleich, kein Neuberechnen, keine manuelle SQL-Reparatur
+und keine automatische Attestierung. Korrekturbedarf bleibt ein separater,
+gesperrter Vorgang und erfordert einen ausdrücklich genehmigten, auditierten
+Korrekturpfad mit frischer Berechtigung/MFA und fachlicher Prüfung.
+
+Diese manuelle Portalbestätigung ersetzt weder unabhängige HMAC-Schlüssel-
+Custody noch Backup-/Restore-Qualifikation. Produktion und Restore bleiben
+gesperrt, bis der separate Secretstore-/Recovery-Prozess freigegeben und
+erfolgreich geprüft wurde; Details stehen unter „Integrität und Grenzen“ sowie
+in `OPERATIONS.md`. Ein erfolgreicher Einzelabgleich erteilt keine
+Produktionsfreigabe.

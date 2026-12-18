@@ -1,3 +1,5 @@
+import uuid
+
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -67,6 +69,7 @@ class ReportForm(forms.Form):
 class AnnualReportForm(ReportForm):
     expected_selection = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     schedule_id = forms.IntegerField(min_value=1, widget=forms.HiddenInput)
+    submission_id = forms.UUIDField(required=False, widget=forms.HiddenInput)
     options = forms.TypedMultipleChoiceField(required=False, coerce=int, widget=forms.CheckboxSelectMultiple)
 
     def __init__(self, state, *args, **kwargs):
@@ -79,6 +82,11 @@ class ChangeDecisionForm(forms.Form):
     key = forms.IntegerField(min_value=1)
     outcome = forms.ChoiceField(choices=[("approved", "Freigeben"), ("rejected", "Ablehnen")])
     reason = forms.CharField(max_length=300)
+
+
+class ChangeWithdrawalForm(forms.Form):
+    key = forms.IntegerField(min_value=1)
+    confirm = forms.BooleanField()
 
 
 class CorrectionForm(forms.Form):
@@ -104,6 +112,21 @@ def _selected_year(request, *, own_member=None):
     if not value.isascii() or not value.isdecimal() or len(value) != 4:
         raise ValidationError("Ungültiges Meldejahr.")
     return get_object_or_404(years, pk=int(value))
+
+
+def _withdraw_change_post(request, member, year, *, administrator):
+    form = ChangeWithdrawalForm(request.POST)
+    if form.is_valid():
+        try:
+            change_requests.withdraw(request, member, year, key=form.cleaned_data["key"])
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+        else:
+            messages.success(request, "Änderungsantrag vor der Entscheidung zurückgenommen.")
+    else:
+        messages.error(request, "Bitte die Rücknahme bestätigen.")
+    route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
+    return redirect(route + f"?jahr={year.pk}")
 
 
 @never_cache
@@ -244,6 +267,23 @@ def _report_page(request, member, *, administrator, editable):
         year = _selected_year(request, own_member=member if not administrator and editable else None)
     except ValidationError as error:
         return render(request, "members/colony_report.html", {"error": error.messages[0]}, status=400)
+    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
+    can_issue = batch.GENERATE in granted
+    can_adjust = batch.ADJUST in granted
+    if request.method == "POST" and request.POST.get("action") == "issue":
+        if not can_issue or request.POST.get("confirm") != "on":
+            raise PermissionDenied
+        route = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}"
+        try:
+            created = annual.issue(
+                request, member, year, token=request.POST.get("issue_preview", ""),
+                confirm_options=request.POST.get("confirm_options") == "on",
+            )
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
+            return redirect(route)
+        messages.success(request, "Jahresabrechnung erstellt." if created else "Jahresabrechnung liegt bereits vor.")
+        return redirect(route)
     report = colonies.report_for(member, year) if year else None
     current = report.current_revision if report else None
     today = reporting_clock.today()
@@ -254,11 +294,9 @@ def _report_page(request, member, *, administrator, editable):
         colonies.required_at(type(member).objects.filter(pk=member.pk), year.reference_date)
         .values_list("report_required", flat=True).get() if year else None
     )
-    state = annual.projection(member, year) if year and member_at_reference else None
+    issue_actor = request.user.pk if can_issue and request.method in {"GET", "HEAD"} else None
+    state = annual.projection(member, year, issue_actor=issue_actor) if year and member_at_reference else None
     integrated = bool(state and state.get("schedule"))
-    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
-    can_issue = batch.GENERATE in granted
-    can_adjust = batch.ADJUST in granted
     if request.method == "POST" and request.POST.get("action") == "decide_change":
         if not can_adjust or request.POST.get("confirm") != "on":
             raise PermissionDenied
@@ -287,16 +325,6 @@ def _report_page(request, member, *, administrator, editable):
             else:
                 messages.success(request, "Nachmeldung als Korrekturposten erfasst.")
         return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
-    if request.method == "POST" and request.POST.get("action") == "issue":
-        if not can_issue or request.POST.get("confirm") != "on":
-            raise PermissionDenied
-        try:
-            annual.issue(request, member, year, confirm_options=request.POST.get("confirm_options") == "on")
-        except ValidationError as error:
-            messages.error(request, " ".join(error.messages))
-        else:
-            messages.success(request, "Jahresabrechnung erstellt.")
-        return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
     if request.method == "POST" and not allowed:
         raise PermissionDenied
     assessed = state["assessment"] if state else None
@@ -308,7 +336,7 @@ def _report_page(request, member, *, administrator, editable):
         if state["selection"]:
             current_option_labels = [labels.get(key, f"Tarifposition #{key}") for key in state["selection"].items]
     requests = list(change_requests.with_billing_state(
-        assessed.change_requests.select_related("base_revision", "base_selection"),
+        assessed.change_requests.select_related("actor", "base_revision", "base_selection", "withdrawn_by"),
     ).order_by("-pk")[:5]) if assessed else []
     for item in requests:
         item.feedback_status = change_requests.status_label(item)
@@ -328,6 +356,11 @@ def _report_page(request, member, *, administrator, editable):
         change_requests.describe(
             pending_change, latest_correction.amount_cents if latest_correction else assessed.amount_cents, labels,
         )
+    can_withdraw_change = bool(
+        pending_change and pending_change.actor_id == request.user.pk
+        and (not administrator and editable
+             or administrator and member_admin.allowed(request, member, member_admin.MANAGE))
+    )
     can_request_change = bool(assessed and integrated and allowed and not pending_change and not unbilled_change)
     show_change_form = bool(can_request_change and (request.GET.get("aenderung") == "1" or request.method == "POST"))
     initial = {"expected": current.pk if current else 0, "count": current.count if current else None}
@@ -336,6 +369,7 @@ def _report_page(request, member, *, administrator, editable):
         initial.update(
             expected_selection=state["selection"].pk if state["selection"] else 0,
             schedule_id=state["schedule"].pk,
+            submission_id=uuid.uuid4(),
             options=[item["id"] for item in state["options"] if item["selected"]],
         )
         form = AnnualReportForm(state, bound, initial=initial)
@@ -357,11 +391,11 @@ def _report_page(request, member, *, administrator, editable):
     elif request.method == "POST" and form.is_valid():
         try:
             if integrated:
-                data = form.cleaned_data.copy()
-                items = data.pop("options")
                 if assessed and request.POST.get("action") != "request":
                     raise ValidationError("Abrechnung vorhanden. Bitte ausdrücklich einen Änderungsantrag stellen.")
-                result = annual.record(request, member, year, administrator=administrator, items=items, **data)
+                result = annual.record(
+                    request, member, year, administrator=administrator, submission=form.cleaned_data,
+                )
             else:
                 if "schedule_id" in request.POST:
                     raise ValidationError("Der Jahrestarif ist nicht mehr verfügbar. Bitte neu laden.")
@@ -371,7 +405,12 @@ def _report_page(request, member, *, administrator, editable):
             form.add_error(None, error)
         else:
             if integrated and isinstance(result, AnnualChangeRequest):
-                messages.success(request, "Änderungsantrag eingereicht. Meldung und Abrechnung bleiben bis zur Prüfung unverändert.")
+                message = (
+                    "Dieser Formularaufruf wurde bereits zurückgenommen; es wurde kein neuer Antrag eröffnet."
+                    if result.status == "withdrawn"
+                    else "Änderungsantrag eingereicht. Meldung und Abrechnung bleiben bis zur Prüfung unverändert."
+                )
+                messages.success(request, message)
             else:
                 messages.success(request, "Jahresmeldung gespeichert." if integrated else "Völkermeldung gespeichert.")
             route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
@@ -425,9 +464,10 @@ def _report_page(request, member, *, administrator, editable):
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
         "year": year, "current": current, "report_form": form if allowed and (not assessed or show_change_form) else None,
         "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
+        "can_withdraw_change": can_withdraw_change,
         "current_option_labels": current_option_labels, "delivery_history": delivery_history,
         "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
-        "annual": state, "integrated": integrated, "can_issue": can_issue,
+        "annual": state, "integrated": integrated,
         "assessment_amount": presentation.money(state["assessment"].amount_cents)
         if state and state["assessment"] else None,
         "editable": editable, "today": today,
@@ -445,6 +485,11 @@ def own(request):
     if member is None:
         raise PermissionDenied
     editable = colonies.own_editable(request) is not None
+    if request.method == "POST" and request.POST.get("action") == "withdraw_change":
+        year = _selected_year(request, own_member=member if editable else None)
+        if year is None:
+            raise PermissionDenied
+        return _withdraw_change_post(request, member, year, administrator=False)
     return _report_page(request, member, administrator=False, editable=editable)
 
 
@@ -457,4 +502,9 @@ def member_report(request, key):
     editable = member_admin.allowed(request, member, member_admin.MANAGE)
     if not editable and not member_admin.allowed(request, member, member_admin.READ):
         raise PermissionDenied
+    if request.method == "POST" and request.POST.get("action") == "withdraw_change":
+        year = _selected_year(request)
+        if year is None:
+            raise PermissionDenied
+        return _withdraw_change_post(request, member, year, administrator=True)
     return _report_page(request, member, administrator=True, editable=editable)

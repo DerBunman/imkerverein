@@ -1,0 +1,3 @@
+<div class="portal-table-wrap"><table class="portal-table"><thead><tr><th>Mitglied</th><th>Status / Mitgliedschaft</th><th>Völker</th><th>Versicherungswahl</th><th>Funktion</th></tr></thead><tbody>
+{% for entry in entries %}{% if saved %}{% with row=entry.snapshot %}{% include "fees/membership_report_table_row.html" with row=row only %}{% endwith %}{% else %}{% include "fees/membership_report_table_row.html" with row=entry only %}{% endif %}{% empty %}<tr><td colspan="5">Keine Mitglieder zum gewählten Stichtag.</td></tr>{% endfor %}
+</tbody></table></div>

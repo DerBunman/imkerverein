@@ -116,6 +116,8 @@ jobs:
           export DOMAIN=example.invalid IMKERVEREIN_INSTANCE_ID=ci-only POSTGRES_SYSTEM_IDENTIFIER=0
           export POSTGRES_DB=imkerverein_ci POSTGRES_USER=imkerverein_ci POSTGRES_PASSWORD=ci-only
           export DJANGO_SECRET_KEY=ci-only-not-production
+          CI_REPORT_HMAC_KEY="$(printf '%064d' 0)"
+          export DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=ci-only:$CI_REPORT_HMAC_KEY
           docker compose -f compose.production.yaml config --quiet
           # Compensating controls for the reviewed SQL/XML and Caddy PKI risks.
           docker compose -f compose.production.yaml config --format json | jq -e '
@@ -184,6 +186,8 @@ jobs:
       - name: Scan runtime images and generate CycloneDX SBOMs
         id: runtime_scan
         shell: bash
+        env:
+          PREPARE_ARTIFACTS: ${{ inputs.prepare_artifacts }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy-cache" reports
@@ -192,34 +196,32 @@ jobs:
           }
           trivy version
           failed=0
-          release_ready=true
+          # A single runner's images cannot qualify the required two-architecture matrix.
+          release_ready=false
+          case "$PREPARE_ARTIFACTS" in
+            true) mode=release ;;
+            false) mode=development ;;
+            *) echo "::error::Invalid release qualification flag"; exit 1 ;;
+          esac
           for entry in "app=imkerverein-ci:local" "postgres=imkerverein-ci:postgres" "caddy=imkerverein-ci:caddy"; do
             name="${entry%%=*}"
             image="${entry#*=}"
             docker save "$image" -o "$RUNNER_TEMP/scan/$name.tar"
             trivy image --input "/scan/$name.tar" --format cyclonedx --output "/reports/$name.cdx.json"
+            python3 deploy/ci/validate_runtime_sbom.py "$name" "reports/$name.cdx.json"
             if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
               echo "::error::Vulnerability scanner failed for $name"
               failed=1
-            elif ! python3 deploy/ci/vulnerability_gate.py "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
-              echo "::error::Remote/adjacent or unresolved high-risk findings, or invalid scan report for $name"
+            elif ! python3 deploy/ci/runtime_gate.py "$mode" "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
+              echo "::error::Runtime gate failed for $name (finding in release mode, invalid report or gate error)"
               failed=1
-            fi
-            if ! jq -e '.release_ready == true' "reports/$name.context.json" >/dev/null; then
-              release_ready=false
-              failed=1
-            fi
-            if [ -s "reports/$name.vulnerabilities.json" ]; then
-              echo "TRIVY SUMMARY $name"
-              jq -r '[.Results[]?.Vulnerabilities[]?] | group_by(.Severity) | map({severity: .[0].Severity, count: length})' "reports/$name.vulnerabilities.json"
-              jq -r '.Results[]?.Vulnerabilities[]? | select(.Severity == "HIGH" or .Severity == "CRITICAL") | [.Severity, .VulnerabilityID, .PkgName, .InstalledVersion, (.FixedVersion // "-")] | @tsv' "reports/$name.vulnerabilities.json"
             fi
             rm "$RUNNER_TEMP/scan/$name.tar"
           done
-          if [ "$failed" -ne 0 ]; then release_ready=false; fi
           echo "release_ready=$release_ready" >> "$GITHUB_OUTPUT"
-          if [ "$release_ready" != true ]; then
-            echo "::error::Common vulnerability gate failed; publication blocked"
+          if [ "$mode" = release ]; then
+            echo "::error::Release blocked: independent AMD64 and ARM64 evidence is missing for app, postgres and caddy"
+            failed=1
           fi
           exit "$failed"
       - name: Retain scan reports

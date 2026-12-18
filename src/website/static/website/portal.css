@@ -470,12 +470,12 @@
 /* Shared UI-Q01–Q11: metrics, field groups and useful empty states. */
 .portal-metrics { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); gap:.75rem; margin-block:1rem; }
 .portal-main .portal-metric { margin:0; padding:.85rem 1rem; min-width:0; }
-.portal-main .portal-metric h2 { font-size:.85rem; margin:0; color:var(--muted); }
-.portal-metric h2 .portal-icon { color:var(--primary); }
+.portal-main .portal-metric :is(h2,h3) { font-size:.85rem; margin:0; color:var(--muted); }
+.portal-metric :is(h2,h3) .portal-icon { color:var(--primary); }
 .portal-metric-value { display:block; font-size:clamp(1.3rem,2.4vw,1.8rem); line-height:1.35; margin:.35rem 0; color:var(--primary); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
 .portal-metric small { display:block; font-size:.8rem; }
 .portal-main .portal-metric-primary { background:var(--primary); color:var(--on-primary); border-color:var(--primary); }
-.portal-main .portal-metric-primary :is(h2,.portal-icon,.portal-metric-value,small) { color:inherit; }
+.portal-main .portal-metric-primary :is(h2,h3,.portal-icon,.portal-metric-value,small) { color:inherit; }
 .portal-empty-state { display:flex; align-items:center; gap:.75rem; padding:.8rem 0; text-align:left; }
 .portal-empty-state p { margin:.25rem 0 0; }
 .portal-empty-icon { display:grid; place-items:center; flex:0 0 2.5rem; height:2.5rem; background:var(--paper); color:var(--primary); border:1px solid var(--line); border-radius:var(--radius); }
@@ -492,6 +492,13 @@
 .portal-field-help { font-size:.82rem; margin:.25rem 0; }
 .portal-amount { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
 .portal-break { overflow-wrap:anywhere; min-width:0; }
+.legacy-attestation-manifest { white-space:pre-wrap; max-width:100%; overflow-wrap:anywhere; }
+.legacy-attestation-rows { min-width:60rem; table-layout:fixed; }
+.legacy-attestation-rows th:first-child { width:23%; }
+.legacy-attestation-rows th:nth-child(2) { width:22%; }
+.legacy-attestation-rows th:nth-child(3) { width:10%; }
+.legacy-attestation-rows th:nth-child(4) { width:18%; }
+.legacy-attestation-rows th:nth-child(5) { width:27%; }
 .portal-review-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); gap:.85rem; }
 .portal-review-grid > .card { min-width:0; margin:0; }
 .portal-review-total { display:flex; justify-content:space-between; align-items:center; gap:.5rem; padding:.65rem; background:var(--paper); font-weight:700; font-variant-numeric:tabular-nums; border-radius:var(--radius); }

@@ -7,6 +7,7 @@ from django.core.management.utils import get_random_secret_key
 from .settings import *  # noqa: F403
 
 SECRET_KEY = get_random_secret_key()
+MEMBERSHIP_REPORT_HMAC_KEYS = [("test-key", SECRET_KEY.encode("utf-8"))]
 DEBUG = False
 ALLOWED_HOSTS = ["testserver", "localhost"]
 test_db = os.environ.get("TEST_POSTGRES_DB", "imkerverein_test")

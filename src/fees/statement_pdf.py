@@ -9,18 +9,16 @@ from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen.canvas import Canvas
 
 from members import export_pdf
-from payments import balances
 
-from . import payment_policy, presentation
-from .models import AssessmentDocument, AssessmentNotice
+from . import presentation, statement_read
+from .models import AnnualAssessment, AssessmentDocument, AssessmentNotice
 
 
-def document(assessment, correction, *, reconstructed=False):
+def document(assessment, correction, instructions, *, reconstructed=False):
     current = correction or assessment
     lines = current.lines
     if len(lines) > 1000:
         raise ValidationError("Zu viele Beitragspositionen.")
-    receipt = current.receivable
     rows = [
         ("Dokumentstatus", "Nachträgliche Rekonstruktion – kein archiviertes Original" if reconstructed else "Abrechnungsfassung"),
         ("Fassung", f"Korrektur #{correction.pk}" if correction else "Erstabrechnung"),
@@ -37,16 +35,16 @@ def document(assessment, correction, *, reconstructed=False):
     for line in lines:
         formatted = presentation.assessment_line(line)
         rows.append((line["label"], f'{line["recipient"]} · {formatted["calculation"]} · {formatted["amount"]}'))
-    open_cents = balances.outstanding(receipt) if receipt else 0
+    open_cents = instructions.open_cents
     rows.extend([
         ("Gesamtbetrag", presentation.money(current.amount_cents)),
         ("Offener Betrag beim Abruf" if reconstructed else "Offener Betrag bei Erstellung",
          presentation.money(open_cents)),
-        ("Verwendungszweck", receipt.reference if receipt else "Keine Forderung"),
+        ("Verwendungszweck", instructions.reference or "Keine Forderung"),
         ("Hinweis", "Keine automatische Abbuchung."),
     ])
     if open_cents > 0:
-        config = payment_policy.current()
+        config = instructions.bank
         if config and config.iban:
             rows.extend([("Empfänger", config.recipient), ("IBAN", config.iban),
                          ("Bankverbindung gültig seit", config.valid_from.strftime("%d.%m.%Y"))])
@@ -87,7 +85,10 @@ def archive(assessment, correction=None):
     notice = AssessmentNotice.objects.create(
         assessment=assessment, revision=correction.pk if correction else 0, document_required=True,
     )
-    content = document(assessment, correction)
+    snapshot = statement_read.statements(
+        AnnualAssessment.objects.filter(pk=assessment.pk), revision=notice.revision,
+    ).get()
+    content = document(assessment, correction, statement_read.payment_instructions(snapshot))
     AssessmentDocument.objects.create(notice=notice, content=content, sha256=sha256(content).hexdigest())
     return notice
 

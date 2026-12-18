@@ -28,6 +28,7 @@ from fees.models import (
     AnnualCorrection,
     AnnualSelection,
     AssessmentDocument,
+    AssociationEvidence,
     FeeAudit,
     FeeItem,
     FeeRate,
@@ -47,7 +48,7 @@ from members.models import (
 from notifications import outbox
 from notifications.models import OutboxMessage
 from payments import balances, ledger
-from payments.models import Receivable, ReceivableAdjustment
+from payments.models import Payment, Receivable, ReceivableAdjustment
 
 from .helpers import account
 from .test_fee_approval import complete_schedule
@@ -89,11 +90,15 @@ def member_for(name, campaign, *, passive=False):
 def report(member, client, schedule, campaign, count, *, options=(), reviewer=None):
     current = ColonyCount.objects.filter(member=member, reporting_year=campaign).first()
     selection = AnnualSelection.objects.filter(member=member, campaign=campaign).order_by("-number").first()
-    response = client.post(reverse("accounts:colonies") + f"?jahr={campaign.pk}", {
+    data = {
         "action": "request" if reviewer else "save", "count": count, "expected": current.current_revision_id if current else 0,
         "expected_selection": selection.pk if selection else 0, "schedule_id": schedule.pk,
         "reason": "Synthetische Völkermeldung", "options": list(options),
-    })
+    }
+    if reviewer:
+        page = client.get(reverse("accounts:colonies") + f"?jahr={campaign.pk}&aenderung=1")
+        data["submission_id"] = page.context["report_form"]["submission_id"].value()
+    response = client.post(reverse("accounts:colonies") + f"?jahr={campaign.pk}", data)
     assert response.status_code == 302, response.context
     if reviewer:
         item = AnnualChangeRequest.objects.get(assessment__member=member, status="pending")
@@ -133,7 +138,8 @@ def test_batch_all_replay_and_single_issue_share_one_assessment(annual_setup):
     token = token_for(client, campaign)
     assert not AnnualAssessment.objects.exists()
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
-    assert client.post(detail, {"action": "issue", "confirm": "on"}).status_code == 302
+    preview = client.get(detail).context["annual"]["issue"]
+    assert client.post(detail, {"action": "issue", "confirm": "on", "issue_preview": preview["token"]}).status_code == 302
     response = confirm(client, campaign, token)
     assert response.context["outcome"] == {"created": 1, "existing": 1, "skipped": []}
     assert AnnualAssessment.objects.filter(member=member).get().amount_cents == 6288
@@ -442,6 +448,53 @@ def test_association_position_drilldown_matches_booked_snapshots(annual_setup):
     assert response.context["detail"]["total"] == "4,50 €"
 
 
+def test_association_evidence_records_only_verified_external_actions(annual_setup):
+    _, client, schedule, campaign = annual_setup
+    actor, manager = account("association-evidence-manager", PermissionCode.PAYMENTS_MANAGE)
+    member, own = member_for("association-evidence", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(client, campaign, token_for(client, campaign)).context["outcome"]["created"] == 1
+
+    _, reader = account("association-evidence-reader", PermissionCode.PAYMENTS_READ)
+    _, denied = account("association-evidence-denied", READ)
+    url = reverse("payments:association") + f"?jahr={campaign.pk}"
+    payment_count = Payment.objects.count()
+    assert denied.get(url).status_code == 403
+    assert reader.get(url).status_code == 200
+    data = {
+        "kind": "report", "recipient": "IVR", "reference": "Meldung 2027",
+        "occurred_on": "2027-01-02", "amount": "", "confirm": "on",
+    }
+    assert reader.post(url, data).status_code == 403
+    assert manager.post(url, data | {"amount": "12.34"}).status_code == 400
+    assert manager.post(url, data | {"occurred_on": "2027-01-03"}).status_code == 400
+    assert manager.post(url, data).status_code == 302
+    evidence = AssociationEvidence.objects.get(campaign=campaign, kind="report")
+    assert evidence.actor == actor
+    assert evidence.occurred_on == date(2027, 1, 2)
+    assert evidence.amount_cents is None
+    assert evidence.snapshot["members"] == 1
+    assert evidence.snapshot["groups"] == association_views.summarize(campaign)["groups"]
+
+    # Exact replay is idempotent and keeps the original actor/timestamp/snapshot.
+    created_at = evidence.created_at
+    assert manager.post(url, data).status_code == 302
+    evidence.refresh_from_db()
+    assert AssociationEvidence.objects.filter(campaign=campaign, kind="report").count() == 1
+    assert evidence.created_at == created_at
+
+    remittance = data | {
+        "kind": "remittance", "reference": "Überweisung IVR 2027", "amount": "27.50",
+    }
+    assert manager.post(url, remittance).status_code == 302
+    payment_evidence = AssociationEvidence.objects.get(campaign=campaign, kind="remittance")
+    assert payment_evidence.amount_cents == 2750
+    assert payment_evidence.snapshot == evidence.snapshot
+    assert manager.post(url, remittance | {"amount": "27.51"}).status_code == 400
+    assert AssociationEvidence.objects.filter(campaign=campaign, kind="remittance").count() == 1
+    assert Payment.objects.count() == payment_count
+
+
 def test_annual_assessment_and_correction_settle_existing_credit(annual_setup):
     actor, client, schedule, campaign = annual_setup
     member, own = member_for("annual-auto-credit", campaign)
@@ -479,8 +532,9 @@ def test_post_assessment_request_preserves_declaration_until_review(annual_setup
     selection = AnnualSelection.objects.get(member=member)
     url = reverse("accounts:colonies") + "?jahr=2027"
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    submission_id = own.get(url + "&aenderung=1").context["report_form"]["submission_id"].value()
     data = {"action": "request", "count": 12, "expected": initial.pk, "expected_selection": selection.pk,
-            "schedule_id": schedule.pk, "reason": "Nachmeldung"}
+            "schedule_id": schedule.pk, "reason": "Nachmeldung", "submission_id": submission_id}
     assert own.get(url).context["report_form"] is None
     assert own.get(url + "&aenderung=1").context["report_form"] is not None
     assert own.post(url, data | {"action": "save"}).status_code == 400
@@ -491,6 +545,33 @@ def test_post_assessment_request_preserves_declaration_until_review(annual_setup
     assert ColonyCount.objects.get(member=member).current_revision_id == initial.pk
     assert AnnualSelection.objects.get(member=member).pk == selection.pk
     assert balances.outstanding(assessment.receivable) == assessment.amount_cents
+    withdraw_data = {"action": "withdraw_change", "key": item.pk, "confirm": "on"}
+    assert reviewer.post(detail, withdraw_data).status_code == 403
+    assert own.post(url, withdraw_data | {"confirm": ""}).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "pending"
+    assert own.get(url).context["can_withdraw_change"]
+    assert own.post(url, withdraw_data).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "withdrawn"
+    assert item.withdrawn_by_id == member.user_id
+    assert item.withdrawn_at
+    assert FeeAudit.objects.filter(
+        target_kind="annual-change-request", target_id=item.pk, action="withdraw",
+    ).count() == 1
+    assert own.post(url, withdraw_data).status_code == 302  # replay is harmless
+    assert FeeAudit.objects.filter(
+        target_kind="annual-change-request", target_id=item.pk, action="withdraw",
+    ).count() == 1
+    assert ColonyCount.objects.get(member=member).current_revision_id == initial.pk
+    assert AnnualSelection.objects.get(member=member).pk == selection.pk
+    assert balances.outstanding(assessment.receivable) == assessment.amount_cents
+    assert own.post(url, data).status_code == 302  # stale replay must not recreate it
+    assert AnnualChangeRequest.objects.filter(assessment=assessment).count() == 1
+    assert not AnnualChangeRequest.objects.filter(assessment=assessment, status="pending").exists()
+    fresh_id = own.get(url + "&aenderung=1").context["report_form"]["submission_id"].value()
+    assert own.post(url, data | {"submission_id": fresh_id}).status_code == 302
+    item = AnnualChangeRequest.objects.get(assessment=assessment, status="pending")
     worklist = reverse("member_admin:colony_batch") + "?aenderungsantraege=1"
     assert reviewer.get(worklist).context["page"].paginator.count == 1
     assert own.get(worklist).status_code == 403
@@ -508,6 +589,10 @@ def test_post_assessment_request_preserves_declaration_until_review(annual_setup
     response = own.get(url + "&aenderung=1")
     assert response.context["unbilled_change"]
     assert response.context["report_form"] is None
+    approved_withdraw_data = {"action": "withdraw_change", "key": item.pk, "confirm": "on"}
+    assert own.post(url, approved_withdraw_data).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "approved"
 
 
 
@@ -523,6 +608,7 @@ def test_insurance_change_request_shows_difference_but_cannot_be_approved(annual
     data = {"action": "request", "count": 18, "expected": initial.pk,
             "expected_selection": assessment.selection_id, "schedule_id": schedule.pk,
             "reason": "Zusatzversicherung gewünscht", "options": [option.pk]}
+    data["submission_id"] = own.get(url + "&aenderung=1").context["report_form"]["submission_id"].value()
     preview = own.post(url, data | {"action": "preview"})
     assert preview.context["current_option_labels"] == []
     assert preview.context["annual"]["total"] == "81,46 €"
@@ -561,6 +647,7 @@ def test_after_association_deadline_request_remains_reviewable_but_not_automatic
     detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
     data = {"action": "request", "count": 12, "expected": initial.pk,
             "expected_selection": assessment.selection_id, "schedule_id": schedule.pk, "reason": "Nachmeldung"}
+    data["submission_id"] = own.get(url + "&aenderung=1").context["report_form"]["submission_id"].value()
     assert own.post(url, data).status_code == 302
     item = AnnualChangeRequest.objects.get(assessment=assessment)
     assert reviewer.get(detail).context["pending_change"].approval_blocker

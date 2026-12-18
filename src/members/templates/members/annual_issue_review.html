@@ -1,0 +1,36 @@
+<section class="card" id="annual-issue" aria-labelledby="annual-issue-title">
+  <h2 id="annual-issue-title" class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Jahresabrechnung prüfen</h2>
+  {% if error %}
+    <p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=error only %}</p>
+  {% else %}
+    <p class="muted">Die Vorschau verwendet die gespeicherte Meldung. Erst mit der Bestätigung wird die Abrechnung erzeugt. Keine automatische Abbuchung und keine Deckungszusage.</p>
+    <div class="portal-metrics">
+      {% include "website/components/metric.html" with label="Jahresbeitrag" value=issue.amount icon="wallet" tone="primary" subheading=True only %}
+      {% include "website/components/metric.html" with label="Fälligkeit" value=issue.prepared.schedule.due_date|date:"d.m.Y" icon="calendar" subheading=True only %}
+    </div>
+    <p><strong>{{ issue.membership_type }}</strong> · {% if issue.prepared.revision %}{{ issue.prepared.revision.count }} Völker (Revision {{ issue.prepared.revision.number }}){% else %}Keine Völkermeldung{% endif %}</p>
+    <p class="muted">Satzungszuordnung: {{ issue.statutory_class }}</p>
+    <p class="muted">Tarif {{ issue.prepared.schedule.year }} / Version {{ issue.prepared.schedule.version }} · Stichtag {{ year.reference_date|date:"d.m.Y" }}{% if issue.prepared.selection %} · Versicherungswahl vom {{ issue.prepared.selection.created_at|date:"d.m.Y" }}{% endif %}</p>
+    <div class="portal-review-grid">
+      <section>
+        <h3 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Pflichtbeiträge</h3>
+        {% include "website/components/amount_lines.html" with lines=issue.required_lines subtotal=issue.required_total empty_label="Keine Pflichtpositionen." only %}
+      </section>
+      <section>
+        <h3 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Versicherungen und Zusatzpakete</h3>
+        {% include "website/components/amount_lines.html" with lines=issue.optional_lines subtotal=issue.optional_total empty_label="Keine Zusatzoptionen gewählt." only %}
+      </section>
+    </div>
+    <form method="post" action="?jahr={{ year.pk }}" class="admin-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="issue">
+      <input type="hidden" name="issue_preview" value="{{ issue.token }}">
+      <label><input type="checkbox" name="confirm" required> Angezeigte Beitragspositionen und Abrechnungsgrundlage geprüft</label>
+      {% if issue.optional_lines %}<label><input type="checkbox" name="confirm_options" required> Gewählte Zusatzversicherungen fachlich geprüft</label>{% endif %}
+      <div class="admin-actions">
+        <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Verbindlich abrechnen</button>
+        <a class="button secondary" href="{% url 'member_admin:colony_index' %}?jahr={{ year.pk }}">Abbrechen</a>
+      </div>
+    </form>
+  {% endif %}
+</section>
