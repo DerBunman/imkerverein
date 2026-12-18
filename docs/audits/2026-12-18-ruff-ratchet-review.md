@@ -54,3 +54,9 @@ Diese Meldungen bleiben **offen**, da keine vollständige Quellstellenprüfung j
 Der Ratchet-Zuwachs ist überwiegend Testliteralrauschen (863 PLR2004-Testmeldungen plausibel, aber nicht pauschal autorisiert); 181 Produktions-/Werkzeugmeldungen erfordern sachbezogene Bewertung. Keine blanket suppression und keine automatische Übernahme der neuen Meldungen als akzeptierte Schulden. Für die nächste Qualitätsrunde erst alle PLR2004-Teststellen anhand konkreter Assertion-/Betragssemantik klassifizieren und die Owner-Ausnahme ausschließlich für nachgewiesene HTTP-/Geld-Sollwerte beantragen; separat die oben priorisierten komplexen Finanz-/Mitgliederpfade und Modellrepräsentationen reviewen. Bestehende Baseline, Ruff-Konfiguration und Produktivcode blieben in diesem Auftrag unverändert.
 
 **Nicht ausgeführt:** vollständige Testsuite, neuer Ruff-Lauf, `make quality-report`, vollständiger aktueller-vs-Base-Quellreview, Browser-/Performance-/Security-Qualifikation. Der Bericht ist eine Evidenzbewertung des bereitgestellten Logs, keine lokale Abnahme.
+
+## Owner-Entscheidung für den Entwicklungs-PR (18.12.2026)
+
+Der Auftraggeber hat den konkreten Entwicklungs-PR trotz des dokumentiert roten Qualitätsvergleichs ausnahmsweise für CI und Merge freigegeben. Die 181 Produktions-/Werkzeugmeldungen und nicht einzeln geprüften Teststellen bleiben offene Qualitätsarbeit; der Vergleich ist dadurch nicht grün und es erfolgt keine Regelunterdrückung oder Produktionsfreigabe.
+
+Für #96 dürfen die noch nicht im Browser belegten Prüfungen zu echtem 200-%-Zoom, Doppel-Submit und Rechteentzug während laufender Sitzung im Entwicklungs-PR offen bleiben. Sie bleiben für die vollständige fachliche beziehungsweise Release-Abnahme verpflichtend; die vorhandenen Desktop-, 360-px-, Berechtigungs- und Fehlerprüfungen ersetzen sie nicht.
