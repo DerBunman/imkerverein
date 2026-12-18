@@ -18,7 +18,7 @@ from accounts import mfa
 from accounts.logging import RedactResetPath
 from accounts.models import DirectPermissionGrant, Invitation, MFADevice
 from accounts.permissions import PermissionCode
-from events import selectors, services
+from events import manual_delivery, selectors, services
 from events.models import Event, EventAudit, GuestRegistration, ManualNotice, Registration
 from members.models import MembershipType
 from notifications import outbox
@@ -602,6 +602,38 @@ def test_manual_notice_list_query_growth(local_cms):
         assert client.get(reverse("events:manual_notices")).status_code == 200
     assert len(large) <= len(small)
     assert len(large) <= 90
+
+
+def test_no_events_grant_scope_resolution_is_single_query_and_denies(local_cms):
+    """Regression: no events grants must resolve through one cheap existence
+    check, never the full membership/MFA/object-scope projection."""
+    user, client = account("event-no-scope-query", PermissionCode.MEMBERS_READ)
+    request = RequestFactory().get("/")
+    request.user = user
+    request.session = client.session
+    with CaptureQueriesContext(connection) as captured:
+        scopes = manual_delivery.scope_set(request)
+    assert scopes == {
+        PermissionCode.EVENTS_MANAGE: frozenset(),
+        PermissionCode.EVENTS_READ_MEMBER: frozenset(),
+        PermissionCode.EVENTS_READ_BOARD: frozenset(),
+    }
+    assert len(captured) == 1, captured.captured_queries
+    assert connection.vendor == "postgresql"
+    assert manual_delivery.can_list(request) is False
+
+
+def test_events_manage_grant_still_resolves_authoritative_scope(local_cms):
+    """Negative: the cheap early return must never under-grant a real scope."""
+    user, client = account("event-manage-scope", PermissionCode.EVENTS_MANAGE)
+    request = RequestFactory().get("/")
+    request.user = user
+    request.session = client.session
+    scopes = manual_delivery.scope_set(request)
+    assert scopes[PermissionCode.EVENTS_MANAGE] is None
+    assert scopes[PermissionCode.EVENTS_READ_MEMBER] == frozenset()
+    assert scopes[PermissionCode.EVENTS_READ_BOARD] == frozenset()
+    assert manual_delivery.can_list(request) is True
 
 
 @pytest.mark.django_db(transaction=True)
