@@ -173,14 +173,19 @@ local_images() (
                 aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
                 --cache-dir /cache image --input "/scan/$name.tar" --scanners vuln --format "$format" --output "/reports/$output" &&
                 [ -s "$report_dir/reports/$output" ]; then
-                if [ "$format" = json ]; then json_ok=1; fi
+                if [ "$format" = json ]; then
+                    json_ok=1
+                elif ! python3 deploy/ci/validate_runtime_sbom.py "$name" "$report_dir/reports/$output"; then
+                    printf 'Invalid CycloneDX report: %s\n' "$name" >&2
+                    status=1
+                fi
             else
                 printf 'Local Trivy scan failed: %s (%s); see %s/reports\n' "$name" "$format" "$report_dir" >&2
                 status=1
             fi
         done
         if [ "$json_ok" -eq 1 ]; then
-            python3 deploy/ci/vulnerability_gate.py "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
+            python3 deploy/ci/runtime_gate.py development "$name" "$report_dir/reports/$name.vulnerabilities.json" "$report_dir/reports/$name.context.json" || status=1
         else
             printf 'Vulnerability gate not run for %s: no successful Trivy JSON report\n' "$name" >&2
         fi

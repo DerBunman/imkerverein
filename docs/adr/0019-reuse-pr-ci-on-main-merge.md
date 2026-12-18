@@ -22,7 +22,7 @@ Keep the required PR workflow and all of its checks. On a main `push`, an inexpe
 
 - For an exactly verified merge, the PR's successful `checks` and any full infrastructure workflow already validate the same tree; a duplicate main suite is avoided.
 - When proof is unavailable or not exact, current main behavior and all checks remain unchanged (fail closed).
-- This does not change `ci_scope.py`, the docs-only tests, application/security tests, image/build/CVE gates, infrastructure smoke, full release tests, or any human approval. A successful PR CI remains mandatory before normal merge. CI reuse is not release readiness or production approval.
+- This does not change `ci_scope.py`, the docs-only tests, application/security tests, image/build/CVE gates, infrastructure smoke, full release tests, or any human approval. A successful PR CI remains mandatory before normal merge. CI reuse is not release readiness or production approval. The later owner amendment 18.12.2026 separately changes development runtime-CVE findings to warnings; release remains strict and blocked pending independent two-architecture qualification.
 - The pre-PR sequence is: run applicable local acceptance once on the final candidate; request/open the PR; let its normal workflow run. No manual dispatch/rerun before the PR just to duplicate it. Additional CI needs explicit owner request or a documented exceptional reason.
 
 ## Validation requirements
