@@ -1,0 +1,441 @@
+"""Local-only transactional calendar operations."""
+from datetime import date
+from uuid import UUID
+
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import IntegrityError, transaction
+from django.utils import timezone
+
+from accounts import mfa, policy, role_admin
+from accounts.permissions import PermissionCode
+from members import member_admin
+from members.models import Member
+from members.selectors import active_member
+from notifications.models import OutboxMessage
+
+from . import access, notifications
+from .models import Event, EventAudit, GuestRegistration, ManualNotice, Registration
+
+MAX_PROMOTIONS_PER_WRITE = 50
+
+
+def _actor(request):
+    if not role_admin.local_enabled():
+        raise PermissionDenied
+    actor = mfa.current_account(request, lock=True)
+    if actor is None or not role_admin.eligible_account(actor):
+        raise PermissionDenied
+    if mfa.requires_mfa(actor) and not mfa.verified_for(request, actor):
+        raise PermissionDenied
+    return actor
+
+
+def _manage(request, actor, event_id):
+    if not policy.allows_request(request, PermissionCode.EVENTS_MANAGE, context=policy.AccessContext(
+        user_id=actor.pk, active_membership=True, resource="events",
+        object_id=str(event_id), object_allowed=True,
+    )):
+        raise PermissionDenied
+
+
+def _audience(request, actor, event):
+    if not access.audience_allowed(request, actor, event):
+        raise PermissionDenied
+
+
+def _member_scope(request, member):
+    if member is None or not (
+        member_admin.allowed(request, member, member_admin.READ)
+        or member_admin.allowed(request, member, member_admin.MANAGE)
+    ):
+        raise PermissionDenied
+
+
+def _locked_event(event_id):
+    event = Event.objects.select_for_update().filter(pk=event_id).first()
+    if event is None:
+        raise PermissionDenied
+    return event
+
+
+def _open(event):
+    if not event.published or event.cancelled or event.starts_at <= timezone.now():
+        raise ValidationError("Für diesen Termin ist keine Anmeldung möglich.")
+
+
+def _audit(event, actor, member, action, details):
+    return EventAudit.objects.create(event=event, actor=actor, member=member, action=action, details=details)
+
+
+def _confirmed_count(event):
+    return (event.registrations.filter(state="confirmed").count()
+            + event.guests.filter(state="confirmed").count())
+
+
+def _supersede_notices(event, actor, **filters):
+    for notice in ManualNotice.objects.filter(event=event, state="pending", **filters).order_by("pk"):
+        notice.state = "superseded"
+        notice.save(update_fields=["state"])
+        _audit(event, actor, None, "notice_superseded", {
+            "notice_id": notice.pk, "state": {"before": "pending", "after": "superseded"},
+        })
+
+
+def _promote(event, actor):
+    if event.cancelled or not event.published or event.starts_at <= timezone.now():
+        return
+    available = event.capacity - _confirmed_count(event)
+    if available <= 0:
+        return
+    waiting = list(event.registrations.filter(state="waiting").select_related(
+        "member__user",
+    ).order_by("created_at", "pk")[:min(available, MAX_PROMOTIONS_PER_WRITE + 1)])
+    if len(waiting) > MAX_PROMOTIONS_PER_WRITE:
+        raise ValidationError("Zu viele Nachrückungen auf einmal. Bitte Kapazität schrittweise erhöhen.")
+    for registration in waiting:
+        registration.state = "confirmed"
+        registration.generation += 1
+        registration.save(update_fields=["state", "generation"])
+        audit = _audit(event, actor, registration.member, "promoted", {
+            "state": {"before": "waiting", "after": "confirmed"}, "automatic": True,
+        })
+        notice = notifications.notify_member(registration, audit, "event_promotion")
+        if isinstance(notice, ManualNotice):
+            _audit(event, actor, registration.member, "notice_created", {
+                "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
+            })
+
+
+@transaction.atomic
+def create_event(request, *, title, starts_at, ends_at, audience, capacity):
+    role_admin.lock_control()
+    actor = _actor(request)
+    if policy.object_scopes_request(request, PermissionCode.EVENTS_MANAGE, context=policy.AccessContext(
+        user_id=actor.pk, active_membership=True, resource="events", object_allowed=True,
+    )) is not None:
+        raise PermissionDenied
+    if timezone.is_naive(starts_at) or timezone.is_naive(ends_at):
+        raise ValidationError("Terminzeiten müssen eine Zeitzone enthalten.")
+    event = Event(title=title.strip(), starts_at=starts_at, ends_at=ends_at,
+                  audience=audience, capacity=capacity)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    event.full_clean()
+    event.save()
+    _audit(event, actor, None, "created", {
+        "title": event.title, "starts_at": event.starts_at.isoformat(),
+        "ends_at": event.ends_at.isoformat(), "audience": event.audience,
+        "capacity": event.capacity, "published": False,
+    })
+    return event
+
+
+@transaction.atomic
+def publish_event(request, event_id):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    if event.cancelled or event.starts_at <= timezone.now():
+        raise ValidationError("Vergangene oder abgesagte Termine können nicht veröffentlicht werden.")
+    if not event.published:
+        event.published = True
+        event.save(update_fields=["published"])
+        _audit(event, actor, None, "published", {"published": {"before": False, "after": True}})
+    return event
+
+
+@transaction.atomic
+def set_capacity(request, event_id, capacity):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    _open(event)
+    if type(capacity) is not int or capacity < 1:
+        raise ValidationError("Die Kapazität muss mindestens 1 betragen.")
+    if capacity != event.capacity:
+        before = event.capacity
+        event.capacity = capacity
+        event.save(update_fields=["capacity"])
+        _audit(event, actor, None, "capacity_changed", {"capacity": {"before": before, "after": capacity}})
+        _promote(event, actor)
+    return event
+
+
+@transaction.atomic
+def register_self(request, event_id):
+    role_admin.lock_control()
+    actor = _actor(request)
+    member = Member.objects.select_for_update().filter(user_id=actor.pk).first()
+    if not active_member(member, timezone.localdate()):
+        raise PermissionDenied
+    event = _locked_event(event_id)
+    _audience(request, actor, event)
+    _open(event)
+    existing = Registration.objects.filter(event=event, member=member).first()
+    if existing is not None and existing.state != "cancelled":
+        return existing
+    confirmed = _confirmed_count(event)
+    state = "confirmed" if confirmed < event.capacity else "waiting"
+    if existing:
+        existing.state = state
+        existing.created_at = timezone.now()
+        existing.generation += 1
+        existing.save(update_fields=["state", "created_at", "generation"])
+        registration = existing
+    else:
+        registration = Registration.objects.create(event=event, member=member, state=state)
+    _audit(event, actor, member, "registered", {
+        "state": {"before": "cancelled" if existing else None, "after": state},
+    })
+    return registration
+
+
+@transaction.atomic
+def confirm_member(request, event_id, member_id, *, allow_overbooking=False):
+    role_admin.lock_control()
+    actor = _actor(request)
+    member = Member.objects.select_for_update().filter(pk=member_id).first()
+    _member_scope(request, member)
+    if not active_member(member, timezone.localdate()):
+        raise PermissionDenied
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _open(event)
+    _audience(request, actor, event)
+    registration = Registration.objects.filter(event=event, member=member).first()
+    if registration and registration.state == "confirmed":
+        return registration
+    confirmed = _confirmed_count(event)
+    overbooking = confirmed >= event.capacity
+    if overbooking and allow_overbooking is not True:
+        raise ValidationError("Der Termin ist voll. Überbuchung ausdrücklich bestätigen.")
+    before = registration.state if registration else None
+    if registration:
+        registration.state = "confirmed"
+        registration.generation += 1
+        registration.save(update_fields=["state", "generation"])
+    else:
+        registration = Registration.objects.create(event=event, member=member, state="confirmed")
+    _audit(event, actor, member, "manual_confirmation", {
+        "state": {"before": before, "after": "confirmed"},
+        "overbooking": overbooking,
+        "waitlist_override": before == "waiting",
+        "confirmed_before": confirmed, "capacity": event.capacity,
+    })
+    return registration
+
+
+def _cancel(event, actor, registration):
+    if registration is None or registration.state == "cancelled":
+        return registration
+    before = registration.state
+    _supersede_notices(event, actor, registration=registration)
+    registration.state = "cancelled"
+    registration.generation += 1
+    registration.save(update_fields=["state", "generation"])
+    _audit(event, actor, registration.member, "cancelled_registration", {
+        "state": {"before": before, "after": "cancelled"},
+    })
+    if before == "confirmed":
+        _promote(event, actor)
+    return registration
+
+
+@transaction.atomic
+def cancel_self(request, event_id):
+    role_admin.lock_control()
+    actor = _actor(request)
+    member = Member.objects.select_for_update().filter(user_id=actor.pk).first()
+    if not active_member(member, timezone.localdate()):
+        raise PermissionDenied
+    event = _locked_event(event_id)
+    _audience(request, actor, event)
+    _open(event)
+    return _cancel(event, actor, event.registrations.filter(member=member).first())
+
+
+@transaction.atomic
+def cancel_member(request, event_id, member_id):
+    role_admin.lock_control()
+    actor = _actor(request)
+    member = Member.objects.select_for_update().filter(pk=member_id).first()
+    _member_scope(request, member)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    _open(event)
+    registration = event.registrations.select_related("member").filter(member=member).first()
+    return _cancel(event, actor, registration)
+
+
+@transaction.atomic
+def confirm_guest(request, event_id, guest_id, name, *, allow_overbooking=False):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _open(event)
+    _audience(request, actor, event)
+    if not isinstance(guest_id, UUID) or not isinstance(name, str):
+        raise ValidationError("Ungültige Gastdaten.")
+    name = name.strip()
+    if not name or len(name) > 200:
+        raise ValidationError("Bitte einen gültigen Gastnamen eingeben.")
+    existing = GuestRegistration.objects.filter(pk=guest_id).first()
+    if existing:
+        if existing.event_id != event.pk or existing.name != name:
+            raise ValidationError("Diese Gastkennung wurde bereits verwendet.")
+        if existing.state == "confirmed":
+            return existing
+        raise ValidationError("Für eine erneute Anmeldung bitte eine neue Gastkennung verwenden.")
+    confirmed = _confirmed_count(event)
+    overbooking = confirmed >= event.capacity
+    if overbooking and allow_overbooking is not True:
+        raise ValidationError("Der Termin ist voll. Überbuchung ausdrücklich bestätigen.")
+    try:
+        with transaction.atomic():
+            guest = GuestRegistration.objects.create(id=guest_id, event=event, name=name, state="confirmed")
+    except IntegrityError:
+        if GuestRegistration.objects.filter(pk=guest_id).exists():
+            raise ValidationError("Diese Gastkennung wurde bereits verwendet.") from None
+        raise
+    _audit(event, actor, None, "guest_confirmed", {
+        "guest_id": str(guest.pk), "name": name, "state": {"before": None, "after": "confirmed"},
+        "overbooking": overbooking, "confirmed_before": confirmed, "capacity": event.capacity,
+    })
+    return guest
+
+
+@transaction.atomic
+def cancel_guest(request, event_id, guest_id):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _open(event)
+    _audience(request, actor, event)
+    guest = event.guests.filter(pk=guest_id).first()
+    if guest and guest.state == "confirmed":
+        _supersede_notices(event, actor, guest=guest)
+        guest.state = "cancelled"
+        guest.save(update_fields=["state"])
+        _audit(event, actor, None, "guest_cancelled", {
+            "guest_id": str(guest.pk), "name": guest.name,
+            "state": {"before": "confirmed", "after": "cancelled"},
+        })
+        _promote(event, actor)
+    return guest
+
+
+def _cancel_event_core(request, actor, event):
+    """Lock, cancel, supersede and audit; return (audit, members_qs, guests_qs, total)."""
+    _open(event)
+    members_qs = event.registrations.filter(state__in=("confirmed", "waiting")).select_related(
+        "member__user", "event",
+    ).order_by("pk")
+    guests_qs = event.guests.filter(state="confirmed").select_related("event").order_by("pk")
+    total = members_qs.count() + guests_qs.count()
+    event.cancelled = True
+    event.save(update_fields=["cancelled"])
+    audit = _audit(event, actor, None, "event_cancelled", {
+        "cancelled": {"before": False, "after": True}, "recipient_count": total,
+    })
+    _supersede_notices(event, actor)
+    return audit, members_qs, guests_qs, total
+
+
+def _deliver_cancellation(event, actor, audit, members_qs, guests_qs, total):
+    """Eagerly notify up to the limit, otherwise persist a bounded durable snapshot."""
+    if total > MAX_PROMOTIONS_PER_WRITE:
+        notifications.snapshot_batch(
+            actor, occasion="event_cancel", anchor_event=event,
+            members=((registration, audit) for registration in members_qs.iterator()),
+            guests=((guest, audit) for guest in guests_qs.iterator()),
+        )
+        return
+    for registration in members_qs:
+        notice = notifications.notify_member(registration, audit, "event_cancel")
+        if isinstance(notice, ManualNotice):
+            _audit(event, actor, registration.member, "notice_created", {
+                "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
+            })
+    for guest in guests_qs:
+        notice = ManualNotice.objects.create(event=event, guest=guest, kind="cancellation")
+        _audit(event, actor, None, "notice_created", {
+            "notice_id": notice.pk, "guest_id": str(guest.pk), "kind": notice.kind,
+            "state": {"before": None, "after": "pending"},
+        })
+
+
+@transaction.atomic
+def cancel_event(request, event_id):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event = _locked_event(event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    if event.cancelled:
+        return event
+    audit, members_qs, guests_qs, total = _cancel_event_core(request, actor, event)
+    _deliver_cancellation(event, actor, audit, members_qs, guests_qs, total)
+    return event
+
+
+@transaction.atomic
+def record_manual_notice(request, notice_id, *, method, note, occurred_on):
+    role_admin.lock_control()
+    actor = _actor(request)
+    notice = ManualNotice.objects.select_related("event").filter(pk=notice_id).first()
+    if notice is None:
+        raise PermissionDenied
+    event = _locked_event(notice.event_id)
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    job = OutboxMessage.objects.select_for_update().filter(pk=notice.mail_event).first() if notice.mail_event else None
+    notice = ManualNotice.objects.select_for_update().get(pk=notice.pk)
+    if notice.mail_state == "sent":
+        raise ValidationError("Der Mailauftrag wurde bereits angenommen.")
+    if job and job.state == "pending" and job.expires_at <= timezone.now():
+        job.state = "expired"
+        job.encrypted_payload = ""
+        job.error_code = "expired"
+        job.save(update_fields=["state", "encrypted_payload", "error_code", "updated_at"])
+    if job and job.state in {"pending", "sending", "sent"}:
+        raise ValidationError("Der Mailauftrag ist noch aktiv oder wurde bereits angenommen.")
+    if notice.kind == "promotion" and event.starts_at <= timezone.now():
+        raise ValidationError("Dieser Nachrückhinweis ist nicht mehr aktuell.")
+    if method not in {"personal", "post", "phone"} or not isinstance(note, str) or not note.strip() or len(note.strip()) > 300:
+        raise ValidationError("Bitte Zustellweg und einen kurzen tatsächlichen Nachweis angeben.")
+    occasion_at = notice.occasion_at or notice.created_at
+    if type(occurred_on) is not date or not timezone.localtime(occasion_at).date() <= occurred_on <= timezone.localdate():
+        raise ValidationError("Bitte ein gültiges Zustelldatum zwischen Erstellung und heute angeben.")
+    if notice.state == "done" and (notice.delivered_by_id, notice.method, notice.note, notice.occurred_on) == (
+        actor.pk, method, note.strip(), occurred_on,
+    ):
+        return notice
+    if notice.state != "pending":
+        raise ValidationError("Dieser Zustellvorgang ist nicht mehr offen.")
+    if job and job.state == "dead":
+        # A dead connect job is still explicitly retryable; recording manual evidence
+        # must atomically retire it so no later retry re-sends the message.
+        job.state = "cancelled"
+        job.error_code = "manual_delivery"
+        job.encrypted_payload = ""
+        job.save(update_fields=["state", "error_code", "encrypted_payload", "updated_at"])
+    notice.state = "done"
+    notice.delivered_by = actor
+    notice.delivered_at = timezone.now()
+    notice.occurred_on = occurred_on
+    notice.method = method
+    notice.note = note.strip()
+    notice.save(update_fields=["state", "delivered_by", "delivered_at", "occurred_on", "method", "note"])
+    _audit(event, actor, None, "notice_delivered", {
+        "notice_id": notice.pk, "state": {"before": "pending", "after": "done"},
+        "method": method, "note": notice.note, "occurred_on": occurred_on.isoformat(),
+        "recorded_at": notice.delivered_at.isoformat(),
+    })
+    return notice

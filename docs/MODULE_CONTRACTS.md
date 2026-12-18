@@ -18,6 +18,18 @@ Jobs: transaktionale Outbox in derselben DB-Transaktion wie fachliches Ereignis,
 
 Dashboard/Navigation: Modul registriert stabile Route/Label/Gruppe, serverseitig autorisierte Abfrage und optional persönliche Frist/Status/Aktionslink; getrennte persönliche und aggregierte Vorstandsdaten, Berechtigung vor Aggregation; keine sensiblen Details aus unberechtigten Summen, keine Platzhalter. Adapter mit Modulrelease, keine Import-Abhängigkeit auf zukünftige Apps; deaktiviertes Modul fehlt. Linkresolver aus #33 prüft Zielrechte separat, GET führt keine Mutation aus.
 
+#49 persönlicher ICS-Feed: Owner-genehmigte eng begrenzte Ausnahme von der
+sitzungsgebundenen MFA ausschließlich für diesen lesenden Feed, einschließlich
+berechtigter Vorstandstermine. Token nur nach gültiger MFA-Portalsitzung
+ausstellen/erneuern/widerrufen, zufällig und nur als Digest gespeichert, gültig
+bis Widerruf oder Erneuerung. Aktuelle Kontobindung, Mitgliedschaft, Geräte-
+und Grant-/Objektscope-Prüfung bei jedem Abruf; kein anderer Endpunkt akzeptiert
+den Token als Autorisierung. Keine Teilnehmerlisten oder Secrets in Logs,
+Referrer und Caches; Linkoffenlegung als Datenschutzrisiko im UI erklären.
+Die bei Ausstellung gespeicherten MFA-Epoch und Geräteidentität müssen aktuell
+übereinstimmen; ungestempelte Alt-Links sind fail-closed. Geräteersatz,
+Recovery oder eine anderweitige Epoch-Erhöhung erfordert eine Neuausstellung.
+
 Listen/Exporte: gemeinsamer Policy-Adapter, Filter vor Pagination und Aggregation; gleiche fachliche Filter für Export, eigene Exportberechtigung, Audit, begrenzte Rows/Dateigröße, CSV-Formelschutz. Stabile Sortierung und keine privaten Metadaten über Suchvorschläge/Fehler.
 
 UI-Komponenten: vorhandene Portal-Templates, Statuslabels mit Symbol/Klartext, Tabellen und Aktionsleisten wiederverwenden. Bei Publikationsworkflows die Aktion mit aktuellem Status oben neben dem gespeicherten Stand rendern; fachliche Freigabe- und Berechtigungsprüfung bleibt im jeweiligen Service. Identität ist eine direkt wirksame Einstellung, keine eigene Publikationsstufe. Rich-Text-Konsumenten übernehmen die gemeinsame Werkzeugleiste und das validierte Schema; Ausgabe-/Zieladapter und Medienrechte bleiben kanalspezifisch (insbesondere E-Mail #48).

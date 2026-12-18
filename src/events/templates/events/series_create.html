@@ -1,0 +1,6 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Terminserie anlegen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Termine</p><h1>Terminserie anlegen</h1><p>Alle Vorkommen werden zunächst als Entwurf gespeichert. Maximal 100 Termine; genau eine Anzahl oder ein Enddatum angeben.</p></div><a class="button secondary" href="{% url 'events:calendar' %}">Zur Übersicht</a></header>
+<section class="card"><p>Monatlich und jährlich gilt der ursprüngliche Kalendertag. Fehlt er, wird für diesen Monat der letzte Tag verwendet; danach gilt wieder der ursprüngliche Tag. Beispiel: 31. Januar → 28./29. Februar → 31. März. Am 29. Februar jährlich: in Nichtschaltjahren 28. Februar.</p><p>Die Uhrzeiten gelten in Europe/Berlin. Nicht existierende Ortszeiten sind ungültig; bei doppelten Ortszeiten muss früh oder spät ausdrücklich gewählt werden.</p><form method="post" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Serie als Entwurf anlegen</button></form></section>
+{% endblock %}

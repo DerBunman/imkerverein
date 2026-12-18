@@ -1,0 +1,8 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Termine{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsportal</p><h1>Termine</h1><p class="muted">Veröffentlichte Termine und eigene berechtigte Entwürfe.</p></div>{% if can_create %}<div class="admin-actions"><a class="button" href="{% url 'events:create' %}">Termin anlegen</a><a class="button secondary" href="{% url 'events:create_series' %}">Terminserie anlegen</a></div>{% endif %}</header>
+{% if can_manage_feed %}<p><a href="{% url 'events:feed_settings' %}">Persönliches Kalenderabo verwalten</a> · Zum Ausstellen und Widerrufen ist eine MFA-bestätigte Sitzung erforderlich.</p>{% else %}<p class="muted">Für ein persönliches Kalenderabo sind ein geeignetes Mitgliedskonto mit verifizierter E-Mail-Adresse und eine MFA-bestätigte Sitzung erforderlich.</p>{% endif %}
+<section class="card portal-table-card"><h2>Termine ({{ page.paginator.count }})</h2><div class="portal-table-wrap"><table class="portal-table event-list-table"><thead><tr><th scope="col">Termin</th><th scope="col">Datum</th><th scope="col">Zielgruppe</th><th scope="col">Status</th></tr></thead><tbody>
+{% for event in page %}<tr><th scope="row"><a href="{% url 'events:detail' event.pk %}">{{ event.title }}</a></th><td>{{ event.starts_at|date:"d.m.Y H:i" }}</td><td>{{ event.get_audience_display }}</td><td>{% if event.cancelled %}Abgesagt{% elif event.published %}Veröffentlicht{% else %}Entwurf{% endif %}</td></tr>{% empty %}<tr><td colspan="4">Keine Termine verfügbar.</td></tr>{% endfor %}</tbody></table></div>{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Termine" only %}</section>
+{% endblock %}

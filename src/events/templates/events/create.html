@@ -1,0 +1,6 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Termin anlegen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Termine</p><h1>Termin anlegen</h1><p class="muted">Zeiten gelten in Europe/Berlin. Der Termin wird zunächst als Entwurf gespeichert.</p></div><a class="button secondary" href="{% url 'events:calendar' %}">Zur Übersicht</a></header>
+<section class="card"><form method="post" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=form only %}<div class="admin-actions"><button type="submit">Entwurf speichern</button></div></form></section>
+{% endblock %}

@@ -32,6 +32,8 @@
 .portal-logout button { width:100%; border-color:#a1b5a8; background:transparent; color:#fff; }
 .portal-logout button:hover { background:#446454; }
 .portal-table-wrap { padding:0 !important; overflow-x:auto; }
+.event-notice-table { min-width: 42rem; }
+.event-list-table { min-width: 38rem; }
 .portal-table { width:100%; border-collapse:collapse; text-align:left; }
 .portal-table th,.portal-table td { padding:.85rem 1rem; vertical-align:middle; overflow-wrap:anywhere; }
 .portal-table thead th { background:var(--paper); color:var(--muted); font-weight:650; font-size:.85rem; }

@@ -7,6 +7,8 @@ RESET_PATH = re.compile(r"(/konto/passwort-zuruecksetzen/)[^\s/?]+/[^\s/?]+")
 
 INVITATION_PATH = re.compile(r"(/konto/einladung/link/)[^\s/?]+")
 APPLICATION_PATH = re.compile(r"(/mitglied-werden/link/)[^\s/?]+")
+EVENT_SEARCH = re.compile(r"((?:/verwaltung/termine/[0-9a-fA-F-]+/|/termine/))\?[^\s\"']+")
+CALENDAR_FEED = re.compile(r"(/termine/abo/)[^\s\"']+")
 
 
 class RedactResetPath(logging.Filter):
@@ -15,6 +17,8 @@ class RedactResetPath(logging.Filter):
         redacted = RESET_PATH.sub(r"\1[redacted]/[redacted]", message)
         redacted = INVITATION_PATH.sub(r"\1[redacted]", redacted)
         redacted = APPLICATION_PATH.sub(r"\1[redacted]", redacted)
+        redacted = EVENT_SEARCH.sub(r"\1?[redacted]", redacted)
+        redacted = CALENDAR_FEED.sub(r"\1[redacted]", redacted)
         if redacted != message:
             record.msg = redacted
             record.args = ()

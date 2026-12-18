@@ -23,6 +23,9 @@ SUBJECTS = {
     "annual_decision": "Rückmeldung zur Jahresmeldung – Imkerverein",
     "email_change": "Neue E-Mail-Adresse bestätigen",
     "email_change_notice": "Deine Login-Adresse wurde geändert",
+    "event_promotion": "Teilnahme an einem Termin bestätigt",
+    "event_cancel": "Ein Termin wurde abgesagt",
+    "event_change": "Ein Termin wurde geändert",
 }
 
 

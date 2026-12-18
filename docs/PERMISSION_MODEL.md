@@ -15,6 +15,22 @@ MFA: gültige sitzungsgebundene MFA aus Login (bestehende maximale Gültigkeit a
 
 Zentrale Policy und trusted adapters für alle Endpunkte, QuerySets vor Pagination/Aggregation/Export/Autocomplete, Downloads/Feeds, Navigation und Dashboard. Deny by default; keine aus Requestdaten abgeleiteten Berechtigungsfakten; öffentliche Projektion separat. Keine produktiven Rechte aus der Dokumentationsänderung.
 
+#49 Ownerentscheidung: Ein persönliches Kalenderabo darf auch Vorstandstermine
+enthalten. Ausschließlich dieser lesende ICS-Endpunkt darf den widerrufbaren
+Bearer-Link als eng begrenzte Ausnahme von sitzungsgebundener MFA verwenden.
+Ausstellen, Erneuern und Widerrufen benötigen eine gültige MFA-Portalsitzung;
+der Link gilt bis Widerruf oder Erneuerung. Bei jedem Abruf aktuelle
+Kontoeignung, Mitgliedsbindung, MFA-Gerät sowie Permission-Code und
+Objektscope prüfen. Kein Teilnehmerverzeichnis, keine Token oder URLs in Logs,
+Referrer oder Cache. Der Token ist weder MFA-Sitzung noch Grant für irgendeinen
+anderen Endpunkt. Offenlegung des Links erlaubt Dritten Lesezugriff; dies im UI
+klar benennen. Alle übrigen MFA-, Widerrufs- und Freigaberegeln bleiben bestehen.
+Der Link ist zusätzlich an Geräteidentität und MFA-Epoch bei Ausstellung
+gebunden. Geräteersatz, Recovery oder andere Epoch-Erhöhung entwerten ihn
+dauerhaft; Altbestände ohne Bindung sind nicht lesbar und müssen nach
+MFA-Bestätigung neu ausgestellt werden. Eine spätere Neuanlage eines Gerätes
+aktiviert keinen alten Link.
+
 CMS/Identität (#166): content.edit/content.publish und website.manage_theme/website.publish_theme bleiben getrennte feste Codes. Direkte Übernahme von Vereinsidentität einschließlich feldbezogenem Upload und Löschung inaktiver Vereinsbilder erfordert beide vorhandenen Theme-Rechte, gültige sitzungsgebundene MFA, CSRF, serverseitige Objekt-/Versionsprüfung und Audit bzw. protokollierte Löschung. Keine zusätzlichen impliziten Rechte. Normale redaktionelle Publikation benötigt keine erneute TOTP-Abfrage; geschützte News-Zielgruppen einschließlich Historie benötigen die passenden Leserechte. Vorschau, Status und Navigation ersetzen keine Autorisierung. G1/G4, #39 und Rechtstextsperren bleiben unverändert.
 
 

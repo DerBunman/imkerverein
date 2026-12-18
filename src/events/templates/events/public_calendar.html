@@ -1,0 +1,11 @@
+{% extends "website/public_base.html" %}
+{% load static %}
+{% block title %}Termine – {{ site_name }}{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'website/live_list.js' %}" defer></script>{% endblock %}
+{% block content %}
+<section class="section"><div class="wrap"><h1>Termine</h1><p><a href="{% url 'public_events_feed' %}">Öffentlichen Kalender abonnieren (ICS)</a></p>
+<div data-live-list="events-public"><p class="portal-live-status muted" data-live-status role="status" aria-live="polite"></p><a class="button secondary" data-live-fallback hidden>Liste regulär laden</a>
+<section class="card"><form method="get" data-live-form class="actions news-search"><label for="event-search">Termine suchen</label><input id="event-search" type="search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button><a class="button secondary" data-live-reset href="{% url 'public_events' %}">Zurücksetzen</a></form><p>{{ page.paginator.count }} {% if page.paginator.count == 1 %}Termin{% else %}Termine{% endif %}</p></section>
+<div data-live-results tabindex="-1"><div class="news-list">{% for event in page %}<article class="card"><h2><a href="{% url 'public_event_detail' event.pk %}">{{ event.title }}</a></h2><p>{{ event.starts_at|date:"d.m.Y H:i" }} – {{ event.ends_at|date:"d.m.Y H:i" }} Uhr</p>{% if event.cancelled %}<p>Abgesagt</p>{% endif %}</article>{% empty %}<p>Keine passenden öffentlichen Termine.</p>{% endfor %}</div>
+<nav aria-label="Terminseiten"><p>Seite {{ page.number }} von {{ page.paginator.num_pages }}</p>{% if page.has_previous %}<a href="?q={{ search|urlencode }}&amp;page={{ page.previous_page_number }}">Zurück</a>{% endif %} {% if page.has_next %}<a href="?q={{ search|urlencode }}&amp;page={{ page.next_page_number }}">Weiter</a>{% endif %}</nav></div></div></div></section>
+{% endblock %}

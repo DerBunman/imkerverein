@@ -13,6 +13,9 @@ from django.utils import timezone
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
+from events import access as event_access
+from events import batches as event_batches
+from events import manual_delivery as event_delivery
 from fees import access as fee_access
 from fees import account_views as fee_account
 from fees import batch as fee_batch
@@ -182,6 +185,17 @@ def pending_fee_reminder_count(request):
     else:
         allowed = payment_access.MANAGE in payment_access.global_permissions(request)
     return fee_reminders.render_count(request) if allowed else 0
+
+
+def pending_event_delivery_count(request):
+    """Manual delivery tasks plus open batched snapshots, shared per request."""
+    def load():
+        scopes = event_delivery.scope_set(request)
+        if scopes[PermissionCode.EVENTS_MANAGE] == frozenset():
+            return 0  # no manageable events -> no actionable delivery tasks
+        return event_delivery.pending_count(request) + event_batches.pending_count(request)
+
+    return read_cached(request, "events-delivery-count", load)
 
 
 def pending_application_count(request):
@@ -504,6 +518,11 @@ register_navigation(NavigationAdapter(
     colonies.can_read_own, route_matches("accounts", "colonies"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
+    "events-calendar", "member", "events:calendar", "Termine",
+    event_access.can_calendar, route_matches("events", "calendar", "create", "create_series", "detail",
+                                            "series_detail", "feed_settings"), icon="calendar",
+))
+register_navigation(NavigationAdapter(
     "pages", "website", "website:cms", "Seiteninhalte",
     can_manage_pages, lambda match: content_route(match, "pages"),
     icon="pages",
@@ -540,6 +559,10 @@ register_navigation(NavigationAdapter(
 register_navigation(NavigationAdapter(
     "finances", "club", "payments:index", "Finanzen",
     payment_access.can_list, route_matches("payments", prefix=""), icon="tag",
+))
+register_navigation(NavigationAdapter(
+    "event-delivery", "club", "events:manual_notices", "Terminbenachrichtigungen",
+    event_delivery.can_list, route_matches("events", "manual_notices"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
     "membership-types", "club", "members:types", "Mitgliedschaftstypen",
@@ -597,6 +620,10 @@ register_task("annual-delivery", TaskSource(
 register_task("fee-reminders", TaskSource(
     "finances", "Offene Zahlungserinnerungen", "payments:fee_reminders",
     pending_fee_reminder_count, "Offene Beitragsforderungen vor oder nach Fälligkeit nachhalten.",
+))
+register_task("event-delivery", TaskSource(
+    "event-delivery", "Offene Terminbenachrichtigungen", "events:manual_notices",
+    pending_event_delivery_count, "Persönliche Zustellung oder Brief dokumentieren.",
 ))
 register_task("profile-requests", TaskSource(
     "member-admin", "Änderungswünsche", "member_admin:profile_requests",
