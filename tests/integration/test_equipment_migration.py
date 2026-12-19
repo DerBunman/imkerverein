@@ -6,7 +6,6 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 
 from accounts.models import DirectPermissionGrant, Role, RolePermission, User
-from equipment.models import EquipmentAsset, EquipmentAudit, EquipmentType
 from members.models import MembershipType
 
 PREVIOUS = ("accounts", "0024_remove_directpermissiongrant_accounts_direct_permission_known_and_more")
@@ -17,6 +16,15 @@ CODE = "equipment.reservation.manage"
 
 def migrate(*targets):
     MigrationExecutor(connection).migrate(list(targets))
+
+
+def equipment_models():
+    """Use the historical #78 model state while the database is at equipment.0001."""
+    apps = MigrationExecutor(connection).loader.project_state(EQUIPMENT).apps
+    return tuple(
+        apps.get_model("equipment", name)
+        for name in ("EquipmentType", "EquipmentAsset", "EquipmentAudit")
+    )
 
 
 def assert_shared_schema():
@@ -59,8 +67,9 @@ def _exercise_grant_guards(user, role):
 
 
 def _exercise_populated_guards(user):
+    EquipmentType, EquipmentAsset, EquipmentAudit = equipment_models()
     category = EquipmentType.objects.create(name="Synthetische Sperre")
-    asset = EquipmentAsset.objects.create(equipment_type=category, inventory_number="GUARD78")
+    asset = EquipmentAsset.objects.create(equipment_type_id=category.pk, inventory_number="GUARD78")
     new = DirectPermissionGrant.objects.create(user=user, permission=CODE)
     for target in (PREVIOUS, ("equipment", None)):
         with pytest.raises(RuntimeError, match="reservation permissions"):
@@ -93,13 +102,16 @@ def test_equipment_populated_forward_empty_reverse_and_guarded_downgrade():
         assert not RolePermission.objects.filter(permission=CODE).exists()
         _exercise_grant_guards(user, role)
         _exercise_populated_guards(user)
+        EquipmentType, EquipmentAsset, EquipmentAudit = equipment_models()
         category = EquipmentType.objects.create(name="Synthetische Geräte")
-        asset = EquipmentAsset.objects.create(equipment_type=category, inventory_number="MIG78")
-        audit = EquipmentAudit.objects.create(asset=asset, actor=user, action="asset_created")
+        asset = EquipmentAsset.objects.create(equipment_type_id=category.pk, inventory_number="MIG78")
+        audit = EquipmentAudit.objects.create(
+            asset_id=asset.pk, actor_id=user.pk, action="asset_created",
+        )
         for target in (("equipment", None), PREVIOUS):
             with pytest.raises(RuntimeError, match="equipment data"):
                 migrate(target)
-            assert EquipmentAudit.objects.filter(pk=audit.pk, asset=asset).exists()
+            assert EquipmentAudit.objects.filter(pk=audit.pk, asset_id=asset.pk).exists()
             assert _applied_contains(GRANTS, EQUIPMENT)
         assert_shared_schema()
         assert DirectPermissionGrant.objects.get(pk=grant.pk).scope_id == scope

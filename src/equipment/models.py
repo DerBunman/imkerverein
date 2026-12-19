@@ -1,8 +1,9 @@
-"""Equipment inventory and reservation models (#78).
+"""Equipment inventory, reservation and loan models (#78/#87).
 
 Deny-by-default scope and write authorization live in ``equipment.access`` and
 ``equipment.services``; this module only defines the persistent shape and the
-database-level invariants (unique identity, status pairing, overlap exclusion).
+database-level invariants (unique identity, status pairing, overlap exclusion,
+one active loan per asset, append-only loan history).
 """
 from typing import ClassVar
 from uuid import uuid4
@@ -11,8 +12,9 @@ from django.conf import settings
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateTimeRangeField, RangeOperators
 from django.db import models
-from django.db.models import Q
+from django.db.models import F, Q
 from django.db.models.functions import Lower
+from django.utils import timezone
 
 
 class EquipmentType(models.Model):
@@ -206,8 +208,183 @@ class ReservationExtension(models.Model):
         return f"Verlängerung {self.reservation_id} bis {self.proposed_end:%Y-%m-%d %H:%M}"
 
 
+class Loan(models.Model):
+    """Actual handover of one asset to one member; at most one active per asset."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", "Ausgeliehen"
+        RETURNED = "returned", "Zurückgegeben"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    asset = models.ForeignKey(EquipmentAsset, on_delete=models.PROTECT, related_name="loans")
+    member = models.ForeignKey("members.Member", on_delete=models.PROTECT, related_name="equipment_loans")
+    reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="loans")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.ACTIVE)
+    issued_at = models.DateTimeField()
+    due_at = models.DateTimeField()
+    returned_at = models.DateTimeField(null=True, blank=True)
+    issued_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    returned_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="+")
+    issue_condition = models.CharField(max_length=300, blank=True, default="")
+    issue_accessories = models.TextField(blank=True, default="")
+    issue_note = models.CharField(max_length=300, blank=True, default="")
+    return_condition = models.CharField(max_length=300, blank=True, default="")
+    return_accessories = models.TextField(blank=True, default="")
+    return_note = models.CharField(max_length=300, blank=True, default="")
+    return_location = models.CharField(max_length=200, blank=True, default="")
+    revision = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=Q(due_at__gt=F("issued_at")),
+                                   name="equipment_loan_due_after_issue"),
+            models.CheckConstraint(condition=Q(status__in=("active", "returned")),
+                                   name="equipment_loan_status_valid"),
+            models.CheckConstraint(
+                condition=(Q(status="active", returned_at__isnull=True, returned_by__isnull=True,
+                             return_condition="", return_accessories="", return_note="", return_location="")
+                           | Q(status="returned", returned_at__isnull=False, returned_by__isnull=False)),
+                name="equipment_loan_return_pair",
+            ),
+            models.UniqueConstraint(
+                fields=("asset",),
+                condition=Q(status="active"),
+                name="equipment_loan_one_active_per_asset",
+            ),
+            models.UniqueConstraint(
+                fields=("reservation",),
+                condition=Q(reservation__isnull=False),
+                name="equipment_loan_reservation_unique",
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["asset", "status"], name="equipment_loan_asset_status"),
+            models.Index(fields=["member", "status"], name="equipment_loan_member_status"),
+            models.Index(fields=["status", "due_at"], name="equipment_loan_overdue"),
+        ]
+
+    def __str__(self):
+        return f"{self.asset} · {self.member} · {self.get_status_display()}"
+
+    @property
+    def is_overdue(self):
+        return self.status == "active" and self.due_at < timezone.now()
+
+
+class LoanEventQuerySet(models.QuerySet):
+    def update(self, **kwargs):
+        raise ValueError("Die Leihhistorie ist unveränderlich.")
+
+    def delete(self):
+        raise ValueError("Die Leihhistorie ist unveränderlich.")
+
+
+class LoanEvent(models.Model):
+    """Append-only immutable timeline of one loan; never updated or deleted."""
+
+    class Action(models.TextChoices):
+        ISSUED = "issued", "Ausgabe dokumentiert"
+        EXTENSION_REQUESTED = "extension_requested", "Verlängerung beantragt"
+        EXTENSION_APPROVED = "extension_approved", "Verlängerung genehmigt"
+        EXTENSION_REJECTED = "extension_rejected", "Verlängerung abgelehnt"
+        EXTENSION_SUPERSEDED = "extension_superseded", "Verlängerung überholt"
+        RETURNED = "returned", "Rückgabe dokumentiert"
+        OVERDUE_REMINDER = "overdue_reminder", "Überfälligkeitserinnerung vorgemerkt"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    loan = models.ForeignKey(Loan, on_delete=models.PROTECT, related_name="events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                              related_name="+")
+    action = models.CharField(max_length=32, choices=Action.choices)
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = LoanEventQuerySet.as_manager()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(action__in=("issued", "extension_requested", "extension_approved",
+                                        "extension_rejected", "extension_superseded", "returned",
+                                        "overdue_reminder")),
+                name="equipment_loan_event_action_valid",
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["loan", "created_at"], name="equipment_loan_event_timeline"),
+        ]
+
+    def __str__(self):
+        return f"{self.get_action_display()} · {self.created_at:%Y-%m-%d %H:%M}"
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError("Die Leihhistorie ist unveränderlich.")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Die Leihhistorie ist unveränderlich.")
+
+
+class LoanExtension(models.Model):
+    """Member/steward request to extend the due date of an active loan."""
+
+    class Status(models.TextChoices):
+        REQUESTED = "requested", "Angefragt"
+        APPROVED = "approved", "Genehmigt"
+        REJECTED = "rejected", "Abgelehnt"
+        SUPERSEDED = "superseded", "Überholt"
+
+    id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
+    loan = models.ForeignKey(Loan, on_delete=models.PROTECT, related_name="extensions")
+    proposed_due_at = models.DateTimeField()
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.REQUESTED)
+    request_reason = models.CharField(max_length=300, blank=True, default="")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, null=True, blank=True,
+                                   related_name="+")
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.CharField(max_length=300, blank=True, default="")
+    revision = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=Q(status__in=("requested", "approved", "rejected", "superseded")),
+                                   name="equipment_loan_extension_status_valid"),
+            models.CheckConstraint(
+                condition=(Q(status="requested", decided_by__isnull=True, decided_at__isnull=True,
+                             decision_reason="")
+                           | Q(status__in=("approved", "rejected"), decided_by__isnull=False,
+                               decided_at__isnull=False)
+                           | Q(status="superseded", decided_by__isnull=True, decided_at__isnull=True)),
+                name="equipment_loan_extension_decision_pair",
+            ),
+            models.CheckConstraint(
+                condition=((Q(status="rejected") & ~Q(decision_reason="")) | ~Q(status="rejected")),
+                name="equipment_loan_extension_reject_reason",
+            ),
+            models.UniqueConstraint(
+                fields=("loan",),
+                condition=Q(status="requested"),
+                name="equipment_loan_extension_one_open",
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["loan", "created_at"], name="equipment_loan_ext_timeline"),
+        ]
+
+    def __str__(self):
+        return f"Leihverlängerung {self.loan_id} bis {self.proposed_due_at:%Y-%m-%d %H:%M}"
+
+
 class EquipmentAudit(models.Model):
-    """Append-only record of real inventory/reservation changes and decisions."""
+    """Append-only record of real inventory/reservation/loan changes and decisions."""
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
     equipment_type = models.ForeignKey(EquipmentType, on_delete=models.PROTECT, null=True, blank=True,
@@ -215,6 +392,7 @@ class EquipmentAudit(models.Model):
     asset = models.ForeignKey(EquipmentAsset, on_delete=models.PROTECT, null=True, blank=True, related_name="audit")
     reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, null=True, blank=True,
                                     related_name="audit")
+    loan = models.ForeignKey(Loan, on_delete=models.PROTECT, null=True, blank=True, related_name="audit")
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     action = models.CharField(max_length=40)
     communicated_change = models.OneToOneField(
@@ -226,13 +404,15 @@ class EquipmentAudit(models.Model):
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
-                condition=(Q(equipment_type__isnull=False) | Q(asset__isnull=False) | Q(reservation__isnull=False)),
+                condition=(Q(equipment_type__isnull=False) | Q(asset__isnull=False)
+                           | Q(reservation__isnull=False) | Q(loan__isnull=False)),
                 name="equipment_audit_has_target",
             ),
         ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["asset", "created_at"], name="equip_audit_asset_created"),
             models.Index(fields=["reservation", "created_at"], name="equip_audit_res_created"),
+            models.Index(fields=["loan", "created_at"], name="equip_audit_loan_created"),
         ]
 
     def __str__(self):
@@ -246,12 +426,19 @@ class EquipmentNotice(models.Model):
     decision; delivery is either a durable outbox mail (``mail_event`` set) or a
     manual task for the steward. ``recipient_kind="steward"`` is always a manual
     steward task (e.g. a member self-cancellation of a confirmed reservation).
+    Reservation notices keep their #78 decision/extension binding; loan notices
+    bind to the loan and optional loan extension; the single overdue reminder is
+    bound to the loan without a decision audit.
     """
 
     class Kind(models.TextChoices):
         DECISION = "decision", "Entscheidung"
         EXTENSION_DECISION = "extension_decision", "Verlängerungsentscheidung"
         CANCELLATION = "cancellation", "Stornierung"
+        LOAN_ISSUED = "loan_issued", "Geräteausgabe"
+        LOAN_RETURNED = "loan_returned", "Geräterückgabe"
+        LOAN_EXTENSION_DECISION = "loan_extension_decision", "Leihverlängerungsentscheidung"
+        LOAN_OVERDUE = "loan_overdue", "Überfälligkeitserinnerung"
 
     class RecipientKind(models.TextChoices):
         MEMBER = "member", "Mitglied"
@@ -263,11 +450,16 @@ class EquipmentNotice(models.Model):
         SUPERSEDED = "superseded", "Überholt"
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
-    reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, related_name="notices")
-    decision = models.OneToOneField(EquipmentAudit, on_delete=models.PROTECT, related_name="notice")
+    reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="notices")
+    loan = models.ForeignKey(Loan, on_delete=models.PROTECT, null=True, blank=True, related_name="notices")
+    decision = models.OneToOneField(EquipmentAudit, on_delete=models.PROTECT, null=True, blank=True,
+                                    related_name="notice")
     extension = models.OneToOneField(ReservationExtension, on_delete=models.PROTECT, null=True, blank=True)
+    loan_extension = models.OneToOneField(LoanExtension, on_delete=models.PROTECT, null=True, blank=True,
+                                          related_name="notice")
     decision_revision = models.PositiveIntegerField()
-    kind = models.CharField(max_length=20, choices=Kind.choices)
+    kind = models.CharField(max_length=32, choices=Kind.choices)
     recipient_kind = models.CharField(max_length=10, choices=RecipientKind.choices)
     state = models.CharField(max_length=12, choices=State.choices, default=State.PENDING)
     mail_event = models.UUIDField(null=True, blank=True, unique=True)
@@ -280,12 +472,26 @@ class EquipmentNotice(models.Model):
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
-            models.CheckConstraint(condition=Q(kind__in=("decision", "extension_decision", "cancellation")),
-                                   name="equipment_notice_kind_valid"),
             models.CheckConstraint(
-                condition=Q(kind="extension_decision", extension__isnull=False)
-                | Q(kind__in=("decision", "cancellation"), extension__isnull=True),
-                name="equipment_notice_extension_pair",
+                condition=Q(kind__in=("decision", "extension_decision", "cancellation", "loan_issued",
+                                      "loan_returned", "loan_extension_decision", "loan_overdue")),
+                name="equipment_notice_kind_valid",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (Q(reservation__isnull=False, loan__isnull=True, decision__isnull=False,
+                       loan_extension__isnull=True,
+                       kind__in=("decision", "extension_decision", "cancellation"))
+                     & (Q(kind="extension_decision", extension__isnull=False)
+                        | Q(kind__in=("decision", "cancellation"), extension__isnull=True)))
+                    | (Q(reservation__isnull=True, loan__isnull=False, extension__isnull=True)
+                       & (Q(kind__in=("loan_issued", "loan_returned"), loan_extension__isnull=True,
+                            decision__isnull=False)
+                          | Q(kind="loan_extension_decision", loan_extension__isnull=False,
+                              decision__isnull=False)
+                          | Q(kind="loan_overdue", loan_extension__isnull=True, decision__isnull=True)))
+                ),
+                name="equipment_notice_binding",
             ),
             models.CheckConstraint(condition=Q(recipient_kind__in=("member", "steward")),
                                    name="equipment_notice_recipient_valid"),
@@ -297,6 +503,11 @@ class EquipmentNotice(models.Model):
                            | Q(state__in=("pending", "superseded"), completed_by__isnull=True,
                                completed_at__isnull=True, note="")),
                 name="equipment_notice_evidence_pair",
+            ),
+            models.UniqueConstraint(
+                fields=("loan",),
+                condition=Q(kind="loan_overdue"),
+                name="equipment_notice_one_overdue_per_loan",
             ),
         ]
         indexes: ClassVar[list[models.Index]] = [

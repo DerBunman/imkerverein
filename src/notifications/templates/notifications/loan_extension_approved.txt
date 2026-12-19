@@ -1,0 +1,8 @@
+Hallo,
+
+deine Verlängerung für ein ausgeliehenes Vereinsgerät wurde genehmigt.
+Das neue Fälligkeitsdatum findest du unter deinen Ausleihen im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein

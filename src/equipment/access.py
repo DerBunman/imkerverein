@@ -1,6 +1,6 @@
-"""Explicit, deny-by-default equipment authorization (#78).
+"""Explicit, deny-by-default equipment authorization (#78/#87).
 
-Scope semantics for the two operational codes:
+Scope semantics for the operational codes:
 
 - ``equipment.inventory.manage``: global, or scoped on an EquipmentType UUID or
   an EquipmentAsset UUID. Type creation is global-only; asset creation is global
@@ -9,6 +9,11 @@ Scope semantics for the two operational codes:
   decisions and offline capture the member object scope (``members.read`` or
   ``members.manage``) is additionally required before any borrower identity is
   exposed.
+- ``equipment.loan.issue`` / ``equipment.loan.return``: global, or scoped on a
+  type/asset UUID like the #78 codes. Loan extension requests/decisions use the
+  issue scope; returning an active loan requires the return scope. Both writes
+  additionally require the borrower's member object scope before any identity
+  is exposed or changed.
 
 Ordinary members use the member service with no privileged code; they must be
 active, bound and loan-eligible (see ``eligibility``).
@@ -25,6 +30,9 @@ from members.selectors import active_member
 
 INVENTORY_MANAGE = PermissionCode.EQUIPMENT_INVENTORY_MANAGE
 RESERVATION_MANAGE = PermissionCode.EQUIPMENT_RESERVATION_MANAGE
+LOAN_ISSUE = PermissionCode.EQUIPMENT_LOAN_ISSUE
+LOAN_RETURN = PermissionCode.EQUIPMENT_LOAN_RETURN
+EQUIPMENT_CODES = (INVENTORY_MANAGE, RESERVATION_MANAGE, LOAN_ISSUE, LOAN_RETURN)
 
 
 def actor(request, *, lock=False):
@@ -124,6 +132,60 @@ def can_manage_reservation_list(request):
     return allowed is None or bool(allowed)
 
 
+def can_issue_for(request, user, asset):
+    """Loan issue scope for an already-resolved actor (global, asset or type)."""
+    return _covers(object_scopes_for(request, user, LOAN_ISSUE), asset.pk,
+                   asset.equipment_type_id)
+
+
+def can_return_for(request, user, asset):
+    """Loan return scope for an already-resolved actor (global, asset or type)."""
+    return _covers(object_scopes_for(request, user, LOAN_RETURN), asset.pk,
+                   asset.equipment_type_id)
+
+
+def can_manage_loan_notice_for(request, user, asset):
+    """Manual loan notice tasks may be documented by either operational loan scope."""
+    return _covers(object_scopes_for(request, user, LOAN_ISSUE), asset.pk,
+                   asset.equipment_type_id) or _covers(
+        object_scopes_for(request, user, LOAN_RETURN), asset.pk, asset.equipment_type_id,
+    )
+
+
+def can_issue(request):
+    allowed = scopes(request, LOAN_ISSUE)
+    return allowed is None or bool(allowed)
+
+
+def can_return(request):
+    allowed = scopes(request, LOAN_RETURN)
+    return allowed is None or bool(allowed)
+
+
+def can_manage_loan_list(request):
+    return has_any_grant(request, LOAN_ISSUE, LOAN_RETURN) and any(
+        value is None or bool(value) for value in loan_scopes(request).values()
+    )
+
+
+def loan_scopes(request):
+    """Fresh issue/return scopes, batched for GET/HEAD reads only."""
+    return scopes_many(request, LOAN_ISSUE, LOAN_RETURN)
+
+
+def covers_asset(scope, asset):
+    """Whether a resolved scope set covers an asset (None => global)."""
+    return _covers(scope, asset.pk, asset.equipment_type_id)
+
+
+def can_view_loan_for(request, user, asset):
+    """Either loan scope for reading one asset's loans within member scope."""
+    return _covers(object_scopes_for(request, user, LOAN_ISSUE), asset.pk,
+                   asset.equipment_type_id) or _covers(
+        object_scopes_for(request, user, LOAN_RETURN), asset.pk, asset.equipment_type_id,
+    )
+
+
 def can_view_member(request, member):
     user = actor(request)
     if user is None or member is None:
@@ -147,12 +209,12 @@ def render_scopes(request):
     Callers may reuse the returned dict within one projection operation, but no
     request-wide authorization cache is kept.
     """
-    return scopes_many(request, INVENTORY_MANAGE, RESERVATION_MANAGE)
+    return scopes_many(request, *EQUIPMENT_CODES)
 
 
 def can_manage_any(request):
-    """Fresh portal/navigation check for either equipment management code."""
-    if not has_any_grant(request, INVENTORY_MANAGE, RESERVATION_MANAGE):
+    """Fresh portal/navigation check for any equipment management code."""
+    if not has_any_grant(request, *EQUIPMENT_CODES):
         return False
     return any(value is None or bool(value) for value in render_scopes(request).values())
 

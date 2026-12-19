@@ -2,7 +2,12 @@
 {% block title %}Reservierung{% endblock %}
 {% block content %}
 {% if error_message %}<p class="card" role="alert">{{ error_message }}</p>{% endif %}
-<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>{{ reservation.asset.equipment_type.name }} · {{ reservation.asset.inventory_number }}</h1><p>{{ reservation.member.display_name }} · {{ reservation.starts_at|date:"d.m.Y H:i" }} – {{ reservation.ends_at|date:"d.m.Y H:i" }} Uhr</p></div><a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Zur Übersicht</a></header>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>{{ reservation.asset.equipment_type.name }} · {{ reservation.asset.inventory_number }}</h1><p>{{ reservation.member.display_name }} · {{ reservation.starts_at|date:"d.m.Y H:i" }} – {{ reservation.ends_at|date:"d.m.Y H:i" }} Uhr</p></div>{% if can_prepare_issue %}<a class="button" href="{% url 'equipment_admin:loan_create' %}?reservation={{ reservation.pk }}">Ausgabe vorbereiten</a>{% endif %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Zur Übersicht</a></header>
+{% if linked_loan %}
+<section class="card" role="status"><h2>Ausleihe</h2><p>Diese Reservierung wurde in eine Ausleihe übernommen ({{ linked_loan.get_status_display }}, Ausgabe {{ linked_loan.issued_at|date:"d.m.Y H:i" }} Uhr, Fälligkeit {{ linked_loan.due_at|date:"d.m.Y H:i" }} Uhr).{% if can_view_linked_loan %} <a href="{% url 'equipment_admin:loan_detail' linked_loan.pk %}">Zur Ausleihe</a>{% endif %}</p></section>
+{% elif reservation.status == "confirmed" and active_loan %}
+<section class="card" role="status"><h2>Handlungsbedarf</h2><p>{% if active_loan_overdue %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Überfällige Ausleihe" only %}{% else %}{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Gerät ausgegeben" only %}{% endif %} Das Gerät ist aktuell ausgegeben (fällig {{ active_loan.due_at|date:"d.m.Y H:i" }} Uhr). Die Ausgabe dieser Reservierung ist erst nach der tatsächlichen Rückgabe möglich; die bestätigte Reservierung bleibt bestehen.</p></section>
+{% endif %}
 <section class="card"><h2>Status</h2>
   <p>{% include "equipment/_reservation_status.html" with reservation=reservation only %} · {{ reservation.get_source_display }}</p>
   <dl class="portal-fields">

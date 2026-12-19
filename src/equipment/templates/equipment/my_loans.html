@@ -1,0 +1,21 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Meine Ausleihen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich · Geräte</p><h1>Meine Ausleihen</h1>
+    <p class="muted">Aktive, überfällige und zurückgegebene Ausleihen mit Fälligkeit, Rückgabe und Verlauf. Verlängerungen beantragst du direkt bei einer aktiven Ausleihe.</p></div>
+  <a class="button secondary" href="{% url 'equipment:catalog' %}">Zum Gerätebestand</a>
+  <a class="button secondary" href="{% url 'equipment:my_reservations' %}">Meine Reservierungen</a>
+</header>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Meine Ausleihen">
+  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Ausgabe / Fälligkeit / Rückgabe</th><th scope="col">Status</th><th scope="col">Verlängerung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for loan in page %}<tr>
+    <th scope="row">{{ loan.asset.equipment_type.name }} · {{ loan.asset.inventory_number }}</th>
+    <td>Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr<br>Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.returned_at %}<br>Zurückgegeben {{ loan.returned_at|date:"d.m.Y H:i" }} Uhr{% endif %}</td>
+    <td>{% include "equipment/_loan_status.html" with loan=loan only %}</td>
+    <td>{% if loan.has_open_extension %}Angefragt{% elif loan.status == "active" %}{% if loan.is_overdue %}Überfällig{% else %}–{% endif %}{% else %}–{% endif %}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'equipment:member_loan_detail' loan.pk %}">Ansehen{% if loan.status == "active" %} / verlängern{% endif %}</a></td>
+  </tr>{% empty %}<tr><td colspan="5">Keine Ausleihen vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Meine Ausleihen" only %}
+{% endblock %}

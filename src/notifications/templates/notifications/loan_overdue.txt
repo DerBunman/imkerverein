@@ -1,0 +1,8 @@
+Hallo,
+
+dein ausgeliehenes Vereinsgerät ist überfällig. Bitte gib es beim
+Gerätewart zurück oder stimme eine Verlängerung ab.
+
+{{ url }}
+
+Imkerverein

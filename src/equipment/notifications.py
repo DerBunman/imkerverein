@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import F, OuterRef, Q, Subquery
+from django.db.models import Exists, F, OuterRef, Q, Subquery
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
@@ -23,17 +23,30 @@ from notifications.outbox import QueueFull
 
 from .models import EquipmentNotice
 
-MAIL_KINDS = frozenset({
+RESERVATION_MAIL_KINDS = frozenset({
     "reservation_confirmed", "reservation_rejected", "reservation_cancelled",
     "extension_approved", "extension_rejected",
 })
-NOTICE_KIND = {
+LOAN_MAIL_KINDS = frozenset({
+    "loan_issued", "loan_returned", "loan_extension_approved",
+    "loan_extension_rejected", "loan_overdue",
+})
+MAIL_KINDS = RESERVATION_MAIL_KINDS | LOAN_MAIL_KINDS
+RESERVATION_NOTICE_KIND = {
     "reservation_confirmed": "decision",
     "reservation_rejected": "decision",
     "reservation_cancelled": "cancellation",
     "extension_approved": "extension_decision",
     "extension_rejected": "extension_decision",
 }
+LOAN_NOTICE_KIND = {
+    "loan_issued": "loan_issued",
+    "loan_returned": "loan_returned",
+    "loan_extension_approved": "loan_extension_decision",
+    "loan_extension_rejected": "loan_extension_decision",
+    "loan_overdue": "loan_overdue",
+}
+NOTICE_KIND = {**RESERVATION_NOTICE_KIND, **LOAN_NOTICE_KIND}
 
 
 def recipient_allowed(member):
@@ -50,6 +63,7 @@ def delivery_guard():
 def current_notices():
     """Keep distinct decisions within the same confirmation, until cancellation."""
     return EquipmentNotice.objects.filter(
+        reservation__isnull=False,
         state="pending", mail_state__in=("", "cancelled", "expired", "dead", "uncertain"),
         decision__reservation_id=F("reservation_id"),
         decision_revision__lte=F("reservation__revision"),
@@ -66,16 +80,55 @@ def current_notices():
     )
 
 
+def current_loan_notices():
+    now = timezone.now()
+    return EquipmentNotice.objects.filter(
+        loan__isnull=False, state="pending",
+        mail_state__in=("", "cancelled", "expired", "dead", "uncertain"),
+    ).filter(
+        Q(kind="loan_overdue", decision__isnull=True, loan__status="active",
+          loan__due_at__lt=now)
+        | Q(kind="loan_issued", recipient_kind="member", decision__isnull=False,
+            decision__action="loan_issued", decision__reservation_id__isnull=True,
+            decision_revision__lte=F("loan__revision"))
+        | Q(kind="loan_returned", recipient_kind="member", decision__isnull=False,
+            decision__action="loan_returned", loan__status="returned",
+            decision_revision__lte=F("loan__revision"))
+        | (Q(kind="loan_extension_decision", recipient_kind="member", decision__isnull=False,
+             loan_extension__loan_id=F("loan_id"),
+             decision_revision__lte=F("loan__revision"))
+           & (Q(decision__action="loan_extension_approved", loan_extension__status="approved")
+              | Q(decision__action="loan_extension_rejected", loan_extension__status="rejected")))
+    )
+
+
+def mail_kind_for_notice(notice):
+    if notice.decision_id:
+        return notice.decision.action
+    if notice.kind == "loan_overdue":
+        return "loan_overdue"
+    return ""
+
+
 def manual_notices():
     terminal = ("dead", "expired", "uncertain", "cancelled")
+    now = timezone.now()
     manual_job = OutboxMessage.objects.filter(
-        Q(state__in=terminal) | Q(state="pending", expires_at__lte=timezone.now()),
+        Q(state__in=terminal) | Q(state="pending", expires_at__lte=now),
         kind=OuterRef("decision__action"), pk=OuterRef("mail_event"),
     )
-    from django.db.models import Exists
-
-    return current_notices().filter(
+    loan_job = OutboxMessage.objects.filter(
+        Q(state__in=terminal) | Q(state="pending", expires_at__lte=now),
+        kind__in=LOAN_MAIL_KINDS, pk=OuterRef("mail_event"),
+    )
+    reservation_manual = current_notices().filter(
         Q(mail_event__isnull=True) | Q(mail_state__in=terminal) | Exists(manual_job),
+    ).values("pk")
+    loan_manual = current_loan_notices().filter(
+        Q(mail_event__isnull=True) | Q(mail_state__in=terminal) | Exists(loan_job),
+    ).values("pk")
+    return EquipmentNotice.objects.filter(
+        Q(pk__in=reservation_manual) | Q(pk__in=loan_manual),
     )
 
 
@@ -83,18 +136,19 @@ def _context_for(reservation):
     return {"path": reverse("equipment:reservation_detail", kwargs={"reservation_id": reservation.pk})}
 
 
+def _loan_context_for(loan):
+    return {"path": reverse("equipment:my_loans")}
+
+
 @sensitive_variables()
-def delivery_allowed(payload):
-    kind = payload["kind"]
-    if kind not in MAIL_KINDS:
-        return False
+def _reservation_delivery_allowed(payload):
     if not role_admin.local_enabled():
         return False
     notice = current_notices().select_related(
         "reservation__member__user", "decision",
     ).filter(
         mail_event=payload["event"], reservation_id=payload["reservation_id"],
-        recipient_kind="member", decision_id=payload["decision_id"], decision__action=kind,
+        recipient_kind="member", decision_id=payload["decision_id"], decision__action=payload["kind"],
         decision_revision=payload["revision"], extension_id=payload.get("extension_id"),
         mail_state="",
     ).first()
@@ -109,10 +163,68 @@ def delivery_allowed(payload):
     return payload["context"] == _context_for(reservation) and payload["reply_to"] == []
 
 
+def _loan_notice_for_payload(payload):
+    kind = payload["kind"]
+    if kind not in LOAN_MAIL_KINDS or payload.get("notice_id") is None:
+        return None
+    filters = {
+        "pk": payload["notice_id"], "mail_event": payload["event"],
+        "loan_id": payload["loan_id"], "recipient_kind": "member", "mail_state": "",
+        "decision_revision": payload["revision"],
+    }
+    if kind == "loan_overdue":
+        if payload.get("decision_id") or payload.get("loan_extension_id"):
+            return None
+        filters.update(kind="loan_overdue", decision__isnull=True)
+    else:
+        filters.update(kind=LOAN_NOTICE_KIND[kind], decision_id=payload["decision_id"],
+                       decision__action=kind)
+        extension_id = payload.get("loan_extension_id")
+        if kind in {"loan_extension_approved", "loan_extension_rejected"}:
+            if not extension_id:
+                return None
+            filters["loan_extension_id"] = extension_id
+        elif extension_id:
+            return None
+    return current_loan_notices().select_related(
+        "loan__member__user", "loan__reservation", "decision", "loan_extension",
+    ).filter(**filters).first()
+
+
+@sensitive_variables()
+def _loan_delivery_allowed(payload):
+    if not role_admin.local_enabled():
+        return False
+    notice = _loan_notice_for_payload(payload)
+    if notice is None:
+        return False
+    if notice.decision_id and (
+        notice.decision.action != payload["kind"]
+        or notice.decision.details.get("revision") != notice.decision_revision
+    ):
+        return False
+    member = notice.loan.member
+    if not recipient_allowed(member):
+        return False
+    if payload["recipients"] != [member.contact_email.strip().lower()]:
+        return False
+    return payload["context"] == _loan_context_for(notice.loan) and payload["reply_to"] == []
+
+
+@sensitive_variables()
+def delivery_allowed(payload):
+    kind = payload["kind"]
+    if kind in LOAN_MAIL_KINDS:
+        return _loan_delivery_allowed(payload)
+    if kind not in RESERVATION_MAIL_KINDS:
+        return False
+    return _reservation_delivery_allowed(payload)
+
+
 @sensitive_variables()
 def enqueue_notice(notice):
     reservation, audit, kind = notice.reservation, notice.decision, notice.decision.action
-    if kind not in MAIL_KINDS:
+    if kind not in RESERVATION_MAIL_KINDS:
         raise ValidationError("Ungültige Gerätebenachrichtigung.")
     member = reservation.member
     event_id = notice.mail_event
@@ -139,6 +251,40 @@ def enqueue_notice(notice):
     )
 
 
+@sensitive_variables()
+def enqueue_loan_notice(notice):
+    loan = notice.loan
+    audit = notice.decision
+    kind = mail_kind_for_notice(notice)
+    if kind not in LOAN_MAIL_KINDS or not notice.mail_event:
+        raise ValidationError("Ungültige Leihbenachrichtigung.")
+    member = loan.member
+    event_id = notice.mail_event
+    payload = {
+        "event": str(event_id), "kind": kind, "loan_id": str(loan.pk),
+        "notice_id": str(notice.pk), "revision": notice.decision_revision,
+        "recipients": [member.contact_email.strip().lower()],
+        "context": _loan_context_for(loan), "reply_to": [],
+    }
+    if audit:
+        payload["decision_id"] = str(audit.pk)
+    if notice.loan_extension_id:
+        payload["loan_extension_id"] = str(notice.loan_extension_id)
+    if not delivery_allowed(payload):
+        raise ValidationError("Leihbenachrichtigung benötigt einen verifizierten Test-E-Mail-Zugang.")
+    mail.message_for(kind, payload["recipients"], payload["context"])
+    outbox.lock_enqueue()
+    if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
+        raise QueueFull("Leihbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
+    now = timezone.now()
+    key = outbox.digest(f"{audit.pk if audit else notice.pk}:{loan.pk}", kind + ".equipment")
+    return OutboxMessage.objects.create(
+        id=event_id, dedup_key=key, payload_digest=outbox.digest(key, kind + ".contents"),
+        kind=kind, encrypted_payload=outbox.encode(payload),
+        available_at=now, expires_at=now + outbox.LIFETIME,
+    )
+
+
 def notify_member(reservation, audit, kind, *, extension=None):
     """Create the delivery obligation; mail when possible, else a manual task.
 
@@ -158,6 +304,44 @@ def notify_member(reservation, audit, kind, *, extension=None):
     except (QueueFull, ValidationError):
         notice.mail_event = None
         notice.save(update_fields=["mail_event"])
+    return notice
+
+
+def notify_loan_member(loan, audit, kind, *, extension=None):
+    """Notify the borrower about issue, return or extension decisions."""
+    if kind not in LOAN_NOTICE_KIND or kind == "loan_overdue":
+        raise ValidationError("Ungültige Leihbenachrichtigung.")
+    notice = EquipmentNotice.objects.create(
+        decision=audit, loan=loan, loan_extension=extension,
+        decision_revision=loan.revision, reservation=None, extension=None,
+        kind=LOAN_NOTICE_KIND[kind], recipient_kind="member",
+        mail_event=uuid4() if recipient_allowed(loan.member) else None,
+    )
+    if not notice.mail_event:
+        return notice
+    try:
+        enqueue_loan_notice(notice)
+    except (QueueFull, ValidationError):
+        notice.mail_event = None
+        notice.save(update_fields=["mail_event"])
+    return notice
+
+
+def create_overdue_notice(loan):
+    """Create the single overdue reminder obligation for a loan."""
+    notice = EquipmentNotice(
+        decision=None, loan=loan, loan_extension=None, reservation=None, extension=None,
+        decision_revision=loan.revision, kind="loan_overdue", recipient_kind="member",
+        mail_event=uuid4() if recipient_allowed(loan.member) else None,
+    )
+    notice.full_clean()
+    notice.save()
+    if notice.mail_event:
+        try:
+            enqueue_loan_notice(notice)
+        except (QueueFull, ValidationError):
+            notice.mail_event = None
+            notice.save(update_fields=["mail_event"])
     return notice
 
 

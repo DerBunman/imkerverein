@@ -1,0 +1,52 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Gerät ausgeben{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Gerät ausgeben</h1><p class="muted">Ausgabe mit Pflicht-Fälligkeit; Mitglieder nur im eigenen Mitglieder-Scope. Eine bestätigte Reservierung ist optional.</p></div><a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Zur Ausleihliste</a></header>
+{% if form.errors %}<p class="card" role="alert">Ausleihe nicht gespeichert. Bitte Angaben prüfen. {{ form.non_field_errors }}</p>{% endif %}
+{% if active_loan %}
+<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Gerät bereits ausgegeben" only %} Für dieses Gerät besteht bereits eine aktive Ausleihe (fällig {{ active_loan.due_at|date:"d.m.Y H:i" }} Uhr). Eine neue Ausgabe ist erst nach der tatsächlichen Rückgabe möglich.</p></section>
+{% endif %}
+<section class="card">
+  <h2>Mitglied suchen</h2>
+  <form method="get" class="admin-form"><label for="member-search">Mitglied suchen</label><input id="member-search" name="q" type="search" value="{{ member_search }}" maxlength="120" placeholder="Mindestens zwei Zeichen"><button type="submit">Suchen</button></form>
+</section>
+<form method="post" class="card admin-form">
+  {% csrf_token %}
+  <h2>Ausgabe</h2>
+  {% if member_search|length >= 2 %}<p class="muted">Berechtigte Mitglieder im Suchbereich.</p>{% endif %}
+  <label for="asset">Gerät</label>
+  <select id="asset" name="asset" required>
+    <option value="">Gerät wählen</option>
+    {% for asset in assets %}<option value="{{ asset.pk }}"{% if selected_asset_id == asset.pk|stringformat:"s" %} selected{% endif %}>{{ asset.equipment_type.name }} · {{ asset.inventory_number }} · {{ asset.get_status_display }}</option>{% endfor %}
+  </select>
+  {{ form.asset.errors }}
+  <label for="member">Mitglied</label>
+  <select id="member" name="member" required>
+    <option value="">Mitglied über Suche wählen</option>
+    {% for candidate in member_options %}<option value="{{ candidate.pk }}"{% if selected_member and selected_member.pk == candidate.pk %} selected{% endif %}>{{ candidate.display_name }}</option>{% endfor %}
+  </select>
+  {{ form.member.errors }}
+  <label for="reservation">Bestätigte Reservierung (optional)</label>
+  <select id="reservation" name="reservation">
+    <option value="">Ohne Reservierung</option>
+    {% for row in reservations %}<option value="{{ row.pk }}"{% if selected_reservation_id == row.pk|stringformat:"s" %} selected{% endif %}>{{ row.asset.equipment_type.name }} · {{ row.asset.inventory_number }} · {{ row.member.display_name }} · {{ row.starts_at|date:"d.m.Y H:i" }}–{{ row.ends_at|date:"d.m.Y H:i" }} Uhr</option>{% endfor %}
+  </select>
+  {{ form.reservation.errors }}
+  <p class="muted">Bei Auswahl einer Reservierung sind Gerät und Mitglied gebunden; das Fälligkeitsdatum ist standardmäßig das Reservierungsende und bleibt prüfbar.</p>
+  {% include "website/components/form_field.html" with field=form.due_date only %}
+  {% include "website/components/form_field.html" with field=form.due_time only %}
+  {% include "website/components/form_field.html" with field=form.due_occurrence only %}
+  {% include "website/components/form_field.html" with field=form.condition only %}
+  {% include "website/components/form_field.html" with field=form.accessories only %}
+  {% include "website/components/form_field.html" with field=form.note only %}
+  {% if conflict_count %}
+  <section class="card" role="alert">
+    <h3>Warnung: Konflikt mit bestätigter Reservierung</h3>
+    <p>Das Gerät ist im Ausleihzeitraum durch bestätigte Reservierungen belegt (Anzahl: {{ conflict_count }}). Die Reservierung bleibt erhalten; die Ausgabe ist nur mit ausdrücklicher Bestätigung möglich.{% if conflict_truncated %} Es werden nur die ersten {{ conflict_reservations|length }} Konflikte angezeigt.{% endif %}</p>
+    <ul>{% for row in conflict_reservations %}<li>{{ row.starts_at|date:"d.m.Y H:i" }}–{{ row.ends_at|date:"d.m.Y H:i" }} Uhr</li>{% endfor %}</ul>
+    {% include "website/components/form_field.html" with field=form.confirm_reservation_overlap only %}
+  </section>
+  {% endif %}
+  <button type="submit">Ausleihe dokumentieren</button>
+</form>
+{% endblock %}

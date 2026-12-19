@@ -1,0 +1,54 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Ausleihe{% endblock %}
+{% block content %}
+{% if error_message %}<p class="card" role="alert">{{ error_message }}</p>{% endif %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich · Geräte</p>
+    <h1>{{ loan.asset.equipment_type.name }} · {{ loan.asset.inventory_number }}</h1>
+    <p>Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr · Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.returned_at %} · Zurückgegeben {{ loan.returned_at|date:"d.m.Y H:i" }} Uhr{% endif %}</p>
+  </div>
+  <a class="button secondary" href="{% url 'equipment:my_loans' %}">Zu meinen Ausleihen</a>
+</header>
+<section class="card">
+  <h2>Status</h2>
+  <p>{% include "equipment/_loan_status.html" with loan=loan only %}</p>
+  {% if loan.returned_at and loan.returned_at > loan.due_at %}<p>Die Rückgabe erfolgte nach dem Fälligkeitsdatum.</p>{% endif %}
+  <dl class="portal-fields">
+    <div><dt>Ausgabe</dt><dd>{{ loan.issued_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+    <div><dt>Fälligkeit</dt><dd>{{ loan.due_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+    <div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.issue_condition|default:"Nicht angegeben" }}</dd></div>
+    <div><dt>Zubehör bei Ausgabe</dt><dd>{{ loan.issue_accessories|default:"Nicht angegeben" }}</dd></div>
+    {% if loan.issue_note %}<div><dt>Notiz bei Ausgabe</dt><dd>{{ loan.issue_note }}</dd></div>{% endif %}
+    {% if loan.status == "returned" %}
+    <div><dt>Rückgabe</dt><dd>{{ loan.returned_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+    <div><dt>Zustand bei Rückgabe</dt><dd>{{ loan.return_condition|default:"Nicht angegeben" }}</dd></div>
+    <div><dt>Zubehör bei Rückgabe</dt><dd>{{ loan.return_accessories|default:"Nicht angegeben" }}</dd></div>
+    {% if loan.return_note %}<div><dt>Notiz bei Rückgabe</dt><dd>{{ loan.return_note }}</dd></div>{% endif %}
+    {% if loan.return_location %}<div><dt>Standort / Verbleib</dt><dd>{{ loan.return_location }}</dd></div>{% endif %}
+    {% endif %}
+  </dl>
+</section>
+{% if can_extend %}
+<section class="card">
+  <h2>Verlängerung beantragen</h2>
+  <p>Das neue Fälligkeitsdatum muss nach der aktuellen Fälligkeit liegen und die geltende Höchstleihdauer einhalten. Der Gerätewart entscheidet.</p>
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="extend">
+    {% include "website/components/form_fields.html" with form=extension_form only %}
+    <button type="submit">Verlängerung beantragen</button>
+  </form>
+</section>
+{% elif loan.status == "active" and loan.has_open_extension %}
+<section class="card"><h2>Verlängerung</h2><p>Deine Verlängerungsanfrage wartet auf die Entscheidung des Gerätewarts.</p></section>
+{% endif %}
+<section class="card">
+  <h2>Verlängerungen</h2>
+  {% if extensions %}<ul>{% for extension in extensions %}<li>Vorgeschlagen bis {{ extension.proposed_due_at|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason %} – {{ extension.decision_reason }}{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Keine Verlängerungen beantragt.</p>{% endif %}
+  {% include "website/components/portal_pagination.html" with page=extensions page_param="extensions" label="Verlängerungen" only %}
+</section>
+<details class="card" id="history" open><summary><strong>Leihhistorie</strong></summary>
+  {% include "website/components/audit_entries.html" with entries=events only %}
+  {% include "website/components/portal_pagination.html" with page=events_page page_param="events_page" label="Leihhistorie" fragment="#history" only %}
+</details>
+{% endblock %}

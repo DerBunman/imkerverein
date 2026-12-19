@@ -392,7 +392,9 @@ def _cancel_unavailable(job):
         return finish(job, "cancelled", "assessment_unavailable")
     if job.kind == "colony_reminder":
         return finish(job, "cancelled", "colony_unavailable")
-    if job.kind in equipment_notifications.MAIL_KINDS:
+    if job.kind in equipment_notifications.LOAN_MAIL_KINDS:
+        return finish(job, "cancelled", "loan_unavailable")
+    if job.kind in equipment_notifications.RESERVATION_MAIL_KINDS:
         return finish(job, "cancelled", "reservation_unavailable")
     code = "configuration_changed" if job.kind == "contact" else (
         "application_unavailable" if job.kind == "application" else

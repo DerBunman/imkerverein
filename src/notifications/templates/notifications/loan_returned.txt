@@ -1,0 +1,8 @@
+Hallo,
+
+die Rückgabe deines Vereinsgeräts wurde dokumentiert. Den Verlauf findest
+du unter deinen Ausleihen im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein
