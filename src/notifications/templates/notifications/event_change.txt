@@ -1,0 +1,8 @@
+Hallo,
+
+ein Termin, für den du angemeldet bist oder auf der Warteliste stehst, wurde
+geändert. Bitte melde dich im Mitgliederbereich an, um den aktuellen Stand einzusehen.
+
+{{ url }}
+
+Imkerverein

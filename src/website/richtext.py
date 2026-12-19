@@ -7,6 +7,8 @@ from django.urls import reverse
 from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.safestring import SafeString
 
+from events import links as event_links
+
 from . import media
 
 MAX_TEXT = 20000
@@ -19,12 +21,14 @@ PAGE_TARGETS = frozenset({"home", "about", "history", "goals", "board", "join", 
 # Register public functions here so editor and rendering share one allowlist.
 ACTION_TARGETS = {
     "action:account": ("Mitgliederbereich", "accounts:home", "always"),
+    "action:calendar": ("Terminkalender", "public_events", "events"),
     "action:contact": ("Kontaktformular", "website:contact_form", "contact"),
     "action:membership-application": ("Mitgliedsantrag stellen", "member_applications:apply", "application"),
 }
 TARGETS = frozenset({*ACTION_TARGETS, *(f"page:{key}" for key in PAGE_TARGETS)})
 NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
 CUSTOM_PAGE_TARGET = re.compile(r"page:page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?")
+EVENT_TARGET = event_links.EVENT_TARGET
 BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
 INLINE = frozenset({"text", "hardBreak", "clubLink"})
 MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
@@ -49,7 +53,8 @@ def checked_text(value, maximum, *, nonempty=False):
 
 def valid_target(value):
     return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None
-                                       or CUSTOM_PAGE_TARGET.fullmatch(value) is not None)
+                                       or CUSTOM_PAGE_TARGET.fullmatch(value) is not None
+                                       or EVENT_TARGET.fullmatch(value) is not None)
 
 
 def external_url(value):
@@ -255,6 +260,11 @@ def _action_url(target):
 
         if not applications.available():
             return None
+    elif guard == "events":
+        from accounts import role_admin
+
+        if not role_admin.local_enabled():
+            return None
     elif guard != "always":
         return None
     return reverse(route)
@@ -292,6 +302,8 @@ def target_url(target, *, request=None, source_audience="public"):
     key = target.split(":", 1)[1]
     if target.startswith("news:"):
         return _news_url(key, request, source_audience)
+    if target.startswith("event:"):
+        return event_links.public_event_url(key)
     return _page_url(key, request)
 
 

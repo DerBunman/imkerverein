@@ -1,0 +1,8 @@
+Hallo,
+
+für einen Termin bist du von der Warteliste nachgerückt. Bitte melde dich im
+Mitgliederbereich an, um den aktuellen Stand einzusehen.
+
+{{ url }}
+
+Imkerverein

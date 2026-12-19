@@ -15,6 +15,7 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from accounts import mfa, role_admin
+from events import links as event_links
 
 from . import club_identity, cms, media, news, richtext
 from .cms_forms import (
@@ -60,6 +61,7 @@ def editor_form(key, *args, **kwargs):
 LINK_TARGET_TYPES = (
     {"kind": "page", "prefix": "Seite", "label": "Seiten", "icon": "pages"},
     {"kind": "news", "prefix": "News", "label": "News", "icon": "news"},
+    {"kind": "event", "prefix": "Termin", "label": "Termine", "icon": "calendar"},
     {"kind": "action", "prefix": "Funktion", "label": "Vereinsfunktionen", "icon": "dashboard"},
 )
 
@@ -82,6 +84,7 @@ def list_editor_targets(request, current, search=""):
         targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
     entries = news.visible(None, limit=30, search=search, summary=True)
     targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries)
+    targets.extend(event_links.public_targets(search))
     if audience in cms.READ_CODES:
         entries = news.visible(request, internal=True, limit=30, search=search, summary=True)
         targets.extend((f'news:{entry["key"]}', entry["page"]["title"]) for entry in entries

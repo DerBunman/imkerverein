@@ -1,0 +1,8 @@
+Hallo,
+
+dies ist eine Erinnerung an einen Termin, für den du angemeldet bist. Bitte melde
+dich im Mitgliederbereich an, um den aktuellen Stand einzusehen.
+
+{{ url }}
+
+Imkerverein

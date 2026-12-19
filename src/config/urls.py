@@ -1,5 +1,7 @@
 from django.urls import include, path
 
+from events import views as event_views
+
 from .views import health, ready
 
 # Public design scaffold; privileged native Django admin stays unexposed.
@@ -8,8 +10,13 @@ urlpatterns = [
     path("konto/", include("accounts.urls")),
     path("verwaltung/beitraege/", include("fees.urls")),
     path("verwaltung/finanzen/", include("payments.urls")),
+    path("verwaltung/termine/", include("events.urls")),
     path("verwaltung/mitgliedschaftstypen/", include("members.urls")),
     path("mitglieder/", include("members.public_profile_urls")),
+    path("termine/", event_views.public_calendar, name="public_events"),
+    path("termine/kalender.ics", event_views.public_feed, name="public_events_feed"),
+    path("termine/abo/<str:token>/", event_views.private_feed, name="private_event_feed"),
+    path("termine/<uuid:event_id>/", event_views.public_detail, name="public_event_detail"),
     path("mitglied-werden/", include("members.application_urls")),
     path("verwaltung/mitgliedsantraege/", include("members.application_admin_urls")),
     path("verwaltung/mitglieder/import/", include("members.import_urls")),

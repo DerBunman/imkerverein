@@ -33,6 +33,8 @@ class PermissionCode(models.TextChoices):
     DOCUMENTS_MANAGE = "documents.manage", "Geschützte Dokumente verwalten"
     DOCUMENTS_APPROVE = "documents.approve", "Geschützte Dokumente freigeben"
     EVENTS_MANAGE = "events.manage", "Termine verwalten"
+    EVENTS_READ_MEMBER = "events.read_member", "Mitgliedertermine lesen"
+    EVENTS_READ_BOARD = "events.read_board", "Vorstandstermine lesen"
     ORDERS_MANAGE = "orders.manage", "Sammelbestellungen verwalten"
     PAYMENTS_READ = "payments.read", "Zahlungen lesen"
     PAYMENTS_MANAGE = "payments.manage", "Zahlungen verwalten"
@@ -81,6 +83,8 @@ CATALOG = MappingProxyType({
     PermissionCode.DOCUMENTS_MANAGE: PermissionRule("documents", True, True),
     PermissionCode.DOCUMENTS_APPROVE: PermissionRule("documents", True, True),
     PermissionCode.EVENTS_MANAGE: PermissionRule("events", True, True),
+    PermissionCode.EVENTS_READ_MEMBER: PermissionRule("events", False, True),
+    PermissionCode.EVENTS_READ_BOARD: PermissionRule("events", True, True),
     PermissionCode.ORDERS_MANAGE: PermissionRule("orders", True, True),
     PermissionCode.PAYMENTS_READ: PermissionRule("payments", True, True),
     PermissionCode.PAYMENTS_MANAGE: PermissionRule("payments", True, True),

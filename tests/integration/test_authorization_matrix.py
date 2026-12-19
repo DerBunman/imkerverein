@@ -52,6 +52,8 @@ EXPECTED = {
     "documents.manage": ("documents", True, True, False),
     "documents.approve": ("documents", True, True, False),
     "events.manage": ("events", True, True, False),
+    "events.read_member": ("events", False, True, False),
+    "events.read_board": ("events", True, True, False),
     "orders.manage": ("orders", True, True, False),
     "payments.read": ("payments", True, True, False),
     "payments.manage": ("payments", True, True, False),

@@ -356,3 +356,35 @@ def _granted_object_scopes(user, permission, rule, now):
         eligible, user_id=user.pk, permission=permission,
     ).values_list("scope_resource", "scope_id")
     return _scope_result(set(roles) | set(direct), rule.resource)
+
+
+def has_notification_grant(user, permission, *, resource, object_id):
+    """Fresh entitlement check for generic notifications, never HTTP authorization.
+
+    A notification has no session and cannot prove recent MFA. Privileged
+    entitlements additionally require an enrolled factor; every protected
+    destination still independently requires the normal session/MFA policy.
+    """
+    rule = CATALOG.get(permission)
+    if (rule is None or rule.resource != resource or not rule.object_required or rule.owner_only
+            or not isinstance(user, User) or not user.pk or not isinstance(object_id, str)
+            or not object_id or not User.objects.filter(pk=user.pk, is_active=True).exists()
+            or not bound_account_allows(user, timezone.localdate())
+            or (rule.privileged and not mfa.has_device(user))):
+        return False
+    scopes = _granted_object_scopes(user, permission, rule, timezone.now())
+    return scopes is None or object_id in scopes
+
+
+def calendar_feed_scopes(user):
+    """Fresh grants for the owner-approved read-only feed, not session authorization."""
+    from .permissions import PermissionCode
+
+    codes = (PermissionCode.EVENTS_READ_MEMBER, PermissionCode.EVENTS_READ_BOARD)
+    denied = {code: frozenset() for code in codes}
+    if (not isinstance(user, User) or not user.pk
+            or not User.objects.filter(pk=user.pk, is_active=True).exists()
+            or not bound_account_allows(user, timezone.localdate()) or not mfa.has_device(user)):
+        return denied
+    now = timezone.now()
+    return {code: _granted_object_scopes(user, code, CATALOG[code], now) for code in codes}
