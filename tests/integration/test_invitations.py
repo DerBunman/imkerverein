@@ -18,6 +18,7 @@ from accounts import invitations
 from accounts.logging import RedactResetPath
 from accounts.models import DirectPermissionGrant, Invitation, RoleAssignment, User
 from accounts.rate_limits import LIMITS, Limit
+from notifications.models import RestoreQuarantine
 
 pytestmark = pytest.mark.django_db
 
@@ -188,6 +189,20 @@ def test_demo_command_refuses_nonlocal():
     with pytest.raises(CommandError, match="isolated local"):
         call_command("demo_invitation", EMAIL, stdout=StringIO())
     assert not Invitation.objects.exists()
+
+
+def test_demo_command_during_restore_denies_mail():
+    previous, _ = invitations.issue(EMAIL)
+    RestoreQuarantine.objects.update_or_create(pk=1, defaults={"active": True})
+    with (
+        patch("accounts.management.commands.demo_invitation.local_delivery_allowed", return_value=True),
+        pytest.raises(CommandError),
+    ):
+        call_command("demo_invitation", EMAIL)
+    assert not mail.outbox
+    assert Invitation.objects.get() == previous
+    previous.refresh_from_db()
+    assert previous.revoked_at is None
 
 
 def test_demo_command_local_mail_and_failure():

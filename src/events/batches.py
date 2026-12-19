@@ -9,16 +9,15 @@ independent: a full mail queue defers only mail items, never manual ones behind 
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from accounts import role_admin
-from accounts.permissions import PermissionCode
+from notifications.outbox import restore_quarantine_active
 
 from . import notifications, services
-from .manual_delivery import _matches, scope_set
+from .manual_delivery import historical_events
 from .models import (
-    Event,
     EventNoticeBatch,
     EventNoticeBatchItem,
     GuestRegistration,
@@ -29,18 +28,6 @@ from .models import (
 MAX_ITEMS_PER_RUN = 50
 
 KIND = {"event_cancel": "cancellation", "event_change": "change"}
-
-
-def _item_scope_q(request):
-    """Manage + audience filters for EventNoticeBatchItem, matching process_authorized."""
-    scopes = scope_set(request)
-    manage = _matches(scopes[PermissionCode.EVENTS_MANAGE], field="event_id")
-    board = _matches(scopes[PermissionCode.EVENTS_READ_BOARD], field="event_id")
-    member = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER], field="event_id")
-    audience = Q(event__audience="public") | (
-        Q(event__audience="member") & (member | board)
-    ) | (Q(event__audience="board") & board)
-    return manage, audience
 
 
 def _mark(item, notice, now):
@@ -72,8 +59,10 @@ def _deliver_member(item, now, audit_actor, automatic):
         return "superseded"
     try:
         notice, outcome = notifications.deliver_recipient(registration, item.audit, occasion)
-    except ValidationError:
-        # Queue full or transport not ready: leave the item open, never report it done.
+    except notifications.QueueFull:
+        # Return to the tail even if this item was deferred on an earlier pass.
+        item.deferred_at = now
+        item.save(update_fields=["deferred_at"])
         return "deferred"
     notice.occasion_at = item.batch.created_at
     notice.save(update_fields=["occasion_at"])
@@ -93,7 +82,9 @@ def _deliver_guest(item, now, audit_actor, automatic):
     if guest is None:
         _mark(item, None, now)
         return "superseded"
-    if item.batch.occasion == "event_change" and guest.event.revision != item.revision:
+    if item.batch.occasion == "event_change" and (
+        guest.event.cancelled or not guest.event.published or guest.event.revision != item.revision
+    ):
         _mark(item, None, now)
         return "superseded"
     notice = ManualNotice.objects.create(
@@ -127,8 +118,10 @@ def _finalize_finished():
 def _process_open(*, batch=None, limit=MAX_ITEMS_PER_RUN, actor=None, automatic=True):
     """Bounded idempotent processing step; the caller holds RoleControl.
 
-    Returns ``{"processed": int, "deferred": int}``. Deferred items remain open and
-    do not block independent manual items behind a temporarily full queue.
+    Returns ``{"processed": int, "deferred": int}``. Deferred mail items remain
+    open but are selected last, so a temporarily full queue never starves manual
+    items (guests and members without a safe channel) behind them — across batch
+    and position boundaries.
     """
     now = timezone.now()
     queryset = EventNoticeBatchItem.objects.select_for_update(
@@ -137,7 +130,7 @@ def _process_open(*, batch=None, limit=MAX_ITEMS_PER_RUN, actor=None, automatic=
     if batch is not None:
         queryset = queryset.filter(batch_id=batch)
     items = list(queryset.select_related("batch", "audit").order_by(
-        "batch_id", "position", "pk",
+        Coalesce("deferred_at", "batch__created_at"), "batch_id", "position", "pk",
     )[:limit])
     processed = 0
     deferred = 0
@@ -156,6 +149,8 @@ def schedule_due():
     if not role_admin.local_enabled():
         return {"processed": 0, "deferred": 0}
     role_admin.lock_control()
+    if restore_quarantine_active(lock=True):
+        return {"processed": 0, "deferred": 0}
     return _process_open(actor=None, automatic=True)
 
 
@@ -164,6 +159,11 @@ def process_authorized(request, batch_id):
     """Authorized bounded retry: fresh MFA, object and audience checks per event."""
     role_admin.lock_control()
     actor = services._actor(request)
+    if restore_quarantine_active(lock=True):
+        raise ValidationError(
+            "Nach einem Restore ist die Verarbeitung gesperrt. "
+            "Bitte erst den kontrollierten Wiederanlauf durchführen."
+        )
     try:
         batch = EventNoticeBatch.objects.select_for_update().filter(pk=batch_id).first()
     except (ValidationError, ValueError):
@@ -176,25 +176,30 @@ def process_authorized(request, batch_id):
         batch=batch, processed_at__isnull=True,
     ).values_list("event_id", flat=True).distinct())
     for event_id in event_ids:
-        services._manage(request, actor, event_id)
-        event = Event.objects.filter(pk=event_id).first()
-        if event is not None:
-            services._audience(request, actor, event)
+        services._notice_event(request, actor, event_id)
     return _process_open(batch=batch, actor=actor, automatic=False)
 
 
-def _open_items(request):
-    manage, audience = _item_scope_q(request)
-    return EventNoticeBatchItem.objects.filter(
-        processed_at__isnull=True,
-    ).filter(manage).filter(audience)
+def _actionable_batches(request):
+    """Batches whose open items are entirely within the current scope.
+
+    ``process_authorized`` authorizes a batch all-or-nothing across every open
+    item's event, so the worklist and task count must use the same granularity:
+    a batch with any out-of-scope open item is neither listed nor counted.
+    """
+    items = EventNoticeBatchItem.objects.filter(processed_at__isnull=True)
+    blocked = items.exclude(event_id__in=historical_events(request).values("pk"))
+    return EventNoticeBatch.objects.filter(pk__in=items.values("batch_id")).exclude(
+        pk__in=blocked.values("batch_id"),
+    )
 
 
 def open_batches(request):
     """Authorized open batch headers, for the delivery worklist and task count."""
-    batch_ids = _open_items(request).values_list("batch_id", flat=True).distinct()
-    return EventNoticeBatch.objects.filter(pk__in=batch_ids).order_by("created_at", "pk")
+    return _actionable_batches(request).order_by("created_at", "pk")
 
 
 def pending_count(request):
-    return _open_items(request).count()
+    return EventNoticeBatchItem.objects.filter(
+        processed_at__isnull=True, batch_id__in=_actionable_batches(request).values("pk"),
+    ).count()

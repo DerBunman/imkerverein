@@ -195,6 +195,15 @@ def create_series(request):
                   status=400 if request.method == "POST" else 200)
 
 
+def _series_edit_revision(request, event):
+    try:
+        return series.series_audit_revision(request, event.series_id, event_id=event.pk)
+    except PermissionDenied:
+        if request.method == "POST":
+            raise
+        return None
+
+
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
@@ -202,15 +211,15 @@ def series_detail(request, event_id):
     event, _, manager = selectors.event_detail(request, event_id)
     if not manager or not event.series_id:
         raise PermissionDenied
-    revision = series.series_audit_revision(event.series_id)
+    revision = _series_edit_revision(request, event)
     action = request.POST.get("action") if request.method == "POST" else None
     change_form = SeriesChangeForm(
         request.POST if action == "change" else None,
-        initial={"title": event.title, "day_shift": 0, "expected_audit": revision},
+        initial={"title": event.title, "day_shift": 0, "expected_audit": revision or 0},
     )
     scope_form = SeriesScopeForm(
         request.POST if action in {"publish", "cancel"} else None,
-        initial={"expected_audit": revision}, auto_id="series_action_%s",
+        initial={"expected_audit": revision or 0}, auto_id="series_action_%s",
     )
     if request.method == "POST":
         form = change_form if action == "change" else scope_form
@@ -245,6 +254,7 @@ def series_detail(request, event_id):
     audit_query.pop("audit_page", None)
     return render(request, "events/series_detail.html", {
         "event": event, "change_form": change_form, "scope_form": scope_form,
+        "can_edit_series": revision is not None,
         "audit": audit, "audit_page": audit_page, "audit_query": audit_query.urlencode(),
     }, status=400 if request.method == "POST" else 200)
 
@@ -403,7 +413,8 @@ def manual_notices(request):
             if correction_form.is_valid():
                 try:
                     services.correct_manual_notice(
-                        request, request.POST.get("notice", ""), **correction_form.cleaned_data,
+                        request, request.POST.get("notice", ""),
+                        services.ManualNoticeCorrection(**correction_form.cleaned_data),
                     )
                 except (ValidationError, ValueError) as error:
                     correction_form.add_error(None, error)

@@ -3,6 +3,32 @@
 from django.db import migrations, models
 
 
+def block_reverse(apps, schema_editor):
+    """Fail closed: reversing this migration is not a safe automatic operation.
+
+    Forward moves the reminder uniqueness from (registration, generation,
+    revision) to (registration, generation, revision, reminder_version) so a
+    reminder-lead-time change can schedule a fresh reminder without a stale
+    dedup clash. Reversing would discard that ``reminder_version`` history
+    (destructive) and, once two versions exist for one registration, violate
+    the restored three-column unique constraint. A rollback therefore needs an
+    explicitly reviewed manual migration; never drop the version history here.
+    """
+    # Empty schemas are reversible (including dependent migration tests). Lock
+    # both tables until the DDL commits so no evidence can appear after the check.
+    schema_editor.execute("LOCK TABLE events_event, events_eventreminder IN ACCESS EXCLUSIVE MODE")
+    alias = schema_editor.connection.alias
+    if not any(apps.get_model("events", model).objects.using(alias).exists()
+               for model in ("Event", "EventReminder")):
+        return
+    raise RuntimeError(
+        "Rückmigration von events.0014 ist nicht unterstützt: sie würde die "
+        "Erinnerungs-Versionshistorie (reminder_version) verwerfen und kann die "
+        "eindeutige Bedingung event_reminder_once verletzen. Für einen Rollback "
+        "ist eine geprüfte manuelle Migration mit ausdrücklicher Freigabe nötig."
+    )
+
+
 class Migration(migrations.Migration):
 
     dependencies = [
@@ -28,4 +54,5 @@ class Migration(migrations.Migration):
             model_name='eventreminder',
             constraint=models.UniqueConstraint(fields=('registration', 'generation', 'revision', 'reminder_version'), name='event_reminder_once'),
         ),
+        migrations.RunPython(migrations.RunPython.noop, block_reverse),
     ]

@@ -9,7 +9,7 @@ from members.models import Member
 from members.selectors import active_member
 
 from . import access
-from .manual_delivery import _matches, scope_set
+from .manual_delivery import _matches, historical_events
 from .models import Event, EventAudit
 
 PAGE_LIMIT = 100
@@ -47,20 +47,13 @@ def event_detail(request, key):
 
 
 def event_audit_queryset(request, *, event=None, series_id=None):
-    """Audit rows within the current manage scope, audience and MFA session."""
-    scopes = scope_set(request)
-    manage = _matches(scopes[PermissionCode.EVENTS_MANAGE], "event_id")
-    board = _matches(scopes[PermissionCode.EVENTS_READ_BOARD], "event_id")
-    member = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER], "event_id")
-    audience = Q(event__audience="public") | (Q(event__audience="member") & (member | board)) | (
-        Q(event__audience="board") & board
-    )
-    rows = EventAudit.objects.filter(manage, audience)
+    """Keep authorization and the returned records in the same SQL snapshot."""
+    events = historical_events(request)
     if event is not None:
-        rows = rows.filter(event=event)
+        events = events.filter(pk=event.pk)
     if series_id is not None:
-        rows = rows.filter(event__series_id=series_id)
-    return rows
+        events = events.filter(series_id=series_id)
+    return EventAudit.objects.filter(event_id__in=events.values("pk"))
 
 
 def participant_projection(request, event_id):

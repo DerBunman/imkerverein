@@ -6,7 +6,7 @@ from time import monotonic
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Exists, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.urls import reverse
@@ -117,7 +117,8 @@ def schedule_one(key, phase):
     today = timezone.localdate()
     config = payment_policy.current(today)
     receipt = due_rows(config, phase, today, automatic=True).select_related("member__user").filter(pk=key).first()
-    if not receipt or not mail.transport_ready() or not role_admin.local_enabled():
+    if (not receipt or not mail.transport_ready() or not role_admin.local_enabled()
+            or outbox.restore_quarantine_active(lock=True)):
         return False
     ledger.lock_member(receipt.member_id)
     receipt.refresh_from_db()
@@ -138,8 +139,7 @@ def schedule_one(key, phase):
         "recipients": [member.contact_email.strip().lower()], "context": context_for(), "reply_to": [],
     }
     mail.message_for(KIND, payload["recipients"], payload["context"])
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
+    outbox.lock_enqueue()
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
         return False
     dedup = outbox.digest(f"{receipt.pk}:{phase}", KIND + ".event")

@@ -31,6 +31,25 @@ class ContactSettingsAudit(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
 
+class RestoreQuarantine(models.Model):
+    """Persistent fail-closed gate set by the local restore.
+
+    Shared by producers, transports and the PostgreSQL outbox trigger.
+    """
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    active = models.BooleanField(default=True)
+    set_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=models.Q(id=1), name="notifications_restore_quarantine_singleton"),
+        ]
+
+    def __str__(self):
+        return "Mailversand gesperrt" if self.active else "Mailversand nicht gesperrt"
+
+
 STATES = [("pending", "Wartend"), ("sending", "In Bearbeitung"), ("sent", "Angenommen"), ("dead", "Fehlgeschlagen"), ("uncertain", "Unklar"), ("cancelled", "Abgebrochen"), ("expired", "Abgelaufen")]
 
 

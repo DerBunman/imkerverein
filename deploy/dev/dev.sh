@@ -20,6 +20,12 @@ if [ "$action" = init ] && [ ! -e .env ]; then
     (set -C; printf '%s\n' "DJANGO_SECRET_KEY=$(random_hex)" "DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=local:$(random_hex)" POSTGRES_DB=imkerverein_dev POSTGRES_USER=imkerverein_dev "POSTGRES_PASSWORD=$(random_hex)" "TEST_POSTGRES_PASSWORD=$(random_hex)" DEV_PORT=8000 MAILPIT_PORT=8025 > .env)
 fi
 [ -f .env ] || die "Run make init first."
+case "$action" in
+    init|up|update|down|seed|restore|backup|reset|mail-run)
+        exec 9<.env
+        flock -n 9 || die "Local maintenance already in progress."
+        ;;
+esac
 if [ "$action" = init ] && ! grep -q '^DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=' .env; then
     printf '\nDJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=local:%s\n' "$(random_hex)" >> .env
 fi
@@ -78,6 +84,39 @@ verify_volumes() {
 }
 seed() { dc run --rm --no-deps -T app python devtools/seed.py; }
 migrate() { dc up -d --wait db; dc run --rm --no-deps -T app python src/manage.py migrate --noinput; }
+start_stack() {
+    dc stop worker mailpit
+    dc up -d --wait db
+    dc run --rm --no-deps -T app python src/manage.py migrate --check
+    state="$(dc run --rm --no-deps -T app python src/manage.py mail_outbox --restore-state)"
+    case "$state" in
+        open) dc up -d --wait app mailpit worker ;;
+        blocked)
+            dc up -d --wait app
+            printf '%s\n' 'Mailversand gesperrt: Worker und Mailpit bleiben gestoppt. Siehe make mail-status.'
+            ;;
+        *) die "Cannot verify mail gate." ;;
+    esac
+}
+restore_database() (
+    # Never restore an archived "open" flag. The table is recreated EMPTY in
+    # the restore transaction: the application and DB trigger both deny mail
+    # from commit until quarantine_restored has retired the restored leases.
+    work="$(mktemp -d)"
+    trap 'rm -rf "$work"' EXIT
+    dc exec -T db pg_restore --list < "$source/database.dump" > "$work/archive"
+    awk '
+        / TABLE DATA public notifications_restorequarantine / {gate++; next}
+        / TRIGGER public notifications_outboxmessage notifications_mail_fence / {fence++}
+        {print}
+        END {if (gate != 1 || fence != 1) exit 1}
+    ' "$work/archive" > "$work/restore" || die "Backup lacks the expected mail fence; restore refused."
+    list="$(dc exec -T db mktemp)"
+    trap 'rm -rf "$work"; dc exec -T db rm -f -- "$list"' EXIT
+    dc exec -T db sh -ec 'cat > "$1"' sh "$list" < "$work/restore"
+    dc exec -T db pg_restore -U imkerverein_dev -d imkerverein_dev --clean --if-exists \
+        --use-list="$list" --single-transaction --exit-on-error --no-owner --no-privileges < "$source/database.dump"
+)
 backup() {
     verify_volumes
     dc up -d --wait db
@@ -99,7 +138,7 @@ backup() {
     printf 'Local backup: %s\n' "$target"
     # Recovery backup must not restart any writer before the restore.
     if [ "${1:-}" != recovery ]; then
-        dc up -d --wait app worker
+        start_stack
     fi
 }
 # Match CI diagnostics: only finding metadata, never secret or matched source text.
@@ -228,9 +267,9 @@ benchmark_runtime() {
 }
 verify_volumes
 case "$action" in
-    init) dc build app db; dc stop worker app; migrate; seed ;;
-    up) dc up -d --wait ;;
-    update) dc build --pull app db; dc stop worker app; migrate; seed; dc run --rm --no-deps -T app python src/manage.py backfill_news_validation; dc up -d --wait ;;
+    init) dc stop worker app mailpit; dc build app db; migrate; seed ;;
+    up) start_stack ;;
+    update) dc stop worker app mailpit; dc build --pull app db; migrate; seed; dc run --rm --no-deps -T app python src/manage.py backfill_news_validation; start_stack ;;
     seed) dc up -d --wait db; seed ;;
     check|check-all)
         python3 docs/tools/validate_roadmap.py --self-test
@@ -314,14 +353,17 @@ case "$action" in
         dc exec -T db pg_restore --list < "$source/database.dump" >/dev/null
         dc run --rm --no-deps -T app python devtools/media_archive.py validate < "$source/media.tar"
         backup recovery
-        dc stop worker app
+        dc stop worker app mailpit
         # Replace objects from the dump, transactionally. Local-only; schema must match.
-        dc exec -T db pg_restore -U imkerverein_dev -d imkerverein_dev --clean --if-exists --single-transaction --exit-on-error --no-owner --no-privileges < "$source/database.dump"
+        restore_database
+        dc run --rm --no-deps -T app python src/manage.py migrate --check
         dc run --rm --no-deps -T app python devtools/media_archive.py restore < "$source/media.tar"
         dc run --rm --no-deps -T app python src/manage.py audit_cms_media --check
         # A restored job may already have reached SMTP after the backup.
         dc run --rm --no-deps -T app python src/manage.py mail_outbox --quarantine-restored
-        dc up -d --wait app worker
+        state="$(dc run --rm --no-deps -T app python src/manage.py mail_outbox --restore-state)"
+        [ "$state" = blocked ] || die "Restore mail quarantine not confirmed; refusing restart."
+        dc up -d --wait app
         ;;
     reset)
         confirm

@@ -5,11 +5,15 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.mail import EmailMultiAlternatives
+from django.core.mail.backends.smtp import EmailBackend
 from django.core.validators import validate_email
+from django.db import transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
 
 from accounts import role_admin
+
+from .quarantine import restore_quarantine_active
 
 MAX_RECIPIENTS = 10
 SUBJECTS = {
@@ -35,6 +39,16 @@ SUBJECTS = {
 
 # Guest notices are informational and carry no member-area link.
 GUEST_KINDS = frozenset({"event_guest", "event_guest_removed"})
+
+
+class GuardedMailpitBackend(EmailBackend):
+    """Cover even direct Django mail in the only enabled SMTP profile."""
+
+    @transaction.atomic
+    def send_messages(self, email_messages):
+        if not transport_ready() or restore_quarantine_active(lock=True):
+            return 0
+        return super().send_messages(email_messages)
 
 
 def synthetic_address(value):
@@ -70,7 +84,7 @@ def transport_ready():
         )
     return (
         role_admin.local_enabled()
-        and settings.EMAIL_BACKEND == "django.core.mail.backends.smtp.EmailBackend"
+        and settings.EMAIL_BACKEND == "notifications.mail.GuardedMailpitBackend"
         and settings.EMAIL_HOST == "mailpit" and settings.EMAIL_PORT == 1025
         and not settings.EMAIL_USE_TLS and not settings.EMAIL_USE_SSL
         and not settings.EMAIL_HOST_USER and not settings.EMAIL_HOST_PASSWORD
@@ -137,6 +151,8 @@ def message_for(kind, recipients, context, *, reply_to=None):
 def deliver(kind, recipients, context, *, reply_to=None):
     """Synchronous local adapter. #47 owns persistent state and retry semantics."""
     try:
-        return message_for(kind, recipients, context, reply_to=reply_to).send() == 1
+        message = message_for(kind, recipients, context, reply_to=reply_to)
+        with transaction.atomic():
+            return not restore_quarantine_active(lock=True) and message.send() == 1
     except (OSError, SMTPException, ValueError, ValidationError):
         return False

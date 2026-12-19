@@ -1,5 +1,7 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from io import StringIO
+from threading import Event
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
@@ -7,18 +9,19 @@ import pytest
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
-from django.db import transaction
+from django.db import DatabaseError, IntegrityError, close_old_connections, connection, transaction
 from django.test import override_settings
 from django.utils import timezone
 
-from notifications import outbox
-from notifications.models import OutboxMessage
+from notifications import mail, outbox
+from notifications.models import OutboxMessage, RestoreQuarantine
 
 pytestmark = pytest.mark.django_db
 
 
 @pytest.fixture
 def queue(db, settings, mailoutbox):
+    RestoreQuarantine.objects.get_or_create(pk=1, defaults={"active": False})
     settings.CONTACT_FORM_ENABLED = True
     settings.CONTACT_RECIPIENT = "kontakt@example.invalid"
     settings.DEFAULT_FROM_EMAIL = "dev@example.invalid"
@@ -170,3 +173,141 @@ def test_local_restore_quarantines_old_mail(queue):
         assert job.state == "uncertain" and job.error_code == "restore_review"
         assert not job.encrypted_payload and job.lease_token is None
     assert outbox.run_batch() == {} and not queue
+
+
+def test_restore_quarantine_gate_and_controlled_restart(queue):
+    assert not outbox.restore_quarantine_active()
+    with patch("accounts.role_admin.local_enabled", return_value=True):
+        call_command("mail_outbox", "--quarantine-restored", stdout=StringIO())
+    assert outbox.restore_quarantine_active()
+    # Clearing requires the isolated local guard.
+    with pytest.raises(CommandError):
+        call_command("mail_outbox", "--clear-restore-quarantine")
+    with patch("accounts.role_admin.local_enabled", return_value=True):
+        with pytest.raises(CommandError):
+            call_command("mail_outbox", "--clear-restore-quarantine")
+        stamp = RestoreQuarantine.objects.get().set_at.isoformat()
+        call_command("mail_outbox", "--quarantine-restored", stdout=StringIO())
+        with pytest.raises(CommandError):
+            call_command("mail_outbox", "--clear-restore-quarantine", "--confirm-reviewed", stamp)
+        stamp = RestoreQuarantine.objects.get().set_at.isoformat()
+        call_command("mail_outbox", "--clear-restore-quarantine", "--confirm-reviewed", stamp,
+                     stdout=StringIO())
+    assert not outbox.restore_quarantine_active()
+
+
+def test_restore_blocks_direct_transport_legacy_writers_and_missing_gate(queue, local_cms):
+    job = outbox.enqueue_contact(data())
+    claimed = outbox.claim()
+    outbox.quarantine_restored()
+    assert outbox.process(claimed) == "uncertain"
+    assert not mail.deliver("invitation", ["demo@example.invalid"], {"path": "/test/"})
+    with pytest.raises(ValidationError):
+        outbox.enqueue_contact(data())
+    with pytest.raises(CommandError):
+        call_command("mail_outbox")
+    # These direct writes use the same schema as a worker predating the gate.
+    # Its Python code need not know anything about RestoreQuarantine.
+    for missing in (False, True):
+        if missing:
+            RestoreQuarantine.objects.all().delete()
+        assert outbox.restore_quarantine_active()
+        with pytest.raises(IntegrityError, match="Mail delivery suspended"), transaction.atomic():
+            OutboxMessage.objects.create(
+                kind="contact", dedup_key="old-worker", payload_digest="x", encrypted_payload="x",
+                available_at=timezone.now(), expires_at=timezone.now() + timedelta(hours=1),
+            )
+        with pytest.raises(IntegrityError, match="Mail delivery suspended"), transaction.atomic():
+            OutboxMessage.objects.filter(pk=job.pk).update(
+                state="sending", lease_until=timezone.now() + outbox.LEASE, lease_token=uuid4(),
+            )
+    assert not queue
+
+
+def test_upgrade_with_pending_work_cannot_be_cleared_by_acknowledgement(queue, local_cms):
+    job = outbox.enqueue_contact(data())
+    stamp = timezone.now()
+    RestoreQuarantine.objects.update(active=True, set_at=stamp)
+    with pytest.raises(ValidationError):
+        outbox.clear_restore_quarantine(reviewed_at=stamp.isoformat())
+    assert outbox.claim() is None
+    with pytest.raises(CommandError):
+        call_command("mail_outbox", "--clear-restore-quarantine", "--confirm-reviewed", stamp.isoformat())
+    job.refresh_from_db()
+    assert job.state == "pending" and job.encrypted_payload
+    assert outbox.restore_quarantine_active()
+    assert not queue
+
+
+def test_restart_requires_complete_mail_fence(queue, local_cms):
+    outbox.quarantine_restored()
+    stamp = RestoreQuarantine.objects.get().set_at.isoformat()
+    status = StringIO()
+    call_command("mail_outbox", "--restore-state", stdout=status)
+    assert status.getvalue().strip() == "blocked"
+    # Rename only in this rolled-back test transaction; protection stays active.
+    with connection.cursor() as cursor:
+        cursor.execute("""
+            ALTER TRIGGER notifications_mail_fence ON notifications_outboxmessage
+            RENAME TO unexpected_trigger
+        """)
+    with pytest.raises(CommandError):
+        call_command("mail_outbox", "--restore-state")
+    with pytest.raises(CommandError):
+        call_command("mail_outbox", "--clear-restore-quarantine", "--confirm-reviewed", stamp)
+    assert outbox.restore_quarantine_active()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("stage", ["insert", "transport"])
+def test_restore_lock_held_through_insert_and_submission(queue, local_cms, stage):
+    reached = Event()
+    proceed = Event()
+
+    def pause():
+        reached.set()
+        assert proceed.wait(10)
+
+    def before_insert(execute, sql, params, many, context):
+        if sql.startswith('INSERT INTO "notifications_outboxmessage"'):
+            pause()
+        return execute(sql, params, many, context)
+
+    def send(messages):
+        pause()
+        return len(messages)
+
+    def worker():
+        close_old_connections()
+        try:
+            if stage == "insert":
+                with connection.execute_wrapper(before_insert):
+                    return outbox.enqueue_contact(data()).pk
+            backend = Mock()
+            backend.send_messages.side_effect = send
+            with patch("notifications.outbox.get_connection", return_value=backend):
+                return outbox.process(outbox.claim())
+        finally:
+            close_old_connections()
+
+    if stage == "transport":
+        outbox.enqueue_contact(data())
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        future = pool.submit(worker)
+        try:
+            assert reached.wait(10)
+            # Independent PostgreSQL connection: a restore cannot overtake the
+            # in-flight insert or the final transport call.
+            with pytest.raises(DatabaseError) as error, transaction.atomic():
+                RestoreQuarantine.objects.select_for_update(nowait=True).get(pk=1)
+            assert error.value.__cause__.sqlstate == "55P03"
+        finally:
+            proceed.set()
+        result = future.result(timeout=10)
+    outbox.quarantine_restored()
+    job = OutboxMessage.objects.get()
+    if stage == "insert":
+        assert result == job.pk and job.state == "uncertain"
+    else:
+        assert result == job.state == "sent"
+    assert not job.encrypted_payload
