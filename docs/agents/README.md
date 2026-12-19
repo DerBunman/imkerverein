@@ -12,7 +12,7 @@ Diese Datei beschreibt, wann welche Regeldatei geladen wird, und welche Quellen 
 | [CI_AND_TESTS.md](CI_AND_TESTS.md) | CI-Kadenz, Test-Effizienz, Renovate-Kadenz, Runtime-CVE, Multiarch | Bei CI-, Test-, Security-, Abhängigkeits- und Release-Arbeit |
 | [PERFORMANCE_AND_CODE.md](PERFORMANCE_AND_CODE.md) | Performance, Wartbarkeit, lokale Abnahme, Aufgaben-Sichtbarkeit, Qualitätsprüfung | Bei Code-, Performance-, Dashboard- und Abnahme-Arbeit |
 | [OPERATIONS_AND_HOSTING.md](OPERATIONS_AND_HOSTING.md) | Low-cost Hosting, Persistenz, Updates | Bei Hosting-, Deployment-, Migrations- und Abhängigkeitsarbeit |
-| [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md) | Orchestrierung, Modellwahl, Provider-Allowlist (Vorschlag), Werkzeuge/Doku | Bei Delegation, Modellwahl, Tool- und Doku-Fragen |
+| [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md) | Verbindliche Modell- und Reasoningstrategie, bestätigte Provider-Allowlist, Fallback-Grenzen, Werkzeuge/Doku | Bei Delegation, Modellwahl, Tool- und Doku-Fragen |
 | [DECISIONS.md](DECISIONS.md) | Datiertes Beschlussprotokoll des Owners, offene Entscheidungen | Bei Auslegung von Owner-Entscheidungen und Widersprüchen |
 | [MIGRATION_MAP.md](MIGRATION_MAP.md) | Nachweis der Aufteilung aus der früheren AGENTS.md | Einmalige Migration/Nachprüfung |
 | [README.md](README.md) | Diese Übersicht und Pflichtlektüre | Beim Start |
