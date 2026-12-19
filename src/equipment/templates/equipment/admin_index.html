@@ -5,11 +5,19 @@
 <div class="admin-actions">
   {% if can_inventory %}<a class="button secondary" href="{% url 'equipment_admin:type_list' %}">Gerätetypen</a><a class="button secondary" href="{% url 'equipment_admin:asset_list' %}">Geräte</a>{% endif %}
   {% if can_reservations %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Reservierungen</a><a class="button secondary" href="{% url 'equipment_admin:notice_list' %}">Mitteilungen{% if equipment_counts.notices %} ({{ equipment_counts.notices }}){% endif %}</a>{% endif %}
+  {% if can_loans %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Ausleihen</a>{% if not can_reservations %}<a class="button secondary" href="{% url 'equipment_admin:notice_list' %}?art=leihe">Mitteilungen{% if equipment_counts.loan_notices %} ({{ equipment_counts.loan_notices }}){% endif %}</a>{% endif %}{% endif %}
 </div>
 {% if can_reservations %}
 <section class="card"><h2>Reservierungen</h2><p>Offene Anfragen und Verlängerungen prüfen und entscheiden. Offline-Mitglieder kannst du gleichwertig erfassen.</p><p><a class="button" href="{% url 'equipment_admin:reservation_create' %}">Reservierung erfassen</a></p></section>
 {% if equipment_counts.requests %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}?status=requested">Offene Anfragen ({{ equipment_counts.requests }})</a>{% endif %}
 {% if equipment_counts.extensions %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}?erweiterungen=1">Offene Verlängerungen ({{ equipment_counts.extensions }})</a>{% endif %}
+{% endif %}
+{% if can_loans %}
+<section class="card"><h2>Ausleihen</h2><p>Ausgabe, Rückgabe und Leihhistorie dokumentieren; überfällige Ausleihen und Verlängerungen nachhalten.</p><p>{% if can_issue %}<a class="button" href="{% url 'equipment_admin:loan_create' %}">Gerät ausgeben</a>{% endif %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Zur Ausleihliste</a></p>
+{% if equipment_counts.loan_overdue %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}?status=overdue">Überfällige Ausleihen ({{ equipment_counts.loan_overdue }})</a>{% endif %}
+{% if equipment_counts.loan_extensions %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}?verlaengerungen=1">Offene Leihverlängerungen ({{ equipment_counts.loan_extensions }})</a>{% endif %}
+{% if equipment_counts.loan_notices %}<a class="button secondary" href="{% url 'equipment_admin:notice_list' %}?art=leihe">Offene Leihmitteilungen ({{ equipment_counts.loan_notices }})</a>{% endif %}
+</section>
 {% endif %}
 {% if can_inventory %}
 <section class="card"><h2>Inventar</h2><p>Gerätetypen und Einzelgeräte pflegen, Zustand und Wartung/Ausmusterung mit Grund dokumentieren.</p>

@@ -24,10 +24,18 @@ from .models import (
     EquipmentAudit,
     EquipmentNotice,
     EquipmentType,
+    Loan,
+    LoanEvent,
+    LoanExtension,
     Reservation,
     ReservationExtension,
 )
-from .selectors import effective_max_loan_days, has_confirmed_overlap
+from .selectors import (
+    confirmation_conflicts,
+    confirmed_overlaps,
+    effective_max_loan_days,
+    has_confirmed_overlap,
+)
 
 MAX_LOAN_DAYS = 3650
 MAX_NUMBER_LENGTH = 120
@@ -57,6 +65,21 @@ def _require_reservation_manage(request, actor, asset):
         raise PermissionDenied
 
 
+def _require_issue(request, actor, asset):
+    if not access.can_issue_for(request, actor, asset):
+        raise PermissionDenied
+
+
+def _require_return(request, actor, asset):
+    if not access.can_return_for(request, actor, asset):
+        raise PermissionDenied
+
+
+def _require_loan_notice_manage(request, actor, asset):
+    if not access.can_manage_loan_notice_for(request, actor, asset):
+        raise PermissionDenied
+
+
 def _member_scope(request, member):
     if member is None or not (
         member_admin.allowed(request, member, member_admin.READ)
@@ -66,9 +89,12 @@ def _member_scope(request, member):
 
 
 def _audit(actor, action, details, target=None, *, communicated_change=None):
-    type_ = asset = reservation = None
+    type_ = asset = reservation = loan = None
     if isinstance(target, Reservation):
         reservation = target
+        asset_target = target.asset
+    elif isinstance(target, Loan):
+        loan = target
         asset_target = target.asset
     else:
         asset_target = target if isinstance(target, EquipmentAsset) else None
@@ -84,15 +110,63 @@ def _audit(actor, action, details, target=None, *, communicated_change=None):
             revision=reservation.revision, member_name=reservation.member.display_name,
             starts_at=reservation.starts_at.isoformat(), effective_end=reservation.ends_at.isoformat(),
         )
+    if loan:
+        details.update(
+            revision=loan.revision, member_name=loan.member.display_name,
+            issued_at=loan.issued_at.isoformat(), due_at=loan.due_at.isoformat(),
+            returned_at=loan.returned_at.isoformat() if loan.returned_at else "",
+        )
     # Store only a stable account ID for unrelated actors; borrower names
-    # are rendered solely under current member and reservation scopes.
-    if reservation and reservation.member.user_id == actor.pk:
+    # are rendered solely under current member and reservation/loan scopes.
+    if (reservation and reservation.member.user_id == actor.pk) or (
+        loan and loan.member.user_id == actor.pk
+    ):
         details["actor_is_member"] = True
     return EquipmentAudit.objects.create(
         actor=actor, action=action, details=details,
-        equipment_type=type_, asset=asset, reservation=reservation,
+        equipment_type=type_, asset=asset, reservation=reservation, loan=loan,
         communicated_change=communicated_change,
     )
+
+
+def _loan_event(actor, loan, action, details):
+    details = dict(details or {})
+    details.setdefault("member_name", loan.member.display_name)
+    if actor is not None and loan.member.user_id == actor.pk:
+        details["actor_is_member"] = True
+    event = LoanEvent(loan=loan, actor=actor, action=action, details=details)
+    event.full_clean()
+    event.save()
+    return event
+
+
+def _check_loan_revision(loan, expected):
+    if type(expected) is not int or loan.revision != expected:
+        raise ValidationError("Die Ausleihe wurde inzwischen geändert. Bitte neu laden.")
+
+
+def _clean_loan_text(value, max_length, message):
+    value = (value or "").strip()
+    if len(value) > max_length:
+        raise ValidationError(message)
+    return value
+
+
+def _require_member_eligible(member):
+    if not member_loans_eligible(member, timezone.localdate()):
+        raise ValidationError("Für dieses Mitglied ist die Geräteausleihe derzeit nicht freigegeben.")
+
+
+def _loan_duration_start(loan):
+    return loan.reservation.starts_at if loan.reservation_id else loan.issued_at
+
+
+def _validated_due_at(value, *, after):
+    if value is None or timezone.is_naive(value):
+        raise ValidationError("Bitte ein gültiges Fälligkeitsdatum mit Zeitzone angeben.")
+    if value <= after:
+        raise ValidationError("Die Fälligkeit muss in der Zukunft liegen.")
+    return value
 
 
 def _check_revision(reservation, expected):
@@ -101,13 +175,18 @@ def _check_revision(reservation, expected):
 
 
 def _require_eligible(reservation):
-    if not member_loans_eligible(reservation.member, timezone.localdate()):
-        raise ValidationError("Für dieses Mitglied ist die Geräteausleihe derzeit nicht freigegeben.")
+    _require_member_eligible(reservation.member)
     if reservation.asset.status != "available":
         raise ValidationError("Dieses Gerät ist derzeit nicht verfügbar.")
 
 
+def _require_unused_reservation(reservation):
+    if Loan.objects.filter(reservation_id=reservation.pk).exists():
+        raise ValidationError("Diese Reservierung wurde bereits in eine Ausleihe übernommen.")
+
+
 def _check_extension(reservation):
+    _require_unused_reservation(reservation)
     if reservation.status != "confirmed":
         raise ValidationError("Nur bestätigte Reservierungen können verlängert werden.")
     if reservation.ends_at <= timezone.now():
@@ -151,6 +230,18 @@ def _supersede_extensions(reservation, actor):
         extension.status = "superseded"
         extension.save(update_fields=["status"])
         _audit(actor, "extension_superseded", {"extension_id": str(extension.pk)}, target=reservation)
+
+
+def _supersede_reservation_extensions(reservation, actor):
+    superseded = False
+    for extension in reservation.extensions.select_for_update().filter(status="requested"):
+        extension.status = "superseded"
+        extension.save(update_fields=["status"])
+        _audit(actor, "extension_superseded", {"extension_id": str(extension.pk)}, target=reservation)
+        superseded = True
+    if superseded:
+        reservation.revision += 1
+        reservation.save(update_fields=["revision", "updated_at"])
 
 
 # --- Inventory -----------------------------------------------------------------
@@ -523,6 +614,7 @@ def cancel_own_reservation(request, reservation_id, *, expected):
     if reservation is None:
         raise PermissionDenied
     _check_revision(reservation, expected)
+    _require_unused_reservation(reservation)
     if reservation.status not in ("requested", "confirmed"):
         raise ValidationError("Diese Reservierung kann nicht mehr storniert werden.")
     if reservation.starts_at <= timezone.now():
@@ -561,6 +653,7 @@ def cancel_reservation(request, reservation_id, *, reason, expected):
     _require_reservation_manage(request, actor, reservation.asset)
     _member_scope(request, reservation.member)
     _check_revision(reservation, expected)
+    _require_unused_reservation(reservation)
     if reservation.status not in ("requested", "confirmed"):
         raise ValidationError("Diese Reservierung kann nicht mehr storniert werden.")
     if reservation.starts_at <= timezone.now():
@@ -700,6 +793,7 @@ def decide_extension(request, extension_id, **fields):
     _require_reservation_manage(request, actor, reservation.asset)
     _member_scope(request, reservation.member)
     _check_revision(reservation, fields["expected"])
+    _require_unused_reservation(reservation)
     approve = fields["approve"]
     if type(approve) is not bool:
         raise ValidationError("Bitte eine gültige Entscheidung auswählen.")
@@ -716,50 +810,475 @@ def decide_extension(request, extension_id, **fields):
     return extension
 
 
-# --- Manual notices -----------------------------------------------------------
+# --- Loans --------------------------------------------------------------------
+
+
+def _issue_asset(request, actor, asset_id):
+    asset = (
+        EquipmentAsset.objects.select_for_update().select_related("equipment_type")
+        .filter(pk=asset_id).first()
+    )
+    if asset is None:
+        raise PermissionDenied
+    _require_issue(request, actor, asset)
+    return asset
+
+
+def _issue_member(request, member_id):
+    member = Member.objects.select_for_update().filter(pk=member_id).first()
+    _member_scope(request, member)
+    _require_member_eligible(member)
+    return member
+
+
+def _check_issue_available(asset, issued_at):
+    if asset.status != "available":
+        raise ValidationError("Dieses Gerät ist derzeit nicht verfügbar.")
+    active_loan = Loan.objects.select_for_update().filter(asset=asset, status="active").first()
+    if active_loan is None:
+        return
+    if active_loan.due_at < issued_at:
+        raise ValidationError(
+            "Dieses Gerät ist überfällig ausgegeben. Bitte zuerst die laufende Ausleihe "
+            "zurücknehmen; eine bestätigte Folge-Reservierung bleibt bestehen."
+        )
+    raise ValidationError("Dieses Gerät ist bereits ausgegeben.")
+
+
+def _issue_reservation(asset, member, reservation_id, issued_at, due_at):
+    if reservation_id is None:
+        return None
+    reservation = (
+        Reservation.objects.select_for_update().select_related("asset", "member")
+        .filter(pk=reservation_id).first()
+    )
+    if (reservation is None or reservation.asset_id != asset.pk
+            or reservation.member_id != member.pk):
+        raise ValidationError("Die ausgewählte Reservierung passt nicht zu Gerät und Mitglied.")
+    if reservation.status != "confirmed":
+        raise ValidationError("Nur bestätigte Reservierungen können ausgegeben werden.")
+    if reservation.ends_at <= issued_at:
+        raise ValidationError("Die ausgewählte Reservierung ist bereits abgelaufen.")
+    if due_at <= reservation.starts_at:
+        raise ValidationError("Die Fälligkeit muss nach dem Beginn der Reservierung liegen.")
+    if due_at > reservation.ends_at:
+        raise ValidationError("Die Fälligkeit darf nicht nach dem Ende der Reservierung liegen.")
+    if Loan.objects.filter(reservation=reservation).exists():
+        raise ValidationError("Für diese Reservierung wurde bereits eine Ausleihe erfasst.")
+    return reservation
+
+
+def _issue_conflicts(asset, reservation, issued_at, due_at, confirm):
+    conflicts = confirmation_conflicts(
+        asset, issued_at, due_at,
+        exclude_reservation_id=reservation.pk if reservation else None,
+    )
+    if conflicts["count"] and confirm is not True:
+        raise ValidationError(
+            "Das Gerät ist im Ausleihzeitraum bereits durch bestätigte Reservierungen belegt. "
+            "Bitte den Reservierungskonflikt ausdrücklich bestätigen."
+        )
+    return conflicts
+
+
+def _clean_loan_texts(values):
+    return (
+        _clean_loan_text(values.get("condition", ""), 300, "Die Zustandsangabe ist zu lang."),
+        _clean_loan_text(values.get("accessories", ""), 1000, "Die Zubehörangabe ist zu lang."),
+        _clean_loan_text(values.get("note", ""), MAX_TEXT_LENGTH, "Die Notiz ist zu lang."),
+    )
+
+
+def _save_issue_loan(spec):
+    loan = Loan(**spec)
+    try:
+        with transaction.atomic():
+            loan.full_clean()
+            loan.save()
+    except IntegrityError:
+        raise ValidationError("Dieses Gerät ist bereits ausgegeben.") from None
+    return loan
+
+
+def _record_loan_decision(actor, loan, decision):
+    _loan_event(actor, loan, decision["action"], decision["details"])
+    audit = _audit(actor, decision["audit_action"], decision["audit_details"], target=loan)
+    notice = notifications.notify_loan_member(
+        loan, audit, decision["notice_kind"], extension=decision.get("extension"),
+    )
+    _audit(actor, "notice_created", {
+        "notice_id": str(notice.pk), "recipient_kind": notice.recipient_kind,
+        "mail": notice.mail_event is not None,
+    }, target=loan)
+    return audit
 
 
 @transaction.atomic
-def record_manual_notice(request, notice_id, *, note, decision, expected):
+def issue_loan(request, **fields):
+    """Steward issues a concrete asset to a scoped member (with optional reservation)."""
+    fields = _validated_fields(
+        fields, ("asset_id", "member_id", "due_at"),
+        ("reservation_id", "confirm_reservation_overlap", "condition", "accessories", "note"),
+    )
+    confirm = fields.get("confirm_reservation_overlap", False)
+    if confirm not in (True, False):
+        raise ValidationError("Ungültige Eingaben.")
     role_admin.lock_control()
     actor = _actor(request)
+    asset = _issue_asset(request, actor, fields["asset_id"])
+    member = _issue_member(request, fields["member_id"])
+    issued_at = timezone.now()
+    due_at = _validated_due_at(fields["due_at"], after=issued_at)
+    _check_issue_available(asset, issued_at)
+    reservation = _issue_reservation(asset, member, fields.get("reservation_id"), issued_at, due_at)
+    if reservation is not None:
+        _supersede_reservation_extensions(reservation, actor)
+    _check_duration(asset, reservation.starts_at if reservation else issued_at, due_at)
+    conflicts = _issue_conflicts(asset, reservation, issued_at, due_at, confirm)
+    overlap_confirmed = bool(conflicts["count"] and confirm is True)
+    condition, accessories, note = _clean_loan_texts(fields)
+    loan = _save_issue_loan({
+        "asset": asset, "member": member, "reservation": reservation, "status": "active",
+        "issued_at": issued_at, "due_at": due_at, "issued_by": actor,
+        "issue_condition": condition, "issue_accessories": accessories, "issue_note": note,
+    })
+    details = {
+        "issued_at": issued_at.isoformat(), "due_at": due_at.isoformat(),
+        "condition": condition, "accessories": accessories, "note": note,
+        "reservation_id": str(reservation.pk) if reservation else "",
+        "reservation_ends_at": reservation.ends_at.isoformat() if reservation else "",
+        "reservation_overlap_confirmed": overlap_confirmed,
+        "conflict_reservation_count": conflicts["count"],
+        "conflicts_truncated": conflicts["truncated"],
+    }
+    _record_loan_decision(actor, loan, {
+        "action": "issued", "details": details, "audit_action": "loan_issued",
+        "audit_details": {
+            **details,
+            "conflict_reservation_ids": [str(row.pk) for row in conflicts["reservations"]],
+        },
+        "notice_kind": "loan_issued",
+    })
+    return loan
+
+
+def _return_texts(fields):
+    condition, accessories, note = _clean_loan_texts(fields)
+    location = _clean_loan_text(fields.get("location", ""), 200, "Die Standortangabe ist zu lang.")
+    return condition, accessories, note, location
+
+
+def _update_asset_condition(asset, condition):
+    if not condition or asset.condition == condition:
+        return {}
+    changes = {"condition": {"before": asset.condition, "after": condition}}
+    asset.condition = condition
+    asset.revision += 1
+    asset.save(update_fields=["condition", "revision", "updated_at"])
+    return changes
+
+
+def _supersede_return_obligations(actor, loan):
+    for extension in loan.extensions.select_for_update().filter(status="requested"):
+        extension.status = "superseded"
+        extension.revision += 1
+        extension.save(update_fields=["status", "revision", "updated_at"])
+        _loan_event(actor, loan, "extension_superseded", {"extension_id": str(extension.pk)})
+    EquipmentNotice.objects.select_for_update().filter(
+        loan=loan, kind="loan_overdue", state="pending",
+    ).update(state="superseded")
+
+
+@transaction.atomic
+def return_loan(request, loan_id, **fields):
+    """Steward documents the complete return of an active loan in both scopes."""
+    fields = _validated_fields(fields, ("expected",), ("condition", "accessories", "note", "location"))
+    role_admin.lock_control()
+    actor = _actor(request)
+    loan = (
+        Loan.objects.select_for_update(of=("self",))
+        .select_related("asset", "asset__equipment_type", "member", "reservation")
+        .filter(pk=loan_id).first()
+    )
+    if loan is None:
+        raise PermissionDenied
+    _require_return(request, actor, loan.asset)
+    _member_scope(request, loan.member)
+    _check_loan_revision(loan, fields["expected"])
+    if loan.status != "active":
+        raise ValidationError("Diese Ausleihe wurde bereits zurückgegeben.")
+    condition, accessories, note, location = _return_texts(fields)
+    returned_at = timezone.now()
+    asset = (
+        EquipmentAsset.objects.select_for_update().select_related("equipment_type")
+        .filter(pk=loan.asset_id).first()
+    )
+    changes = _update_asset_condition(asset, condition)
+    _supersede_return_obligations(actor, loan)
+    loan.status = "returned"
+    loan.returned_at = returned_at
+    loan.returned_by = actor
+    loan.return_condition = condition
+    loan.return_accessories = accessories
+    loan.return_note = note
+    loan.return_location = location
+    loan.revision += 1
+    loan.full_clean()
+    loan.save(update_fields=[
+        "status", "returned_at", "returned_by", "return_condition", "return_accessories",
+        "return_note", "return_location", "revision", "updated_at",
+    ])
+    details = {
+        "returned_at": returned_at.isoformat(), "due_at": loan.due_at.isoformat(),
+        "condition": condition, "accessories": accessories, "note": note, "location": location,
+        "overdue": returned_at > loan.due_at,
+    }
+    _record_loan_decision(actor, loan, {
+        "action": "returned", "details": details, "audit_action": "loan_returned",
+        "audit_details": {**details, "changes": changes}, "notice_kind": "loan_returned",
+    })
+    return loan
+
+
+def _require_loan_extension_base(loan):
+    if loan.status != "active":
+        raise ValidationError("Nur aktive Ausleihen können verlängert werden.")
+    if loan.asset.status != "available":
+        raise ValidationError("Dieses Gerät ist derzeit nicht verfügbar.")
+    _require_member_eligible(loan.member)
+
+
+def _checked_extension_proposal(loan, proposed):
+    if proposed is None or timezone.is_naive(proposed):
+        raise ValidationError("Bitte eine gültige Zeitangabe übermitteln.")
+    if proposed <= loan.due_at:
+        raise ValidationError("Das neue Fälligkeitsdatum muss nach dem aktuellen Fälligkeitsdatum liegen.")
+    if proposed <= timezone.now():
+        raise ValidationError("Das neue Fälligkeitsdatum muss in der Zukunft liegen.")
+    _check_duration(loan.asset, _loan_duration_start(loan), proposed)
+    return proposed
+
+
+def _load_loan_for_update(loan_id):
+    return (
+        Loan.objects.select_for_update(of=("self",))
+        .select_related("asset", "asset__equipment_type", "member", "reservation")
+        .filter(pk=loan_id).first()
+    )
+
+
+@transaction.atomic
+def request_loan_extension(request, loan_id, **fields):
+    """Member requests an extension of their active loan, or a steward in scope."""
+    fields = _validated_fields(fields, ("proposed_due_at", "expected"), ("steward",))
+    steward = fields.get("steward", False)
+    if type(steward) is not bool:
+        raise ValidationError("Ungültige Eingaben.")
+    role_admin.lock_control()
+    actor = _actor(request)
+    loan = _load_loan_for_update(loan_id)
+    if loan is None:
+        raise PermissionDenied
+    if steward:
+        _require_issue(request, actor, loan.asset)
+        _member_scope(request, loan.member)
+    elif loan.member.user_id != actor.pk or not active_member(loan.member, timezone.localdate()):
+        raise PermissionDenied
+    _check_loan_revision(loan, fields["expected"])
+    _require_loan_extension_base(loan)
+    proposed = _checked_extension_proposal(loan, fields["proposed_due_at"])
+    if LoanExtension.objects.filter(loan=loan, status="requested").exists():
+        raise ValidationError("Es ist bereits eine offene Verlängerungsanfrage vorhanden.")
+    extension = LoanExtension(loan=loan, proposed_due_at=proposed, requested_by=actor)
+    try:
+        with transaction.atomic():
+            extension.full_clean()
+            extension.save()
+    except (IntegrityError, ValidationError):
+        raise ValidationError("Es ist bereits eine offene Verlängerungsanfrage vorhanden.") from None
+    loan.revision += 1
+    loan.save(update_fields=["revision", "updated_at"])
+    current_due = loan.due_at.isoformat()
+    details = {
+        "extension_id": str(extension.pk), "source": "steward" if steward else "member",
+        "proposed_due_at": proposed.isoformat(), "current_due_at": current_due,
+    }
+    _loan_event(actor, loan, "extension_requested", details)
+    _audit(actor, "loan_extension_requested", details, target=loan)
+    return extension
+
+
+def _approve_loan_extension(actor, loan, extension):
+    _require_loan_extension_base(loan)
+    proposed = _checked_extension_proposal(loan, extension.proposed_due_at)
+    if confirmed_overlaps(
+        loan.asset, timezone.now(), proposed,
+        exclude_reservation_id=loan.reservation_id,
+    ).exists():
+        raise ValidationError("Der verlängerte Zeitraum überschneidet sich mit einer bestätigten Reservierung.")
+    before_due = loan.due_at
+    loan.due_at = proposed
+    loan.revision += 1
+    loan.save(update_fields=["due_at", "revision", "updated_at"])
+    extension.status = "approved"
+    extension.decided_by = actor
+    extension.decided_at = timezone.now()
+    extension.decision_reason = ""
+    extension.revision += 1
+    extension.save(update_fields=[
+        "status", "decided_by", "decided_at", "decision_reason", "revision", "updated_at",
+    ])
+    EquipmentNotice.objects.select_for_update().filter(
+        loan=loan, kind="loan_overdue", state="pending",
+    ).update(state="superseded")
+    details = {
+        "extension_id": str(extension.pk),
+        "changes": {"due_at": {"before": before_due.isoformat(), "after": proposed.isoformat()}},
+    }
+    _record_loan_decision(actor, loan, {
+        "action": "extension_approved", "details": details,
+        "audit_action": "loan_extension_approved", "audit_details": details,
+        "notice_kind": "loan_extension_approved", "extension": extension,
+    })
+    return extension
+
+
+def _reject_loan_extension(actor, loan, extension, reason):
+    reason = (reason or "").strip()
+    if not reason or len(reason) > MAX_TEXT_LENGTH:
+        raise ValidationError("Bitte einen Ablehnungsgrund angeben.")
+    loan.revision += 1
+    loan.save(update_fields=["revision", "updated_at"])
+    extension.status = "rejected"
+    extension.decision_reason = reason
+    extension.decided_by = actor
+    extension.decided_at = timezone.now()
+    extension.revision += 1
+    extension.save(update_fields=[
+        "status", "decision_reason", "decided_by", "decided_at", "revision", "updated_at",
+    ])
+    details = {
+        "extension_id": str(extension.pk), "proposed_due_at": extension.proposed_due_at.isoformat(),
+        "reason": reason,
+    }
+    _record_loan_decision(actor, loan, {
+        "action": "extension_rejected", "details": details,
+        "audit_action": "loan_extension_rejected", "audit_details": details,
+        "notice_kind": "loan_extension_rejected", "extension": extension,
+    })
+    return extension
+
+
+@transaction.atomic
+def decide_loan_extension(request, extension_id, **fields):
+    fields = _validated_fields(fields, ("loan_id", "approve", "reason", "expected"))
+    role_admin.lock_control()
+    actor = _actor(request)
+    extension = LoanExtension.objects.select_for_update().filter(
+        pk=extension_id, loan_id=fields["loan_id"],
+    ).first()
+    if extension is None:
+        raise PermissionDenied
+    loan = _load_loan_for_update(extension.loan_id)
+    if loan is None:
+        raise PermissionDenied
+    _require_issue(request, actor, loan.asset)
+    _member_scope(request, loan.member)
+    _check_loan_revision(loan, fields["expected"])
+    approve = fields["approve"]
+    if type(approve) is not bool:
+        raise ValidationError("Bitte eine gültige Entscheidung auswählen.")
+    if extension.status != "requested":
+        raise ValidationError("Diese Verlängerungsanfrage ist nicht mehr offen.")
+    if approve:
+        _approve_loan_extension(actor, loan, extension)
+    else:
+        _reject_loan_extension(actor, loan, extension, fields["reason"])
+    return extension
+
+
+# --- Manual notices -----------------------------------------------------------
+
+
+def _load_notice_for_update(notice_id):
     # Purge takes the outbox lock before updating the retained outcome.
     # Follow the same order, then re-read the notice under lock.
     event = EquipmentNotice.objects.filter(pk=notice_id).values_list("mail_event", flat=True).first()
     job = OutboxMessage.objects.select_for_update().filter(pk=event).first() if event else None
     notice = (
-        EquipmentNotice.objects.select_for_update()
-        .select_related("reservation", "reservation__asset__equipment_type", "reservation__member", "decision")
-        .filter(pk=notice_id, decision_id=decision).first()
+        EquipmentNotice.objects.select_for_update(of=("self",))
+        .select_related(
+            "reservation", "reservation__asset__equipment_type", "reservation__member",
+            "loan", "loan__asset__equipment_type", "loan__member",
+            "decision", "extension", "loan_extension",
+        )
+        .filter(pk=notice_id).first()
     )
-    if notice is None:
+    return event, job, notice
+
+
+def _authorize_notice_completion(request, actor, notice, decision, expected):
+    if notice.reservation_id:
+        if notice.decision_id is None or decision != notice.decision_id:
+            raise PermissionDenied
+        _require_reservation_manage(request, actor, notice.reservation.asset)
+        _member_scope(request, notice.reservation.member)
+        _check_revision(notice.reservation, expected)
+        return
+    if not notice.loan_id:
         raise PermissionDenied
-    _require_reservation_manage(request, actor, notice.reservation.asset)
-    _member_scope(request, notice.reservation.member)
-    _check_revision(notice.reservation, expected)
-    note = (note or "").strip()
-    if not note or len(note) > MAX_TEXT_LENGTH:
-        raise ValidationError("Bitte einen kurzen Nachweis angeben.")
-    if (notice.decision.details.get("revision") != notice.decision_revision
+    if notice.decision_id is not None and decision != notice.decision_id:
+        raise PermissionDenied
+    if notice.decision_id is None and decision is not None:
+        raise PermissionDenied
+    _require_loan_notice_manage(request, actor, notice.loan.asset)
+    _member_scope(request, notice.loan.member)
+    _check_loan_revision(notice.loan, expected)
+
+
+def _check_notice_current(notice, event):
+    if ((notice.decision and notice.decision.details.get("revision") != notice.decision_revision)
             or notice.mail_event != event
             or not notifications.manual_notices().filter(pk=notice.pk).exists()):
         raise ValidationError("Diese Mitteilungsaufgabe ist nicht mehr offen.")
-    if job and (job.state in {"sending", "sent"} or job.kind != notice.decision.action):
+
+
+def _check_manual_job(job, expected_kind):
+    if not job:
+        return
+    if job.state in {"sending", "sent"} or job.kind != expected_kind:
         raise ValidationError("Der Mailauftrag ist noch aktiv oder wurde bereits angenommen.")
-    if job and job.state in {"pending", "dead"}:
-        if job.state == "pending" and job.expires_at > timezone.now():
-            raise ValidationError("Der Mailauftrag ist noch aktiv.")
-        job.state = "cancelled"
-        job.error_code = "manual_delivery"
-        job.encrypted_payload = ""
-        job.save(update_fields=["state", "error_code", "encrypted_payload", "updated_at"])
+    if job.state not in {"pending", "dead"}:
+        return
+    if job.state == "pending" and job.expires_at > timezone.now():
+        raise ValidationError("Der Mailauftrag ist noch aktiv.")
+    job.state = "cancelled"
+    job.error_code = "manual_delivery"
+    job.encrypted_payload = ""
+    job.save(update_fields=["state", "error_code", "encrypted_payload", "updated_at"])
+
+
+@transaction.atomic
+def record_manual_notice(request, notice_id, *, note, decision=None, expected):
+    role_admin.lock_control()
+    actor = _actor(request)
+    event, job, notice = _load_notice_for_update(notice_id)
+    if notice is None:
+        raise PermissionDenied
+    _authorize_notice_completion(request, actor, notice, decision, expected)
+    note = (note or "").strip()
+    if not note or len(note) > MAX_TEXT_LENGTH:
+        raise ValidationError("Bitte einen kurzen Nachweis angeben.")
+    _check_notice_current(notice, event)
+    _check_manual_job(job, notifications.mail_kind_for_notice(notice))
     notice.state = "done"
     notice.completed_by = actor
     notice.completed_at = timezone.now()
     notice.note = note
     notice.save(update_fields=["state", "completed_by", "completed_at", "note"])
     _audit(actor, "notice_completed", {
-        "notice_id": str(notice.pk), "decision_id": str(notice.decision_id),
+        "notice_id": str(notice.pk),
+        "decision_id": str(notice.decision_id) if notice.decision_id else "",
         "recipient_kind": notice.recipient_kind, "note": note,
-    }, target=notice.reservation)
+    }, target=notice.reservation or notice.loan)
     return notice

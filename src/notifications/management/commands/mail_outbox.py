@@ -73,6 +73,7 @@ class Command(BaseCommand):
     def _scheduled(self):
         if outbox.restore_quarantine_active():
             return
+        from equipment import reminders as equipment_reminders
         from events import batches
         from events import reminders as event_reminders
         from fees import notices, reminders
@@ -88,6 +89,7 @@ class Command(BaseCommand):
             for schedule in (
                 colony_reminders.schedule_due, notices.schedule_due, notices.schedule_decisions,
                 reminders.schedule_due, event_reminders.schedule_due, batches.schedule_due,
+                equipment_reminders.schedule_due,
             ):
                 try:
                     schedule()

@@ -14,6 +14,9 @@ urlpatterns = [
     path("reservierungen/", views.reservation_list, name="reservation_list"),
     path("reservierungen/anlegen/", views.reservation_create, name="reservation_create"),
     path("reservierung/<uuid:reservation_id>/", views.admin_reservation_detail, name="reservation_detail"),
+    path("ausleihen/", views.loan_list, name="loan_list"),
+    path("ausleihen/ausgeben/", views.loan_create, name="loan_create"),
+    path("ausleihen/<uuid:loan_id>/", views.admin_loan_detail, name="loan_detail"),
     path("mitteilungen/", views.notice_list, name="notice_list"),
     path("bestandsmeldungen/", views.inventory_communications, name="inventory_communications"),
 ]

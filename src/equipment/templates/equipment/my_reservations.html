@@ -1,7 +1,8 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Meine Reservierungen{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederbereich · Geräte</p><h1>Meine Reservierungen</h1><p class="muted">Deine Anfragen und Entscheidungen. Stornierungen sind nur vor Beginn möglich.</p></div><a class="button" href="{% url 'equipment:catalog' %}">Gerät anfragen</a></header>
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederbereich · Geräte</p><h1>Meine Reservierungen</h1><p class="muted">Deine Anfragen und Entscheidungen. Stornierungen sind nur vor Beginn möglich.</p></div><a class="button" href="{% url 'equipment:my_loans' %}">Meine Ausleihen</a>
+  <a class="button" href="{% url 'equipment:catalog' %}">Gerät anfragen</a></header>
 <section class="card portal-table-wrap" tabindex="0" aria-label="Meine Reservierungen">
   <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Zeitraum</th><th scope="col">Status</th><th scope="col">Verlängerung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
   <tbody>{% for reservation in page %}<tr>

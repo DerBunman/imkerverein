@@ -6,6 +6,7 @@
 <section class="card">
   <h2>Status</h2>
   <p>{% include "equipment/_reservation_status.html" with reservation=reservation only %}</p>
+  {% if linked_loan %}<p>Diese Reservierung wurde in eine Ausleihe übernommen ({{ linked_loan.get_status_display }}, Fälligkeit {{ linked_loan.due_at|date:"d.m.Y H:i" }} Uhr). <a href="{% url 'equipment:member_loan_detail' linked_loan.pk %}">Zur Ausleihe</a></p>{% endif %}
   {% if reservation.status == "rejected" and reservation.decision_reason %}<p><strong>Begründung:</strong> {{ reservation.decision_reason }}</p>{% endif %}
   {% if reservation.status == "cancelled" and reservation.cancellation_reason %}<p><strong>Stornierungsgrund:</strong> {{ reservation.cancellation_reason }}</p>{% endif %}
 </section>

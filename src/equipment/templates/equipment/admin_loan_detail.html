@@ -1,0 +1,66 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Ausleihe{% endblock %}
+{% block content %}
+{% if error_message %}<p class="card" role="alert">{{ error_message }}</p>{% endif %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p>
+    <h1>{{ loan.asset.equipment_type.name }} · {{ loan.asset.inventory_number }}</h1>
+    <p>{{ loan.member.display_name }} · Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr · Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr</p>
+  </div>
+  <a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Zur Übersicht</a>
+</header>
+<section class="card">
+  <h2>Status</h2>
+  <p>{% include "equipment/_loan_status.html" with loan=loan only %}</p>
+  <dl class="portal-fields">
+    <div><dt>Mitglied</dt><dd>{{ loan.member.display_name }}</dd></div>
+    <div><dt>Ausgabe</dt><dd>{{ loan.issued_at|date:"d.m.Y H:i" }} Uhr · {{ issued_by_label }}</dd></div>
+    {% if loan.returned_at %}<div><dt>Rückgabe</dt><dd>{{ loan.returned_at|date:"d.m.Y H:i" }} Uhr · {{ returned_by_label }}</dd></div>{% endif %}
+    <div><dt>Fälligkeit</dt><dd>{{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.is_overdue %} · überfällig{% endif %}</dd></div>
+    {% if loan.reservation_id %}<div><dt>Reservierung</dt><dd>{% if can_view_reservation %}<a href="{% url 'equipment_admin:reservation_detail' loan.reservation_id %}">{{ loan.reservation.starts_at|date:"d.m.Y H:i" }}–{{ loan.reservation.ends_at|date:"d.m.Y H:i" }} Uhr</a>{% else %}{{ loan.reservation.starts_at|date:"d.m.Y H:i" }}–{{ loan.reservation.ends_at|date:"d.m.Y H:i" }} Uhr{% endif %}</dd></div>{% endif %}
+    <div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.issue_condition|default:"Nicht angegeben" }}</dd></div>
+    <div><dt>Zubehör bei Ausgabe</dt><dd>{{ loan.issue_accessories|default:"Nicht angegeben" }}</dd></div>
+    {% if loan.issue_note %}<div><dt>Notiz bei Ausgabe</dt><dd>{{ loan.issue_note }}</dd></div>{% endif %}
+    {% if loan.status == "returned" %}
+    <div><dt>Zustand bei Rückgabe</dt><dd>{{ loan.return_condition|default:"Nicht angegeben" }}</dd></div>
+    <div><dt>Zubehör bei Rückgabe</dt><dd>{{ loan.return_accessories|default:"Nicht angegeben" }}</dd></div>
+    {% if loan.return_note %}<div><dt>Notiz bei Rückgabe</dt><dd>{{ loan.return_note }}</dd></div>{% endif %}
+    {% if loan.return_location %}<div><dt>Standort / Verbleib</dt><dd>{{ loan.return_location }}</dd></div>{% endif %}
+    {% endif %}
+  </dl>
+</section>
+{% if can_return %}
+<section class="card">
+  <h2>Rückgabe dokumentieren</h2>
+  <p>Fälligkeit (Soll): {{ loan.due_at|date:"d.m.Y H:i" }} Uhr. Der tatsächliche Rückgabezeitpunkt (Ist) wird beim Speichern mit dem aktuellen Zeitpunkt dokumentiert.</p>
+  <p>Die vollständige Rückgabe beendet die Ausleihe. Der Gerätezustand wird gemäß dokumentierter Rückgabe aktualisiert; Wartung oder Ausmusterung bleiben separate Statusaktionen.</p>
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="return">
+    {% include "website/components/form_fields.html" with form=return_form only %}
+    <button type="submit">Rückgabe dokumentieren</button>
+  </form>
+</section>
+{% endif %}
+<section class="card">
+  <h2>Verlängerungen</h2>
+  {% if can_extend %}<details><summary>Verlängerungsantrag für das Mitglied erfassen</summary>
+  <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extend">{% include "website/components/form_fields.html" with form=extension_form only %}<button type="submit">Antrag erfassen</button></form></details>{% endif %}
+  {% if extensions %}<ul>{% for extension in extensions %}<li>
+    Vorgeschlagen bis {{ extension.proposed_due_at|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason %} – {{ extension.decision_reason }}{% endif %}
+    {% if extension.status == "requested" and can_decide_extension %}
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extension"><input type="hidden" name="extension" value="{{ extension.pk }}"><input type="hidden" name="expected" value="{{ loan.revision }}">{% include "website/components/form_field.html" with field=extension_decision_form.reason only %}{% if can_approve_extension %}<button type="submit" name="outcome" value="approve">Genehmigen</button>{% endif %} <button type="submit" name="outcome" value="reject">Ablehnen</button></form>
+    {% endif %}
+  </li>{% endfor %}</ul>
+  {% else %}<p class="muted">Keine Verlängerungen.</p>{% endif %}
+  {% if not can_approve_extension and can_decide_extension %}<p class="muted">Eine Genehmigung ist derzeit nur bei verfügbarem Gerät und gültiger Ausleihberechtigung möglich; eine Ablehnung bleibt möglich.</p>{% endif %}
+  {% include "website/components/portal_pagination.html" with page=extensions page_param="extensions" label="Verlängerungen" only %}
+</section>
+<details class="card" id="history" open><summary><strong>Leihhistorie</strong></summary>
+  {% include "website/components/audit_entries.html" with entries=events only %}
+  {% include "website/components/portal_pagination.html" with page=events_page page_param="events_page" label="Leihhistorie" fragment="#history" only %}
+</details>
+<details class="card" id="audit"><summary><strong>Änderungsprotokoll</strong></summary>
+  {% include "website/components/audit_entries.html" with entries=audit only %}
+  {% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}
+</details>
+{% endblock %}

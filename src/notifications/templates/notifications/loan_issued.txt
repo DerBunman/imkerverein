@@ -1,0 +1,8 @@
+Hallo,
+
+dein Vereinsgerät wurde an dich ausgegeben. Fälligkeit und Details findest
+du unter deinen Ausleihen im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein

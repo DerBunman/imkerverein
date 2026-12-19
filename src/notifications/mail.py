@@ -40,6 +40,11 @@ SUBJECTS = {
     "extension_approved": "Deine Verlängerung wurde genehmigt",
     "extension_rejected": "Deine Verlängerung wurde abgelehnt",
     "reservation_cancelled": "Deine Gerätereservierung wurde storniert",
+    "loan_issued": "Dein Vereinsgerät wurde ausgegeben",
+    "loan_returned": "Deine Geräterückgabe wurde dokumentiert",
+    "loan_extension_approved": "Deine Leihverlängerung wurde genehmigt",
+    "loan_extension_rejected": "Deine Leihverlängerung wurde abgelehnt",
+    "loan_overdue": "Erinnerung: Dein Vereinsgerät ist überfällig",
 }
 
 # Guest notices are informational and carry no member-area link.

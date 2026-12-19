@@ -280,9 +280,11 @@ def _equipment_pending(request):
     state = _active_state(request)
     if state is not None:
         if state.equipment_pending is None:
-            state.equipment_pending = equipment_selectors.pending_counts(request)
+            state.equipment_pending = equipment_selectors.equipment_pending_counts(
+                request, known_grant=True, member_scopes=member_render_scopes(request),
+            )
         return state.equipment_pending
-    return equipment_selectors.pending_counts(request)
+    return equipment_selectors.equipment_pending_counts(request)
 
 
 def pending_equipment_request_count(request):
@@ -299,6 +301,18 @@ def pending_equipment_notice_count(request):
 
 def pending_inventory_count(request):
     return _equipment_pending(request)["inventory"]
+
+
+def pending_equipment_loan_overdue_count(request):
+    return _equipment_pending(request)["loan_overdue"]
+
+
+def pending_equipment_loan_extension_count(request):
+    return _equipment_pending(request)["loan_extensions"]
+
+
+def pending_equipment_loan_notice_count(request):
+    return _equipment_pending(request)["loan_notices"]
 
 
 def render_membership_allows(request):
@@ -438,9 +452,7 @@ def navigation_permissions(request):
     granted, equipment_member = policy.local_portal_navigation_projection(
         request, codes.values(),
         global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES + fee_batch.CODES,
-        any_scope_object_permissions=(
-            equipment_access.INVENTORY_MANAGE, equipment_access.RESERVATION_MANAGE,
-        ),
+        any_scope_object_permissions=equipment_access.EQUIPMENT_CODES,
     )
     projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
     projected["annual-generate"] = fee_batch.GENERATE in granted
@@ -448,9 +460,7 @@ def navigation_permissions(request):
     projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
     projected["finances-manage"] = payment_access.MANAGE in granted
     projected["equipment"] = equipment_member
-    projected["equipment-admin"] = bool(granted.intersection(
-        {equipment_access.INVENTORY_MANAGE, equipment_access.RESERVATION_MANAGE},
-    ))
+    projected["equipment-admin"] = bool(granted.intersection(set(equipment_access.EQUIPMENT_CODES)))
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -766,6 +776,21 @@ register_task("equipment-notices", TaskSource(
 register_task("equipment-inventory", TaskSource(
     "equipment-admin", "Bestandsänderungen mitteilen", "equipment_admin:inventory_communications",
     pending_inventory_count, "Offline-Mitteilung zum Gerätebestand prüfen und dokumentieren.",
+))
+register_task("equipment-loan_overdue", TaskSource(
+    "equipment-admin", "Überfällige Ausleihen", "equipment_admin:loan_list",
+    pending_equipment_loan_overdue_count, "Überfällige Ausleihen zurücknehmen oder Erinnerung dokumentieren.",
+    "?status=overdue",
+))
+register_task("equipment-loan_extensions", TaskSource(
+    "equipment-admin", "Offene Leihverlängerungen", "equipment_admin:loan_list",
+    pending_equipment_loan_extension_count, "Leihverlängerungen prüfen und entscheiden.",
+    "?verlaengerungen=1",
+))
+register_task("equipment-loan_notices", TaskSource(
+    "equipment-admin", "Offene Leihmitteilungen", "equipment_admin:notice_list",
+    pending_equipment_loan_notice_count, "Manuelle Mitteilungen zu Ausleihen dokumentieren.",
+    "?art=leihe",
 ))
 register_task("fees-own", TaskSource(
     "fees-own", "Offene Jahresbeiträge", "accounts:fees_own",

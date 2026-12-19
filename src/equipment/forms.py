@@ -126,10 +126,44 @@ class ExtensionDecisionForm(RevisionForm):
 
 class ManualNoticeForm(RevisionForm):
     notice = forms.UUIDField()
-    decision = forms.UUIDField()
+    decision = forms.UUIDField(required=False)
     note = forms.CharField(label="Nachweis / Hinweis", max_length=300, widget=forms.Textarea(attrs={"rows": 2}))
 
 
 class InventoryCommunicationForm(forms.Form):
     change_id = forms.UUIDField()
     note = forms.CharField(max_length=300)
+
+
+class IssueLoanForm(forms.Form):
+    asset = forms.UUIDField(label="Gerät")
+    member = forms.UUIDField(label="Mitglied")
+    reservation = forms.UUIDField(label="Bestätigte Reservierung (optional)", required=False)
+    due_date = forms.DateField(label="Fällig am", widget=forms.DateInput(attrs={"type": "date"}))
+    due_time = forms.TimeField(label="Fällig um", widget=forms.TimeInput(attrs={"type": "time"}))
+    due_occurrence = forms.ChoiceField(label="Fälligkeit bei doppelter Uhrzeit", required=False,
+                                       choices=OCCURRENCE_CHOICES)
+    condition = forms.CharField(label="Zustand bei Ausgabe", required=False, max_length=300)
+    accessories = forms.CharField(label="Zubehör bei Ausgabe", required=False, max_length=1000,
+                                  widget=forms.Textarea(attrs={"rows": 2}))
+    note = forms.CharField(label="Notiz zur Ausgabe", required=False, max_length=300,
+                           widget=forms.Textarea(attrs={"rows": 2}))
+    confirm_reservation_overlap = forms.BooleanField(
+        label="Konflikt mit bestätigter Reservierung ausdrücklich bestätigen", required=False,
+    )
+
+    def clean(self):
+        data = super().clean()
+        starts_at = _resolve_berlin(data.get("due_date"), data.get("due_time"), data.get("due_occurrence"))
+        data["due_at"] = starts_at
+        return data
+
+
+class ReturnLoanForm(RevisionForm):
+    condition = forms.CharField(label="Zustand bei Rückgabe", required=False, max_length=300)
+    accessories = forms.CharField(label="Zubehör bei Rückgabe", required=False, max_length=1000,
+                                  widget=forms.Textarea(attrs={"rows": 2}))
+    note = forms.CharField(label="Notiz zur Rückgabe", required=False, max_length=300,
+                           widget=forms.Textarea(attrs={"rows": 2}))
+    location = forms.CharField(label="Standort / Verbleib (Freitext, optional)", required=False,
+                               max_length=200)

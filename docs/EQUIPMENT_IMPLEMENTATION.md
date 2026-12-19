@@ -1,10 +1,194 @@
-# Geräteinventar und Reservierungen (#78)
+# Geräteinventar, Reservierungen und Ausleihen (#78/#87)
 
 Implementierungsstand des Issue #78: **Inventar und Reservierungen**. Die
-tatsächliche Ausgabe/Rückgabe, Überfälligkeit und Folge-Reservierungssperren
-(#87) sind bewusst **nicht** implementiert; der Anschluss ist über die
-vorhandenen Permission-Codes `equipment.loan.issue`/`equipment.loan.return` und
-die getrennten Modelle offen gehalten.
+tatsächliche Ausgabe/Rückgabe, Verlängerung, Überfälligkeit und
+Folge-Reservierungssperren wurden anschließend in #87 ergänzt (siehe
+[#87 Geräteausgabe, Rückgabe und Leihhistorie](#87-geräteausgabe-rückgabe-und-leihhistorie));
+die #78-Funktionen und Invarianten bleiben unverändert erhalten.
+
+## #87 Geräteausgabe, Rückgabe und Leihhistorie
+
+#87 ergänzt die tatsächliche Ausleihe aufbauend auf #78. Die #78-Inventar-,
+Reservierungs-, CMS- und Aufgabenverträge bleiben unverändert gültig; ein
+Reservierungseintrag allein ist weiterhin keine Ausleihe.
+
+### Datenmodell #87
+
+- `Loan` (UUID): Gerät (`PROTECT`), Mitglied (`PROTECT`), optionale
+  Reservierung (`PROTECT`, eindeutig je Reservierung), Status
+  `active`/`returned`, `issued_at`, Pflicht-`due_at`, `returned_at` (nullable),
+  `issued_by`/`returned_by`, Zustand/Zubehör/Notiz bei Ausgabe und Rückgabe,
+  optionaler Freitext `return_location` (Standort/Verbleib), Revision und
+  Zeitstempel. Partieller Unique-Constraint `equipment_loan_one_active_per_asset`
+  erzwingt höchstens eine aktive Ausleihe pro Gerät; `due_at > issued_at` und
+  gepaarte Rückgabefelder sind DB-Constraints.
+- `LoanEvent` (append-only): Aktion (`issued`, `extension_requested`,
+  `extension_approved`, `extension_rejected`, `extension_superseded`,
+  `returned`, `overdue_reminder`), Akteur (nullable für Automatik), Details/
+  Delta und Zeit. Modellseitige `save`/`delete` sperren nach der Anlage
+  Änderungen und Löschungen; die Historie bleibt dauerhaft erhalten.
+- `LoanExtension`: vorgeschlagene Fälligkeit, Status
+  `requested`/`approved`/`rejected`/`superseded`, Antragsteller, Entscheider/
+  Grund, Revision; partieller Unique-Constraint erlaubt höchstens eine offene
+  Verlängerung je Ausleihe.
+- `EquipmentAudit` erhält eine optionale `loan`-Verknüpfung (weiterhin
+  mindestens ein Typ-/Geräte-/Reservierungs-/Leihziel) für Ausgabe-, Rückgabe-
+  und Verlängerungsentscheidungen. `EquipmentNotice` erhält optionale
+  `loan`-/`loan_extension`-Verknüpfungen; Reservierungsmeldungen bleiben
+  unverändert gebunden, Leihmeldungen binden an Ausleihe/Entscheidung/
+  Verlängerung, die einzelne Überfälligkeitserinnerung ohne Entscheidungs-Audit
+  mit partiellem Unique-Constraint je Ausleihe.
+- Bestehende GiST-Exclusion für bestätigte Reservierungen bleibt erhalten.
+  Ausgabe und Verlängerung prüfen bestätigte Reservierungen unter derselben
+  `RoleControl`-Serialisierung; ein Reservierungskonflikt bei der Ausgabe ist
+  nur mit ausdrücklicher Bestätigung möglich und wird im Audit dokumentiert,
+  während bestätigte Reservierungen untereinander weiterhin nie überlappen.
+- Migration `equipment.0002_equipment_loans` ist additiv (neue Tabellen/Felder,
+  Constraint-Erweiterungen) und enthält einen Reverse-Guard, der Rückbau bei
+  vorhandenen Leihdaten fail-closed verweigert; `btree_gist` bleibt gemeinsam
+  genutzt und wird nicht entfernt.
+
+### Berechtigung und Scope #87
+
+- Es werden **keine neuen Permission-Codes** eingeführt. Die bestehenden
+  privilegierten, objektbezogenen Codes `equipment.loan.issue` und
+  `equipment.loan.return` (Ressource `equipment`) wirken global oder gescoped
+  auf Gerätetyp-/Asset-UUID wie #78.
+- `equipment.loan.issue` steuert Ausgabe sowie Antragserfassung/-entscheidung
+  für Verlängerungen; `equipment.loan.return` steuert die vollständige Rückgabe.
+  Alle Aktionen erfordern zusätzlich den Objekt-Scope des Mitglieds über
+  `members.read`/`members.manage`; Borrower-/Leihdaten und Leihhistorie werden
+  nur in diesem Scope ausgegeben. Manuelle Leihmitteilungen können mit einem
+  der beiden operativen Leih-Scopes zuzüglich Mitglieds-Scope dokumentiert
+  werden. Es gibt keine Rechteableitung aus Rollennamen.
+- Mitglieder sehen ausschließlich eigene aktive/historische Ausleihen,
+  Verlängerungsentscheidungen und die eigene Verfügbarkeit; Katalog und
+  Gerätedetail projizieren aktive Ausleihzeiträume ohne Namen, Notizen,
+  Zustände oder Standorttexte. Fremde Ausleiher-Identitäten werden nicht
+  offengelegt; die Konfliktwarnung im Ausgabeformular nennt nur Zeiträume.
+- Writes laufen deny-by-default, unter `RoleControl`-Sperre, mit frischer
+  Rollen-/Objekt-/MFA-/Eligibility-/Status- und Revisionsprüfung; parallele
+  Ausgaben/Verlängerungen werden zusätzlich durch Constraints und
+  Objekt-Locks geschützt.
+
+### Services #87
+
+- `issue_loan`: Ausgabe mit Pflicht-`due_at` (> Ausgabezeitpunkt), wirksamer
+  Höchstleihdauer (Asset-Override, sonst Typ, sonst unbegrenzt; bei
+  Reservierungsbezug ab Reservierungsbeginn), verfügbarem Gerät, frischer
+  Ausleihberechtigung und Mitglieds-Scope. Ohne Reservierung oder mit
+  bestätigter, passender, nicht abgelaufener und noch nicht verwendeter
+  Reservierung desselben Geräts/Mitglieds; bei Reservierungsbezug muss
+  `reservation.starts_at < due_at <= reservation.ends_at` gelten (keine
+  stillen Überschreitungen über das Reservierungsende). Bestätigte
+  Reservierungskonflikte verlangen `confirm_reservation_overlap=True`; die
+  Anzeige/DB-Ladung und das Audit-Payload sind auf ein festes Limit
+  (5 Konflikte) begrenzt und erhalten Gesamtzahl sowie `truncated`. Die
+  Reservierung bleibt unverändert; offene `ReservationExtension`-Anträge
+  werden beim Ausgeben fachlich überholt. Eine verknüpfte Reservierung gilt
+  als verbraucht: Storno und Verlängerungsantrag/-entscheidung sind für
+  Reservierungen mit beliebigem verknüpften Loan fail-closed gesperrt,
+  Verwaltungs-/Mitgliedsdetail zeigen die übernommene Ausleihe statt
+  Ausgabe-/Storno-/Verlängerungsaktionen. Eine laufende/überfällige Ausleihe
+  sperrt eine neue Ausgabe bis zur tatsächlichen Rückgabe; die nächste
+  bestätigte Reservierung bleibt bestehen und löst Aufgaben/Handlungsbedarf
+  aus.
+  Die Fälligkeitsangabe einer reservierungsbezogenen Ausgabe wird zusammen
+  mit dem Reservierungsende im Audit/Ereignis dokumentiert.
+- `return_loan`: vollständige Rückgabe nur mit `equipment.loan.return` im
+  Geräte- und Mitglieds-Scope, frischer Revision und bestehendem Mitglieds-
+  Scope. Dokumentiert Soll-/Ist-Zeitpunkt, Zustand, Zubehör, Notiz und
+  optionalen Standort/Verbleib, setzt `returned`/`returned_at`/`returned_by`,
+  aktualisiert den Gerätezustand (`asset.condition`) bei nichtleerer
+  Zustandsangabe ohne automatische Wartung/Ausmusterung und schreibt
+  `LoanEvent`/`EquipmentAudit`/Mitteilung. Keine Teilrückgabe, keine separaten
+  Zubehörpositionen, kein Schadens-/Entschädigungsworkflow; offene
+  Verlängerungen/Überfälligkeitsaufgaben werden überholt. Rückgabe bleibt bis
+  zur tatsächlichen Rücknahme offen.
+- Verlängerung: aktives gebundenes Mitglied (oder Gerätewart mit Issue- und
+  Mitglieds-Scope für Offline-Mitglieder) beantragt für eine aktive Ausleihe
+  vor/nach Fälligkeit eine neue Fälligkeit > aktuellem `due_at` und > jetzt;
+  Gesamtdauer ab `issued_at` bzw. bei Reservierungsbezug ab ursprünglichem
+  Reservierungsbeginn. Höchstens eine offene Verlängerung je Ausleihe,
+  erwartete Revision und Objektbindung. Die Entscheidung ist nur bei aktiver
+  Ausleihe, verfügbarem Gerät, frischer Ausleihberechtigung, Höchstdauer und
+  ohne Überschneidung mit bestätigter Reservierung möglich (fail-closed);
+  Ablehnung mit Grund bleibt auch bei Wartung/fehlender Eligibility möglich.
+- `record_manual_notice` unterstützt Leihmitteilungen einschließlich der
+  entscheidungslosen Überfälligkeitsaufgabe mit denselben Bindungs-,
+  Revisions-, Job- und Abschlussprüfungen wie #78.
+
+### Benachrichtigungen und Überfälligkeit #87
+
+- Neue Outbox-/Mail-Kinds mit festen deutschen HTML-/Text-Templates:
+  `loan_issued`, `loan_returned`, `loan_extension_approved`,
+  `loan_extension_rejected`, `loan_overdue`. Persönliche Links führen auf
+  `/konto/geraete/ausleihen/` (eigene Ausleihen) und enthalten keine fremden
+  Daten. Bei sicherem Kanal entsteht eine durable Outbox-Mail über die
+  gemeinsame Fence-/Retry-/Restore-Semantik, sonst genau eine manuelle
+  `EquipmentNotice`-Aufgabe. `delivery_allowed`, `_cancel_unavailable`
+  (`loan_unavailable`) und `retain_terminal_history` sind für die neuen Kinds
+  erweitert; die gemeinsame `delivery_guard`-Sperre bleibt aktiv.
+- Überfällig ist eine aktive Ausleihe mit `due_at < now`. Der Worker-Scheduler
+  `mail_outbox --scheduled` ruft zusätzlich `equipment.reminders.schedule_due`
+  auf (bounded, unter `RoleControl`, Restore-Fence beachtet,
+  Fehlerisolation wie die übrigen Scheduler). Pro Ausleihe entsteht genau
+  einmal eine Erinnerung (Outbox-Mail bei sicherem Kanal, sonst manuelle
+  Gerätewart-Aufgabe; kein täglicher Versand/keine Duplikate bei parallelen
+  Workern oder Retries). Kein automatischer Versand ohne Transportfreigabe.
+
+### UI #87
+
+- Mitglieder: „Meine Ausleihen“ mit aktiv/überfällig/zurückgegeben,
+  Ausgabe-/Fälligkeits-/Rückgabedaten, Detailseite mit Verlauf und
+  Verlängerungsantrag für aktive eigene Ausleihe; Links aus dem
+  Gerätebereich. Katalog/Gerätedetail zeigen aktive Ausleihzeiträume als
+  belegte Zeiträume ohne Namen.
+- Verwaltung: Ausleih-Arbeitsliste mit Suche/Filter/Pagination
+  (`status=active|overdue|returned`, `verlaengerungen=1`), Ausgabeformular mit
+  Pflicht-Fälligkeit, Mitgliedersuche im Member-Scope, optionaler bestätigter
+  Reservierung, Vorbelegung über „Ausgabe vorbereiten“ und
+  Konfliktwarnung mit ausdrücklicher Bestätigung; Detailseite mit
+  Rückgabeformular, Verlängerungsantrag/-entscheidung, unveränderlicher
+  Leihhistorie (`LoanEvent`) und Änderungsprotokoll. Keine Teilrückgabe-UI.
+  Mitteilungsliste unterstützt `?art=leihe`/`?art=reservierung`.
+- Aufgaben-Registry/Nav: bestehende #78-Aufgaben bleiben; zusätzlich
+  berechtigte, gescopte Zähler für überfällige Ausleihen (`?status=overdue`),
+  offene Leihverlängerungen (`?verlaengerungen=1`) und offene
+  Leihmitteilungen (`?art=leihe`). Zähler sind keine Autorisierung; Scope,
+  Member-Scope, MFA, Widerruf und Nullzustand werden frisch ausgewertet und
+  getestet.
+
+### Tests und Grenzen #87
+
+- `tests/integration/website_cms/test_equipment_loans.py` deckt Scope/Rechte/
+  MFA/fremd, Eligibility/Offline, Ausgabe ohne/mit Reservierung,
+  Fälligkeits-/Höchstdauerregeln inklusive Reservierungsgrenzen
+  (`starts_at < due_at <= ends_at`), Konfliktwarnung mit Bestätigung und
+  begrenzter Anzeige/Audit (30-Konflikt-Regression), verbrauchte/verknüpfte
+  Reservierungen (Sperre für Storno/Verlängerung, überholte
+  ReservationExtensions, UI ohne Prepare-/Storno-/Verlängerungsaktionen),
+  parallele Ausgabe/Verlängerung, überfällige Sperre mit Folge-Reservierung,
+  Rückgabe/Zustand/Standort/Historie/Unveränderlichkeit, Verlängerung
+  (Grenzen/Überschneidung/stale/Objektbindung/Offline), Überfälligkeits-
+  Scheduler (Mail/Manuell/QueueFull/Restore/Worker-Fehlerisolation),
+  Loan-spezifischen Outbox-Retry/Dead-Letter/Retry-Test,
+  Portal-/Task-/Nav-/UI-/Identitäts- und Query-Wachstumstests
+  (`admin_index`, `loan_create` und weitere #87-Routen mit festen Budgets sowie
+  Dashboard-Budget ≤75 mit realistischem Equipment-/Loan-Grant-Setup) ab.
+  `tests/integration/website_cms/test_equipment_loans_auth.py` prüft die
+  Auth-/MFA-Grenzen der neuen Endpunkte mit realem Argon2 (nicht im
+  Fast-Fixture-Opt-in).
+- `tests/integration/test_equipment_loans_migration.py` prüft auf befüllten
+  PostgreSQL-Daten den #78→#87-Upgrade, Erhalt bestehender #78-Daten,
+  Constraints/GiST, Reverse-Guard bei Leihdaten und erneuten Upgrade;
+  `tests/integration/test_equipment_migration.py` wurde für den historischen
+  Modellstand angepasst.
+- Der unabhängige Review (GPT-Sol) und eine lokale synthetische
+  Browser-Nachprüfung (Desktop/360px, zentrale #87-Abläufe) sind abgeschlossen;
+  automatisierte Tests und diese Nachprüfung ersetzen keine vollständige
+  Browser-/Tastatur-/Zoom-/Fehlermatrix über alle Rollen und Zustände, keine
+  Mailpit-/SMTP-Ende-zu-Ende-Abnahme und keine Freigabe.
 
 ## Umfang
 
@@ -30,8 +214,8 @@ desselben Geräts auch bei parallelen Schreibzugriffen.
 | `EquipmentAsset` | Typ (PROTECT), Inventarnummer (case-insensitive eindeutig), Zustand, Zubehör, Standort, Status available/maintenance/retired, `status_reason` (bei maintenance/retired nicht leer), `max_loan_days` nullable Override, Revision |
 | `Reservation` | Gerät + Mitglied (PROTECT), `[starts_at, ends_at)` mit `starts < ends`, Status requested/confirmed/rejected/cancelled, Quelle member/steward, Entscheidungs-/Stornierungsfelder gepaart, Revision. ExclusionConstraint auf `(asset, TSTZRANGE '[)')` bei `status='confirmed'` |
 | `ReservationExtension` | Reservierung, `proposed_end`, Status requested/approved/rejected/superseded, höchstens eine offene pro Reservierung (partieller UniqueConstraint) |
-| `EquipmentAudit` | append-only; `type`/`asset`/`reservation` (mindestens eines), Akteur, Aktion, `details`-JSON-Allowlist mit historischen Typ-/Inventarnummer-/Namens-Snapshots, optionaler Bezug `communicated_change` |
-| `EquipmentNotice` | Zustellpflicht/Aufgabe: Reservierung, gebundener Entscheidungs-Audit `decision`, optionale `extension`, `decision_revision`, `kind`, `recipient_kind` member/steward, Status pending/done/superseded, eindeutiges `mail_event`, `mail_state` (terminaler Mailverlauf), gepaarter Abschlussnachweis |
+| `EquipmentAudit` | append-only; `type`/`asset`/`reservation`/`loan`/`loan_extension` (mindestens eines), Akteur, Aktion, `details`-JSON-Allowlist mit historischen Typ-/Inventarnummer-/Namens-Snapshots, optionaler Bezug `communicated_change` |
+| `EquipmentNotice` | Zustellpflicht/Aufgabe: Reservierung oder Ausleihe (`loan`) mit optionaler `loan_extension`, gebundener Entscheidungs-Audit `decision`, optionale `extension`, `decision_revision`, `kind` (Reservierungs-/Leih-Kinds), `recipient_kind` member/steward, Status pending/done/superseded, eindeutiges `mail_event`, `mail_state` (terminaler Mailverlauf), gepaarter Abschlussnachweis |
 
 Wirksame Höchstleihdauer: Asset-Override, sonst Typ, sonst unbegrenzt
 (`selectors.effective_max_loan_days`). Ausmusterung (`retired`) ist endgültig;
@@ -199,8 +383,8 @@ aktuellen IDs/Namen anstelle der historischen Fakten. Aktuelle Akteursnamen
 werden wie in den bestehenden Modulen nur über die aktuelle Mitglieds-Scope-
 Bindung aufgelöst (`members.audit_history.actor_labels`); ohne diese Sicht
 bleibt die stabile Konto-Kennung `Konto #id` ohne E-Mail oder Fremdnamen.
-Bei eigener Mitgliederaktion bleibt der historische Name-Snapshot mit der
-Konto-Kennung erhalten. Audit-Zugriffe prüfen die aktuelle Inventar-/
+Bei eigener Mitgliederaktion wird der historische Name-Snapshot ohne
+zusätzliche Konto-Kennung als `Name (Mitglied)` angezeigt. Audit-Zugriffe prüfen die aktuelle Inventar-/
 Reservierungs-/Mitglieder-Scope-Bindung und geben keine ungebundenen
 Reservierungsdaten aus.
 
@@ -246,7 +430,8 @@ UI-Tasks/CMS-/Katalogdatenschutz sowie Query-Wachstum (1→9 Zeilen konstant).
 PostgreSQL den Up-Downgrade, beide Grant-Guards (Direkt und Rolle), Belegdaten-
 fail-closed-Schutz, Erhalt von Altbestand und gemeinsame `btree_gist`-
 Schemafragen. `tests/integration/test_authorization_matrix.py` ist um den
-neuen Code ergänzt.
+neuen Code ergänzt. Für #87 kommen `tests/integration/website_cms/test_equipment_loans.py`
+und `tests/integration/test_equipment_loans_migration.py` hinzu.
 
 ## Migrationen und Rollback
 
@@ -260,6 +445,11 @@ neuen Code ergänzt.
   Reverse-Guard prüft Grants und sämtliche Gerätedaten, bevor DDL läuft.
 - Die gemeinsame `btree_gist`-Erweiterung bleibt erhalten; getestet mit befüllten
   synthetischen Typ-/Geräte-/Audit-/Grant-Daten und erneutem Upgrade.
+- `equipment.0002_equipment_loans` ist additiv und prüft beim Rückbau vor der
+  DDL, ob Leihdaten (`Loan`, `LoanEvent`, `LoanExtension`, Leihbezüge in
+  Audit/Notice) vorhanden sind; dann failt der Rollback atomar mit
+  `loan data`, ohne #78-Daten zu verlieren. Bestehende #78-Notices bleiben
+  gültig und werden beim Upgrade erhalten.
 
 ## Offene Punkte / Grenzen
 
@@ -271,7 +461,31 @@ neuen Code ergänzt.
   ein manuell zu organisierender und zu belegender Prozess. Eine automatische
   Mitglieder-Massenmail wurde wegen offener Empfänger-/Einwilligungs- und
   Betriebsgrenzen nicht implementiert.
-- Ausgabe/Rückgabe, Überfälligkeit und Folge-Reservierungssperre bleiben #87.
+- Ausgabe/Rückgabe, Verlängerung, Überfälligkeit und Folge-Reservierungssperre
+  sind in #87 umgesetzt; unabhängige Reviews bestätigten keine harten
+  Sicherheits-, Transaktions- oder Datenintegritätsblocker mehr. Verbleibende
+  P3-Hinweise (technische `Angefragt durch`-Kennung in der bestehenden
+  Reservierungsdetailansicht, vollständige Betriebs-/Mailpit-Abnahme) sind
+  dokumentiert und nicht releasefreigebend. Die fachlichen #87-Grenzen (keine
+  Teilrückgabe, kein Schadens-/Entschädigungsworkflow, Wartung bleibt separate
+  Statusaktion, Rückgabe aktualisiert den Gerätezustand bei nichtleerer
+  Zustandsangabe) sind dokumentiert.
+- Browser-Nachprüfung #87 19.12.2026 (isolierter synthetischer Stack
+  `127.0.0.1:8765`, Migrationen bis `equipment.0002`): bestehende bestätigte
+  Reservierung über die Verwaltung in eine Ausleihe übernommen, Fälligkeit
+  innerhalb des Reservierungszeitraums, Mitgliedsansicht „Meine Ausleihen“,
+  Verlängerungsantrag durch Mitglied und Genehmigung durch Gerätewart,
+  vollständige Rückgabe mit Zustand/Zubehör/Notiz/Standort; das
+  Reservierungsdetail zeigte danach „in eine Ausleihe übernommen“ ohne
+  Ausgabe-/Storno-/Verlängerungsaktionen; Leihhistorie und Änderungsprotokoll
+  sichtbar. Desktop- und 360-px-Ansichten von Ausleihliste, Ausleihdetail,
+  Ausgabeformular, Verwaltungsübersicht und „Meine Ausleihen“ ohne globalen
+  horizontalen Überlauf und ohne doppelte Formular-IDs. Screenshots:
+  `/tmp/opencode/equip87-loan-detail-desktop.png`,
+  `equip87-loan-returned-desktop.png`, `equip87-my-loans-desktop.png`,
+  `equip87-loan-list-360.png`, `equip87-loan-detail-360.png`,
+  `equip87-member-loans-360.png`, `equip87-loan-create-360.png`,
+  `equip87-admin-index-360.png`.
 - Browser-Nachprüfung 19.12.2026 (isolierter synthetischer Stack `127.0.0.1:8765`, Migrationen bis `equipment.0001`/`accounts.0025`): Gerätetyp und Einzelgerät über die Verwaltungsoberfläche angelegt; Mitgliederkatalog, Verfügbarkeit/Anfrage, eigene Reservierungen, Bestätigung, Verlängerungsantrag und -genehmigung, Fehlerzustand bei ungültigem Zeitraum, Änderungsprotokoll per Tastatur sowie Desktop/360-px-Ansichten von Katalog, Reservierung, Gerätedetail und Mitteilungen ohne globalen horizontalen Überlauf geprüft; keine Standort-/Zustandsdaten und keine fremden Namen im Mitgliedskatalog, keine doppelten Formular-IDs. Screenshots: `/tmp/opencode/equip78-type-detail-desktop.png`, `equip78-asset-detail-desktop.png`, `equip78-catalog-desktop.png`, `equip78-reservation-list-desktop.png`, `equip78-reservation-detail-desktop.png`, `equip78-reservation-confirmed-desktop.png`, `equip78-extension-approved-desktop.png`, `equip78-request-error-desktop.png`, `equip78-catalog-360.png`, `equip78-reservation-360.png`, `equip78-asset-360.png`, `equip78-notices-360.png`.
 - Noch offen: vollständige Browser-/Tastatur-/Zoom-/Fehlermatrix für alle Rollen und Zustände, Mailpit-/SMTP-Ende-zu-Ende, Produktions-/Restore-/Lastnachweis; keine Releasefreigabe.
 

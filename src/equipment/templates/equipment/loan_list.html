@@ -1,0 +1,29 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Ausleihen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Ausleihen</h1><p class="muted">Aktive, überfällige und zurückgegebene Ausleihen im eigenen Geräte- und Mitglieder-Scope.</p></div>{% if can_issue %}<a class="button" href="{% url 'equipment_admin:loan_create' %}">+ Gerät ausgeben</a>{% endif %}</header>
+<form method="get" class="admin-form card">
+  <label for="q">Suchen</label><input id="q" name="q" type="search" value="{{ search }}" maxlength="120" placeholder="Gerät, Inventarnummer oder Mitglied">
+  <label for="status">Status</label>
+  <select id="status" name="status">
+    <option value="">Alle</option>
+    <option value="active"{% if status == "active" %} selected{% endif %}>Aktiv</option>
+    <option value="overdue"{% if status == "overdue" %} selected{% endif %}>Überfällig</option>
+    <option value="returned"{% if status == "returned" %} selected{% endif %}>Zurückgegeben</option>
+  </select>
+  <label><input type="checkbox" name="verlaengerungen" value="1"{% if extensions_only %} checked{% endif %}> Nur offene Verlängerungen</label>
+  <button type="submit">Filtern</button><a href="{% url 'equipment_admin:loan_list' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Ausleihen">
+  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Mitglied</th><th scope="col">Ausgabe / Fälligkeit</th><th scope="col">Status</th><th scope="col">Verlängerung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for loan in page %}<tr>
+    <th scope="row">{{ loan.asset.equipment_type.name }} · {{ loan.asset.inventory_number }}</th>
+    <td>{{ loan.member.display_name }}</td>
+    <td>Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr<br>Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.returned_at %}<br>Zurück {{ loan.returned_at|date:"d.m.Y H:i" }} Uhr{% endif %}</td>
+    <td>{% include "equipment/_loan_status.html" with loan=loan only %}</td>
+    <td>{% if loan.has_open_extension %}Offen{% else %}–{% endif %}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'equipment_admin:loan_detail' loan.pk %}">Bearbeiten</a></td>
+  </tr>{% empty %}<tr><td colspan="6">Keine Ausleihen vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query label="Ausleihen" only %}
+{% endblock %}
