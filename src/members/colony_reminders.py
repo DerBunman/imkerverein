@@ -75,6 +75,8 @@ def delivery_allowed(payload):
 @transaction.atomic
 def schedule_one(year_id, member_id, phase):
     role_admin.lock_control()
+    if outbox.restore_quarantine_active(lock=True):
+        return False
     year = ColonyReportingYear.objects.select_for_update().filter(pk=year_id).first()
     member = Member.objects.select_for_update(of=("self",)).filter(pk=member_id).select_related("user").first()
     today = timezone.localdate()

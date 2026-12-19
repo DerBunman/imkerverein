@@ -1,6 +1,7 @@
 from datetime import timedelta
 
 import pytest
+from django.core.management import call_command
 from django.utils import timezone
 
 from accounts import invitations
@@ -67,3 +68,15 @@ def test_short_campaign_does_not_send_two_mails_same_day(recipient):
     assert list(ColonyReminderEvent.objects.filter(member=member).values_list("phase", flat=True)) == ["initial"]
     assert outbox.run_batch() == {"sent": 1}
     assert len(messages) == 1
+
+
+def test_restore_stops_scheduled_and_direct_colony_reminders(recipient):
+    member, year, messages = recipient
+    outbox.quarantine_restored()
+    for _ in range(2):
+        call_command("mail_outbox", "--scheduled")
+    assert colony_reminders.schedule_due() == 0
+    assert not colony_reminders.schedule_one(year.pk, member.pk, "initial")
+    assert not ColonyReminderEvent.objects.exists()
+    assert not OutboxMessage.objects.exists()
+    assert not messages

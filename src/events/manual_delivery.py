@@ -1,7 +1,7 @@
 """Request-scoped worklist of manual event notices."""
 from uuid import UUID
 
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import CharField, Exists, Func, OuterRef, Q
 from django.utils import timezone
 
 from accounts import mfa, policy, role_admin
@@ -10,7 +10,7 @@ from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 from notifications.models import OutboxMessage
 
-from .models import ManualNotice
+from .models import Event, ManualNotice
 
 SCOPE_CODES = (PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_MEMBER, PermissionCode.EVENTS_READ_BOARD)
 
@@ -77,13 +77,25 @@ def _matches(allowed, field="event_id"):
     return Q(**{f"{field}__in": valid})
 
 
-def visible(request):
+def with_history_scope():
+    return Event.objects.annotate(history_scope=Func(
+        "pk", "audience", "revision", function="events_history_scope", output_field=CharField(),
+    ))
+
+
+def historical_events(request):
+    """The entire history of each occurrence requires its strictest known scope."""
     scopes = scope_set(request)
-    board = _matches(scopes[PermissionCode.EVENTS_READ_BOARD])
-    member = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER])
-    audience = Q(event__audience="public") | (Q(event__audience="member") & (member | board)) | (
-        Q(event__audience="board") & board
+    board = _matches(scopes[PermissionCode.EVENTS_READ_BOARD], "pk")
+    member = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER], "pk")
+    return with_history_scope().filter(
+        _matches(scopes[PermissionCode.EVENTS_MANAGE], "pk"),
+        Q(history_scope="public") | (Q(history_scope="member") & (member | board))
+        | (Q(history_scope="board") & board),
     )
+
+
+def visible(request):
     active_job = OutboxMessage.objects.filter(
         Q(state__in=("sending", "sent")) | Q(state="pending", expires_at__gt=timezone.now()),
         pk=OuterRef("mail_event"),
@@ -91,20 +103,13 @@ def visible(request):
     return ManualNotice.objects.filter(state="pending").exclude(mail_state="sent").filter(
         Q(kind__in=("cancellation", "change")) | Q(event__starts_at__gt=timezone.now()),
     ).filter(~Exists(active_job)).filter(
-        _matches(scopes[PermissionCode.EVENTS_MANAGE]), audience,
+        event_id__in=historical_events(request).values("pk"),
     )
 
 
 def documented(request):
-    """Documented manual notices in the current authorized manage/audience scope."""
-    scopes = scope_set(request)
-    board = _matches(scopes[PermissionCode.EVENTS_READ_BOARD])
-    member = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER])
-    audience = Q(event__audience="public") | (Q(event__audience="member") & (member | board)) | (
-        Q(event__audience="board") & board
-    )
-    return ManualNotice.objects.filter(state="done").filter(
-        _matches(scopes[PermissionCode.EVENTS_MANAGE]), audience,
+    return ManualNotice.objects.filter(
+        state="done", event_id__in=historical_events(request).values("pk"),
     )
 
 

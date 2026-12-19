@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, time, timedelta
+from http import HTTPStatus
 from threading import Barrier
 
 import pytest
@@ -237,7 +238,8 @@ def test_series_time_gap_and_new_audience_right_fail_atomically(local_cms):
 
 
 def test_series_ui_create_change_publish_and_stale_guard(local_cms):
-    _, client = account("series-ui", PermissionCode.EVENTS_MANAGE)
+    manager, client = account("series-ui", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
     start = timezone.localdate() + timedelta(days=14)
     response = client.post(reverse("events:create_series"), {
         "title": "Testserie", "date": str(start), "start": "10:00", "end": "11:00",
@@ -248,7 +250,7 @@ def test_series_ui_create_change_publish_and_stale_guard(local_cms):
     rows = list(group.occurrences.order_by("series_position"))
     assert len(rows) == 3 and group.frequency == "daily"
     path = response.url
-    revision = series.series_audit_revision(group.pk)
+    revision = series.series_audit_revision(request, group.pk)
     assert client.post(path, {
         "action": "change", "scope": "following", "title": "Korrigiert",
         "day_shift": "0", "expected_audit": str(revision), "confirm": "on",
@@ -257,8 +259,198 @@ def test_series_ui_create_change_publish_and_stale_guard(local_cms):
     assert client.post(path, {
         "action": "publish", "scope": "future", "expected_audit": str(revision), "confirm": "on",
     }).status_code == 400
-    revision = series.series_audit_revision(group.pk)
+    revision = series.series_audit_revision(request, group.pk)
     assert client.post(path, {
         "action": "publish", "scope": "future", "expected_audit": str(revision), "confirm": "on",
     }).status_code == 302
     assert group.occurrences.filter(published=True).count() == 3
+
+
+def test_series_revision_only_uses_visible_occurrences(local_cms):
+    manager, client = account("series-visible-revision", PermissionCode.EVENTS_MANAGE)
+    privileged, privileged_client = account(
+        "series-hidden-revision", PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_BOARD,
+    )
+    request = request_for(manager, client)
+    privileged_request = request_for(privileged, privileged_client)
+    group = series.create_weekly(
+        request, title="Öffentlich", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=3, count=2,
+    )
+    visible, hidden = list(group.occurrences.order_by("series_position"))
+    series.change(
+        privileged_request, hidden.pk, scope="single", title="Interner Titel",
+        audience="board",
+    )
+    path = reverse("events:series_detail", args=[visible.pk])
+    token = series.series_audit_revision(request, group.pk, event_id=visible.pk)
+    response = client.get(path)
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["change_form"]["expected_audit"].value() == token
+    assert "Interner Titel" not in response.content.decode()
+    hidden_max = EventAudit.objects.filter(event=hidden).order_by("-pk").first().pk
+    assert hidden_max > token
+    # A later change to a hidden occurrence does not alter the visible token
+    # or invalidate the already displayed form for the visible occurrence.
+    series.change(
+        privileged_request, hidden.pk, scope="single", title="Intern geändert",
+    )
+    assert series.series_audit_revision(request, group.pk, event_id=visible.pk) == token
+    assert client.post(path, {
+        "action": "change", "scope": "single", "title": "Sichtbar geändert",
+        "day_shift": "0", "expected_audit": str(token), "confirm": "on",
+    }).status_code == HTTPStatus.FOUND
+    visible.refresh_from_db()
+    hidden.refresh_from_db()
+    assert visible.title == "Sichtbar geändert"
+    assert hidden.title == "Intern geändert"
+
+
+def test_series_revision_ignores_unrelated_visible_change_but_rejects_target(local_cms):
+    manager, client = account("series-target-revision", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    group = series.create_weekly(
+        request, title="Serie", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=3, count=3,
+    )
+    target, other, unrelated = list(group.occurrences.order_by("series_position"))
+    path = reverse("events:series_detail", args=[target.pk])
+    token = series.series_audit_revision(request, group.pk, event_id=target.pk)
+    # A visible occurrence outside the chosen single target does not stale it.
+    series.change(request, unrelated.pk, scope="single", title="Anderer Termin")
+    assert client.post(path, {
+        "action": "change", "scope": "single", "title": "Nur Ziel",
+        "day_shift": "0", "expected_audit": str(token), "confirm": "on",
+    }).status_code == HTTPStatus.FOUND
+    target.refresh_from_db()
+    assert target.title == "Nur Ziel"
+    # Within the target scope a newer audit still fails closed as stale.
+    token = series.series_audit_revision(request, group.pk, event_id=target.pk)
+    series.change(request, other.pk, scope="single", title="Zwischenänderung")
+    response = client.post(path, {
+        "action": "change", "scope": "following", "title": "Überschreibt nicht",
+        "day_shift": "0", "expected_audit": str(token), "confirm": "on",
+    })
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    assert Event.objects.get(pk=target.pk).title == "Nur Ziel"
+    assert Event.objects.get(pk=other.pk).title == "Zwischenänderung"
+
+
+def test_series_historical_scope_read_only_and_target_fail_closed(local_cms):
+    manager, client = account("series-history-scope", PermissionCode.EVENTS_MANAGE)
+    privileged, privileged_client = account(
+        "series-history-scope-privileged", PermissionCode.EVENTS_MANAGE,
+        PermissionCode.EVENTS_READ_BOARD,
+    )
+    request = request_for(manager, client)
+    privileged_request = request_for(privileged, privileged_client)
+    group = series.create_weekly(
+        request, title="Start", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=3, count=2,
+    )
+    visible, hidden_history = list(group.occurrences.order_by("series_position"))
+    for title, audience in (("Vorstand intern", "board"), ("Wieder öffentlich", "public")):
+        series.change(
+            privileged_request, hidden_history.pk, scope="single", title=title, audience=audience,
+        )
+    path = reverse("events:series_detail", args=[visible.pk])
+    hidden_path = reverse("events:series_detail", args=[hidden_history.pk])
+    response = client.get(path)
+    assert response.status_code == HTTPStatus.OK
+    token = response.context["change_form"]["expected_audit"].value()
+    # The currently public occurrence stays visible as a read-only page, but
+    # neither its hidden history nor its actions are exposed.
+    hidden_page = client.get(hidden_path)
+    assert hidden_page.status_code == HTTPStatus.OK
+    assert hidden_page.context["can_edit_series"] is False
+    hidden_content = hidden_page.content.decode()
+    assert "Serienänderungen nicht verfügbar" in hidden_content
+    assert "Änderung speichern" not in hidden_content
+    assert client.post(hidden_path, {
+        "action": "change", "scope": "single", "title": "Unzulässig",
+        "day_shift": "0", "expected_audit": "0", "confirm": "on",
+    }).status_code == HTTPStatus.FORBIDDEN
+    # A future scope reaching the history-protected occurrence fails closed,
+    # while the single visible occurrence remains editable.
+    response = client.post(path, {
+        "action": "change", "scope": "future", "title": "Zu weit",
+        "day_shift": "0", "expected_audit": str(token), "confirm": "on",
+    })
+    assert response.status_code == HTTPStatus.FORBIDDEN
+    assert set(group.occurrences.values_list("title", flat=True)) == {
+        "Start", "Wieder öffentlich",
+    }
+    assert client.post(path, {
+        "action": "change", "scope": "single", "title": "Sichtbar zulässig",
+        "day_shift": "0", "expected_audit": str(token), "confirm": "on",
+    }).status_code == HTTPStatus.FOUND
+
+
+@pytest.mark.django_db(transaction=True)
+def test_series_concurrent_hidden_change_keeps_visible_form_valid(local_cms):
+    manager, client = account("series-race-visible", PermissionCode.EVENTS_MANAGE)
+    privileged, privileged_client = account(
+        "series-race-hidden", PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_BOARD,
+    )
+    request = request_for(manager, client)
+    privileged_request = request_for(privileged, privileged_client)
+    group = series.create_weekly(
+        request, title="Serie", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=3, count=2,
+    )
+    visible, hidden = list(group.occurrences.order_by("series_position"))
+    series.change(privileged_request, hidden.pk, scope="single", title="Intern", audience="board")
+    token = series.series_audit_revision(request, group.pk, event_id=visible.pk)
+    barrier = Barrier(2)
+
+    def run(change_request, event_id, title, expected):
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            series.change(change_request, event_id, scope="single", title=title,
+                          expected_audit=expected)
+            return "ok"
+        except ValidationError:
+            return "stale"
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(lambda args: run(*args), [
+            (request, visible.pk, "Sichtbar", token),
+            (privileged_request, hidden.pk, "Intern parallel", None),
+        ]))
+    assert results == ["ok", "ok"]
+    assert Event.objects.get(pk=visible.pk).title == "Sichtbar"
+    assert Event.objects.get(pk=hidden.pk).title == "Intern parallel"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_series_concurrent_target_change_rejects_one_stale_form(local_cms):
+    manager, client = account("series-race-target", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    group = series.create_weekly(
+        request, title="Serie", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=3, count=1,
+    )
+    target = group.occurrences.get()
+    token = series.series_audit_revision(request, group.pk, event_id=target.pk)
+    barrier = Barrier(2)
+
+    def run(title):
+        close_old_connections()
+        try:
+            barrier.wait(timeout=10)
+            series.change(request_for(manager, client), target.pk, scope="single", title=title,
+                          expected_audit=token)
+            return "ok"
+        except ValidationError:
+            return "stale"
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(run, ["Parallel eins", "Parallel zwei"]))
+    assert sorted(results) == ["ok", "stale"]
+    assert Event.objects.get(pk=target.pk).title in {"Parallel eins", "Parallel zwei"}
+    assert EventAudit.objects.filter(event=target, action="series_title_changed").count() == 1

@@ -27,11 +27,15 @@ def allowed(request, user, event, code):
 
 
 def audience_allowed(request, user, event):
-    if event.audience == "public":
+    return scope_allowed(request, user, event, event.audience)
+
+
+def scope_allowed(request, user, event, audience):
+    if audience == "public":
         return True
-    if event.audience == "board":
+    if audience == "board":
         return allowed(request, user, event, PermissionCode.EVENTS_READ_BOARD)
-    if event.audience == "member":
+    if audience == "member":
         return (allowed(request, user, event, PermissionCode.EVENTS_READ_MEMBER)
                 or allowed(request, user, event, PermissionCode.EVENTS_READ_BOARD))
     return False

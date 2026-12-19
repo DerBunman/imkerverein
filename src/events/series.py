@@ -3,16 +3,16 @@ from calendar import monthrange
 from copy import copy
 from datetime import date, datetime, time, timedelta
 
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Max
 from django.utils import timezone
 
 from accounts import role_admin
 
-from . import notifications, services
+from . import manual_delivery, notifications, services
 from .local_time import BERLIN, InvalidLocalTime, resolve_berlin_time
-from .models import Event, EventAudit, EventSeries, ManualNotice
+from .models import Event, EventAudit, EventSeries
 
 MAX_OCCURRENCES = 100
 
@@ -118,12 +118,70 @@ def change_title(request, event_id, *, scope, title):
     return change(request, event_id, scope=scope, title=title)
 
 
+def _locked_occurrences(request, event_id, scope, expected_audit):
+    """Resolve the future write set under the same lock as its audit revision."""
+    if scope not in {"single", "following", "future"}:
+        raise ValidationError("Ungültiger Serienbereich.")
+    role_admin.lock_control()
+    actor = services._actor(request)
+    selected = services._locked_event(event_id)
+    if selected.series_id is None:
+        raise ValidationError("Dieser Termin gehört keiner Serie an.")
+    services._manage(request, actor, selected.pk)
+    services._audience(request, actor, selected)
+    visible_ids = _visible_series_ids(request, selected.series_id, event_id=selected.pk)
+    rows = Event.objects.select_for_update().filter(series_id=selected.series_id, starts_at__gt=timezone.now())
+    if scope == "single":
+        rows = rows.filter(pk=selected.pk)
+    elif scope == "following":
+        rows = rows.filter(series_position__gte=selected.series_position)
+    events = list(rows.order_by("series_position")[:MAX_OCCURRENCES + 1])
+    if not events or len(events) > MAX_OCCURRENCES:
+        raise ValidationError("Kein zulässiger zukünftiger Serienbereich.")
+    if any(event.pk not in visible_ids for event in events):
+        raise PermissionDenied
+    if expected_audit is not None:
+        current = EventAudit.objects.filter(event_id__in=visible_ids).aggregate(
+            latest=Max("pk"),
+        )["latest"] or 0
+        if type(expected_audit) is not int or expected_audit < 0 or expected_audit > current:
+            raise ValidationError("Die Serie wurde inzwischen geändert. Bitte neu laden.")
+        if EventAudit.objects.filter(
+            event_id__in=[event.pk for event in events], pk__gt=expected_audit,
+        ).exists():
+            raise ValidationError("Die Serie wurde inzwischen geändert. Bitte neu laden.")
+    return actor, events
+
+
+def _shift_time(original, day_shift, new_time, occurrence):
+    if not day_shift and new_time is None:
+        return original
+    local = original.astimezone(BERLIN)
+    try:
+        day = local.date() + timedelta(days=day_shift)
+        return _resolve(datetime.combine(day, new_time or local.time().replace(tzinfo=None)), occurrence)
+    except (InvalidLocalTime, OverflowError) as error:
+        raise ValidationError(str(error)) from error
+
+
+def _change_delta(event, proposed):
+    changed = {}
+    for field in ("title", "audience", "capacity", "starts_at", "ends_at"):
+        before, after = getattr(event, field), getattr(proposed, field)
+        if before != after:
+            changed[field] = {
+                "before": before.isoformat() if isinstance(before, datetime) else before,
+                "after": after.isoformat() if isinstance(after, datetime) else after,
+            }
+    return changed
+
+
 @transaction.atomic
 def change(request, event_id, *, scope, title, audience=None, capacity=None,
            start_time=None, end_time=None, day_shift=0, start_occurrence=None, end_occurrence=None,
            expected_audit=None):
     """Change explicit future occurrences atomically; preserve their IDs and audit exact deltas."""
-    if scope not in {"single", "following", "future"} or not isinstance(title, str) or not title.strip():
+    if not isinstance(title, str) or not title.strip():
         raise ValidationError("Bitte einen Änderungsbereich und gültigen Titel angeben.")
     title = title.strip()
     if len(title) > 200 or audience not in (None, "public", "member", "board"):
@@ -137,23 +195,7 @@ def change(request, event_id, *, scope, title, audience=None, capacity=None,
         raise ValidationError("Bitte gültige Ortszeiten ohne Zeitzonenoffset angeben.")
     if start_occurrence not in (None, "earlier", "later") or end_occurrence not in (None, "earlier", "later"):
         raise ValidationError("Ungültige Auswahl für die Zeitumstellung.")
-    role_admin.lock_control()
-    actor = services._actor(request)
-    selected = services._locked_event(event_id)
-    if selected.series_id is None:
-        raise ValidationError("Dieser Termin gehört keiner Serie an.")
-    services._manage(request, actor, selected.pk)
-    services._audience(request, actor, selected)
-    if expected_audit is not None and expected_audit != series_audit_revision(selected.series_id):
-        raise ValidationError("Die Serie wurde inzwischen geändert. Bitte neu laden.")
-    rows = Event.objects.select_for_update().filter(series_id=selected.series_id, starts_at__gt=timezone.now())
-    if scope == "single":
-        rows = rows.filter(pk=selected.pk)
-    elif scope == "following":
-        rows = rows.filter(series_position__gte=selected.series_position)
-    events = list(rows.order_by("series_position")[:MAX_OCCURRENCES + 1])
-    if not events or len(events) > MAX_OCCURRENCES:
-        raise ValidationError("Kein zulässiger zukünftiger Serienbereich.")
+    actor, events = _locked_occurrences(request, event_id, scope, expected_audit)
     planned = []
     now = timezone.now()
     for event in events:
@@ -166,32 +208,16 @@ def change(request, event_id, *, scope, title, audience=None, capacity=None,
         proposed.audience = audience if audience is not None else event.audience
         proposed.capacity = capacity if capacity is not None else event.capacity
         services._audience(request, actor, proposed)
-        local_start = event.starts_at.astimezone(BERLIN)
-        local_end = event.ends_at.astimezone(BERLIN)
-        try:
-            if day_shift or start_time is not None:
-                day = local_start.date() + timedelta(days=day_shift)
-                proposed.starts_at = _resolve(datetime.combine(
-                    day, start_time or local_start.time().replace(tzinfo=None),
-                ), start_occurrence)
-            if day_shift or end_time is not None:
-                day = local_end.date() + timedelta(days=day_shift)
-                proposed.ends_at = _resolve(datetime.combine(
-                    day, end_time or local_end.time().replace(tzinfo=None),
-                ), end_occurrence)
-        except (InvalidLocalTime, OverflowError) as error:
-            raise ValidationError(str(error)) from error
+        proposed.starts_at = _shift_time(event.starts_at, day_shift, start_time, start_occurrence)
+        proposed.ends_at = _shift_time(event.ends_at, day_shift, end_time, end_occurrence)
         if proposed.starts_at <= now or proposed.ends_at <= proposed.starts_at:
             raise ValidationError("Alle geänderten Termine müssen zukünftig sein und ein gültiges Ende haben.")
-        changed = {}
-        for field in ("title", "audience", "capacity", "starts_at", "ends_at"):
-            before, after = getattr(event, field), getattr(proposed, field)
-            if before != after:
-                changed[field] = {
-                    "before": before.isoformat() if isinstance(before, datetime) else before,
-                    "after": after.isoformat() if isinstance(after, datetime) else after,
-                }
-        planned.append((event, proposed, changed))
+        planned.append((event, proposed, _change_delta(event, proposed)))
+    _apply_changes(actor, scope, events[0], planned)
+    return events
+
+
+def _apply_changes(actor, scope, anchor, planned):
     recipient_sets = []
     for event, proposed, changed in planned:
         if not changed:
@@ -202,8 +228,11 @@ def change(request, event_id, *, scope, title, audience=None, capacity=None,
             setattr(event, field, getattr(proposed, field))
         event.revision += 1
         event.save(update_fields=[*changed, "revision"])
+        details = {"scope": scope, "changes": changed}
+        if "audience" not in changed:
+            details["unchanged_audience"] = event.audience
         audit = services._audit(event, actor, None, "series_title_changed" if set(changed) == {"title"}
-                                else "series_changed", {"scope": scope, "changes": changed})
+                                else "series_changed", details)
         # Promote before snapshotting so a promoted member's change notice uses the
         # fresh generation under the same lock, and both notices are delivered.
         if "capacity" in changed and event.capacity > changed["capacity"]["before"]:
@@ -216,50 +245,24 @@ def change(request, event_id, *, scope, title, audience=None, capacity=None,
     total = sum(members_qs.count() + guests_qs.count() for _, _, members_qs, guests_qs in recipient_sets)
     if total > services.MAX_PROMOTIONS_PER_WRITE:
         notifications.snapshot_batch(
-            actor, occasion="event_change", anchor_event=events[0],
+            actor, occasion="event_change", anchor_event=anchor,
             members=((registration, audit) for _, audit, members_qs, _ in recipient_sets
                      for registration in members_qs.iterator()),
             guests=((guest, audit) for _, audit, _, guests_qs in recipient_sets
                     for guest in guests_qs.iterator()),
         )
     else:
-        for event, audit, members_qs, guests_qs in recipient_sets:
-            for registration in members_qs:
-                notice = notifications.notify_member(registration, audit, "event_change")
-                services._audit(event, actor, registration.member, "notice_created", {
-                    "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
-                })
-            for guest in guests_qs:
-                notice = ManualNotice.objects.create(event=event, guest=guest, kind="change")
-                services._audit(event, actor, None, "notice_created", {
-                    "notice_id": notice.pk, "guest_id": str(guest.pk), "kind": notice.kind,
-                    "state": {"before": None, "after": "pending"},
-                })
-    return events
+        services._deliver_eager(
+            actor, anchor=anchor, kind="event_change",
+            members=((row, audit) for _, audit, members, _ in recipient_sets for row in members),
+            guests=((row, audit) for _, audit, _, guests in recipient_sets for row in guests),
+        )
 
 
 @transaction.atomic
 def cancel(request, event_id, *, scope, expected_audit=None):
     """Cancel the selected future occurrences atomically using the normal outbox path."""
-    if scope not in {"single", "following", "future"}:
-        raise ValidationError("Ungültiger Serienbereich.")
-    role_admin.lock_control()
-    actor = services._actor(request)
-    selected = services._locked_event(event_id)
-    if selected.series_id is None:
-        raise ValidationError("Dieser Termin gehört keiner Serie an.")
-    services._manage(request, actor, selected.pk)
-    services._audience(request, actor, selected)
-    if expected_audit is not None and expected_audit != series_audit_revision(selected.series_id):
-        raise ValidationError("Die Serie wurde inzwischen geändert. Bitte neu laden.")
-    rows = Event.objects.select_for_update().filter(series_id=selected.series_id, starts_at__gt=timezone.now())
-    if scope == "single":
-        rows = rows.filter(pk=selected.pk)
-    elif scope == "following":
-        rows = rows.filter(series_position__gte=selected.series_position)
-    events = list(rows.order_by("series_position")[:MAX_OCCURRENCES + 1])
-    if not events or len(events) > MAX_OCCURRENCES:
-        raise ValidationError("Kein zulässiger zukünftiger Serienbereich.")
+    actor, events = _locked_occurrences(request, event_id, scope, expected_audit)
     for event in events:
         services._manage(request, actor, event.pk)
         services._audience(request, actor, event)
@@ -286,31 +289,26 @@ def cancel(request, event_id, *, scope, expected_audit=None):
     return events
 
 
-def series_audit_revision(series_id):
-    return EventAudit.objects.filter(event__series_id=series_id).aggregate(latest=Max("pk"))["latest"] or 0
+def _visible_series_ids(request, series_id, *, event_id=None):
+    events = manual_delivery.historical_events(request).filter(series_id=series_id)
+    if event_id is not None and not events.filter(pk=event_id).exists():
+        raise PermissionDenied
+    return set(events.values_list("pk", flat=True))
+
+
+def series_audit_revision(request, series_id, *, event_id=None):
+    """Highest audit ID among historically visible occurrences of this series."""
+    events = manual_delivery.historical_events(request).filter(series_id=series_id)
+    if event_id is not None and not events.filter(pk=event_id).exists():
+        raise PermissionDenied
+    return EventAudit.objects.filter(event_id__in=events.values("pk")).aggregate(
+        latest=Max("pk"),
+    )["latest"] or 0
 
 
 @transaction.atomic
 def publish(request, event_id, *, scope, expected_audit=None):
-    if scope not in {"single", "following", "future"}:
-        raise ValidationError("Ungültiger Serienbereich.")
-    role_admin.lock_control()
-    actor = services._actor(request)
-    selected = services._locked_event(event_id)
-    if selected.series_id is None:
-        raise ValidationError("Dieser Termin gehört keiner Serie an.")
-    services._manage(request, actor, selected.pk)
-    services._audience(request, actor, selected)
-    if expected_audit is not None and expected_audit != series_audit_revision(selected.series_id):
-        raise ValidationError("Die Serie wurde inzwischen geändert. Bitte neu laden.")
-    rows = Event.objects.select_for_update().filter(series_id=selected.series_id, starts_at__gt=timezone.now())
-    if scope == "single":
-        rows = rows.filter(pk=selected.pk)
-    elif scope == "following":
-        rows = rows.filter(series_position__gte=selected.series_position)
-    events = list(rows.order_by("series_position")[:MAX_OCCURRENCES + 1])
-    if not events or len(events) > MAX_OCCURRENCES:
-        raise ValidationError("Kein zulässiger zukünftiger Serienbereich.")
+    actor, events = _locked_occurrences(request, event_id, scope, expected_audit)
     for event in events:
         services._manage(request, actor, event.pk)
         services._audience(request, actor, event)

@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import OuterRef, Subquery
 from django.urls import reverse
 from django.utils import timezone
@@ -13,6 +13,7 @@ from accounts import role_admin
 from members import colony_reminders
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
+from notifications.outbox import QueueFull
 
 from . import access
 from .models import (
@@ -126,10 +127,9 @@ def enqueue_notice(registration, audit, kind):
     if not delivery_allowed(payload):
         raise ValidationError("Terminbenachrichtigung benötigt einen verifizierten Test-E-Mail-Zugang.")
     mail.message_for(kind, payload["recipients"], payload["context"])
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
+    outbox.lock_enqueue()
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
-        raise ValidationError("Terminbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
+        raise QueueFull("Terminbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
     now = timezone.now()
     key = outbox.digest(f"{audit.pk}:{registration.pk}", kind + ".event")
     return OutboxMessage.objects.create(
@@ -152,10 +152,9 @@ def enqueue_guest_notice(guest, audit, kind):
     if not _guest_delivery_allowed(payload):
         raise ValidationError("Gastbenachrichtigung benötigt eine verifizierte Test-E-Mail-Adresse.")
     mail.message_for(kind, payload["recipients"], payload["context"])
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
+    outbox.lock_enqueue()
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
-        raise ValidationError("Gastbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
+        raise QueueFull("Gastbenachrichtigung nicht möglich: Mailwarteschlange ausgelastet.")
     now = timezone.now()
     key = outbox.digest(f"{audit.pk}:{guest.pk}", kind + ".event")
     return OutboxMessage.objects.create(
@@ -208,8 +207,10 @@ def snapshot_batch(actor, *, occasion, anchor_event, members, guests):
 def deliver_recipient(registration, audit, kind):
     """Enqueue the mail job or fall back to a manual notice; return (notice, outcome).
 
-    Raises ValidationError only when the durable queue is full, so batch callers
-    can leave the snapshot item open instead of reporting it as delivered.
+    Raises ``QueueFull`` only when the durable queue is at capacity, so batch
+    callers can leave the snapshot item open instead of reporting it delivered.
+    A configuration/recipient failure falls back to a manual task, never a
+    misleading retry.
     """
     member = registration.member
     notice_kind = NOTICE_KIND[kind]
@@ -219,7 +220,15 @@ def deliver_recipient(registration, audit, kind):
             event=registration.event, registration=registration,
             kind=notice_kind,
         ), "manual"
-    job = enqueue_notice(registration, audit, kind)
+    try:
+        job = enqueue_notice(registration, audit, kind)
+    except QueueFull:
+        raise
+    except ValidationError:
+        return ManualNotice.objects.create(
+            event=registration.event, registration=registration,
+            kind=notice_kind,
+        ), "manual"
     return ManualNotice.objects.create(
         event=registration.event, registration=registration,
         kind=notice_kind,
@@ -228,19 +237,34 @@ def deliver_recipient(registration, audit, kind):
 
 
 def notify_member(registration, audit, kind):
-    notice, _ = deliver_recipient(registration, audit, kind)
-    return notice
+    """Single-recipient actions always retain an actionable delivery obligation."""
+    try:
+        notice, _ = deliver_recipient(registration, audit, kind)
+        return notice
+    except QueueFull:
+        return ManualNotice.objects.create(
+            event=registration.event, registration=registration, kind=NOTICE_KIND[kind],
+        )
 
 
 def notify_guest(guest, audit, kind):
-    """Enqueue the guest mail job or fall back to a manual notice."""
+    """Enqueue the guest mail job or fall back to a manual notice.
+
+    A full queue is treated like a missing safe channel: a manual task instead of
+    rolling back the guest domain change.
+    """
     notice_kind = NOTICE_KIND[kind]
     email = (guest.email or "").strip().lower()
     if not mail.synthetic_address(email):
         return ManualNotice.objects.create(
             event=guest.event, guest=guest, kind=notice_kind,
         ), "manual"
-    job = enqueue_guest_notice(guest, audit, kind)
+    try:
+        job = enqueue_guest_notice(guest, audit, kind)
+    except ValidationError:
+        return ManualNotice.objects.create(
+            event=guest.event, guest=guest, kind=notice_kind,
+        ), "manual"
     return ManualNotice.objects.create(
         event=guest.event, guest=guest, kind=notice_kind, mail_event=job.pk,
     ), "mail"

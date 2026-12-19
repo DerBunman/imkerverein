@@ -1,4 +1,5 @@
 """Local-only transactional calendar operations."""
+from dataclasses import dataclass
 from datetime import date
 from uuid import UUID
 
@@ -12,8 +13,9 @@ from members import member_admin
 from members.models import Member
 from members.selectors import active_member
 from notifications.models import OutboxMessage
+from notifications.outbox import QueueFull
 
-from . import access, notifications
+from . import access, manual_delivery, notifications
 from .models import Event, EventAudit, GuestRegistration, ManualNotice, Registration
 
 MAX_PROMOTIONS_PER_WRITE = 50
@@ -80,6 +82,17 @@ def _member_scope(request, member):
 def _locked_event(event_id):
     event = Event.objects.select_for_update().filter(pk=event_id).first()
     if event is None:
+        raise PermissionDenied
+    return event
+
+
+def _notice_event(request, actor, event_id):
+    event = manual_delivery.with_history_scope().select_for_update().filter(pk=event_id).first()
+    if event is None:
+        raise PermissionDenied
+    _manage(request, actor, event.pk)
+    _audience(request, actor, event)
+    if not access.scope_allowed(request, actor, event, event.history_scope):
         raise PermissionDenied
     return event
 
@@ -427,6 +440,34 @@ def _cancel_event_core(request, actor, event):
     return audit, members_qs, guests_qs, total
 
 
+def _deliver_eager(actor, *, anchor, members, guests, kind):
+    """Eagerly notify a small recipient set, falling back to a durable snapshot.
+
+    If enqueueing fails midway, persist the remainder in the same transaction.
+    """
+    notice_kind = notifications.NOTICE_KIND[kind]
+    members = list(members)
+    guests = list(guests)
+    for index, (registration, audit) in enumerate(members):
+        try:
+            notice, _ = notifications.deliver_recipient(registration, audit, kind)
+        except QueueFull:
+            notifications.snapshot_batch(
+                actor, occasion=kind, anchor_event=anchor, members=members[index:], guests=guests,
+            )
+            return
+        _audit(registration.event, actor, registration.member, "notice_created", {
+            "notice_id": notice.pk, "kind": notice.kind,
+            "state": {"before": None, "after": "pending"},
+        })
+    for guest, _ in guests:
+        notice = ManualNotice.objects.create(event=guest.event, guest=guest, kind=notice_kind)
+        _audit(guest.event, actor, None, "notice_created", {
+            "notice_id": notice.pk, "guest_id": str(guest.pk), "kind": notice.kind,
+            "state": {"before": None, "after": "pending"},
+        })
+
+
 def _deliver_cancellation(event, actor, audit, members_qs, guests_qs, total):
     """Eagerly notify up to the limit, otherwise persist a bounded durable snapshot."""
     if total > MAX_PROMOTIONS_PER_WRITE:
@@ -436,18 +477,12 @@ def _deliver_cancellation(event, actor, audit, members_qs, guests_qs, total):
             guests=((guest, audit) for guest in guests_qs.iterator()),
         )
         return
-    for registration in members_qs:
-        notice = notifications.notify_member(registration, audit, "event_cancel")
-        if isinstance(notice, ManualNotice):
-            _audit(event, actor, registration.member, "notice_created", {
-                "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
-            })
-    for guest in guests_qs:
-        notice = ManualNotice.objects.create(event=event, guest=guest, kind="cancellation")
-        _audit(event, actor, None, "notice_created", {
-            "notice_id": notice.pk, "guest_id": str(guest.pk), "kind": notice.kind,
-            "state": {"before": None, "after": "pending"},
-        })
+    _deliver_eager(
+        actor, anchor=event,
+        members=((registration, audit) for registration in members_qs),
+        guests=((guest, audit) for guest in guests_qs),
+        kind="event_cancel",
+    )
 
 
 @transaction.atomic
@@ -464,6 +499,12 @@ def cancel_event(request, event_id):
     return event
 
 
+def _validate_delivery_date(notice, occurred_on):
+    occasion_at = notice.occasion_at or notice.created_at
+    if type(occurred_on) is not date or not timezone.localtime(occasion_at).date() <= occurred_on <= timezone.localdate():
+        raise ValidationError("Bitte ein gültiges Zustelldatum zwischen Erstellung und heute angeben.")
+
+
 @transaction.atomic
 def record_manual_notice(request, notice_id, *, method, note, occurred_on):
     role_admin.lock_control()
@@ -471,9 +512,7 @@ def record_manual_notice(request, notice_id, *, method, note, occurred_on):
     notice = ManualNotice.objects.select_related("event").filter(pk=notice_id).first()
     if notice is None:
         raise PermissionDenied
-    event = _locked_event(notice.event_id)
-    _manage(request, actor, event.pk)
-    _audience(request, actor, event)
+    event = _notice_event(request, actor, notice.event_id)
     job = OutboxMessage.objects.select_for_update().filter(pk=notice.mail_event).first() if notice.mail_event else None
     notice = ManualNotice.objects.select_for_update().get(pk=notice.pk)
     if notice.mail_state == "sent":
@@ -489,9 +528,7 @@ def record_manual_notice(request, notice_id, *, method, note, occurred_on):
         raise ValidationError("Dieser Hinweis ist nicht mehr aktuell.")
     if method not in {"personal", "post", "phone"} or not isinstance(note, str) or not note.strip() or len(note.strip()) > 300:
         raise ValidationError("Bitte Zustellweg und einen kurzen tatsächlichen Nachweis angeben.")
-    occasion_at = notice.occasion_at or notice.created_at
-    if type(occurred_on) is not date or not timezone.localtime(occasion_at).date() <= occurred_on <= timezone.localdate():
-        raise ValidationError("Bitte ein gültiges Zustelldatum zwischen Erstellung und heute angeben.")
+    _validate_delivery_date(notice, occurred_on)
     if notice.state == "done" and (notice.delivered_by_id, notice.method, notice.note, notice.occurred_on) == (
         actor.pk, method, note.strip(), occurred_on,
     ):
@@ -520,20 +557,49 @@ def record_manual_notice(request, notice_id, *, method, note, occurred_on):
     return notice
 
 
+@dataclass(frozen=True)
+class ManualNoticeCorrection:
+    """Typed input for correcting a documented manual delivery.
+
+    ``method``/``note``/``occurred_on`` carry the new evidence, ``reason`` the
+    mandatory correction reason and ``expected_*`` the state loaded from the page
+    used for fail-closed conflict detection.
+    """
+
+    method: str
+    note: str
+    occurred_on: date
+    reason: str
+    expected_method: str | None = None
+    expected_note: str | None = None
+    expected_occurred_on: date | None = None
+
+
 @transaction.atomic
-def correct_manual_notice(request, notice_id, *, method, note, occurred_on, reason):
-    """Correct a documented manual delivery without losing prior audit evidence."""
+def correct_manual_notice(request, notice_id, correction):
+    """Correct a documented manual delivery without losing prior audit evidence.
+
+    ``correction`` is a :class:`ManualNoticeCorrection`; missing ``expected_*``
+    values fail closed, and a concurrent correction that changed the notice in
+    the meantime raises a conflict instead of silently overwriting the other
+    actor's evidence.
+    """
     role_admin.lock_control()
     actor = _actor(request)
     reference = ManualNotice.objects.select_related("event").filter(pk=notice_id).first()
     if reference is None:
         raise PermissionDenied
-    event = _locked_event(reference.event_id)
-    _manage(request, actor, event.pk)
-    _audience(request, actor, event)
+    event = _notice_event(request, actor, reference.event_id)
     notice = ManualNotice.objects.select_for_update().get(pk=reference.pk)
     if notice.state != "done":
         raise ValidationError("Nur dokumentierte Zustellnachweise können korrigiert werden.")
+    method = correction.method
+    note = correction.note
+    occurred_on = correction.occurred_on
+    reason = correction.reason
+    expected = (correction.expected_method, correction.expected_note, correction.expected_occurred_on)
+    if None in expected:
+        raise ValidationError("Bitte den zuletzt angezeigten Nachweisstand übermitteln (Formular neu laden).")
     if method not in {"personal", "post", "phone"}:
         raise ValidationError("Bitte einen zulässigen Zustellweg angeben.")
     if not isinstance(note, str) or not note.strip() or len(note.strip()) > 300:
@@ -542,21 +608,12 @@ def correct_manual_notice(request, notice_id, *, method, note, occurred_on, reas
         raise ValidationError("Bitte einen Grund für die Korrektur angeben.")
     note = note.strip()
     reason = reason.strip()
-    occasion_at = notice.occasion_at or notice.created_at
-    if type(occurred_on) is not date or not (
-        timezone.localtime(occasion_at).date() <= occurred_on <= timezone.localdate()
-    ):
-        raise ValidationError("Bitte ein gültiges Zustelldatum zwischen Erstellung und heute angeben.")
-    changes = {}
-    if notice.method != method:
-        changes["method"] = {"before": notice.method, "after": method}
-    if notice.note != note:
-        changes["note"] = {"before": notice.note, "after": note}
-    if notice.occurred_on != occurred_on:
-        changes["occurred_on"] = {
-            "before": notice.occurred_on.isoformat() if notice.occurred_on else None,
-            "after": occurred_on.isoformat(),
-        }
+    _validate_delivery_date(notice, occurred_on)
+    current = (notice.method, notice.note, notice.occurred_on)
+    target = (method, note, occurred_on)
+    if current not in (target, expected):
+        raise ValidationError("Der Zustellnachweis wurde inzwischen geändert. Bitte neu laden und erneut prüfen.")
+    changes = _notice_changes(notice, method, note, occurred_on)
     if not changes:
         previous = EventAudit.objects.filter(
             event=event, action="notice_corrected", details__notice_id=notice.pk,
@@ -573,3 +630,17 @@ def correct_manual_notice(request, notice_id, *, method, note, occurred_on, reas
         "recorded_at": timezone.now().isoformat(),
     })
     return notice
+
+
+def _notice_changes(notice, method, note, occurred_on):
+    changes = {}
+    if notice.method != method:
+        changes["method"] = {"before": notice.method, "after": method}
+    if notice.note != note:
+        changes["note"] = {"before": notice.note, "after": note}
+    if notice.occurred_on != occurred_on:
+        changes["occurred_on"] = {
+            "before": notice.occurred_on.isoformat() if notice.occurred_on else None,
+            "after": occurred_on.isoformat(),
+        }
+    return changes
