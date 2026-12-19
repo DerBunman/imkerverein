@@ -1,6 +1,6 @@
 # Models, providers and tooling
 
-Verbindliche Orchestrierungs- und Modellregeln aus dem Projekt; Bestandteil der Agentenregeln (`AGENTS.md`). Die Allowlist und Auswahlreihenfolge sind am 2026-12-18 durch den Owner bestätigt; siehe [DECISIONS.md](DECISIONS.md).
+Verbindliche Orchestrierungs- und Modellregeln aus dem Projekt; Bestandteil der Agentenregeln (`AGENTS.md`). Die Allowlist wurde am 18.12.2026 bestätigt und die Modellstrategie am 19.12.2026 ergänzt; siehe [DECISIONS.md](DECISIONS.md).
 
 ## Lokale Agenten und Orchestrierung
 
@@ -18,7 +18,7 @@ Verbindliche Orchestrierungs- und Modellregeln aus dem Projekt; Bestandteil der 
 | Provider | Erlaubter Datenumfang | Status |
 |---|---|---|
 | Anthropic | Quellcode/Doku des Repos und synthetische Daten; nie echte Mitgliedsdaten, Zahlungsdaten oder Zugangsdaten | Bestätigt 2026-12-18 |
-| OpenAI/ChatGPT (GPT-5.6) | Quellcode/Doku des Repos und synthetische Daten; nie echte Mitgliedsdaten, Zahlungsdaten oder Zugangsdaten | Bestätigt 2026-12-18 |
+| OpenAI/ChatGPT | Quellcode/Doku des Repos und synthetische Daten; nie echte Mitgliedsdaten, Zahlungsdaten oder Zugangsdaten | Bestätigt 2026-12-18 |
 | DeepSeek (API) | Quellcode/Doku des Repos und synthetische Daten; nie echte Mitgliedsdaten, Zahlungsdaten oder Zugangsdaten | Bestätigt 2026-12-18 |
 | Lokales Modell | Quellcode/Doku des Repos und synthetische Daten; nie echte Mitgliedsdaten, Zahlungsdaten oder Zugangsdaten | Bestätigt 2026-12-18 |
 
@@ -26,22 +26,23 @@ Vom Owner am 2026-12-18 bestätigt. Erlaubt ist nur Quellcode und Doku des Repos
 
 Der Owner bestätigte am 2026-12-18, dass bei ChatGPT-Abos die Datenfreigabe für Modelltraining deaktiviert ist.
 
-## Bestätigte Auswahlreihenfolge für Aufgaben (Owner-Entscheidung 2026-12-18)
+## Auswahl und adaptives Reasoning (Owner 19.12.2026)
 
-1. Geeignete, klar abgegrenzte kleine Aufgaben: lokale Agenten (bestehende Regel, in der Fassung von feature/49-calendar).
-2. Orchestrierung und normale Aufgaben: GPT-Terra (aktuell GPT-6.1 Terra) über das ChatGPT-Kontingent des Owners, solange dessen Nutzung ohne Zusatzkosten verfügbar ist. Das gilt nur, wenn das Kontingent im Abo enthalten ist. „Verfügbar" heißt: Der Owner hat es für die Sitzung bestätigt oder der Zugang antwortet ohne Zusatzkosten. Der Agent kann das Kontingent nicht selbst prüfen und nimmt es nicht an.
-3. Ausweichmodell bei Kontingentende, Rate-Limit oder Ausfall: DeepSeek V4.1-Flash mit hohem Reasoning (für die Orchestrierung mit DeepSeek ausdrücklich Flash, nicht V4 Pro). Unterbrechung und Wechsel werden vermerkt (bestehende Regel). Nach Wiederverfügbarkeit wieder zu Terra, ohne Wartezeit, sofern der Owner nichts anderes sagt.
-4. Komplexe Aufgaben (Architektur, anspruchsvolle Implementierungen, kritische Reviews für Finanzen/Auth/Security und Eskalation nach wiederholtem Scheitern): GPT-Sol (aktuell GPT-6.2 Sol), ebenfalls nur im freien Kontingent, sonst das stärkste erlaubte Modell. Reviewer und Autor dürfen nicht dasselbe Modell sein.
-5. Luna nur für sehr kleine, klar umrissene Aufgaben, wenn kein lokaler Agent passt.
-6. Keine Zukäufe: Credits, höhere Limits oder zusätzliche Abos werden nie vom Agenten beschafft (bestehende Regel bleibt bindend). Ist das ChatGPT-Kontingent erschöpft, wird nicht nachgekauft.
-7. Die Preise, das Kontingent und die Modellnamen ändern sich häufig. Die Regel nennt deshalb Tiers (Terra, Sol) und keine festen Preise.
+1. Geeignete klar abgegrenzte Aufgaben an `local-explore` bzw. `local-developer`, gemäß den lokalen Regeln oben.
+2. Bei belastbar verfügbarem inkludiertem ChatGPT-Kontingent Terra für Orchestrierung und normale Entwicklung, Sol für komplexe Aufgaben und kritische Reviews, Luna für kleine Aufgaben ohne geeigneten lokalen Agenten. Verfügbarkeit nicht allein aus dem Modellkatalog oder einer gespeicherten Zuordnung ableiten. Jeweils verfügbare, unterstützte Varianten verwenden: grundsätzlich niedrigste ausreichend zuverlässige Stufe, Terra normalerweise `medium`, Sol normalerweise `high`, bei begründet kritischen Aufgaben geeignete höhere Stufe.
+3. Bei Kontingentende, Rate-Limit oder Störung DeepSeek V4.1 Flash (`deepseek/deepseek-flash`): `none` nur für triviale risikoarme Transformationen, `low` für klar abgegrenzte Recherche/Dokumentation/Routine, `high` für Orchestrierung, reguläre Entwicklung, Django/PostgreSQL, Infrastruktur, Performance und normale Reviews, `max` unmittelbar für kritische Architektur, Finanzen, Auth/MFA, Rechte, Migrationen, Nebenläufigkeit, Integrität, schwierige Fehler und kritische Reviews. Nach komplexen Teilaufgaben wieder angemessen absenken. `medium`/`xhigh` entsprechen laut Anbieter `high`, `ultra` entspricht `max`; native Namen bevorzugen.
+4. Flash-Zuordnung für Agenten: Entwicklung `high`, Expert/Eskalation `max`, Exploration und Dokumentation `low`, regulärer Review `high`, kritischer Review `max`. Wenn kein passendes Profil vorhanden ist, unterstützte Varianten explizit wählen statt Berechtigungen zu erweitern. Ein Modellwechsel oder eine andere Reasoningstufe ersetzt keinen unabhängigen Review durch ein **anderes Modell**.
+5. Unterbrechung, Ursache, Retry-After und erhaltenen Arbeitsstand dokumentieren; nach bestätigter Wiederverfügbarkeit wieder OpenAI bevorzugen. Fortsetzung in derselben Sitzung nur soweit technisch unterstützt; keine unbelegten Behauptungen über automatischen Fallback oder Rückwechsel. Keine eigenständigen Zukäufe, höheren Limits oder Abos.
+6. Nur bestehende bestätigte Provider-Allowlist verwenden; keine zusätzliche Aktivierung von Gemini, OpenCode-Hosted-Modellen oder anderen nicht freigegebenen Providern. Keine echten Mitglieds-, Zahlungs-, Produktions- oder Zugangsdaten und Geheimnisse an Modelle übermitteln.
 
-Hinweis: Quellenstand der Empfehlung ist Mitte Oktober bis November 2026; vor Umsetzung die aktuellen Modellseiten von OpenAI und DeepSeek prüfen, auch ob ein neueres GPT-Modell erschienen ist.
+**Umgesetzte Owner-Anweisung 19.12.2026:** DeepSeek V4 Pro wurde aus aktiver Konfiguration, Agentendefinitionen, Modellstrategie, Eskalationsregeln und Fallback-Kette entfernt. Einziges aktives DeepSeek-Modell ist `deepseek/deepseek-flash`; die konfigurierte Fallback-Kette ist OpenAI → `deepseek/deepseek-flash#high`. Nicht freigegebene Gemini- und OpenCode-Hosted-Agenten sind nicht mehr aktiver Bestandteil der Konfiguration. Projektlokale OpenCode-Konfigurationsdateien existieren derzeit nicht; die globalen Agentendefinitionen und diese Projektregeln sind maßgeblich.
+
+**Technische Einordnung 19.12.2026:** Geprüft wurde OpenCode 2.6.1 mit der globalen Konfiguration unter `~/.config/opencode/opencode.json`; projektlokale OpenCode-Konfigurationen existieren nicht. Der Modellkatalog zeigt für `deepseek/deepseek-flash` die Varianten `none` (Thinking per Request-Body deaktiviert), `low`, `high` und `max` (jeweils `reasoningEffort` und aktiviertes Thinking). Die aktuell wirksame Agentenzuordnung ist: Orchestratoren/Developer Terra `medium` (bzw. `orchestrator-advanced` Terra `high`), Developer-advanced/Expert Sol `high`, Expert-principal Sol `xhigh`, Explore/Title Luna `low`, Developer-deepseek Flash `high`, Developer-deepseek-max Flash `max`, Expert-deepseek Flash `max`, Routine-deepseek Flash `none`, Explore-deepseek Flash `low`, lokale Agenten `local-4090/qwen3-coder-local` mit 32k-Kontext. Die Fallback-Orchestratoren sind `orchestrator-deepseek` (Flash `high`) und `orchestrator-deepseek-max` (Flash `max`). Die konfigurierte Fallback-Kette im OpenCode-Plugin ist OpenAI → `deepseek/deepseek-flash#high`. V2-Agenten-`request`-Overlays werden laut offizieller Dokumentation derzeit nicht gesendet; die Strategie verwendet deshalb Modellvarianten und Session-/Modellwahl statt Agent-Request-Bodies. Kleine Smoke-Tests am 19.12.2026 mit `local-4090/qwen3-coder-local` und `deepseek/deepseek-flash#none`, `#low`, `#high` sowie `#max` lieferten jeweils `OK`; die tatsächlichen Provider-Anfragekörper wurden dabei nicht separat mitgeschnitten, die Variantenauflösung ist über `/api/model` und die OpenCode-Konfiguration belegt. `openai/gpt-6.2-sol` listet im Katalog zusätzlich `max`; die Konfiguration verwendet für `expert-principal` bewusst `xhigh`, für die absolut höchste Sol-Stufe wäre `#max` zu wählen. Automatische Fallback- und Rückwechselfunktionen werden nicht unbelegt als garantiert bezeichnet; ein realer Fallback-/Rate-Limit-Test bleibt offen.
 
 ## Unabhängiger Review
 
-Kritische Finanz- und Sicherheitspfade bekommen einen Review durch ein anderes Modell als das, das den Code geschrieben hat. Das ersetzt keine Tests, Security-Reviews oder Gates.
+Kritische Finanz-, Authentifizierungs- und Sicherheitspfade bekommen einen Review durch ein anderes Modell als das, das den Code geschrieben hat; unterschiedliche Reasoningstufen desselben Modells zählen nicht. Fehlt ein geeignetes anderes freigegebenes Modell, lokale Prüfungen fortsetzen und den Review ausdrücklich offenhalten; kein Gate umgehen. Das ersetzt keine Tests, Security-Reviews oder Gates.
 
 ## Messung statt Bauchgefühl
 
-Pro Variante Tokens, Wiederholungen und Befunde je abgeschlossener Aufgabe in einer kleinen Tabelle im Issue festhalten, damit die Regel „schnellere Variante nur mit belegtem wirtschaftlichem Nutzen" prüfbar wird.
+Pro Variante, soweit verfügbar, Input-/Output-/Reasoning-Tokens, Cache, Laufzeit, Wiederholungen, Nacharbeit, Reviewaufwand, Testqualität und Befunde je abgeschlossener Aufgabe im Issue festhalten; nicht verfügbare Messwerte als unbekannt kennzeichnen. Erfolgsqualität und Gesamtkosten statt isolierter Tokenminimierung bewerten.

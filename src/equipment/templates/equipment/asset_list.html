@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Geräte{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Geräte</h1></div>{% if can_create %}<a class="button" href="{% url 'equipment_admin:asset_create' %}">+ Gerät anlegen</a>{% endif %}</header>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Geräte">
+  <table class="portal-table"><thead><tr><th scope="col">Typ</th><th scope="col">Inventarnummer</th><th scope="col">Status</th><th scope="col">Standort</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for asset in page %}<tr>
+    <th scope="row">{{ asset.equipment_type.name }}</th><td>{{ asset.inventory_number }}</td>
+    <td>{% if asset.status == "available" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=asset.get_status_display only %}{% elif asset.status == "maintenance" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=asset.get_status_display only %}{% else %}{% include "website/components/status_inline.html" with icon="circle-dash" tone="neutral" label=asset.get_status_display only %}{% endif %}</td>
+    <td>{{ asset.storage_location|default:"Nicht angegeben" }}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'equipment_admin:asset_detail' asset.pk %}">Ansehen / Bearbeiten</a></td>
+  </tr>{% empty %}<tr><td colspan="5">Keine Geräte vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Geräte" only %}
+{% endblock %}

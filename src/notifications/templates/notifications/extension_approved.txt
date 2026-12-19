@@ -1,0 +1,8 @@
+Hallo,
+
+deine Verlängerung für eine Gerätereservierung wurde genehmigt. Den neuen
+Zeitraum findest du auf deiner Reservierungsseite im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein

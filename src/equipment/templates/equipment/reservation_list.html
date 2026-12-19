@@ -1,0 +1,29 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Reservierungen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Reservierungen</h1></div><a class="button" href="{% url 'equipment_admin:reservation_create' %}">+ Reservierung erfassen</a></header>
+<form method="get" class="admin-form card">
+  <label for="q">Suchen</label><input id="q" name="q" type="search" value="{{ search }}" maxlength="120" placeholder="Gerät oder Mitglied">
+  <label for="status">Status</label>
+  <select id="status" name="status">
+    <option value="">Alle</option>
+    <option value="requested"{% if status == "requested" %} selected{% endif %}>Angefragt</option>
+    <option value="confirmed"{% if status == "confirmed" %} selected{% endif %}>Bestätigt</option>
+    <option value="rejected"{% if status == "rejected" %} selected{% endif %}>Abgelehnt</option>
+    <option value="cancelled"{% if status == "cancelled" %} selected{% endif %}>Storniert</option>
+  </select>
+  <label><input type="checkbox" name="erweiterungen" value="1"{% if extensions_only %} checked{% endif %}> Nur offene Verlängerungen</label>
+  <button type="submit">Filtern</button><a href="{% url 'equipment_admin:reservation_list' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Reservierungen">
+  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Mitglied</th><th scope="col">Zeitraum</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for reservation in page %}<tr>
+    <th scope="row">{{ reservation.asset.equipment_type.name }} · {{ reservation.asset.inventory_number }}</th>
+    <td>{{ reservation.member.display_name }}</td>
+    <td>{{ reservation.starts_at|date:"d.m.Y H:i" }} – {{ reservation.ends_at|date:"d.m.Y H:i" }} Uhr</td>
+    <td>{% include "equipment/_reservation_status.html" with reservation=reservation only %}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'equipment_admin:reservation_detail' reservation.pk %}">Bearbeiten</a></td>
+  </tr>{% empty %}<tr><td colspan="5">Keine Reservierungen vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query label="Reservierungen" only %}
+{% endblock %}

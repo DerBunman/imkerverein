@@ -35,6 +35,11 @@ SUBJECTS = {
     "event_reminder": "Erinnerung an einen Termin",
     "event_guest": "Anmeldung zu einem Termin bestätigt",
     "event_guest_removed": "Abmeldung von einem Termin",
+    "reservation_confirmed": "Deine Gerätereservierung wurde bestätigt",
+    "reservation_rejected": "Deine Gerätereservierung wurde abgelehnt",
+    "extension_approved": "Deine Verlängerung wurde genehmigt",
+    "extension_rejected": "Deine Verlängerung wurde abgelehnt",
+    "reservation_cancelled": "Deine Gerätereservierung wurde storniert",
 }
 
 # Guest notices are informational and carry no member-area link.

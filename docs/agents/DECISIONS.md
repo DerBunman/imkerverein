@@ -4,6 +4,12 @@ Datiertes Protokoll der Owner-Entscheidungen, die die Agentenregeln betreffen. J
 
 ## Owner decisions
 
+### 2026-12-19 — Modellpriorität und adaptives Reasoning
+
+Owner-Entscheidung: Geeignete lokale Agenten zuerst; danach OpenAI Terra/Sol/Luna nur mit belastbar verfügbarem kostenfreiem Kontingent, sonst DeepSeek Flash. Flash verwendet abhängig vom Risiko `none`, `low`, `high` oder `max`; kritische Aufgaben unmittelbar `max`. Flash soll das einzige aktiv eingesetzte DeepSeek-Modell sein. Keine neuen Provider oder Zukäufe; bei kritischen Finanz-, Authentifizierungs- und Sicherheitspfaden müssen Autor und unabhängiger Reviewer unterschiedliche Modelle sein. Siehe [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md).
+
+**Ergänzende Owner-Anweisung vom 19.12.2026:** DeepSeek V4 Pro wurde aus der aktiven globalen Konfiguration, den Agenten, der Modellstrategie, den Eskalationsregeln und der technischen Fallback-Kette entfernt. Die einzig verbleibende DeepSeek-Variante ist `deepseek/deepseek-flash`; die konfigurierte Fallback-Kette lautet OpenAI → `deepseek/deepseek-flash#high`. Nicht freigegebene Gemini- und OpenCode-Hosted-Agenten wurden aus der aktiven Konfiguration entfernt. Anwendungs-Code, Rollen und Berechtigungen blieben unverändert.
+
 ### 2026-12-16 — Rollenverwaltung und Offline-Mitglieder
 
 Owner decision 2026-12-16: keep role administration as the single operational UI for additional portal roles and club-function hints. Offline members are full members of their recorded membership type, but cannot receive account roles or direct grants until an eligible activated account with a unique verified email exists. Preserve all existing security guards and independent technical recovery accounts. Do not build a parallel ClubOffice/OfficeAssignment module or infer elections from role grants; future statutory office evidence requires an explicitly approved scope. See BUSINESS_RULES.md.

@@ -33,6 +33,8 @@ No autonomous production deployment before the explicitly approved automation ga
 
 ## Agent rule files
 
+Modellwahl und Delegation einschließlich lokaler Agenten und unabhängiger Reviews folgen verbindlich `docs/agents/MODELS_AND_PROVIDERS.md`; spätere Owner-Entscheidungen stehen in `docs/agents/DECISIONS.md`.
+
 | Datei | Wann laden |
 |---|---|
 | [docs/agents/README.md](docs/agents/README.md) | Ladetabelle und Pflichtlektüre nach Aufgabentyp |

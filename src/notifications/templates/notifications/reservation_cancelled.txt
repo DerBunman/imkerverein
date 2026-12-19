@@ -1,0 +1,8 @@
+Hallo,
+
+deine Gerätereservierung wurde storniert. Weitere Hinweise findest du auf
+deiner Reservierungsseite im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein

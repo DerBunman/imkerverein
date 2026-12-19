@@ -1,0 +1,14 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ asset.equipment_type.name }} · {{ asset.inventory_number }}{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>{{ asset.equipment_type.name }} · {{ asset.inventory_number }}</h1></div><a class="button secondary" href="{% url 'equipment_admin:asset_list' %}">Zur Übersicht</a></header>
+<section class="card"><h2>Status</h2>
+  <p>{% if asset.status == "available" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=asset.get_status_display only %}{% elif asset.status == "maintenance" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=asset.get_status_display only %}{% else %}{% include "website/components/status_inline.html" with icon="circle-dash" tone="neutral" label=asset.get_status_display only %}{% endif %}{% if asset.status_reason %} · {{ asset.status_reason }}{% endif %}</p>
+  {% if asset.status != "retired" %}<details{% if status_form.errors %} open{% endif %}><summary>Status ändern</summary><p>Wartung oder Ausmusterung mit Grund und Zustand; eine Ausmusterung ist endgültig.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="status">{% include "website/components/form_fields.html" with form=status_form only %}<button type="submit">Status speichern</button></form></details>{% endif %}
+</section>
+<section class="card"><h2>Stammdaten</h2><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="save">{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Speichern</button></form></section>
+<details class="card" id="audit"><summary><strong>Änderungsprotokoll</strong></summary>
+{% include "website/components/audit_entries.html" with entries=audit only %}
+{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}
+</details>
+{% endblock %}

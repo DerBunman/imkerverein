@@ -62,6 +62,7 @@ LINK_TARGET_TYPES = (
     {"kind": "page", "prefix": "Seite", "label": "Seiten", "icon": "pages"},
     {"kind": "news", "prefix": "News", "label": "News", "icon": "news"},
     {"kind": "event", "prefix": "Termin", "label": "Termine", "icon": "calendar"},
+    {"kind": "equipment", "prefix": "Geräte", "label": "Geräteverleih", "icon": "wrench"},
     {"kind": "action", "prefix": "Funktion", "label": "Vereinsfunktionen", "icon": "dashboard"},
 )
 
@@ -71,6 +72,7 @@ def group_editor_targets(targets):
         {**kind, "targets": [(value, label) for value, label in targets
                              if value.split(":", 1)[0] == kind["kind"]]}
         for kind in LINK_TARGET_TYPES
+        if kind["kind"] != "equipment" or any(value == richtext.EQUIPMENT_TARGET for value, _ in targets)
     ]
 
 
@@ -80,6 +82,8 @@ def list_editor_targets(request, current, search=""):
                for target in sorted(richtext.TARGETS)
                if richtext.target_url(target, request=request, source_audience=audience)]
     targets.extend((f"page:{key}", payload["title"]) for key, payload in cms.public_custom_pages())
+    if richtext.target_url(richtext.EQUIPMENT_TARGET, request=request, source_audience=audience):
+        targets.append((richtext.EQUIPMENT_TARGET, "Geräteverleih und Reservierungen"))
     if search:
         targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
     entries = news.visible(None, limit=30, search=search, summary=True)

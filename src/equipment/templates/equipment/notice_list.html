@@ -1,0 +1,25 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Gerätemitteilungen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Gerätemitteilungen</h1><p class="muted">Manuelle Mitteilungsaufgaben und Stornierungen dokumentieren. Elektronisch zugestellte Entscheidungen erscheinen hier nur, wenn der Versand nicht möglich war.</p></div></header>
+{% if form.errors %}<p class="card" role="alert">Nachweis nicht gespeichert. Bitte Angaben prüfen oder neu laden. {{ form.non_field_errors }}</p>{% endif %}
+<p>Bei unklarem Versand zuerst die Zustellung klären. Nur tatsächlich erfolgte Mitteilungen dokumentieren.</p>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Offene Mitteilungen">
+  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Mitglied</th><th scope="col">Art</th><th scope="col">Empfänger</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for notice in page %}<tr>
+    <th scope="row"><a href="{% url 'equipment_admin:reservation_detail' notice.reservation_id %}">{{ notice.decision.details.type_name }} · {{ notice.decision.details.inventory_number }}</a>
+      <br>{{ notice.reservation.starts_at|date:"d.m.Y H:i" }} Uhr</th>
+    <td>{{ notice.reservation.member.display_name }}</td>
+    <td>{{ notice.get_kind_display }} · {{ notice.decision.created_at|date:"d.m.Y H:i:s" }} · Stand {{ notice.decision_revision }}<br>
+      {% if notice.extension %}Bis {{ notice.extension.proposed_end|date:"d.m.Y H:i" }} Uhr · {{ notice.extension.get_status_display }}
+      {% else %}{{ notice.reservation.get_status_display }}{% endif %}
+      {% if notice.decision.details.reason %}<br>{{ notice.decision.details.reason }}{% endif %}
+    </td>
+    <td>{{ notice.get_recipient_kind_display }}</td>
+    <td class="table-action">
+      <form method="post" class="admin-form inline">{% csrf_token %}<input type="hidden" name="notice" value="{{ notice.pk }}"><input type="hidden" name="decision" value="{{ notice.decision_id }}"><input type="hidden" name="expected" value="{{ notice.reservation.revision }}"><label for="note-{{ notice.pk }}" class="visually-hidden">Nachweis</label><input id="note-{{ notice.pk }}" name="note" maxlength="300" required placeholder="Nachweis / Hinweis"><button type="submit">Dokumentieren</button></form>
+    </td>
+  </tr>{% empty %}<tr><td colspan="5">Keine offenen Mitteilungen.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Mitteilungen" only %}
+{% endblock %}

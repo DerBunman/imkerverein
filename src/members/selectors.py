@@ -85,12 +85,36 @@ def active_member(member, day):
     return bool(membership and status and status.status == "active")
 
 
+def bound_account_state(user, day):
+    """Return ``(binding_allows, active_bound_member)`` in one bounded query.
+
+    Unbound synthetic adapters remain allowed by the existing membership
+    adapter and are reported separately as not bound to an active member.
+    """
+    from .models import Member, Membership, MembershipStatusPeriod
+
+    effective = Q(valid_until__isnull=True) | Q(valid_until__gt=day)
+    row = Member.objects.filter(user_id=user.pk).values("archived_at").annotate(
+        has_membership=Exists(
+            Membership.objects.filter(
+                member_id=OuterRef("pk"), valid_from__lte=day,
+            ).filter(effective),
+        ),
+        has_active_status=Exists(
+            MembershipStatusPeriod.objects.filter(
+                member_id=OuterRef("pk"), status="active", valid_from__lte=day,
+            ).filter(effective),
+        ),
+    ).order_by().first()
+    if row is None:
+        return True, False
+    active = row["archived_at"] is None and row["has_membership"] and row["has_active_status"]
+    return active, active
+
+
 def bound_account_allows(user, day):
     """Reject invalid real bindings; unbound synthetic adapters retain their own guards."""
-    from .models import Member
-
-    member = Member.objects.filter(user_id=user.pk).first()
-    return member is None or active_member(member, day)
+    return bound_account_state(user, day)[0]
 
 
 def account_login_allowed(user):
