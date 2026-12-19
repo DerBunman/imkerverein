@@ -1,5 +1,5 @@
 # Lokale Entwicklung
-Voraussetzungen: Git, Make, Docker Engine mit Compose v2, POSIX-Shell und übliche Linux-Werkzeuge (od, awk, sha256sum, cmp, mktemp). Lokaler Standard-Docker-Socket /var/run/docker.sock; Remote-Docker-Kontexte werden bewusst nicht verwendet. Kein Python/uv auf dem Host, keine Cloud-Anmeldung.
+Voraussetzungen: Git, Make, Docker Engine mit Compose v2, POSIX-Shell und übliche Linux-Werkzeuge (od, awk, sha256sum, cmp, mktemp, flock). Lokaler Standard-Docker-Socket /var/run/docker.sock; Remote-Docker-Kontexte werden bewusst nicht verwendet. Kein Python/uv auf dem Host, keine Cloud-Anmeldung.
 
 ```sh
 make init
@@ -31,7 +31,17 @@ Demo-Konten: demo.anna@example.invalid, demo.ben@example.invalid, demo.clara@exa
 
 Backup/Restore ausschließlich für synthetische Daten. Restore ist bei gleicher Schema-Version vorgesehen: pg_restore --clean ersetzt im Dump enthaltene Objekte, nicht beliebige zusätzliche Tabellen; DB und Medien sind nicht gemeinsam atomar. Bei Fehler bleibt der App-Container gestoppt (Sicherheitskopie vorhanden, manuell prüfen). Keine echten Daten/Secrets. Die produktive verschlüsselte Offsite-Sicherung, konsistente Recovery und Freigabe bleiben getrennt. Kein make reset/restore gegen Produktion, keine Docker-Prune-Befehle.
 
-Äquivalent zu up/down: docker compose --env-file .env -p imkerverein-dev -f compose.yaml up -d --wait bzw. down. Für destructive Operationen ausschließlich die dokumentierten Make-Guards verwenden.
+Start, Wartung und Wiederanlauf ausschließlich mit den Make-Befehlen. Direkte Compose-Starts umgehen die Startprüfung für Worker und Mailpit.
+
+### Mail nach Restore oder Upgrade
+
+`make restore` akzeptiert ausschließlich synthetische, schemagleiche Archive mit der Versandsperre. Es übernimmt keinen archivierten Freigabestatus. Nach Erfolg startet nur die App. `make up`, `make update` und der Wiederanlauf nach `make backup` prüfen die Migrationen und die Sperre. Fehlt bei einem abgebrochenen Restore die Sperrzeile, bleibt der Start blockiert: Ursache und Sicherung prüfen, Restore kontrolliert abschließen. Keine Zeile von Hand erzeugen.
+
+`notifications.0004` sperrt auch beim Upgrade mit bestehenden Konten oder Aufträgen. Der Upgrade-Schritt erhält die bisherigen Aufträge. Während der Sperre läuft der gemeinsame Worker einschließlich der zeitgesteuerten Mitgliedschaftsverarbeitung nicht. `make mail-status` zeigt den Sperrzeitpunkt. Vor Wiederanlauf müssen die verantwortlichen lokalen Betreiber auch nach dem Backup bereits ausgeführte Vorgänge, unklare Annahmen, offene Kalenderstapel, Völker- und Beitragsmeldungen sowie Erinnerungen abgleichen. Diese Prüfung ist außerhalb des Portals erforderlich. Ein Freigabebefehl ersetzt sie nicht.
+
+Offene `pending`-, `sending`- und `dead/connect`-Aufträge blockieren die Freigabe. Beim Restore werden sie automatisch als unklar markiert und die verschlüsselten Nutzdaten entfernt. Beim Upgrade nur mit ausdrücklicher Genehmigung nach Sicherung und Prüfung mit `docker compose exec -T app python src/manage.py mail_outbox --quarantine-restored` so behandeln; sonst gesperrt lassen. Anschließend den aktuellen Sperrzeitpunkt erneut ablesen.
+
+Nur nach ausdrücklicher Freigabe im isolierten synthetischen Testbetrieb: `docker compose exec -T app python src/manage.py mail_outbox --clear-restore-quarantine --confirm-reviewed '<Zeitstempel aus make mail-status>'`, danach `make up`. Die Bestätigung gilt nur für die aktuelle Sperre. Ab dem Aufheben können direkte Testmails wieder ausgelöst werden. Unklare Altaufträge bleiben gesperrt; fällige, bislang fehlende Fachaufträge können neu entstehen. Kein automatischer Wiederanlauf mit älterem Code oder alten Archiven.
 
 ## Anmeldung und Passwort-Reset (#26)
 Nach `make update` im lokalen Repository bei laufendem Stack:

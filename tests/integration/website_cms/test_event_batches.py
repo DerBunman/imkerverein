@@ -21,7 +21,7 @@ from events.models import (
     Registration,
 )
 from notifications import outbox
-from notifications.models import OutboxMessage
+from notifications.models import OutboxMessage, RestoreQuarantine
 
 from .helpers import account
 from .test_event_services import event_for, request_for, verify_email
@@ -421,3 +421,281 @@ def test_concurrent_batch_processing_has_no_duplicates(local_cms):
     assert batch.items.filter(processed_at__isnull=True).count() == 0
     assert ManualNotice.objects.filter(event=event).count() == 60
     assert EventAudit.objects.filter(event=event, action="notice_created").count() == 60
+
+
+def fill_queue():
+    now = timezone.now()
+    OutboxMessage.objects.bulk_create([
+        OutboxMessage(dedup_key=f"fill-{i:04d}", payload_digest="x", kind="contact",
+                      encrypted_payload="x", available_at=now, expires_at=now + timedelta(hours=1))
+        for i in range(outbox.MAX_QUEUE)
+    ])
+
+
+def test_repeated_deferrals_rotate_after_recipient_becomes_manual(local_cms):
+    manager, client = account("batch-rotate", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    names = ("first", "last")
+    event = event_for(request, capacity=len(names))
+    for name in names:
+        user, member, member_client = create_profile(f"rotate-{name}")
+        verify_email(user)
+        services.register_self(request_for(user, member_client), event.pk)
+    fill_queue()
+    services.cancel_event(request, event.pk)
+    batch = EventNoticeBatch.objects.get()
+    for _ in names:
+        assert batches._process_open(batch=batch, limit=1) == {"processed": 0, "deferred": 1}
+    assert batch.items.filter(deferred_at__isnull=False).count() == len(names)
+    user.is_active = False
+    user.save(update_fields=["is_active"])
+    assert batches._process_open(limit=1) == {"processed": 0, "deferred": 1}
+    assert batches._process_open(limit=1) == {"processed": 1, "deferred": 0}
+    assert ManualNotice.objects.get(registration__member=member).mail_event is None
+    assert batch.items.filter(processed_at__isnull=True).count() == 1
+
+
+def test_full_queue_preserves_confirmation_removal_and_fifo(local_cms):
+    manager, client = account("batch-single", PermissionCode.EVENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    request = request_for(manager, client)
+    event = event_for(request)
+    first, first_member, _ = create_profile("full-first")
+    waiting, next_member, waiting_client = create_profile("full-next")
+    verify_email(first)
+    verify_email(waiting)
+    fill_queue()
+    registered = services.confirm_member(request, event.pk, first_member.pk)
+    assert registered.state == "confirmed"
+    original = ManualNotice.objects.get(registration=registered, kind="confirmation", state="pending")
+    assert original.mail_event is None
+    assert services.register_self(request_for(waiting, waiting_client), event.pk).state == "waiting"
+    services.cancel_member(request, event.pk, first_member.pk)
+    original.refresh_from_db()
+    assert original.state == "superseded"
+    assert Registration.objects.get(member=first_member).state == "cancelled"
+    assert Registration.objects.get(member=next_member).state == "confirmed"
+    assert set(ManualNotice.objects.filter(state="pending", mail_event=None).values_list(
+        "kind", "registration__member_id",
+    )) == {("removal", first_member.pk), ("promotion", next_member.pk)}
+    assert list(event.audit.filter(action="notice_created").order_by("pk").values_list(
+        "details__kind", "member_id",
+    )) == [("confirmation", first_member.pk), ("removal", first_member.pk), ("promotion", next_member.pk)]
+    assert not OutboxMessage.objects.exclude(kind="contact").exists()
+
+
+def test_cancel_small_recipient_set_survives_full_queue(local_cms):
+    manager, client = account("cancel-queue", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = event_for(request, capacity=2)
+    user, member, member_client = create_profile("cancel-queue-recipient")
+    verify_email(user)
+    services.register_self(request_for(user, member_client), event.pk)
+    fill_queue()
+    # A full queue must not roll back the cancellation for a small recipient set.
+    services.cancel_event(request, event.pk)
+    event.refresh_from_db()
+    assert event.cancelled
+    batch = EventNoticeBatch.objects.get(anchor=event)
+    assert batch.occasion == "event_cancel"
+    assert batch.items.count() == 1
+    assert not OutboxMessage.objects.filter(kind="event_cancel").exists()
+    # Free the queue; the worker materializes the durable snapshot exactly once.
+    OutboxMessage.objects.filter(dedup_key__startswith="fill-").delete()
+    assert batches.schedule_due() == {"processed": 1, "deferred": 0}
+    assert OutboxMessage.objects.filter(kind="event_cancel").count() == 1
+    assert ManualNotice.objects.filter(
+        event=event, registration__member=member, mail_event__isnull=False,
+    ).count() == 1
+
+
+def test_small_change_snapshots_only_the_unqueued_remainder(local_cms):
+    manager, client = account("partial-change", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    group = series.create_weekly(
+        request, title="Vorher", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=4, count=1,
+    )
+    event = group.occurrences.get()
+    services.publish_event(request, event.pk)
+    registrations = []
+    for label in ("first", "second"):
+        user, _, member_client = create_profile(f"partial-{label}")
+        verify_email(user)
+        registrations.append(services.register_self(request_for(user, member_client), event.pk))
+    guest, = bulk_guests(event, 1)
+    fill_queue()
+    OutboxMessage.objects.get(dedup_key="fill-0000").delete()
+    series.change_title(request, event.pk, scope="single", title="Nachher")
+    assert ManualNotice.objects.get(kind="change").registration == registrations[0]
+    batch = EventNoticeBatch.objects.get(occasion="event_change")
+    assert list(batch.items.order_by("position").values_list("registration_id", "guest_id")) == [
+        (registrations[1].pk, None), (None, guest.pk),
+    ]
+    assert batches.schedule_due() == {"processed": 1, "deferred": 1}
+    OutboxMessage.objects.get(dedup_key="fill-0001").delete()
+    assert batches.schedule_due() == {"processed": 1, "deferred": 0}
+    assert batches.schedule_due() == {"processed": 0, "deferred": 0}
+    assert OutboxMessage.objects.filter(kind="event_change").count() == len(registrations)
+    assert ManualNotice.objects.filter(kind="change").count() == len(registrations) + 1
+
+
+def test_change_batch_guest_items_superseded_after_cancel(local_cms):
+    actor, client = account("batch-change-cancel", PermissionCode.EVENTS_MANAGE)
+    request = request_for(actor, client)
+    start = timezone.localdate() + timedelta(days=14)
+    group = series.create_weekly(
+        request, title="Vorher", start_date=start, start_time=time(10), end_time=time(11),
+        audience="public", capacity=60, count=1,
+    )
+    row = group.occurrences.get()
+    services.publish_event(request, row.pk)
+    guests = bulk_guests(row, 55)
+    series.change_title(request, row.pk, scope="single", title="Nachher")
+    change_batch = EventNoticeBatch.objects.get(anchor=row, occasion="event_change")
+    # Cancel before the change snapshot is materialized.
+    services.cancel_event(request, row.pk)
+    row.refresh_from_db()
+    assert row.cancelled
+    # Stale change guest items supersede instead of becoming change notices.
+    assert batches._process_open(batch=change_batch.pk, limit=60) == {"processed": 55, "deferred": 0}
+    assert change_batch.items.filter(notice__isnull=True).count() == len(guests)
+    assert not ManualNotice.objects.filter(event=row, kind="change").exists()
+
+
+def test_full_queue_does_not_starve_manual_guests_behind_many_mail_members(local_cms):
+    manager, client = account("batch-starve", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    mail_count = 60
+    event = event_for(request, capacity=120)
+    for i in range(mail_count):
+        user, member, member_client = create_profile(f"batch-starve-member-{i}")
+        verify_email(user)
+        services.register_self(request_for(user, member_client), event.pk)
+    guests = bulk_guests(event, 60)
+    services.cancel_event(request, event.pk)
+    batch = EventNoticeBatch.objects.get(anchor=event)
+    assert batch.items.count() == mail_count + len(guests)
+    fill_queue()
+    # Manual guests keep progressing across position boundaries; only mail defers.
+    for _ in range(10):
+        batches.schedule_due()
+        if ManualNotice.objects.filter(event=event, guest__isnull=False).count() == len(guests):
+            break
+    assert ManualNotice.objects.filter(event=event, guest__isnull=False).count() == len(guests)
+    assert not OutboxMessage.objects.filter(kind="event_cancel").exists()
+    assert batch.items.filter(processed_at__isnull=True, guest__isnull=True).count() == mail_count
+    # Free the queue and drain the 60 electronic members.
+    OutboxMessage.objects.filter(dedup_key__startswith="fill-").delete()
+    for _ in range(10):
+        batches.schedule_due()
+        if ManualNotice.objects.filter(event=event).count() == mail_count + len(guests):
+            break
+    assert OutboxMessage.objects.filter(kind="event_cancel").count() == mail_count
+    assert ManualNotice.objects.filter(event=event).count() == mail_count + len(guests)
+
+
+def test_full_queue_does_not_starve_manual_members(local_cms):
+    manager, client = account("batch-starve-member", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = event_for(request, capacity=120)
+    # 60 mail recipients register first (low positions).
+    mail_count = 60
+    for i in range(mail_count):
+        user, member, member_client = create_profile(f"batch-starve-mail-{i}")
+        verify_email(user)
+        services.register_self(request_for(user, member_client), event.pk)
+    # 60 members without a safe channel register later (high positions).
+    manual_members = []
+    for i in range(60):
+        user, member, member_client = create_profile(f"batch-starve-manual-{i}")
+        services.register_self(request_for(user, member_client), event.pk)
+        manual_members.append(member)
+    services.cancel_event(request, event.pk)
+    batch = EventNoticeBatch.objects.get(anchor=event)
+    assert batch.items.count() == mail_count + len(manual_members)
+    fill_queue()
+    # Manual members are still processed, never starved behind deferred mail.
+    for _ in range(10):
+        batches.schedule_due()
+        if ManualNotice.objects.filter(
+            event=event, registration__member__in=manual_members,
+        ).count() == len(manual_members):
+            break
+    assert ManualNotice.objects.filter(event=event, registration__member__in=manual_members).count() == len(manual_members)
+    assert not OutboxMessage.objects.filter(kind="event_cancel").exists()
+
+
+def test_batch_list_scope_matches_process_authorization(local_cms):
+    actor, client = account("batch-multiscope", PermissionCode.EVENTS_MANAGE)
+    request = request_for(actor, client)
+    start = timezone.localdate() + timedelta(days=14)
+    group = series.create_weekly(
+        request, title="Serie", start_date=start, start_time=time(10), end_time=time(11),
+        audience="public", capacity=60, count=2,
+    )
+    rows = list(group.occurrences.order_by("series_position"))
+    per_occurrence = 30
+    for row in rows:
+        services.publish_event(request, row.pk)
+        bulk_guests(row, per_occurrence)
+    series.cancel(request, rows[0].pk, scope="future")
+    batch = EventNoticeBatch.objects.get()
+    assert batch.items.count() == per_occurrence * len(rows)
+    # A manager scoped to only the first event sees no actionable batch.
+    scoped, scoped_client = account(
+        "batch-multiscope-partial", PermissionCode.EVENTS_MANAGE, scope=("events", str(rows[0].pk)),
+    )
+    scoped_request = request_for(scoped, scoped_client)
+    assert batches.pending_count(scoped_request) == 0
+    assert not list(batches.open_batches(scoped_request))
+    with pytest.raises(PermissionDenied):
+        batches.process_authorized(scoped_request, batch.pk)
+    # The globally-scoped creator sees and can process the whole batch.
+    assert batches.pending_count(request) == per_occurrence * len(rows)
+    assert list(batches.open_batches(request))
+
+
+def test_restore_quarantine_blocks_batch_materialization_and_explicit_action(local_cms):
+    manager, client = account("batch-restore", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = event_for(request, capacity=60)
+    guests = bulk_guests(event, 60)
+    services.cancel_event(request, event.pk)
+    batch = EventNoticeBatch.objects.get(anchor=event)
+    assert batch.items.filter(processed_at__isnull=True).count() == len(guests)
+    # The restore gate blocks automatic AND explicit processing.
+    outbox.quarantine_restored()
+    assert outbox.restore_quarantine_active()
+    assert batches.schedule_due() == {"processed": 0, "deferred": 0}
+    assert batch.items.filter(processed_at__isnull=True).count() == len(guests)
+    with pytest.raises(ValidationError):
+        batches.process_authorized(request, batch.pk)
+    # A controlled restart re-enables processing.
+    outbox.clear_restore_quarantine(reviewed_at=RestoreQuarantine.objects.get().set_at.isoformat())
+    assert not outbox.restore_quarantine_active()
+    assert batches.schedule_due()["processed"] == batches.MAX_ITEMS_PER_RUN
+
+
+def test_capacity_increase_survives_full_queue_with_manual_promotion(local_cms):
+    manager, client = account("promote-queue", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = event_for(request, capacity=1)
+    first, first_member, first_client = create_profile("promote-queue-first")
+    verify_email(first)
+    second, second_member, second_client = create_profile("promote-queue-second")
+    verify_email(second)
+    services.register_self(request_for(first, first_client), event.pk)
+    services.register_self(request_for(second, second_client), event.pk)
+    fill_queue()
+    # Capacity increase promotes the waiting member; a full queue must not roll back.
+    new_capacity = 2
+    services.set_capacity(request, event.pk, new_capacity)
+    event.refresh_from_db()
+    assert event.capacity == new_capacity
+    second_reg = Registration.objects.get(event=event, member=second_member)
+    assert second_reg.state == "confirmed"
+    # The promotion fell back to a manual delivery task (no misleading retry).
+    assert not OutboxMessage.objects.filter(kind="event_promotion").exists()
+    assert ManualNotice.objects.filter(
+        event=event, registration=second_reg, kind="promotion",
+    ).exists()

@@ -15,6 +15,7 @@ from django.utils.http import urlsafe_base64_encode
 from accounts.logging import RedactResetPath
 from accounts.models import AuthRateBucket, User
 from accounts.rate_limits import LIMITS, Limit, retry_after, source_key
+from notifications.models import RestoreQuarantine
 
 pytestmark = pytest.mark.django_db
 
@@ -121,6 +122,12 @@ def test_reset_mail_generic_and_canonical(client, account):
     assert response.url == url("password_reset_done")
     assert mail.outbox[0].to == [EMAIL]
     assert reset_link().startswith("/konto/passwort-zuruecksetzen/")
+
+
+def test_reset_during_restore_stays_generic_without_delivery(client, account):
+    RestoreQuarantine.objects.update_or_create(pk=1, defaults={"active": True})
+    assert reset_request(client).url == url("password_reset_done")
+    assert not mail.outbox
 
 
 def test_reset_success_invalidates_token_and_prior_session(client, account):

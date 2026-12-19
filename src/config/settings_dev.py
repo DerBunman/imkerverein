@@ -15,7 +15,7 @@ if (
 ):
     raise ImproperlyConfigured("Development settings require the isolated local Compose database.")
 
-EMAIL_BACKEND = "django.core.mail.backends.smtp.EmailBackend"
+EMAIL_BACKEND = "notifications.mail.GuardedMailpitBackend"
 EMAIL_HOST = "mailpit"
 EMAIL_PORT = 1025
 EMAIL_USE_TLS = False

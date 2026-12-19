@@ -1,12 +1,13 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import time, timedelta
+from http import HTTPStatus
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from django.core import mail as test_mail
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import close_old_connections, connection
+from django.db import close_old_connections, connection, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -14,7 +15,7 @@ from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
 from accounts.permissions import PermissionCode
-from events import series, services
+from events import manual_delivery, selectors, series, services
 from events.models import EventAudit, GuestRegistration, ManualNotice
 from members.models import MembershipType
 from notifications.models import OutboxMessage
@@ -59,6 +60,32 @@ def dashboard_tasks(response):
         for section in response.context["dashboard_sections"]
         if section.title == "Offene Aufgaben" for item in section.items
     }
+
+
+def expected_fields(notice):
+    """Form fields carrying the notice state loaded from the page."""
+    return {
+        "expected_method": notice.method,
+        "expected_note": notice.note,
+        "expected_occurred_on": notice.occurred_on.isoformat(),
+    }
+
+
+def expected_args(notice):
+    """Keyword args carrying the loaded notice state for a correction input."""
+    return {
+        "expected_method": notice.method,
+        "expected_note": notice.note,
+        "expected_occurred_on": notice.occurred_on,
+    }
+
+
+def correction_input(method, note, occurred_on, reason, expected=None):
+    """Build the typed correction input from evidence plus the loaded state."""
+    return services.ManualNoticeCorrection(
+        method=method, note=note, occurred_on=occurred_on, reason=reason,
+        **(expected or {}),
+    )
 
 
 def test_event_detail_shows_german_audit_and_hides_it_from_ordinary_members(local_cms):
@@ -179,6 +206,7 @@ def test_manual_notice_correction_keeps_previous_audit_and_does_not_send(local_c
         "action": "correct", "notice": notice.pk, "method": "post",
         "note": "Korrigierter schriftlicher Nachweis",
         "occurred_on": new_date.isoformat(), "reason": "Zustellweg verwechselt",
+        **expected_fields(notice),
     }
     response = client.post(path, data)
     assert response.status_code == 302
@@ -213,8 +241,10 @@ def test_manual_notice_correction_keeps_previous_audit_and_does_not_send(local_c
     request = request_for(manager, client)
     with pytest.raises(ValidationError):
         services.correct_manual_notice(
-            request, notice.pk, method="post", note="Korrigierter schriftlicher Nachweis",
-            occurred_on=new_date, reason="Anderer Grund ohne Wertänderung",
+            request, notice.pk, correction_input(
+                "post", "Korrigierter schriftlicher Nachweis", new_date,
+                "Anderer Grund ohne Wertänderung", expected_args(notice),
+            ),
         )
     assert EventAudit.objects.filter(event=event, action="notice_corrected").count() == 1
 
@@ -226,14 +256,14 @@ def test_manual_notice_correction_rejects_invalid_states_values_and_dates(local_
     _, pending = pending_guest_notice(request, event, "Gast Offen")
     with pytest.raises(ValidationError):
         services.correct_manual_notice(
-            request, pending.pk, method="post", note="Nachweis", occurred_on=timezone.localdate(),
-            reason="Noch offen",
+            request, pending.pk,
+            correction_input("post", "Nachweis", timezone.localdate(), "Noch offen"),
         )
     ManualNotice.objects.filter(pk=pending.pk).update(state="superseded")
     with pytest.raises(ValidationError):
         services.correct_manual_notice(
-            request, pending.pk, method="post", note="Nachweis", occurred_on=timezone.localdate(),
-            reason="Bereits überholt",
+            request, pending.pk,
+            correction_input("post", "Nachweis", timezone.localdate(), "Bereits überholt"),
         )
     _, _, done = documented_guest_notice(manager, client)
     occasion_date = timezone.localtime(done.occasion_at or done.created_at).date()
@@ -251,11 +281,18 @@ def test_manual_notice_correction_rejects_invalid_states_values_and_dates(local_
     ]
     for payload in invalid_payloads:
         with pytest.raises(ValidationError):
-            services.correct_manual_notice(request, done.pk, **payload)
+            services.correct_manual_notice(
+                request, done.pk,
+                correction_input(
+                    payload["method"], payload["note"], payload["occurred_on"],
+                    payload["reason"], expected_args(done),
+                ),
+            )
     assert not EventAudit.objects.filter(event=done.event, action="notice_corrected").exists()
     response = client.post(reverse("events:manual_notices"), {
         "action": "correct", "notice": done.pk, "method": "post", "note": "Nachweis",
         "occurred_on": (timezone.localdate() + timedelta(days=1)).isoformat(), "reason": "Grund",
+        **expected_fields(done),
     })
     assert response.status_code == 400
     done.refresh_from_db()
@@ -270,7 +307,7 @@ def test_manual_notice_correction_enforces_rights_scope_audience_mfa_and_csrf(lo
     data = {
         "action": "correct", "notice": notice.pk, "method": "post",
         "note": "Korrigierter Nachweis", "occurred_on": timezone.localdate().isoformat(),
-        "reason": "Synthetische Korrektur",
+        "reason": "Synthetische Korrektur", **expected_fields(notice),
     }
     strict = Client(enforce_csrf_checks=True)
     strict.force_login(manager)
@@ -279,8 +316,8 @@ def test_manual_notice_correction_enforces_rights_scope_audience_mfa_and_csrf(lo
     assert no_role_client.post(path, data).status_code == 403
     with pytest.raises(PermissionDenied):
         services.correct_manual_notice(
-            request_for(no_role, no_role_client), notice.pk, method="post",
-            note="Korrigierter Nachweis", occurred_on=timezone.localdate(), reason="Kein Recht",
+            request_for(no_role, no_role_client), notice.pk,
+            correction_input("post", "Korrigierter Nachweis", timezone.localdate(), "Kein Recht"),
         )
     other, other_client = account(
         "notice-correction-other-scope", PermissionCode.EVENTS_MANAGE, scope=("events", str(uuid4())),
@@ -288,8 +325,8 @@ def test_manual_notice_correction_enforces_rights_scope_audience_mfa_and_csrf(lo
     assert other_client.post(path, data).status_code == 403
     with pytest.raises(PermissionDenied):
         services.correct_manual_notice(
-            request_for(other, other_client), notice.pk, method="post",
-            note="Korrigierter Nachweis", occurred_on=timezone.localdate(), reason="Falscher Scope",
+            request_for(other, other_client), notice.pk,
+            correction_input("post", "Korrigierter Nachweis", timezone.localdate(), "Falscher Scope"),
         )
     other_page = other_client.get(path)
     assert other_page.status_code == 200
@@ -313,8 +350,8 @@ def test_manual_notice_correction_enforces_rights_scope_audience_mfa_and_csrf(lo
     assert limited_client.post(path, limited_data).status_code == 403
     with pytest.raises(PermissionDenied):
         services.correct_manual_notice(
-            request_for(limited, limited_client), private_notice.pk, method="post",
-            note="Korrigierter Nachweis", occurred_on=timezone.localdate(), reason="Falsche Zielgruppe",
+            request_for(limited, limited_client), private_notice.pk,
+            correction_input("post", "Korrigierter Nachweis", timezone.localdate(), "Falsche Zielgruppe"),
         )
     unverified_client = Client()
     unverified_client.force_login(manager)
@@ -322,8 +359,8 @@ def test_manual_notice_correction_enforces_rights_scope_audience_mfa_and_csrf(lo
     assert unverified_client.post(path, data).status_code == 403
     with pytest.raises(PermissionDenied):
         services.correct_manual_notice(
-            request_for(manager, unverified_client), notice.pk, method="post",
-            note="Korrigierter Nachweis", occurred_on=timezone.localdate(), reason="Ohne MFA",
+            request_for(manager, unverified_client), notice.pk,
+            correction_input("post", "Korrigierter Nachweis", timezone.localdate(), "Ohne MFA"),
         )
     grant = DirectPermissionGrant.objects.get(user=manager, permission=PermissionCode.EVENTS_MANAGE)
     grant.revoked_at = timezone.now()
@@ -332,8 +369,8 @@ def test_manual_notice_correction_enforces_rights_scope_audience_mfa_and_csrf(lo
     assert client.post(path, data).status_code == 403
     with pytest.raises(PermissionDenied):
         services.correct_manual_notice(
-            request_for(manager, client), notice.pk, method="post",
-            note="Korrigierter Nachweis", occurred_on=timezone.localdate(), reason="Widerrufen",
+            request_for(manager, client), notice.pk,
+            correction_input("post", "Korrigierter Nachweis", timezone.localdate(), "Widerrufen"),
         )
     notice.refresh_from_db()
     assert notice.method == "phone"
@@ -389,8 +426,9 @@ def test_concurrent_correction_replay_creates_only_one_audit_entry(local_cms):
         try:
             barrier.wait(timeout=10)
             return services.correct_manual_notice(
-                requests[index], notice.pk, method="post", note="Parallel korrigiert",
-                occurred_on=today, reason="Abgestimmte Korrektur",
+                requests[index], notice.pk,
+                correction_input("post", "Parallel korrigiert", today,
+                                 "Abgestimmte Korrektur", expected_args(notice)),
             ).method
         finally:
             close_old_connections()
@@ -491,3 +529,221 @@ def test_event_calendar_navigation_respects_permissions_mfa_and_revocation(local
     revoked_content = client.get(home).content.decode()
     assert reverse("events:calendar") not in revoked_content
     assert reverse("events:manual_notices") not in revoked_content
+
+
+def test_audit_hides_board_era_history_for_non_board_manager(local_cms):
+    creator, creator_client = account(
+        "audit-board-history", PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_BOARD,
+    )
+    request = request_for(creator, creator_client)
+    group = series.create_weekly(
+        request, title="Vorstandsbudget", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="board", capacity=3, count=1,
+    )
+    row = group.occurrences.get()
+    series.change(request, row.pk, scope="single", title="Öffentlicher Termin", audience="public")
+    path = reverse("events:detail", args=[row.pk])
+    # A non-board manager sees no board-era titles, labels or deltas at all.
+    _, plain_client = account("audit-board-plain", PermissionCode.EVENTS_MANAGE)
+    plain_content = plain_client.get(path).content.decode()
+    assert "Vorstandsbudget" not in plain_content
+    assert "Termin angelegt" not in plain_content
+    assert "Terminserie zugeordnet" not in plain_content
+    assert "Serientermin geändert" not in plain_content
+    assert "Vorstand" not in plain_content
+    assert "Öffentlicher Termin" in plain_content
+    # The board-authorized creator still sees the full board-era history.
+    creator_content = creator_client.get(path).content.decode()
+    assert "Vorstandsbudget" in creator_content
+    assert "Vorstand" in creator_content
+
+
+def test_audit_hides_member_era_history_for_non_member_manager(local_cms):
+    creator, creator_client = account(
+        "audit-member-history", PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_MEMBER,
+    )
+    request = request_for(creator, creator_client)
+    group = series.create_weekly(
+        request, title="Mitgliederrundbrief", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="member", capacity=3, count=1,
+    )
+    row = group.occurrences.get()
+    series.change(request, row.pk, scope="single", title="Öffentlicher Termin", audience="public")
+    path = reverse("events:detail", args=[row.pk])
+    # A manager with only events.manage sees no member-era history.
+    _, plain_client = account("audit-member-plain", PermissionCode.EVENTS_MANAGE)
+    plain_content = plain_client.get(path).content.decode()
+    assert "Mitgliederrundbrief" not in plain_content
+    assert "Termin angelegt" not in plain_content
+    # A member-read manager still sees the member-era history.
+    _, member_client = account(
+        "audit-member-read", PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_MEMBER,
+    )
+    member_content = member_client.get(path).content.decode()
+    assert "Mitgliederrundbrief" in member_content
+
+
+def test_manual_notice_correction_conflicts_on_stale_expected_values(local_cms):
+    manager, client = account("notice-correction-conflict", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = event_for(request, capacity=10)
+    _, notice = pending_guest_notice(request, event, "Gast Konflikt")
+    occasion = timezone.now() - timedelta(days=3)
+    ManualNotice.objects.filter(pk=notice.pk).update(occasion_at=occasion)
+    services.record_manual_notice(
+        request, notice.pk, method="phone", note="Erster Nachweis",
+        occurred_on=timezone.localtime(occasion).date(),
+    )
+    # Another correction changes the notice; a stale correction must conflict.
+    notice.refresh_from_db()
+    services.correct_manual_notice(
+        request, notice.pk,
+        correction_input("post", "Zweiter Nachweis", timezone.localdate(),
+                         "Erste Korrektur", expected_args(notice)),
+    )
+    with pytest.raises(ValidationError):
+        services.correct_manual_notice(
+            request, notice.pk,
+            correction_input("phone", "Veraltet", timezone.localdate(), "Veraltete Korrektur", {
+                "expected_method": "phone", "expected_note": "Erster Nachweis",
+                "expected_occurred_on": timezone.localtime(occasion).date(),
+            }),
+        )
+    notice.refresh_from_db()
+    assert notice.method == "post" and notice.note == "Zweiter Nachweis"
+    assert EventAudit.objects.filter(event=event, action="notice_corrected").count() == 1
+
+
+def test_manual_notice_correction_requires_expected_values(local_cms):
+    manager, client = account("notice-correction-expected", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = event_for(request, capacity=10)
+    _, notice = pending_guest_notice(request, event, "Gast Erwartet")
+    occasion = timezone.now() - timedelta(days=3)
+    ManualNotice.objects.filter(pk=notice.pk).update(occasion_at=occasion)
+    services.record_manual_notice(
+        request, notice.pk, method="phone", note="Erster Nachweis",
+        occurred_on=timezone.localtime(occasion).date(),
+    )
+    # Missing expected values fail closed instead of silently overwriting.
+    with pytest.raises(ValidationError):
+        services.correct_manual_notice(
+            request, notice.pk,
+            correction_input("post", "Ohne erwarteten Stand", timezone.localdate(),
+                             "Kein erwarteter Stand"),
+        )
+    notice.refresh_from_db()
+    assert notice.method == "phone" and notice.note == "Erster Nachweis"
+    # The form rejects a POST without the expected fields (required).
+    path = reverse("events:manual_notices")
+    response = client.post(path, {
+        "action": "correct", "notice": notice.pk, "method": "post",
+        "note": "Ohne erwarteten Stand", "occurred_on": timezone.localdate().isoformat(),
+        "reason": "Kein erwarteter Stand",
+    })
+    assert response.status_code == HTTPStatus.BAD_REQUEST
+    notice.refresh_from_db()
+    assert notice.method == "phone"
+
+
+@pytest.mark.parametrize("audience", ["board", "member"])
+@pytest.mark.django_db(transaction=True)
+def test_history_rechecks_each_occurrence_in_output_snapshot(local_cms, audience):
+    MembershipType.objects.get_or_create(key="ORDINARY", defaults={"name": "Ordentlich"})
+    owner, client = account("history-owner", PermissionCode.EVENTS_MANAGE,
+                            PermissionCode.EVENTS_READ_BOARD, PermissionCode.MEMBERS_READ)
+    manager, limited = account("history-limited", PermissionCode.EVENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    request = request_for(owner, client)
+    read = request_for(manager, limited)
+    group = series.create_weekly(
+        request, title="Allgemein", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="public", capacity=4, count=2,
+    )
+    event, other = group.occurrences.order_by("series_position")
+    services.publish_event(request, event.pk)
+    _, member, _ = create_profile("historical-name")
+
+    def switch_audience():
+        close_old_connections()
+        try:
+            with transaction.atomic():
+                series.change(request, event.pk, scope="single", title="Intern", audience=audience)
+                guest, notice = pending_guest_notice(request, event, "Geschützter Gast")
+                services.record_manual_notice(request, notice.pk, method="phone", note="Geschützter Nachweis",
+                                              occurred_on=timezone.localdate())
+                services.confirm_member(request, event.pk, member.pk)
+                services.cancel_member(request, event.pk, member.pk)
+                services.cancel_guest(request, event.pk, guest.pk)
+                series.change(request, event.pk, scope="single", title="Wieder offen", audience="public")
+                EventAudit.objects.filter(event=event).update(created_at=timezone.now())
+                return notice.pk
+        finally:
+            close_old_connections()
+
+    # A writer commits a complete public/private/public cycle between pagination
+    # count and page evaluation. No historical grant may carry over from count.
+    with ThreadPoolExecutor(max_workers=1) as pool, transaction.atomic():
+        rows = selectors.event_audit_queryset(read, series_id=group.pk)
+        done = manual_delivery.documented(read)
+        assert rows.filter(event=event).count() > 0
+        assert not done.exists()
+        key = pool.submit(switch_audience).result(timeout=15)
+        assert {row.event_id for row in rows} == {other.pk}
+        assert not list(done)
+    for path in (reverse("events:detail", args=[event.pk]), reverse("events:series_detail", args=[event.pk]),
+                 reverse("events:manual_notices")):
+        page = limited.get(path)
+        assert page.status_code == HTTPStatus.OK
+        for secret in ("Geschützter Gast", "Geschützter Nachweis", member.display_name):
+            assert secret not in page.content.decode()
+    notice = ManualNotice.objects.get(pk=key)
+    assert manual_delivery.documented(request).filter(pk=key).exists()
+    assert selectors.event_audit_queryset(request, event=event).count() == event.audit.count()
+    with pytest.raises(PermissionDenied):
+        services.correct_manual_notice(
+            read, key,
+            correction_input("post", "Neu", timezone.localdate(), "Unzulässig", expected_args(notice)),
+        )
+    assert limited.post(reverse("events:manual_notices"), {
+        "action": "correct", "notice": key, "method": "post", "note": "Neu",
+        "occurred_on": timezone.localdate().isoformat(), "reason": "Unzulässig", **expected_fields(notice),
+    }).status_code == HTTPStatus.FORBIDDEN
+    assert not event.audit.filter(action="notice_corrected").exists()
+
+
+def test_incomplete_or_discontinuous_history_denies_all_evidence(local_cms):
+    owner, client = account("history-broken", PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_BOARD)
+    request = request_for(owner, client)
+    group = series.create_weekly(
+        request, title="Vertraulich", start_date=timezone.localdate() + timedelta(days=14),
+        start_time=time(10), end_time=time(11), audience="board", capacity=3, count=1,
+    )
+    event = group.occurrences.get()
+    services.publish_event(request, event.pk)
+    _, notice = pending_guest_notice(request, event)
+    services.record_manual_notice(request, notice.pk, method="phone", note="Vertraulich",
+                                  occurred_on=timezone.localdate())
+    series.change(request, event.pk, scope="single", title="Offen", audience="public")
+    change = event.audit.get(action="series_changed")
+    for broken in (
+        {**change.details, "unchanged_audience": "board"},
+        {**change.details, "audience": "public"},
+        {"changes": None}, {"changes": ["audience"]}, {"changes": {"audience": {"before": "board"}}},
+        {"changes": {"audience": {"after": "public"}}},
+        {"changes": {"audience": {"before": "member", "after": "public"}}},
+        {"changes": {"audience": {"before": "board", "after": "other"}}},
+        {"changes": {"audience": {"before": "board", "after": "member"}}},
+    ):
+        event.audit.filter(pk=change.pk).update(details=broken)
+        assert not selectors.event_audit_queryset(request, series_id=group.pk).exists()
+        assert not manual_delivery.documented(request).exists()
+        with pytest.raises(PermissionDenied):
+            services.correct_manual_notice(
+                request, notice.pk,
+                correction_input("post", "Neu", timezone.localdate(), "Unklar"),
+            )
+    event.audit.filter(pk=change.pk).update(details=change.details)
+    created = event.audit.get(action="created").details
+    for broken in ({}, {**created, "changes": {}}, {**created, "unchanged_audience": "board"}):
+        event.audit.filter(action="created").update(details=broken)
+        assert not selectors.event_audit_queryset(request, event=event).exists()

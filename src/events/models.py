@@ -195,6 +195,7 @@ class EventNoticeBatchItem(models.Model):
     audit = models.ForeignKey(EventAudit, on_delete=models.PROTECT, related_name="+")
     position = models.PositiveBigIntegerField()
     processed_at = models.DateTimeField(null=True, blank=True)
+    deferred_at = models.DateTimeField(null=True, blank=True)
     notice = models.ForeignKey(ManualNotice, on_delete=models.PROTECT, null=True, blank=True,
                                related_name="+")
 

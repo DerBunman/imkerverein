@@ -1,9 +1,14 @@
+from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from threading import Event as Signal
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import connection
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import close_old_connections, connection, transaction
 from django.test import Client
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -20,8 +25,9 @@ from events.models import (
     ManualNotice,
     Registration,
 )
+from members.models import MembershipType
 from notifications import outbox
-from notifications.models import OutboxMessage
+from notifications.models import OutboxMessage, RestoreQuarantine
 
 from .helpers import account
 from .test_event_services import request_for, verify_email
@@ -409,3 +415,181 @@ def test_reminder_dedup_survives_repeat_worker_pass(local_cms):
     assert reminders.schedule_due() == 0
     assert EventReminder.objects.count() == 1
     assert OutboxMessage.objects.filter(kind="event_reminder").count() == 1
+
+
+def test_reminder_scheduler_skips_empty_earlier_events(local_cms):
+    manager, client = account("reminder-starve", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    now = timezone.now()
+    # A full budget of earlier due occurrences without registrations must not
+    # starve a later due occurrence that actually has a confirmed participant.
+    starts = [now + timedelta(hours=i + 1) for i in range(reminders.MAX_EVENTS)]
+    Event.objects.bulk_create([
+        Event(title=f"Leer {i}", starts_at=start, ends_at=start + timedelta(hours=1),
+              audience="public", published=True, capacity=2, reminder_enabled=True,
+              reminder_hours=168)
+        for i, start in enumerate(starts)
+    ])
+    target = now + timedelta(hours=reminders.MAX_EVENTS + 1)
+    event = services.create_event(
+        request, title="Zieltermin", starts_at=target, ends_at=target + timedelta(hours=1),
+        audience="public", capacity=2, reminder_enabled=True, reminder_hours=168,
+    )
+    services.publish_event(request, event.pk)
+    user, member, member_client = create_profile("reminder-starve-member")
+    verify_email(user)
+    services.register_self(request_for(user, member_client), event.pk)
+    assert reminders.schedule_due() == 1
+    assert EventReminder.objects.filter(event=event).count() == 1
+    assert OutboxMessage.objects.filter(kind="event_reminder").count() == 1
+
+
+def test_reminder_scheduler_skips_already_scheduled_events(local_cms):
+    manager, client = account("reminder-done", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    now = timezone.now()
+    # 100 earlier due events each with a confirmed participant, all reminders
+    # already scheduled, must not starve a later due event with a participant.
+    starts = [now + timedelta(hours=i + 1) for i in range(reminders.MAX_EVENTS)]
+    events = Event.objects.bulk_create([
+        Event(title=f"Erledigt {i}", starts_at=start, ends_at=start + timedelta(hours=1),
+              audience="public", published=True, capacity=2, reminder_enabled=True,
+              reminder_hours=168)
+        for i, start in enumerate(starts)
+    ])
+    members = [create_profile(f"reminder-done-{i}")[1] for i in range(reminders.MAX_EVENTS)]
+    Registration.objects.bulk_create([
+        Registration(event=event, member=member, state="confirmed")
+        for event, member in zip(events, members, strict=True)
+    ])
+    reminders.schedule_due()
+    reminders.schedule_due()
+    assert EventReminder.objects.count() == reminders.MAX_EVENTS
+    # A later due event with an unscheduled participant is still reached.
+    target = now + timedelta(hours=reminders.MAX_EVENTS + 1)
+    event = services.create_event(
+        request, title="Zieltermin", starts_at=target, ends_at=target + timedelta(hours=1),
+        audience="public", capacity=2, reminder_enabled=True, reminder_hours=168,
+    )
+    services.publish_event(request, event.pk)
+    user, member, member_client = create_profile("reminder-done-target")
+    services.register_self(request_for(user, member_client), event.pk)
+    assert reminders.schedule_due() == 1
+    assert EventReminder.objects.filter(event=event).count() == 1
+
+
+def test_restore_quarantine_blocks_reminder_scheduling(local_cms):
+    manager, client = account("reminder-restore", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1))
+    user, member, member_client = create_profile("reminder-restore-member")
+    verify_email(user)
+    services.register_self(request_for(user, member_client), event.pk)
+    outbox.quarantine_restored()
+    assert reminders.schedule_due() == 0
+    assert not EventReminder.objects.exists()
+    outbox.clear_restore_quarantine(reviewed_at=RestoreQuarantine.objects.get().set_at.isoformat())
+    assert reminders.schedule_due() == 1
+    assert EventReminder.objects.filter(event=event).count() == 1
+
+
+def test_due_filter_before_limit_and_same_row_version_match(local_cms):
+    manager, client = account("due-filter", PermissionCode.EVENTS_MANAGE)
+    request = request_for(manager, client)
+    user, member, member_client = create_profile("due-confirmed")
+    verify_email(user)
+    start = timezone.now() + timedelta(hours=2)
+    early = Event.objects.bulk_create([
+        Event(title=f"Später fällig {i}", starts_at=start, ends_at=start + timedelta(hours=1),
+              audience="public", published=True, capacity=1, reminder_enabled=True, reminder_hours=1)
+        for i in range(reminders.MAX_EVENTS)
+    ])
+    Registration.objects.bulk_create([
+        Registration(event=event, member=member, state="confirmed") for event in early
+    ])
+    target = reminder_event(request, starts_in=timedelta(hours=3))
+    registration = services.register_self(request_for(user, member_client), target.pk)
+    Event.objects.filter(pk=target.pk).update(revision=1, reminder_version=1)
+    # Both fields match individually but no single earlier record matches both.
+    for revision, version in ((1, 0), (0, 1)):
+        EventReminder.objects.create(event=target, registration=registration, generation=0,
+                                     revision=revision, reminder_version=version, due_at=start)
+    assert reminders.schedule_due() == 1
+    fresh = EventReminder.objects.get(revision=1, reminder_version=1)
+    assert fresh.event_id == target.pk and fresh.mail_event
+    assert reminders.schedule_due() == 0
+
+
+def test_invalid_mail_origin_creates_one_manual_reminder(local_cms, settings):
+    manager, client = account("broken-origin", PermissionCode.EVENTS_MANAGE)
+    event = reminder_event(request_for(manager, client))
+    user, _, member_client = create_profile("broken-origin-member")
+    verify_email(user)
+    services.register_self(request_for(user, member_client), event.pk)
+    settings.NOTIFICATION_ORIGIN = "https://foreign.invalid"
+    with (
+        patch("fees.notices.schedule_due", side_effect=ValidationError("Ungültige Mail-URL")),
+        pytest.raises(CommandError, match="Mailplanung"),
+    ):
+        call_command("mail_outbox", "--scheduled")
+    assert EventReminder.objects.filter(event=event).count() == 1
+    assert reminders.schedule_due() == 0
+    assert ManualNotice.objects.get(event=event, kind="reminder").mail_event is None
+    assert not OutboxMessage.objects.exists()
+
+
+def test_full_queue_preserves_reminder_eligibility(local_cms):
+    manager, client = account("full-reminder", PermissionCode.EVENTS_MANAGE)
+    event = reminder_event(request_for(manager, client))
+    user, _, member_client = create_profile("full-reminder-member")
+    verify_email(user)
+    services.register_self(request_for(user, member_client), event.pk)
+    with patch.object(outbox, "MAX_QUEUE", 0):
+        assert reminders.schedule_due() == 0
+        assert not EventReminder.objects.exists()
+        assert not ManualNotice.objects.exists()
+    assert reminders.schedule_due() == 1
+    assert reminders.schedule_due() == 0
+    assert ManualNotice.objects.get(kind="reminder").mail_event == OutboxMessage.objects.get().pk
+
+
+@pytest.mark.django_db(transaction=True)
+def test_restore_wins_before_reminder_write_and_blocks_manual_worker(local_cms, mailoutbox):
+    MembershipType.objects.get_or_create(key="ORDINARY", defaults={"name": "Ordentlich"})
+    actor, client = account("restore-race", PermissionCode.EVENTS_MANAGE, PermissionCode.MEMBERS_READ)
+    request = request_for(actor, client)
+    event = reminder_event(request)
+    user, member, member_client = create_profile("restore-race-member")
+    verify_email(user)
+    registration = services.register_self(request_for(user, member_client), event.pk)
+    reached = Signal()
+
+    def before_lock(execute, sql, params, many, context):
+        if "accounts_rolecontrol" in sql and "FOR UPDATE" in sql:
+            reached.set()
+        return execute(sql, params, many, context)
+
+    def worker():
+        close_old_connections()
+        try:
+            with connection.execute_wrapper(before_lock):
+                return reminders.schedule_due()
+        finally:
+            close_old_connections()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with transaction.atomic():
+            outbox.quarantine_restored()
+            # Only the unlocked preselection sees the still-committed open gate.
+            result = pool.submit(worker)
+            assert reached.wait(10)
+        assert result.result(timeout=10) == 0
+    assert not reminders.schedule_one(event.pk, registration.pk)
+    assert not EventReminder.objects.exists()
+    another = plain_event(request)
+    services.confirm_member(request, another.pk, member.pk)
+    assert ManualNotice.objects.get(event=another, kind="confirmation").mail_event is None
+    with pytest.raises(CommandError):
+        call_command("mail_outbox")
+    assert not OutboxMessage.objects.exists()
+    assert not mailoutbox

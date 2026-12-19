@@ -3,7 +3,7 @@
 from datetime import timedelta
 from uuid import uuid4
 
-from django.db import connection, transaction
+from django.db import transaction
 from django.db.models import Prefetch, prefetch_related_objects
 from django.urls import reverse
 from django.utils import timezone
@@ -63,6 +63,8 @@ def decision_context(item):
 @transaction.atomic
 def schedule_one(key, *, kind="assessment"):
     role_admin.lock_control()
+    if outbox.restore_quarantine_active(lock=True):
+        return False
     if kind == "assessment":
         rows, context = AssessmentNotice.objects.all(), context_for
     elif kind == "annual_decision":
@@ -88,8 +90,7 @@ def enqueue_notice(notice, kind, context, *, replacement=False):
     if not delivery_allowed(payload, check_event=False):
         return False
     mail.message_for(kind, payload["recipients"], payload["context"])
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [outbox.ENQUEUE_LOCK])
+    outbox.lock_enqueue()
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= outbox.MAX_QUEUE:
         return False
     now = timezone.now()

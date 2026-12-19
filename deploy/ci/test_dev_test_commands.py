@@ -15,7 +15,7 @@ SMOKE_FILES = (
 
 
 class DevTestCommands(unittest.TestCase):
-    def run_target(self, target, *, fail_test=False, worker_cap=None):
+    def run_target(self, target, *, fail_test=False, worker_cap=None, mail_state=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "deploy/dev").mkdir(parents=True)
@@ -37,19 +37,62 @@ class DevTestCommands(unittest.TestCase):
                 'case "$*" in\n'
                 '  *" context inspect "*) echo unix:///var/run/docker.sock ;;\n'
                 '  *" volume inspect "*) exit 1 ;;\n'
+                '  *" mail_outbox --restore-state") cat "$HOME/mail-state" ;;\n'
+                '  *" db pg_restore --list") cat ;;\n'
+                '  *" db mktemp") echo "$HOME/list" ;;\n'
+                '  *" db sh -ec "*) cat > "$HOME/list" ;;\n'
+                '  *" db pg_restore -U "*) grep -q notifications_mail_fence "$HOME/list" && '
+                '! grep -q notifications_restorequarantine "$HOME/list" ;;\n'
                 '  *" run --rm -T test"*) test ! -f "$HOME/fail-test" ;;\n'
                 "esac\n"
             )
             docker.chmod(0o700)
             if fail_test:
                 (root / "fail-test").touch()
+            if mail_state is not None:
+                (root / "mail-state").write_text(mail_state)
             env = {"HOME": directory, "PATH": f"{directory}:{os.environ['PATH']}"}
+            if target == "restore":
+                source = root / "backups/local-synthetic"
+                source.mkdir(parents=True)
+                archive = "1; 0 123 TABLE DATA public notifications_restorequarantine dev\n"
+                if mail_state != "legacy":
+                    archive += "2; 0 234 TRIGGER public notifications_outboxmessage notifications_mail_fence dev\n"
+                (source / "database.dump").write_text(archive)
+                (source / "media.tar").touch()
+                (source / "SHA256SUMS").write_bytes(subprocess.check_output(
+                    ["sha256sum", "database.dump", "media.tar"], cwd=source,
+                ))
+                env.update(CONFIRM="local-dev", BACKUP=str(source))
             if worker_cap is not None:
                 env["PYTEST_XDIST_AUTO_NUM_WORKERS"] = str(worker_cap)
             result = subprocess.run(
                 ["make", target], cwd=root, env=env, capture_output=True, text=True, check=False,
             )
             return result, (root / "docker.log").read_text().splitlines()
+
+    def test_worker_start_requires_an_explicit_open_mail_gate(self):
+        for action in ("up", "update", "backup"):
+            for state in ("blocked", "open", "unknown", None):
+                with self.subTest(action=action, state=state):
+                    result, calls = self.run_target(action, mail_state=state)
+                    self.assertEqual(result.returncode == 0, state in {"open", "blocked"}, result.stderr)
+                    self.assertTrue(any("stop worker" in line for line in calls))
+                    starts = [line for line in calls if " up -d --wait" in line]
+                    self.assertEqual(any("worker" in line for line in starts), state == "open")
+                    self.assertEqual(any("mailpit" in line for line in starts), state == "open")
+                    self.assertEqual(any("app" in line.split() for line in starts), state in {"open", "blocked"})
+
+    def test_restore_requires_fenced_archive_and_confirmed_quarantine(self):
+        for state in ("blocked", "open", "legacy", None):
+            with self.subTest(state=state):
+                result, calls = self.run_target("restore", mail_state=state)
+                self.assertEqual(result.returncode == 0, state == "blocked", result.stderr)
+                self.assertEqual(any("pg_restore -U" in line for line in calls), state != "legacy")
+                self.assertEqual(any("--quarantine-restored" in line for line in calls), state != "legacy")
+                starts = [line for line in calls if " up -d --wait" in line]
+                self.assertFalse(any("worker" in line or "mailpit" in line for line in starts))
+                self.assertEqual(any("app" in line.split() for line in starts), state == "blocked")
 
     def test_default_target_runs_full_suite(self):
         result, calls = self.run_target("test")

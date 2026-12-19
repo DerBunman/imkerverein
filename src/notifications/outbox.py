@@ -18,10 +18,15 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.debug import sensitive_variables
 
-from accounts import role_admin
-
 from . import contact_settings, mail
 from .models import OutboxMessage
+from .quarantine import (
+    clear_restore_quarantine as clear_restore_quarantine,
+)
+from .quarantine import (
+    quarantine_restored as quarantine_restored,
+)
+from .quarantine import restore_quarantine_active
 
 MAX_ATTEMPTS = 4
 MAX_BATCH = 5
@@ -34,6 +39,22 @@ RETENTION = timedelta(days=30)
 BACKOFF = (60, 300, 1800)
 ENQUEUE_LOCK = 18470001
 TERMINAL = ("sent", "dead", "uncertain", "cancelled", "expired")
+
+
+class QueueFull(ValidationError):
+    """The durable mail queue is at capacity.
+
+    Distinct from a configuration/recipient problem so callers can defer the
+    obligation (batch snapshot) instead of misreporting a transport error.
+    """
+
+
+def lock_enqueue():
+    """Take the same transaction locks for every queue producer."""
+    if restore_quarantine_active(lock=True):
+        raise ValidationError("Mailversand nach Wiederherstellung gesperrt.")
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
 
 
 def cipher():
@@ -79,8 +100,7 @@ def enqueue_contact(data):
     mail.message_for("contact", config.recipients, context, reply_to=[context["email"]])
     key = digest(str(data["submission_id"]), "contact.event")
     contents = digest(json.dumps(context, ensure_ascii=False, sort_keys=True), "contact.contents")
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    lock_enqueue()
     previous = OutboxMessage.objects.filter(dedup_key=key).first()
     if previous:
         if not constant_time_compare(previous.payload_digest, contents):
@@ -120,8 +140,7 @@ def enqueue_application(application, token, *, replace_previous=False):
     mail.message_for("application", recipients, context)
     key = digest(str(application.pk), "application.event")
     contents = digest(str(application.token_digest), "application.contents")
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    lock_enqueue()
     previous = OutboxMessage.objects.select_for_update().filter(dedup_key=key).first()
     if previous:
         if not replace_previous:
@@ -164,8 +183,7 @@ def enqueue_member_mail(member, *, kind, invitation=None, token=None):
     if not member_invites.delivery_allowed(payload):
         raise ValidationError("Mitgliedereinladung nicht mehr verfügbar.")
     mail.message_for(kind, payload["recipients"], context)
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    lock_enqueue()
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
         raise ValidationError("Mailwarteschlange ausgelastet.")
     now = timezone.now()
@@ -197,8 +215,7 @@ def enqueue_email_change(change, *, token=None, old_email=None):
     if not email_changes.delivery_allowed(payload):
         raise ValidationError("E-Mail-Änderung nicht mehr verfügbar.")
     mail.message_for(kind, payload["recipients"], payload["context"])
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    lock_enqueue()
     if OutboxMessage.objects.exclude(encrypted_payload="").count() >= MAX_QUEUE:
         raise ValidationError("Mailwarteschlange ausgelastet.")
     now = timezone.now()
@@ -224,8 +241,7 @@ def enqueue_colony_reminder(member, year, phase, context):
     if not colony_reminders.delivery_allowed(payload):
         raise ValidationError("Völkererinnerung nicht mehr verfügbar.")
     mail.message_for("colony_reminder", payload["recipients"], context)
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_advisory_xact_lock(%s)", [ENQUEUE_LOCK])
+    lock_enqueue()
     key = digest(f"{member.pk}:{year.pk}:{phase}", "colony.event")
     previous = OutboxMessage.objects.filter(dedup_key=key).first()
     if previous:
@@ -310,6 +326,8 @@ def maintain():
 
 @transaction.atomic
 def claim():
+    if restore_quarantine_active(lock=True):
+        return None
     now = timezone.now()
     job = OutboxMessage.objects.select_for_update(skip_locked=True).filter(
         state="pending", available_at__lte=now, expires_at__gt=now, attempts__lt=MAX_ATTEMPTS,
@@ -390,11 +408,11 @@ def _deliver(job, payload, message):
 
             if job.kind in event_notifications.EVENT_KINDS:
                 guard = event_notifications.delivery_guard()
-        with guard:
+        with guard, transaction.atomic():
+            if restore_quarantine_active(lock=True) or not lease_valid(job):
+                return "uncertain"
             if job.expires_at <= timezone.now():
                 return finish(job, "expired", "expired")
-            if not lease_valid(job):
-                return "uncertain"
             if not delivery_allowed(job, payload):
                 return _cancel_unavailable(job)
             try:
@@ -410,6 +428,8 @@ def _deliver(job, payload, message):
 
 @sensitive_variables()
 def process(job):
+    if restore_quarantine_active() or not lease_valid(job):
+        return "uncertain"
     if not mail.transport_ready():
         # No SMTP attempt; make the claim eligible again without spending a retry.
         OutboxMessage.objects.filter(
@@ -429,12 +449,12 @@ def process(job):
         return finish(job, "dead", "invalid_payload")
     if job.expires_at <= timezone.now():
         return finish(job, "expired", "expired")
-    if not lease_valid(job):
-        return "uncertain"
     return _deliver(job, payload, message)
 
 
 def run_batch():
+    if restore_quarantine_active():
+        return {}
     if not mail.transport_ready():
         raise ValidationError("Mailtransport nicht freigegeben.")
     maintain()
@@ -457,7 +477,7 @@ def run_batch():
 @transaction.atomic
 def retry_dead(event):
     """One explicit retry of known pre-send failures; never retry uncertain delivery."""
-    if not mail.transport_ready():
+    if not mail.transport_ready() or restore_quarantine_active(lock=True):
         raise ValidationError("Mailtransport nicht freigegeben.")
     job = OutboxMessage.objects.select_for_update().filter(
         pk=event, state="dead", error_code="connect", manual_retries=0,
@@ -471,17 +491,6 @@ def retry_dead(event):
     job.error_code = ""
     job.available_at = timezone.now()
     job.save(update_fields=["state", "attempts", "manual_retries", "error_code", "available_at", "updated_at"])
-
-
-@transaction.atomic
-def quarantine_restored():
-    """Local restore only: no old pending or retryable mail may replay blindly."""
-    if not role_admin.local_enabled():
-        raise ValidationError("Nur im isolierten lokalen Restore zulässig.")
-    return OutboxMessage.objects.filter(
-        Q(state__in=["pending", "sending"]) | Q(state="dead", error_code="connect"),
-    ).update(state="uncertain", error_code="restore_review", encrypted_payload="",
-             lease_until=None, lease_token=None, updated_at=timezone.now())
 
 
 def status():

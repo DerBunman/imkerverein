@@ -16,6 +16,11 @@ class ManualNoticeCorrectionForm(ManualNoticeForm):
         label="Grund der Korrektur", max_length=300,
         widget=forms.Textarea(attrs={"rows": 2}),
     )
+    expected_method = forms.ChoiceField(widget=forms.HiddenInput, choices=[
+        ("personal", "Persönlich"), ("phone", "Telefonisch"), ("post", "Brief"),
+    ])
+    expected_note = forms.CharField(max_length=300, widget=forms.HiddenInput)
+    expected_occurred_on = forms.DateField(widget=forms.HiddenInput)
 
 
 def _clean_reminder(data):

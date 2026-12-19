@@ -1,8 +1,10 @@
 from django import forms
 from django.contrib.auth.forms import AuthenticationForm, PasswordResetForm
 from django.core.exceptions import ValidationError
+from django.db import transaction
 
 from members.selectors import account_login_allowed
+from notifications.quarantine import restore_quarantine_active
 
 
 class EmailLoginForm(AuthenticationForm):
@@ -28,3 +30,8 @@ class ClubPasswordResetForm(PasswordResetForm):
 
     def get_users(self, email):
         return (user for user in super().get_users(email) if account_login_allowed(user))
+
+    @transaction.atomic
+    def send_mail(self, *args, **kwargs):
+        if not restore_quarantine_active(lock=True):
+            return super().send_mail(*args, **kwargs)
