@@ -1,0 +1,6 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Gerätetyp anlegen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Gerätetyp anlegen</h1></div><a class="button secondary" href="{% url 'equipment_admin:type_list' %}">Zur Übersicht</a></header>
+<section class="card"><form method="post" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Anlegen</button></form></section>
+{% endblock %}

@@ -1,6 +1,8 @@
 """Registered portal adapters; registration is code-owned, never user data."""
 
 from collections.abc import Callable
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, replace
 from datetime import date
 
@@ -13,6 +15,8 @@ from django.utils import timezone
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
+from equipment import access as equipment_access
+from equipment import selectors as equipment_selectors
 from events import access as event_access
 from events import batches as event_batches
 from events import manual_delivery as event_delivery
@@ -108,14 +112,68 @@ def register_task(key, source):
     TASKS[key] = source
 
 
+@dataclass
+class _PortalReadState:
+    request: HttpRequest
+    membership_allows: bool | None = None
+    navigation: dict | None = None
+    member_scopes: dict | None = None
+    tasks: tuple | None = None
+    equipment_pending: dict | None = None
+
+
+_READ_STATE: ContextVar[_PortalReadState | None] = ContextVar(
+    "portal_read_state", default=None,
+)
+
+
+def _active_state(request):
+    state = _READ_STATE.get()
+    return state if state is not None and state.request is request else None
+
+
+@contextmanager
+def read_projection(request):
+    """Share one fresh GET/HEAD projection only for this synchronous operation.
+
+    The state lives in a context variable and is reset on exit; it is never
+    stored on the request, passed across requests or used for authorization of
+    writes/object access. Within this single synchronous render scope, render
+    helpers intentionally share one read-only snapshot; callers must not
+    mutate authorization facts inside the scope and expect cached render values
+    to refresh. Public checks outside the scope are fresh. Current callers are
+    synchronous; async tasks must not inherit/reuse the mutable state across
+    task boundaries.
+    """
+    current = _active_state(request)
+    if current is not None:
+        yield current
+        return
+    token = _READ_STATE.set(_PortalReadState(request=request))
+    try:
+        yield _READ_STATE.get()
+    finally:
+        _READ_STATE.reset(token)
+
+
 def member_render_scopes(request):
-    return read_cached(request, "portal-member-render-scopes", lambda: member_admin.scopes_many(
-        request, member_admin.READ, member_admin.MANAGE,
-    ))
+    state = _active_state(request)
+    if state is not None:
+        if state.member_scopes is None:
+            state.member_scopes = member_admin.scopes_many(
+                request, member_admin.READ, member_admin.MANAGE,
+            )
+        return state.member_scopes
+    return member_admin.scopes_many(request, member_admin.READ, member_admin.MANAGE)
 
 
 def render_navigation_permissions(request):
-    return read_cached(request, "portal-navigation-render-permissions", lambda: navigation_permissions(request))
+    state = _active_state(request)
+    if state is not None:
+        if state.navigation is None:
+            state.navigation = navigation_permissions(request)
+        return state.navigation
+    return navigation_permissions(request)
 
 
 def pending_profile_count(request):
@@ -208,21 +266,86 @@ def pending_application_count(request):
     return applications.pending_decisions().count() if allowed else 0
 
 
+def can_view_equipment(request):
+    """Member navigation: fresh active-bound-member/MFA check, no cached profile."""
+    return equipment_access.current_member(request) is not None
+
+
+def can_manage_equipment(request):
+    """Fresh equipment steward check; never reuse a cached grant projection."""
+    return equipment_access.can_manage_any(request)
+
+
+def _equipment_pending(request):
+    state = _active_state(request)
+    if state is not None:
+        if state.equipment_pending is None:
+            state.equipment_pending = equipment_selectors.pending_counts(request)
+        return state.equipment_pending
+    return equipment_selectors.pending_counts(request)
+
+
+def pending_equipment_request_count(request):
+    return _equipment_pending(request)["requests"]
+
+
+def pending_equipment_extension_count(request):
+    return _equipment_pending(request)["extensions"]
+
+
+def pending_equipment_notice_count(request):
+    return _equipment_pending(request)["notices"]
+
+
+def pending_inventory_count(request):
+    return _equipment_pending(request)["inventory"]
+
+
 def render_membership_allows(request):
-    return read_cached(request, "portal-membership-allows", lambda: bound_account_allows(
-        request.user, timezone.localdate(),
-    ))
+    state = _active_state(request)
+    if state is not None:
+        if state.membership_allows is None:
+            state.membership_allows = bound_account_allows(
+                request.user, timezone.localdate(),
+            )
+        return state.membership_allows
+    return bound_account_allows(request.user, timezone.localdate())
+
+
+def _tasks_for_state(request, state):
+    if state.tasks is not None:
+        return state.tasks
+    if not request.user.is_authenticated or not render_membership_allows(request):
+        state.tasks = ()
+        return state.tasks
+    is_read = request.method in {"GET", "HEAD"}
+    equipment_enabled = True
+    if is_read:
+        # The shared navigation projection already answered this fresh;
+        # skip all four equipment task queries when no grant exists.
+        equipment_enabled = bool(
+            render_navigation_permissions(request).get("equipment-admin"),
+        )
+    if is_read and equipment_enabled:
+        _equipment_pending(request)
+    state.tasks = tuple(
+        (key, source, count) for key, source in TASKS.items()
+        if not (is_read and key.startswith("equipment-") and not equipment_enabled)
+        and (count := source.count(request)) > 0
+    )
+    return state.tasks
 
 
 def pending_tasks(request):
-    """Share only within one read response; never use task projections to authorize writes."""
-    def load():
-        if not request.user.is_authenticated or not render_membership_allows(request):
-            return ()
-        return tuple((key, source, count) for key, source in TASKS.items()
-                     if (count := source.count(request)) > 0)
+    """Fresh task projection; share only inside one synchronous evaluation.
 
-    return read_cached(request, "portal-pending-tasks", load)
+    Never stores a request cache and never authorizes writes.
+    """
+    state = _active_state(request)
+    if state is not None:
+        return _tasks_for_state(request, state)
+    with read_projection(request) as state:
+        return _tasks_for_state(request, state)
 
 
 def task_section(request):
@@ -312,20 +435,27 @@ def navigation_permissions(request):
         "member-import": PermissionCode.MEMBERS_IMPORT,
         "member-export": PermissionCode.MEMBERS_EXPORT,
     }
-    granted = policy.local_collection_navigation_permissions(
+    granted, equipment_member = policy.local_portal_navigation_projection(
         request, codes.values(),
         global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES + fee_batch.CODES,
+        any_scope_object_permissions=(
+            equipment_access.INVENTORY_MANAGE, equipment_access.RESERVATION_MANAGE,
+        ),
     )
     projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
     projected["annual-generate"] = fee_batch.GENERATE in granted
     projected["annual-adjust"] = fee_batch.ADJUST in granted
     projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
     projected["finances-manage"] = payment_access.MANAGE in granted
+    projected["equipment"] = equipment_member
+    projected["equipment-admin"] = bool(granted.intersection(
+        {equipment_access.INVENTORY_MANAGE, equipment_access.RESERVATION_MANAGE},
+    ))
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
 
-def navigation_context(request):
+def _navigation_context(request):
     match = request.resolver_match
     if not request.user.is_authenticated or not match or not (
         match.namespace == "accounts" or any(adapter.matches(match) for adapter in NAVIGATION.values())
@@ -370,6 +500,8 @@ def navigation_context(request):
             for key, label in GROUPS if groups[key]
         ],
         "portal_task_total": sum(task_counts[key] for key in visible if key in task_counts),
+        "equipment_counts": {key.removeprefix("equipment-"): count for key, _, count in tasks
+                             if key.startswith("equipment-")},
         "profile_task_count": next((count for key, _, count in tasks if key == "profile-requests"), 0),
         "colony_task_count": next((count for key, _, count in tasks if key == "colony-own"), 0),
         "portal_active": active,
@@ -383,7 +515,15 @@ def navigation_context(request):
     }
 
 
-def dashboard_sections(request, *, member=None):
+def navigation_context(request):
+    state = _active_state(request)
+    if state is not None:
+        return _navigation_context(request)
+    with read_projection(request):
+        return _navigation_context(request)
+
+
+def _dashboard_sections(request, *, member=None):
     if not request.user.is_authenticated or not render_membership_allows(request):
         return []
     # The same response renders navigation below. Prime its grouped content
@@ -411,6 +551,14 @@ def dashboard_sections(request, *, member=None):
         replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
         for section in sorted(sections, key=lambda section: section.priority)
     ]
+
+
+def dashboard_sections(request, *, member=None):
+    state = _active_state(request)
+    if state is not None:
+        return _dashboard_sections(request, member=member)
+    with read_projection(request):
+        return _dashboard_sections(request, member=member)
 
 
 def colony_information_section(request):
@@ -592,6 +740,32 @@ register_navigation(NavigationAdapter(
     "security", "account", "accounts:security", "Passwort und Sicherheit",
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
     icon="lock",
+))
+register_navigation(NavigationAdapter(
+    "equipment", "member", "equipment:catalog", "Geräte",
+    can_view_equipment, route_matches("equipment", prefix=""),
+    icon="wrench",
+))
+register_navigation(NavigationAdapter(
+    "equipment-admin", "club", "equipment_admin:index", "Geräteverwaltung",
+    can_manage_equipment, route_matches("equipment_admin", prefix=""),
+    icon="wrench",
+))
+register_task("equipment-requests", TaskSource(
+    "equipment-admin", "Offene Geräteanfragen", "equipment_admin:reservation_list",
+    pending_equipment_request_count, "Reservierungsanfragen prüfen und entscheiden.", "?status=requested",
+))
+register_task("equipment-extensions", TaskSource(
+    "equipment-admin", "Offene Verlängerungen", "equipment_admin:reservation_list",
+    pending_equipment_extension_count, "Verlängerungsanfragen prüfen und entscheiden.", "?erweiterungen=1",
+))
+register_task("equipment-notices", TaskSource(
+    "equipment-admin", "Offene Gerätemitteilungen", "equipment_admin:notice_list",
+    pending_equipment_notice_count, "Manuelle Mitteilungen und Stornierungen dokumentieren.",
+))
+register_task("equipment-inventory", TaskSource(
+    "equipment-admin", "Bestandsänderungen mitteilen", "equipment_admin:inventory_communications",
+    pending_inventory_count, "Offline-Mitteilung zum Gerätebestand prüfen und dokumentieren.",
 ))
 register_task("fees-own", TaskSource(
     "fees-own", "Offene Jahresbeiträge", "accounts:fees_own",

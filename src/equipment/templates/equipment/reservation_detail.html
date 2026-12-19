@@ -1,0 +1,23 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Reservierung{% endblock %}
+{% block content %}
+{% if error_message %}<p class="card" role="alert">{{ error_message }}</p>{% endif %}
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederbereich · Geräte</p><h1>{{ reservation.asset.equipment_type.name }} · {{ reservation.asset.inventory_number }}</h1><p>{{ reservation.starts_at|date:"d.m.Y H:i" }} – {{ reservation.ends_at|date:"d.m.Y H:i" }} Uhr</p></div><a class="button secondary" href="{% url 'equipment:my_reservations' %}">Zu meinen Reservierungen</a></header>
+<section class="card">
+  <h2>Status</h2>
+  <p>{% include "equipment/_reservation_status.html" with reservation=reservation only %}</p>
+  {% if reservation.status == "rejected" and reservation.decision_reason %}<p><strong>Begründung:</strong> {{ reservation.decision_reason }}</p>{% endif %}
+  {% if reservation.status == "cancelled" and reservation.cancellation_reason %}<p><strong>Stornierungsgrund:</strong> {{ reservation.cancellation_reason }}</p>{% endif %}
+</section>
+{% if can_cancel %}
+<section class="card"><h2>Reservierung stornieren</h2><p>Eine Stornierung ist nur vor Beginn möglich.</p><details><summary>Stornieren</summary><form method="post">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="expected" value="{{ reservation.revision }}"><label><input type="checkbox" name="confirm" value="yes" required> Stornierung ausdrücklich bestätigen</label><button type="submit">Stornieren</button></form></details></section>
+{% endif %}
+{% if can_extend %}
+<section class="card"><h2>Verlängerung beantragen</h2><p>Das neue Ende muss nach dem aktuellen Ende liegen; die Gesamtdauer ist auf die geltende Höchstleihdauer begrenzt.</p><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extend">{% include "website/components/form_fields.html" with form=extension_form only %}<button type="submit">Verlängerung beantragen</button></form></section>
+{% endif %}
+<section class="card"><h2>Verlängerungen</h2>
+{% if extensions %}<ul>{% for extension in extensions %}<li>{{ extension.proposed_end|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason %} – {{ extension.decision_reason }}{% endif %}</li>{% endfor %}</ul>
+{% else %}<p class="muted">Keine Verlängerungen beantragt.</p>{% endif %}
+{% include "website/components/portal_pagination.html" with page=extensions page_param="extensions" label="Verlängerungen" only %}
+</section>
+{% endblock %}

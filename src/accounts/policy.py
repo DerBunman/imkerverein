@@ -4,7 +4,7 @@ from dataclasses import dataclass, replace
 from django.db.models import Q
 from django.utils import timezone
 
-from members.selectors import bound_account_allows
+from members.selectors import bound_account_allows, bound_account_state
 
 from . import member_base_role, mfa
 from .models import DirectPermissionGrant, RoleAssignment, User
@@ -277,6 +277,66 @@ def local_collection_navigation_permissions(request, permissions, *, global_obje
         eligible, user_id=user.pk, permission__in=codes,
     ).values_list("permission", flat=True)
     return frozenset((set(roles) | set(direct)) & codes)
+
+
+def local_portal_navigation_projection(
+    request, permissions, *, global_object_permissions=(), any_scope_object_permissions=(),
+):
+    """Fresh GET/HEAD portal projection: menu grants and active bound member.
+
+    Returns ``(granted_codes, active_bound_member)``. The returned codes combine
+    privileged global/collection grants with the existence of any active scoped
+    or global grant for ``any_scope_object_permissions``. This is a menu display
+    projection only, never an endpoint or write authorization guard.
+    """
+    codes = {code for code in permissions
+             if (rule := CATALOG.get(code)) is not None and rule.privileged and not rule.object_required}
+    codes.update(code for code in global_object_permissions if (
+        (rule := CATALOG.get(code)) is not None and rule.privileged
+        and rule.object_required and not rule.owner_only
+    ))
+    any_scope = {code for code in any_scope_object_permissions if (
+        (rule := CATALOG.get(code)) is not None and rule.privileged
+        and rule.object_required and not rule.owner_only
+    )}
+    if request.method not in {"GET", "HEAD"} or not (codes or any_scope):
+        return frozenset(), False
+    user = _local_read_account(request)
+    if user is None:
+        return frozenset(), False
+    allowed, member_active = bound_account_state(user, timezone.localdate())
+    if not allowed:
+        return frozenset(), False
+    verified = False
+    if mfa.verification_marker(request) is not None:
+        verified = mfa.verified_for(request, user)
+    member_visible = member_active and (verified or not mfa.requires_mfa(user))
+    if not verified:
+        return frozenset(), member_visible
+    resource_by_code = {code: CATALOG[code].resource for code in any_scope}
+    eligible_scope = Q(scope_resource="", scope_id="")
+    if resource_by_code:
+        eligible_scope |= Q(scope_resource__in=set(resource_by_code.values()))
+    eligible = _active_grants(timezone.now()) & eligible_scope
+    all_codes = codes | any_scope
+    role_rows = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
+        role__permissions__permission__in=all_codes,
+    ).values_list("role__permissions__permission", "scope_resource", "scope_id")
+    direct_rows = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=all_codes,
+    ).values_list("permission", "scope_resource", "scope_id")
+    granted = set()
+    for permission, scope_resource, scope_id in (*role_rows, *direct_rows):
+        if (
+            (permission in codes and scope_resource == "" and scope_id == "")
+            or (permission in any_scope and (
+                (scope_resource == "" and scope_id == "")
+                or (scope_resource == resource_by_code[permission] and bool(scope_id))
+            ))
+        ):
+            granted.add(permission)
+    return frozenset(granted), member_visible
 
 
 def _active_object_grants(resource, now):

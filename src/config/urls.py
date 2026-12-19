@@ -7,9 +7,11 @@ from .views import health, ready
 # Public design scaffold; privileged native Django admin stays unexposed.
 urlpatterns = [
     path("konto/dokumente/", include("members.protected_document_urls")),
+    path("konto/geraete/", include("equipment.urls")),
     path("konto/", include("accounts.urls")),
     path("verwaltung/beitraege/", include("fees.urls")),
     path("verwaltung/finanzen/", include("payments.urls")),
+    path("verwaltung/geraete/", include("equipment.admin_urls")),
     path("verwaltung/termine/", include("events.urls")),
     path("verwaltung/mitgliedschaftstypen/", include("members.urls")),
     path("mitglieder/", include("members.public_profile_urls")),

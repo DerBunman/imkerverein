@@ -164,8 +164,9 @@ def home(request, section="dashboard"):
         status = membership_snapshot(member, today)["status"]
         return render(request, "accounts/restricted_home.html", {"membership_status": status})
 
-    from website.portal import dashboard_sections
+    from website import portal
 
-    return render(request, "accounts/home.html", {
-        "dashboard_sections": dashboard_sections(request, member=member),
-    })
+    with portal.read_projection(request):
+        return render(request, "accounts/home.html", {
+            "dashboard_sections": portal.dashboard_sections(request, member=member),
+        })

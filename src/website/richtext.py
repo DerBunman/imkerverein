@@ -29,6 +29,7 @@ TARGETS = frozenset({*ACTION_TARGETS, *(f"page:{key}" for key in PAGE_TARGETS)})
 NEWS_TARGET = re.compile(r"news:news-[0-9a-f]{24}")
 CUSTOM_PAGE_TARGET = re.compile(r"page:page-[a-z0-9](?:[a-z0-9-]{0,25}[a-z0-9])?")
 EVENT_TARGET = event_links.EVENT_TARGET
+EQUIPMENT_TARGET = "equipment:catalog"
 BLOCKS = frozenset({"paragraph", "heading", "bulletList", "orderedList", "blockquote", "horizontalRule", "table", "mediaImage"})
 INLINE = frozenset({"text", "hardBreak", "clubLink"})
 MARKS = {"bold": "strong", "italic": "em", "strike": "s", "underline": "u"}
@@ -52,7 +53,8 @@ def checked_text(value, maximum, *, nonempty=False):
 
 
 def valid_target(value):
-    return isinstance(value, str) and (value in TARGETS or NEWS_TARGET.fullmatch(value) is not None
+    return isinstance(value, str) and (value in TARGETS or value == EQUIPMENT_TARGET
+                                       or NEWS_TARGET.fullmatch(value) is not None
                                        or CUSTOM_PAGE_TARGET.fullmatch(value) is not None
                                        or EVENT_TARGET.fullmatch(value) is not None)
 
@@ -292,6 +294,14 @@ def _page_url(key, request):
     return reverse("website:page", kwargs={"key": key})
 
 
+def _equipment_url(request, source_audience):
+    from equipment import access
+
+    if request is None or source_audience not in {"internal", "board"}:
+        return None
+    return reverse("equipment:catalog") if access.current_member(request) else None
+
+
 def target_url(target, *, request=None, source_audience="public"):
     # Resolving a reference never grants access. Private targets are only
     # resolved for a suitably protected source and an authorized reader.
@@ -299,6 +309,8 @@ def target_url(target, *, request=None, source_audience="public"):
         return _action_url(target)
     if not valid_target(target):
         return None
+    if target == EQUIPMENT_TARGET:
+        return _equipment_url(request, source_audience)
     key = target.split(":", 1)[1]
     if target.startswith("news:"):
         return _news_url(key, request, source_audience)

@@ -1,0 +1,8 @@
+Hallo,
+
+deine Verlängerung für eine Gerätereservierung wurde abgelehnt. Den Grund
+findest du auf deiner Reservierungsseite im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein

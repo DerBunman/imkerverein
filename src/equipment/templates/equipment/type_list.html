@@ -1,0 +1,13 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Gerätetypen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Gerätetypen</h1></div>{% if can_create %}<a class="button" href="{% url 'equipment_admin:type_create' %}">+ Gerätetyp anlegen</a>{% endif %}</header>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Gerätetypen">
+  <table class="portal-table"><thead><tr><th scope="col">Name</th><th scope="col">Höchstleihdauer</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for type in page %}<tr>
+    <th scope="row">{{ type.name }}</th><td>{% if type.max_loan_days %}{{ type.max_loan_days }} Tage{% else %}Keine Begrenzung{% endif %}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'equipment_admin:type_detail' type.pk %}">Ansehen / Bearbeiten</a></td>
+  </tr>{% empty %}<tr><td colspan="3">Keine Gerätetypen vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Gerätetypen" only %}
+{% endblock %}

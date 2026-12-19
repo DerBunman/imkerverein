@@ -124,7 +124,7 @@ def test_task_counts_enforce_scope_decision_permission_and_mfa(local_cms):
     assert dashboard_tasks(scoped.get(home)) == {}
 
 
-def test_task_projection_is_request_local_and_does_not_scale_with_rows(local_cms):
+def test_task_projection_is_fresh_per_evaluation_and_does_not_scale_with_rows(local_cms):
     _, client = account("tasks-query-manager", MANAGE, APPLICATIONS)
     requester, _ = account("tasks-query-requester")
     proposal(requester, "IV-task-query-0")
@@ -136,7 +136,15 @@ def test_task_projection_is_request_local_and_does_not_scale_with_rows(local_cms
             page = client.get(home)
         return page, len(captured)
 
+    def repeated(page):
+        with CaptureQueriesContext(connection) as captured:
+            portal.pending_tasks(page.wsgi_request)
+            portal.task_section(page.wsgi_request)
+            portal.pending_tasks(page.wsgi_request)
+        return len(captured)
+
     before, baseline = get()
+    repeated_before = repeated(before)
     for i in range(1, 21):
         proposal(requester, f"IV-task-query-{i}")
         application(verified=True)
@@ -144,8 +152,5 @@ def test_task_projection_is_request_local_and_does_not_scale_with_rows(local_cms
     assert dashboard_tasks(before) == {"Änderungswünsche": 1, "Mitgliedsanträge": 1}
     assert dashboard_tasks(after) == {"Änderungswünsche": 21, "Mitgliedsanträge": 21}
     assert grown <= baseline + 1
-    with CaptureQueriesContext(connection) as repeated:
-        portal.pending_tasks(after.wsgi_request)
-        portal.task_section(after.wsgi_request)
-        portal.pending_tasks(after.wsgi_request)
-    assert len(repeated) == 0
+    assert repeated_before > 0
+    assert repeated(after) == repeated_before

@@ -1,0 +1,10 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ type.name }}{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>{{ type.name }}</h1></div><a class="button secondary" href="{% url 'equipment_admin:type_list' %}">Zur Übersicht</a></header>
+<section class="card"><h2>Stammdaten</h2><form method="post" class="admin-form">{% csrf_token %}{% include "website/components/form_fields.html" with form=form only %}<button type="submit">Speichern</button></form></section>
+<details class="card" id="audit"><summary><strong>Änderungsprotokoll</strong></summary>
+{% include "website/components/audit_entries.html" with entries=audit only %}
+{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}
+</details>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Meine Reservierungen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederbereich · Geräte</p><h1>Meine Reservierungen</h1><p class="muted">Deine Anfragen und Entscheidungen. Stornierungen sind nur vor Beginn möglich.</p></div><a class="button" href="{% url 'equipment:catalog' %}">Gerät anfragen</a></header>
+<section class="card portal-table-wrap" tabindex="0" aria-label="Meine Reservierungen">
+  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Zeitraum</th><th scope="col">Status</th><th scope="col">Verlängerung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for reservation in page %}<tr>
+    <th scope="row">{{ reservation.asset.equipment_type.name }} · {{ reservation.asset.inventory_number }}</th>
+    <td>{{ reservation.starts_at|date:"d.m.Y H:i" }} – {{ reservation.ends_at|date:"d.m.Y H:i" }} Uhr</td>
+    <td>{% include "equipment/_reservation_status.html" with reservation=reservation only %}</td>
+    <td>{% if reservation.has_open_extension %}Angefragt{% else %}–{% endif %}</td>
+    <td class="table-action"><a class="button secondary" href="{% url 'equipment:reservation_detail' reservation.pk %}">Ansehen</a></td>
+  </tr>{% empty %}<tr><td colspan="5">Keine Reservierungen vorhanden.</td></tr>{% endfor %}</tbody></table>
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Meine Reservierungen" only %}
+{% endblock %}

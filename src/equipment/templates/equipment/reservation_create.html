@@ -1,0 +1,30 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Reservierung erfassen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>Reservierung erfassen</h1><p class="muted">Offline-Mitglieder gleichwertig erfassen; nur Mitglieder im eigenen Mitglieder-Scope werden angezeigt.</p></div><a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Zur Übersicht</a></header>
+<section class="card">
+  <h2>Mitglied suchen</h2>
+  <form method="get" class="admin-form"><label for="member-search">Mitglied suchen</label><input id="member-search" name="q" type="search" value="{{ member_search }}" maxlength="120" placeholder="Mindestens zwei Zeichen"><button type="submit">Suchen</button></form>
+</section>
+<form method="post" class="card admin-form">
+  {% csrf_token %}
+  {% if member_search|length >= 2 %}
+  <h2>Berechtigte Mitglieder</h2>
+  {% if member_candidates %}<ul class="portal-option-list">{% for candidate in member_candidates %}<li><label><input type="radio" name="member" value="{{ candidate.pk }}"> {{ candidate.display_name }}</label></li>{% endfor %}</ul>{% else %}<p class="muted">Keine berechtigten Mitglieder gefunden.</p>{% endif %}
+  {% endif %}
+  <h2>Zeitraum und Gerät</h2>
+  {{ form.non_field_errors }}
+  {{ form.member.errors }}
+  <label for="asset">Gerät</label>
+  <select id="asset" name="asset">{% for asset in assets %}<option value="{{ asset.pk }}">{{ asset.equipment_type.name }} · {{ asset.inventory_number }}</option>{% empty %}<option value="">Keine Geräte verfügbar</option>{% endfor %}</select>
+  {{ form.asset.errors }}
+  <label for="{{ form.start_date.id_for_label }}">Beginn am</label>
+  {% include "website/components/form_field.html" with field=form.start_date only %}
+  {% include "website/components/form_field.html" with field=form.start_time only %}
+  {% include "website/components/form_field.html" with field=form.start_occurrence only %}
+  {% include "website/components/form_field.html" with field=form.end_date only %}
+  {% include "website/components/form_field.html" with field=form.end_time only %}
+  {% include "website/components/form_field.html" with field=form.end_occurrence only %}
+  <button type="submit">Reservierung erfassen</button>
+</form>
+{% endblock %}

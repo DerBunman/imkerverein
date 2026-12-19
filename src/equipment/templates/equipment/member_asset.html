@@ -1,0 +1,28 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Reservierung anfragen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich · Geräte</p>
+    <h1 class="portal-break">{{ asset.equipment_type.name }} · {{ asset.inventory_number }}</h1>
+    <p>{{ asset.get_status_display }} · {% if max_days %}Höchstens {{ max_days }} Tage{% else %}Keine Höchstleihdauer festgelegt{% endif %}</p>
+  </div>
+  <a class="button secondary" href="{% url 'equipment:catalog' %}">Zum Gerätebestand</a>
+</header>
+<section class="card">
+  <h2>Belegte Zeiträume</h2>
+  {% if blocked %}<ul>{% for start, end in blocked %}<li>{{ start|date:"d.m.Y H:i" }} – {{ end|date:"d.m.Y H:i" }} Uhr</li>{% endfor %}</ul>
+  {% else %}<p>Derzeit sind keine Zeiträume belegt.</p>{% endif %}
+  {% include "website/components/portal_pagination.html" with page=blocked page_param="page" label="Belegungen" only %}
+</section>
+<section class="card">
+  <h2>Reservierung anfragen</h2>
+  {% if eligible and asset.status == "available" %}
+  <p>Zeiten in Ortszeit (Berlin). Erst die Bestätigung durch den Gerätewart reserviert das Gerät verbindlich.</p>
+  <form method="post" class="admin-form">{% csrf_token %}
+    {{ form.non_field_errors }}{{ form.asset.as_hidden }}{{ form.asset.errors }}
+    {% for field in form %}{% if field.name != "asset" %}{% include "website/components/form_field.html" with field=field only %}{% endif %}{% endfor %}
+    <button type="submit">Anfrage senden</button>
+  </form>
+  {% else %}<p role="status">{{ eligibility_reason|default:"Dieses Gerät ist derzeit nicht verfügbar." }}</p>{% endif %}
+</section>
+{% endblock %}

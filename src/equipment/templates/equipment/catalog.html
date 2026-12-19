@@ -1,0 +1,32 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Geräte{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich</p><h1>Geräte</h1><p class="muted">Gerätebestand und Verfügbarkeit. Reservierungsanfragen werden vom Gerätewart geprüft.</p></div>
+  <a class="button secondary" href="{% url 'equipment:my_reservations' %}">Meine Reservierungen</a>
+  <a class="button secondary" href="{% url 'equipment:inventory_changes' %}">Bestandsänderungen</a>
+</header>
+{% if not eligible %}
+<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Geräteausleihe derzeit nicht möglich" only %} {{ eligibility_reason }}</p></section>
+{% endif %}
+{% for row in assets %}
+<section class="card">
+  <h2 class="portal-break">{{ row.asset.equipment_type.name }} · {{ row.asset.inventory_number }}</h2>
+  <p class="muted portal-break">{{ row.asset.description }}</p>
+  <dl class="portal-fields">
+    <div><dt>Status</dt><dd>{% if row.asset.status == "available" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=row.asset.get_status_display only %}{% else %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=row.asset.get_status_display only %}{% endif %}</dd></div>
+    <div><dt>Zubehör</dt><dd>{{ row.asset.accessories|default:"Nicht angegeben" }}</dd></div>
+    <div><dt>Höchstleihdauer</dt><dd>{% if row.max_loan_days %}{{ row.max_loan_days }} Tage{% else %}Keine Begrenzung{% endif %}</dd></div>
+  </dl>
+  {% if row.asset.status == "available" %}
+  <h3>Belegte Zeiträume</h3>
+  {% if row.blocked %}<ul>{% for start, end in row.blocked %}<li>{{ start|date:"d.m.Y H:i" }} – {{ end|date:"d.m.Y H:i" }} Uhr</li>{% endfor %}</ul>{% else %}<p class="muted">Derzeit sind keine Zeiträume belegt.</p>{% endif %}
+  {% if row.more %}<p>Weitere Belegungen in der Detailansicht.</p>{% endif %}
+  <p><a class="button" href="{% url 'equipment:asset_detail' row.asset.pk %}">Verfügbarkeit{% if eligible %} und Anfrage{% endif %}</a></p>
+  {% endif %}
+</section>
+{% empty %}
+{% include "website/components/empty_state.html" with icon="wrench" title="Keine Geräte vorhanden." only %}
+{% endfor %}
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Geräte" only %}
+{% endblock %}

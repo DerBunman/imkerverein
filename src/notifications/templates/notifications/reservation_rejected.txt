@@ -1,0 +1,8 @@
+Hallo,
+
+deine Reservierungsanfrage für ein Vereinsgerät wurde abgelehnt. Den Grund
+findest du auf deiner Reservierungsseite im Mitgliederbereich.
+
+{{ url }}
+
+Imkerverein

@@ -1,0 +1,20 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Geräteverwaltung{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Geräteverwaltung</h1><p class="muted">Inventar, Gerätezustand und Reservierungen. Lokaler Testbetrieb – keine echte Ausleihe.</p></div></header>
+<div class="admin-actions">
+  {% if can_inventory %}<a class="button secondary" href="{% url 'equipment_admin:type_list' %}">Gerätetypen</a><a class="button secondary" href="{% url 'equipment_admin:asset_list' %}">Geräte</a>{% endif %}
+  {% if can_reservations %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Reservierungen</a><a class="button secondary" href="{% url 'equipment_admin:notice_list' %}">Mitteilungen{% if equipment_counts.notices %} ({{ equipment_counts.notices }}){% endif %}</a>{% endif %}
+</div>
+{% if can_reservations %}
+<section class="card"><h2>Reservierungen</h2><p>Offene Anfragen und Verlängerungen prüfen und entscheiden. Offline-Mitglieder kannst du gleichwertig erfassen.</p><p><a class="button" href="{% url 'equipment_admin:reservation_create' %}">Reservierung erfassen</a></p></section>
+{% if equipment_counts.requests %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}?status=requested">Offene Anfragen ({{ equipment_counts.requests }})</a>{% endif %}
+{% if equipment_counts.extensions %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}?erweiterungen=1">Offene Verlängerungen ({{ equipment_counts.extensions }})</a>{% endif %}
+{% endif %}
+{% if can_inventory %}
+<section class="card"><h2>Inventar</h2><p>Gerätetypen und Einzelgeräte pflegen, Zustand und Wartung/Ausmusterung mit Grund dokumentieren.</p>
+<p>{% if can_create_type %}<a class="button" href="{% url 'equipment_admin:type_create' %}">Gerätetyp anlegen</a>{% endif %}
+{% if can_create_asset %}<a class="button" href="{% url 'equipment_admin:asset_create' %}">Gerät anlegen</a>{% endif %}
+<a class="button secondary" href="{% url 'equipment_admin:inventory_communications' %}">Bestandsänderungen mitteilen{% if equipment_counts.inventory %} ({{ equipment_counts.inventory }}){% endif %}</a></p></section>
+{% endif %}
+{% endblock %}

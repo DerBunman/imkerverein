@@ -1,0 +1,41 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestandsänderungen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Geräte</p><h1>Bestandsänderungen{% if admin %} mitteilen{% endif %}</h1></div>
+  {% if admin %}<a class="button secondary" href="{% url 'equipment_admin:index' %}">Zur Geräteverwaltung</a>
+  {% else %}<a class="button secondary" href="{% url 'equipment:catalog' %}">Zum Gerätebestand</a>{% endif %}
+</header>
+{% if admin %}
+<p>Diese Änderungen stehen im Mitgliederportal. Bitte die Information für Mitglieder ohne Portalzugang organisieren und den erfolgten Schritt mit Datum und Weg dokumentieren. Keine persönlichen Angaben eintragen. Hier wird keine E-Mail versendet.</p>
+{% if form.errors %}<p role="alert">Nachweis nicht gespeichert. Bitte Angaben prüfen. {{ form.non_field_errors }}</p>{% endif %}
+{% endif %}
+<section class="card">
+  <h2>{% if admin %}Offene Mitteilungen{% else %}Änderungen am Gerätebestand{% endif %} ({{ page.paginator.count }})</h2>
+  {% for change in page %}
+  <article class="admin-row">
+    <div class="row-copy portal-break">
+      <strong class="icon-label">{% include "website/components/portal_icon.html" with icon="wrench" only %}
+        {{ change.details__type_name }}{% if change.details__inventory_number %} · {{ change.details__inventory_number }}{% endif %}
+      </strong>
+      <p>{{ change.created_at|date:"d.m.Y H:i:s" }} ·
+        {% if change.action == "asset_created" %}Neu im Bestand
+        {% elif change.action == "type_created" %}Neuer Gerätetyp
+        {% elif change.details__changes__status__after == "retired" %}Ausgemustert
+        {% elif change.details__changes__status__after == "maintenance" %}In Wartung
+        {% elif change.details__changes__status__after == "available" %}Wieder verfügbar
+        {% else %}Angaben zum Gerät geändert{% endif %}
+      </p>
+      {% if admin %}<details><summary>Mitteilung dokumentieren</summary>
+      <form method="post" class="admin-form">{% csrf_token %}
+        <input type="hidden" name="change_id" value="{{ change.pk }}">
+        <label for="note-{{ change.pk }}">Nachweis zur Offline-Mitteilung</label>
+        <input id="note-{{ change.pk }}" name="note" maxlength="300" required>
+        <button type="submit">Nachweis speichern</button>
+      </form></details>{% endif %}
+    </div>
+  </article>
+  {% empty %}{% include "website/components/empty_state.html" with icon="wrench" title="Keine Meldungen vorhanden." only %}{% endfor %}
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Bestandsänderungen" only %}
+</section>
+{% endblock %}

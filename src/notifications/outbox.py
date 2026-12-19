@@ -255,20 +255,25 @@ def enqueue_colony_reminder(member, year, phase, context):
     )
 
 
-@sensitive_variables()
-def delivery_allowed(job, payload):
-    from events import notifications as event_notifications
-
-    if job.kind in event_notifications.EVENT_KINDS:
-        return event_notifications.delivery_allowed(payload)
+def _fee_delivery_allowed(job, payload):
     if job.kind == "fee_reminder":
         from fees import reminders
 
         return reminders.delivery_allowed(payload)
-    if job.kind in {"assessment", "annual_decision"}:
-        from fees import notices
+    from fees import notices
 
-        return notices.delivery_allowed(payload)
+    return notices.delivery_allowed(payload)
+
+
+@sensitive_variables()
+def delivery_allowed(job, payload):
+    from equipment import notifications as equipment_notifications
+    from events import notifications as event_notifications
+
+    if job.kind in event_notifications.EVENT_KINDS:
+        return event_notifications.delivery_allowed(payload)
+    if job.kind in {"fee_reminder", "assessment", "annual_decision"}:
+        return _fee_delivery_allowed(job, payload)
     if job.kind == "contact":
         config = contact_settings.current()
         return (
@@ -291,6 +296,9 @@ def delivery_allowed(job, payload):
         from members import member_invites
 
         return member_invites.delivery_allowed(payload)
+    if job.kind in equipment_notifications.MAIL_KINDS:
+        return (payload["event"] == str(job.pk) and payload["kind"] == job.kind
+                and equipment_notifications.delivery_allowed(payload))
     return False
 
 
@@ -321,6 +329,9 @@ def maintain():
     event_notifications.retain_terminal_history(old)
     notices.retain_terminal_history(old)
     reminders.retain_terminal_history(old)
+    from equipment import notifications as equipment_notifications
+
+    equipment_notifications.retain_terminal_history(old)
     OutboxMessage.objects.filter(pk__in=old).delete()
 
 
@@ -372,6 +383,7 @@ def lease_valid(job):
 
 
 def _cancel_unavailable(job):
+    from equipment import notifications as equipment_notifications
     from events import notifications as event_notifications
 
     if job.kind in event_notifications.EVENT_KINDS:
@@ -380,6 +392,8 @@ def _cancel_unavailable(job):
         return finish(job, "cancelled", "assessment_unavailable")
     if job.kind == "colony_reminder":
         return finish(job, "cancelled", "colony_unavailable")
+    if job.kind in equipment_notifications.MAIL_KINDS:
+        return finish(job, "cancelled", "reservation_unavailable")
     code = "configuration_changed" if job.kind == "contact" else (
         "application_unavailable" if job.kind == "application" else
         ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
@@ -404,10 +418,13 @@ def _deliver(job, payload, message):
 
             guard = reminders.delivery_guard(payload)
         else:
+            from equipment import notifications as equipment_notifications
             from events import notifications as event_notifications
 
             if job.kind in event_notifications.EVENT_KINDS:
                 guard = event_notifications.delivery_guard()
+            elif job.kind in equipment_notifications.MAIL_KINDS:
+                guard = equipment_notifications.delivery_guard()
         with guard, transaction.atomic():
             if restore_quarantine_active(lock=True) or not lease_valid(job):
                 return "uncertain"

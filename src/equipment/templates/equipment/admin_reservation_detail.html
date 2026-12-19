@@ -1,0 +1,37 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Reservierung{% endblock %}
+{% block content %}
+{% if error_message %}<p class="card" role="alert">{{ error_message }}</p>{% endif %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1>{{ reservation.asset.equipment_type.name }} · {{ reservation.asset.inventory_number }}</h1><p>{{ reservation.member.display_name }} · {{ reservation.starts_at|date:"d.m.Y H:i" }} – {{ reservation.ends_at|date:"d.m.Y H:i" }} Uhr</p></div><a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Zur Übersicht</a></header>
+<section class="card"><h2>Status</h2>
+  <p>{% include "equipment/_reservation_status.html" with reservation=reservation only %} · {{ reservation.get_source_display }}</p>
+  <dl class="portal-fields">
+    <div><dt>Mitglied</dt><dd>{{ reservation.member.display_name }}</dd></div>
+    <div><dt>Angefragt durch</dt><dd>Konto #{{ reservation.requested_by_id }}</dd></div>
+    {% if reservation.decision_reason %}<div><dt>Entscheidungsgrund</dt><dd>{{ reservation.decision_reason }}</dd></div>{% endif %}
+    {% if reservation.cancellation_reason %}<div><dt>Stornierungsgrund</dt><dd>{{ reservation.cancellation_reason }}</dd></div>{% endif %}
+  </dl>
+  {% if reservation.status == "requested" %}
+  {% if before_start and reservation.asset.status == "available" %}
+  <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="confirm"><input type="hidden" name="expected" value="{{ reservation.revision }}"><p>Bestätigung nur bei freiem Zeitraum, verfügbarem Gerät und geltender Höchstdauer.</p><button type="submit">Bestätigen</button></form>
+  {% else %}<p>Bestätigung gesperrt: Gerät nicht verfügbar oder Zeitraum bereits begonnen.</p>{% endif %}
+  <details{% if decision_form.errors %} open{% endif %}><summary>Ablehnen</summary><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="reject">{% include "website/components/form_fields.html" with form=decision_form only %}<button type="submit">Ablehnen</button></form></details>
+  {% elif reservation.status == "confirmed" and before_start %}
+  <details{% if decision_form.errors %} open{% endif %}><summary>Stornieren</summary><form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="cancel">{% include "website/components/form_fields.html" with form=decision_form only %}<button type="submit">Stornieren</button></form></details>
+  {% endif %}
+</section>
+<section class="card"><h2>Verlängerungen</h2>
+{% if can_extend %}<details{% if extension_form.errors %} open{% endif %}><summary>Verlängerungsantrag für das Mitglied erfassen</summary>
+<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extend">{% include "website/components/form_fields.html" with form=extension_form only %}<button type="submit">Antrag erfassen</button></form></details>{% endif %}
+{% if extensions %}<ul>{% for extension in extensions %}<li>
+  {{ extension.proposed_end|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason %} – {{ extension.decision_reason }}{% endif %}
+  {% if extension.status == "requested" %}<form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extension"><input type="hidden" name="extension" value="{{ extension.pk }}"><input type="hidden" name="expected" value="{{ reservation.revision }}">{% include "website/components/form_field.html" with field=extension_decision_form.reason only %}{% if reservation.asset.status == "available" %}<button type="submit" name="outcome" value="approve">Genehmigen</button>{% endif %} <button type="submit" name="outcome" value="reject">Ablehnen</button></form>{% endif %}
+</li>{% endfor %}</ul>
+{% else %}<p class="muted">Keine Verlängerungen.</p>{% endif %}
+{% include "website/components/portal_pagination.html" with page=extensions page_param="extensions" label="Verlängerungen" only %}
+</section>
+<details class="card" id="audit"><summary><strong>Änderungsprotokoll</strong></summary>
+{% include "website/components/audit_entries.html" with entries=audit only %}
+{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#audit" only %}
+</details>
+{% endblock %}
