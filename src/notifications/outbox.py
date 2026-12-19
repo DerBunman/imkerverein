@@ -39,6 +39,7 @@ RETENTION = timedelta(days=30)
 BACKOFF = (60, 300, 1800)
 ENQUEUE_LOCK = 18470001
 TERMINAL = ("sent", "dead", "uncertain", "cancelled", "expired")
+PREFERENCE_REVOKED = "preference_revoked"
 
 
 class QueueFull(ValidationError):
@@ -270,36 +271,45 @@ def delivery_allowed(job, payload):
     from equipment import notifications as equipment_notifications
     from events import notifications as event_notifications
 
-    if job.kind in event_notifications.EVENT_KINDS:
-        return event_notifications.delivery_allowed(payload)
-    if job.kind in {"fee_reminder", "assessment", "annual_decision"}:
-        return _fee_delivery_allowed(job, payload)
-    if job.kind == "contact":
+    if job.error_code == PREFERENCE_REVOKED or (
+        job.kind == "event_reminder"
+        and OutboxMessage.objects.filter(
+            pk=job.pk, state="sending", error_code=PREFERENCE_REVOKED,
+        ).exists()
+    ):
+        allowed = False
+    elif job.kind in event_notifications.EVENT_KINDS:
+        allowed = event_notifications.delivery_allowed(payload)
+    elif job.kind in {"fee_reminder", "assessment", "annual_decision"}:
+        allowed = _fee_delivery_allowed(job, payload)
+    elif job.kind == "contact":
         config = contact_settings.current()
-        return (
+        allowed = (
             contact_settings.available() and config.revision == payload["revision"]
             and config.recipients == payload["recipients"]
         )
-    if job.kind == "colony_reminder":
+    elif job.kind == "colony_reminder":
         from members import colony_reminders
 
-        return colony_reminders.delivery_allowed(payload)
-    if job.kind == "application":
+        allowed = colony_reminders.delivery_allowed(payload)
+    elif job.kind == "application":
         from members import applications
 
-        return applications.delivery_allowed(payload)
-    if job.kind in {"email_change", "email_change_notice"}:
+        allowed = applications.delivery_allowed(payload)
+    elif job.kind in {"email_change", "email_change_notice"}:
         from members import email_changes
 
-        return email_changes.delivery_allowed(payload)
-    if job.kind in {"invitation", "reminder"}:
+        allowed = email_changes.delivery_allowed(payload)
+    elif job.kind in {"invitation", "reminder"}:
         from members import member_invites
 
-        return member_invites.delivery_allowed(payload)
-    if job.kind in equipment_notifications.MAIL_KINDS:
-        return (payload["event"] == str(job.pk) and payload["kind"] == job.kind
-                and equipment_notifications.delivery_allowed(payload))
-    return False
+        allowed = member_invites.delivery_allowed(payload)
+    elif job.kind in equipment_notifications.MAIL_KINDS:
+        allowed = (payload["event"] == str(job.pk) and payload["kind"] == job.kind
+                   and equipment_notifications.delivery_allowed(payload))
+    else:
+        allowed = False
+    return allowed
 
 
 @transaction.atomic
@@ -342,7 +352,7 @@ def claim():
     now = timezone.now()
     job = OutboxMessage.objects.select_for_update(skip_locked=True).filter(
         state="pending", available_at__lte=now, expires_at__gt=now, attempts__lt=MAX_ATTEMPTS,
-    ).order_by("available_at", "pk").first()
+    ).exclude(error_code=PREFERENCE_REVOKED).order_by("available_at", "pk").first()
     if job is None:
         return None
     job.state = "sending"
@@ -369,11 +379,37 @@ def finish(job, state, code="", *, keep_payload=False, available_at=None):
     return state if changed else "uncertain"
 
 
+@transaction.atomic
 def connection_failure(job):
-    if job.attempts >= MAX_ATTEMPTS:
+    """Retry a pre-send connect failure unless the job was revoked meanwhile.
+
+    The row lock makes the revocation check and retry transition atomic: an
+    opt-out can never be overwritten with pending/dead or a re-armed payload.
+    A failed ``open()`` proves that no SMTP submission occurred, so a revoked
+    job is cancelled rather than reported as an ambiguous delivery.
+    """
+    now = timezone.now()
+    current = OutboxMessage.objects.select_for_update().filter(
+        pk=job.pk, state="sending", lease_token=job.lease_token,
+    ).only("pk", "kind", "attempts", "error_code").first()
+    if current is None:
+        return "uncertain"
+    if current.error_code == PREFERENCE_REVOKED:
+        if current.kind == "event_reminder":
+            from events import reminders as event_reminders
+
+            event_reminders.supersede_manual_for_job(job.pk)
+        OutboxMessage.objects.filter(
+            pk=job.pk, state="sending", lease_token=job.lease_token,
+        ).update(
+            state="cancelled", error_code=PREFERENCE_REVOKED, encrypted_payload="",
+            lease_until=None, lease_token=None, updated_at=now,
+        )
+        return "cancelled"
+    if current.attempts >= MAX_ATTEMPTS:
         return finish(job, "dead", "connect", keep_payload=True)
     return finish(job, "pending", "connect", keep_payload=True,
-                  available_at=timezone.now() + timedelta(seconds=BACKOFF[job.attempts - 1]))
+                  available_at=now + timedelta(seconds=BACKOFF[current.attempts - 1]))
 
 
 def lease_valid(job):
@@ -382,24 +418,61 @@ def lease_valid(job):
     ).exists()
 
 
+def _cancel_revoked(job):
+    if job.kind == "event_reminder":
+        from events import reminders as event_reminders
+
+        event_reminders.supersede_manual_for_job(job.pk)
+    return finish(job, "cancelled", PREFERENCE_REVOKED)
+
+
+def _defer_transport(job):
+    now = timezone.now()
+    updated = OutboxMessage.objects.filter(
+        pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=now,
+    ).exclude(error_code=PREFERENCE_REVOKED).update(
+        state="pending", attempts=job.attempts - 1, lease_until=None, lease_token=None,
+        error_code="transport_disabled", available_at=now + timedelta(minutes=5),
+        updated_at=now,
+    )
+    if updated:
+        return "pending"
+    current = OutboxMessage.objects.filter(
+        pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=now,
+    ).values("error_code").first()
+    if current and current["error_code"] == PREFERENCE_REVOKED:
+        return _cancel_revoked(job)
+    return "uncertain"
+
+
 def _cancel_unavailable(job):
     from equipment import notifications as equipment_notifications
     from events import notifications as event_notifications
 
     if job.kind in event_notifications.EVENT_KINDS:
-        return finish(job, "cancelled", "event_unavailable")
-    if job.kind in {"assessment", "annual_decision", "fee_reminder"}:
-        return finish(job, "cancelled", "assessment_unavailable")
-    if job.kind == "colony_reminder":
-        return finish(job, "cancelled", "colony_unavailable")
-    if job.kind in equipment_notifications.LOAN_MAIL_KINDS:
-        return finish(job, "cancelled", "loan_unavailable")
-    if job.kind in equipment_notifications.RESERVATION_MAIL_KINDS:
-        return finish(job, "cancelled", "reservation_unavailable")
-    code = "configuration_changed" if job.kind == "contact" else (
-        "application_unavailable" if job.kind == "application" else
-        ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
-    )
+        revoked = job.error_code == PREFERENCE_REVOKED or OutboxMessage.objects.filter(
+            pk=job.pk, error_code=PREFERENCE_REVOKED,
+        ).exists()
+        if revoked:
+            return _cancel_revoked(job)
+        if job.kind == "event_reminder":
+            from events import reminders as event_reminders
+
+            event_reminders.supersede_manual_for_job(job.pk)
+        code = "event_unavailable"
+    elif job.kind in {"assessment", "annual_decision", "fee_reminder"}:
+        code = "assessment_unavailable"
+    elif job.kind == "colony_reminder":
+        code = "colony_unavailable"
+    elif job.kind in equipment_notifications.LOAN_MAIL_KINDS:
+        code = "loan_unavailable"
+    elif job.kind in equipment_notifications.RESERVATION_MAIL_KINDS:
+        code = "reservation_unavailable"
+    else:
+        code = "configuration_changed" if job.kind == "contact" else (
+            "application_unavailable" if job.kind == "application" else
+            ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
+        )
     return finish(job, "cancelled", code)
 
 
@@ -445,18 +518,7 @@ def _deliver(job, payload, message):
             backend.close()
 
 
-@sensitive_variables()
-def process(job):
-    if restore_quarantine_active() or not lease_valid(job):
-        return "uncertain"
-    if not mail.transport_ready():
-        # No SMTP attempt; make the claim eligible again without spending a retry.
-        OutboxMessage.objects.filter(
-            pk=job.pk, state="sending", lease_token=job.lease_token, lease_until__gt=timezone.now(),
-        ).update(state="pending", attempts=job.attempts - 1, lease_until=None, lease_token=None,
-                 error_code="transport_disabled", available_at=timezone.now() + timedelta(minutes=5),
-                 updated_at=timezone.now())
-        return "pending"
+def _process_ready(job):
     try:
         payload = decode(job)
         if not delivery_allowed(job, payload):
@@ -469,6 +531,22 @@ def process(job):
     if job.expires_at <= timezone.now():
         return finish(job, "expired", "expired")
     return _deliver(job, payload, message)
+
+
+@sensitive_variables()
+def process(job):
+    current = OutboxMessage.objects.filter(
+        pk=job.pk, state="sending", lease_token=job.lease_token,
+        lease_until__gt=timezone.now(),
+    ).values("error_code").first()
+    if restore_quarantine_active() or current is None:
+        return "uncertain"
+    if current["error_code"] == PREFERENCE_REVOKED:
+        return _cancel_revoked(job)
+    if not mail.transport_ready():
+        # No SMTP attempt; make the claim eligible again without spending a retry.
+        return _defer_transport(job)
+    return _process_ready(job)
 
 
 def run_batch():

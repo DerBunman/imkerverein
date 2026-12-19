@@ -8,6 +8,7 @@ from accounts import mfa, policy, role_admin
 from accounts.models import DirectPermissionGrant, RoleAssignment, User
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
+from members.models import Membership, MembershipStatusPeriod
 from notifications.models import OutboxMessage
 
 from .models import Event, ManualNotice
@@ -96,12 +97,40 @@ def historical_events(request):
 
 
 def visible(request):
+    now = timezone.now()
+    today = timezone.localdate()
     active_job = OutboxMessage.objects.filter(
-        Q(state__in=("sending", "sent")) | Q(state="pending", expires_at__gt=timezone.now()),
+        Q(state__in=("sending", "sent")) | Q(state="pending", expires_at__gt=now),
         pk=OuterRef("mail_event"),
     )
-    return ManualNotice.objects.filter(state="pending").exclude(mail_state="sent").filter(
-        Q(kind__in=("cancellation", "change")) | Q(event__starts_at__gt=timezone.now()),
+    effective = Q(valid_until__isnull=True) | Q(valid_until__gt=today)
+    has_membership = Exists(
+        Membership.objects.filter(
+            member_id=OuterRef("registration__member_id"), valid_from__lte=today,
+        ).filter(effective),
+    )
+    has_active_status = Exists(
+        MembershipStatusPeriod.objects.filter(
+            member_id=OuterRef("registration__member_id"), status="active",
+            valid_from__lte=today,
+        ).filter(effective),
+    )
+    reminder_ok = Q(
+        kind="reminder", event__starts_at__gt=now,
+        registration__member__archived_at__isnull=True,
+        registration__member__user__notification_preference__events_enabled=True,
+        registration__member__user__is_active=True,
+        reminder_membership=True,
+        reminder_active_status=True,
+    )
+    other_ok = ~Q(kind="reminder") & (
+        Q(kind__in=("cancellation", "change")) | Q(event__starts_at__gt=now)
+    )
+    return ManualNotice.objects.filter(state="pending").exclude(mail_state="sent").annotate(
+        reminder_membership=has_membership,
+        reminder_active_status=has_active_status,
+    ).filter(
+        reminder_ok | other_ok,
     ).filter(~Exists(active_job)).filter(
         event_id__in=historical_events(request).values("pk"),
     )

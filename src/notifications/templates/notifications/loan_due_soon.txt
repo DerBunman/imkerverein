@@ -1,0 +1,8 @@
+Hallo,
+
+dein ausgeliehenes Vereinsgerät wird in Kürze zur Rückgabe fällig. Bitte gib
+es beim Gerätewart zurück oder stimme rechtzeitig eine Verlängerung ab.
+
+{{ url }}
+
+Imkerverein

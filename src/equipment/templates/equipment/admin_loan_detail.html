@@ -17,7 +17,7 @@
     <div><dt>Ausgabe</dt><dd>{{ loan.issued_at|date:"d.m.Y H:i" }} Uhr · {{ issued_by_label }}</dd></div>
     {% if loan.returned_at %}<div><dt>Rückgabe</dt><dd>{{ loan.returned_at|date:"d.m.Y H:i" }} Uhr · {{ returned_by_label }}</dd></div>{% endif %}
     <div><dt>Fälligkeit</dt><dd>{{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.is_overdue %} · überfällig{% endif %}</dd></div>
-    {% if loan.reservation_id %}<div><dt>Reservierung</dt><dd>{% if can_view_reservation %}<a href="{% url 'equipment_admin:reservation_detail' loan.reservation_id %}">{{ loan.reservation.starts_at|date:"d.m.Y H:i" }}–{{ loan.reservation.ends_at|date:"d.m.Y H:i" }} Uhr</a>{% else %}{{ loan.reservation.starts_at|date:"d.m.Y H:i" }}–{{ loan.reservation.ends_at|date:"d.m.Y H:i" }} Uhr{% endif %}</dd></div>{% endif %}
+    {% if loan.reservation_id %}<div><dt>Reservierung</dt><dd>{% if can_view_reservation %}<a href="{% url 'equipment_admin:reservation_detail' loan.reservation_id %}">{{ loan.reservation.starts_at|date:"d.m.Y H:i" }}–{{ loan.reservation.ends_at|date:"d.m.Y H:i" }} Uhr</a>{% else %}Verknüpfte Reservierung (nur mit Reservierungsberechtigung sichtbar){% endif %}</dd></div>{% endif %}
     <div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.issue_condition|default:"Nicht angegeben" }}</dd></div>
     <div><dt>Zubehör bei Ausgabe</dt><dd>{{ loan.issue_accessories|default:"Nicht angegeben" }}</dd></div>
     {% if loan.issue_note %}<div><dt>Notiz bei Ausgabe</dt><dd>{{ loan.issue_note }}</dd></div>{% endif %}

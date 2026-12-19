@@ -1,12 +1,15 @@
 """Equipment views: member self-service and steward administration (#78/#87)."""
 from datetime import UTC
+from urllib.parse import urlencode
 from uuid import UUID
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.db.models import Q
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
@@ -15,8 +18,9 @@ from django.views.decorators.http import require_http_methods
 from events.local_time import BERLIN
 from members import audit_history as member_audit_history
 from members import member_admin
+from members.models import Member
 
-from . import access, audit_history, selectors, services
+from . import access, audit_history, export, reminder_config, selectors, services
 from .eligibility import member_loans_eligible
 from .forms import (
     AssetForm,
@@ -28,6 +32,7 @@ from .forms import (
     IssueLoanForm,
     ManualNoticeForm,
     OfflineRequestForm,
+    ReminderSettingsForm,
     RequestForm,
     ReturnLoanForm,
     RevisionForm,
@@ -250,22 +255,17 @@ def _type_choices(request):
 @never_cache
 @require_http_methods(["GET"])
 def admin_index(request):
-    scopes = _inventory_scopes(request)
-    can_inventory = scopes[access.INVENTORY_MANAGE] is None or bool(scopes[access.INVENTORY_MANAGE])
-    can_reservations = scopes[access.RESERVATION_MANAGE] is None or bool(scopes[access.RESERVATION_MANAGE])
-    can_issue = scopes[access.LOAN_ISSUE] is None or bool(scopes[access.LOAN_ISSUE])
-    can_return = scopes[access.LOAN_RETURN] is None or bool(scopes[access.LOAN_RETURN])
-    can_loans = can_issue or can_return
-    if not can_inventory and not can_reservations and not can_loans:
-        raise PermissionDenied
-    return render(request, "equipment/admin_index.html", {
-        "can_inventory": can_inventory, "can_reservations": can_reservations,
-        "can_loans": can_loans, "can_issue": can_issue, "can_return": can_return,
-        "can_create_type": scopes[access.INVENTORY_MANAGE] is None,
-        "can_create_asset": can_inventory and selectors.inventory_types_for_scope(
-            scopes[access.INVENTORY_MANAGE],
-        ).exists(),
-    })
+    search = request.GET.get("q", "").strip()[:120]
+    status = request.GET.get("status", "").strip()
+    projection = selectors.admin_overview(request, search=search, status=status)
+    params = {}
+    if search:
+        params["q"] = search
+    if projection["status"]:
+        params["status"] = projection["status"]
+    projection["query_params"] = urlencode(params)
+    projection["status_choices"] = selectors.OVERVIEW_STATUS_LABELS
+    return render(request, "equipment/admin_index.html", projection)
 
 
 @never_cache
@@ -537,13 +537,21 @@ def admin_reservation_detail(request, reservation_id):
     used = linked_loan is not None
     active_loan = None if used else selectors.active_loan_summary(reservation.asset_id)
     actor = access.actor(request)
+    active_loan_member = (
+        Member.objects.filter(pk=active_loan["member_id"]).first() if active_loan else None
+    )
+    can_view_active_loan = bool(
+        actor and active_loan and access.can_view_loan_for(request, actor, reservation.asset)
+        and access.can_view_member(request, active_loan_member)
+    )
     can_prepare_issue = bool(
         not used and actor and reservation.status == "confirmed"
         and reservation.ends_at > timezone.now()
         and access.can_issue_for(request, actor, reservation.asset)
     )
     can_view_linked_loan = bool(
-        linked_loan and actor and access.can_view_loan_for(request, actor, reservation.asset),
+        linked_loan and actor and access.can_view_loan_for(request, actor, reservation.asset)
+        and access.can_view_member(request, linked_loan.member)
     )
     return render(request, "equipment/admin_reservation_detail.html", {
         "reservation": reservation, "decision_form": decision_form,
@@ -553,6 +561,7 @@ def admin_reservation_detail(request, reservation_id):
         "extension_decision_form": extension_decision_form, "extensions": extensions,
         "audit": audit, "audit_page": audit_page, "active_loan": active_loan,
         "active_loan_overdue": bool(active_loan and active_loan["due_at"] < timezone.now()),
+        "can_view_active_loan": can_view_active_loan,
         "can_prepare_issue": can_prepare_issue,
         "linked_loan": linked_loan, "can_view_linked_loan": can_view_linked_loan,
     }, status=400 if request.method == "POST" else 200)
@@ -854,6 +863,124 @@ def admin_loan_detail(request, loan_id):
         "can_view_reservation": can_view_reservation,
         "error_message": error_message,
         "issued_by_label": issued_by_label, "returned_by_label": returned_by_label,
+    }, status=400 if request.method == "POST" else 200)
+
+
+def _export_error(request, message):
+    return render(request, "equipment/export_error.html", {
+        "message": message, "back_url": reverse("equipment_admin:index"),
+    }, status=400)
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["POST"])
+def inventory_export(request):
+    try:
+        content = export.inventory_csv(
+            request, search=request.POST.get("q", "").strip()[:120],
+            status=request.POST.get("status", "").strip(),
+        )
+    except ValidationError as error:
+        return _export_error(request, " ".join(error.messages))
+    response = HttpResponse(content, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="geraeteinventar.csv"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["POST"])
+def loans_export(request):
+    try:
+        content = export.loans_csv(
+            request, search=request.POST.get("q", "").strip()[:120],
+            status=request.POST.get("status", "").strip(),
+        )
+    except ValidationError as error:
+        return _export_error(request, " ".join(error.messages))
+    response = HttpResponse(content, content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = 'attachment; filename="ausleihen.csv"'
+    response["X-Content-Type-Options"] = "nosniff"
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
+@never_cache
+@csrf_protect
+@require_http_methods(["GET", "POST"])
+def reminder_settings(request):
+    actor = access.actor(request)
+    if actor is None or not reminder_config.can_configure_for(request, actor):
+        raise PermissionDenied
+    current = reminder_config.current()
+    form = ReminderSettingsForm(
+        request.POST if request.method == "POST" else None,
+        initial={
+            "due_soon_hours": current.due_soon_hours,
+            "overdue_repeat_days": current.overdue_repeat_days,
+            "expected": current.revision,
+        },
+        auto_id="reminders_%s",
+    )
+    if request.method == "POST" and form.is_valid():
+        try:
+            reminder_config.update_settings(request, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Erinnerungseinstellungen gespeichert.")
+            return redirect("equipment_admin:reminder_settings")
+    from members import audit_history as member_audit_history
+    from members import member_admin
+
+    audits = list(
+        reminder_config.EquipmentReminderSettingsAudit.objects.select_related("actor")
+        .order_by("-created_at", "-pk")[:10],
+    )
+    display_scopes = (
+        member_admin.detail_display_scopes(request) if request.method in {"GET", "HEAD"} else None
+    )
+    labels = member_audit_history.actor_labels(
+        request,
+        {row.actor_id: row.actor for row in audits if row.actor_id and row.actor},
+        reveal_account=False,
+        display_scopes=display_scopes,
+    )
+    entries = []
+    for row in audits:
+        before = row.before if isinstance(row.before, dict) else {}
+        after = row.after if isinstance(row.after, dict) else {}
+        changes = []
+        for field in row.changed_fields if isinstance(row.changed_fields, list) else ():
+            label = reminder_config.SETTING_LABELS.get(field)
+            if label:
+                changes.append({
+                    "label": label,
+                    "before": str(before.get(field, "Nicht erfasst")),
+                    "after": str(after.get(field, "Nicht erfasst")),
+                })
+        entries.append({
+            "title": "Erinnerungseinstellungen geändert",
+            "created_at": row.created_at,
+            "actor_caption": "Durch",
+            "actor": labels.get(row.actor_id, f"Konto #{row.actor_id}"),
+            "target": "Geräte-Erinnerungen",
+            "target_number": f"Stand {row.revision}",
+            "notes": [],
+            "changes": changes,
+        })
+    current = reminder_config.current()
+    return render(request, "equipment/reminder_settings.html", {
+        "form": form, "current": current, "audit": entries,
+        "limits": {
+            "due_min": reminder_config.MIN_DUE_SOON_HOURS,
+            "due_max": reminder_config.MAX_DUE_SOON_HOURS,
+            "repeat_min": reminder_config.MIN_OVERDUE_REPEAT_DAYS,
+            "repeat_max": reminder_config.MAX_OVERDUE_REPEAT_DAYS,
+        },
     }, status=400 if request.method == "POST" else 200)
 
 

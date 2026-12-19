@@ -293,6 +293,7 @@ class LoanEvent(models.Model):
         EXTENSION_REJECTED = "extension_rejected", "Verlängerung abgelehnt"
         EXTENSION_SUPERSEDED = "extension_superseded", "Verlängerung überholt"
         RETURNED = "returned", "Rückgabe dokumentiert"
+        DUE_SOON_REMINDER = "due_soon_reminder", "Fälligkeitserinnerung vorgemerkt"
         OVERDUE_REMINDER = "overdue_reminder", "Überfälligkeitserinnerung vorgemerkt"
 
     id = models.UUIDField(primary_key=True, default=uuid4, editable=False)
@@ -310,7 +311,7 @@ class LoanEvent(models.Model):
             models.CheckConstraint(
                 condition=Q(action__in=("issued", "extension_requested", "extension_approved",
                                         "extension_rejected", "extension_superseded", "returned",
-                                        "overdue_reminder")),
+                                        "due_soon_reminder", "overdue_reminder")),
                 name="equipment_loan_event_action_valid",
             ),
         ]
@@ -438,6 +439,7 @@ class EquipmentNotice(models.Model):
         LOAN_ISSUED = "loan_issued", "Geräteausgabe"
         LOAN_RETURNED = "loan_returned", "Geräterückgabe"
         LOAN_EXTENSION_DECISION = "loan_extension_decision", "Leihverlängerungsentscheidung"
+        LOAN_DUE_SOON = "loan_due_soon", "Fälligkeitserinnerung"
         LOAN_OVERDUE = "loan_overdue", "Überfälligkeitserinnerung"
 
     class RecipientKind(models.TextChoices):
@@ -459,6 +461,9 @@ class EquipmentNotice(models.Model):
     loan_extension = models.OneToOneField(LoanExtension, on_delete=models.PROTECT, null=True, blank=True,
                                           related_name="notice")
     decision_revision = models.PositiveIntegerField()
+    reminder_due_at = models.DateTimeField(null=True, blank=True)
+    reminder_scheduled_for = models.DateTimeField(null=True, blank=True)
+    legacy_reminder = models.BooleanField(default=False)
     kind = models.CharField(max_length=32, choices=Kind.choices)
     recipient_kind = models.CharField(max_length=10, choices=RecipientKind.choices)
     state = models.CharField(max_length=12, choices=State.choices, default=State.PENDING)
@@ -474,7 +479,8 @@ class EquipmentNotice(models.Model):
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.CheckConstraint(
                 condition=Q(kind__in=("decision", "extension_decision", "cancellation", "loan_issued",
-                                      "loan_returned", "loan_extension_decision", "loan_overdue")),
+                                      "loan_returned", "loan_extension_decision", "loan_due_soon",
+                                      "loan_overdue")),
                 name="equipment_notice_kind_valid",
             ),
             models.CheckConstraint(
@@ -489,9 +495,20 @@ class EquipmentNotice(models.Model):
                             decision__isnull=False)
                           | Q(kind="loan_extension_decision", loan_extension__isnull=False,
                               decision__isnull=False)
-                          | Q(kind="loan_overdue", loan_extension__isnull=True, decision__isnull=True)))
+                          | Q(kind__in=("loan_due_soon", "loan_overdue"),
+                              loan_extension__isnull=True, decision__isnull=True,
+                              reminder_due_at__isnull=False, reminder_scheduled_for__isnull=False)))
                 ),
                 name="equipment_notice_binding",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    (Q(kind__in=("loan_due_soon", "loan_overdue"))
+                     & Q(reminder_due_at__isnull=False, reminder_scheduled_for__isnull=False))
+                    | (~Q(kind__in=("loan_due_soon", "loan_overdue"))
+                       & Q(reminder_due_at__isnull=True, reminder_scheduled_for__isnull=True))
+                ),
+                name="equipment_notice_reminder_fields_pair",
             ),
             models.CheckConstraint(condition=Q(recipient_kind__in=("member", "steward")),
                                    name="equipment_notice_recipient_valid"),
@@ -505,9 +522,14 @@ class EquipmentNotice(models.Model):
                 name="equipment_notice_evidence_pair",
             ),
             models.UniqueConstraint(
-                fields=("loan",),
+                fields=("loan", "reminder_due_at"),
+                condition=Q(kind="loan_due_soon"),
+                name="equipment_notice_one_due_soon_per_cycle",
+            ),
+            models.UniqueConstraint(
+                fields=("loan", "reminder_due_at", "reminder_scheduled_for"),
                 condition=Q(kind="loan_overdue"),
-                name="equipment_notice_one_overdue_per_loan",
+                name="equipment_notice_one_overdue_per_cycle",
             ),
         ]
         indexes: ClassVar[list[models.Index]] = [
@@ -516,3 +538,71 @@ class EquipmentNotice(models.Model):
 
     def __str__(self):
         return f"{self.get_kind_display()} · {self.get_recipient_kind_display()} · {self.get_state_display()}"
+
+
+class EquipmentReminderSettings(models.Model):
+    """Global reminder timing configured by authorized loan administration."""
+
+    id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
+    due_soon_hours = models.PositiveSmallIntegerField(default=24)
+    overdue_repeat_days = models.PositiveSmallIntegerField(default=7)
+    revision = models.PositiveIntegerField(default=0)
+    updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=Q(id=1), name="equipment_reminder_settings_singleton"),
+            models.CheckConstraint(
+                condition=Q(due_soon_hours__gte=1, due_soon_hours__lte=168),
+                name="equipment_reminder_due_soon_hours_range",
+            ),
+            models.CheckConstraint(
+                condition=Q(overdue_repeat_days__gte=1, overdue_repeat_days__lte=30),
+                name="equipment_reminder_repeat_days_range",
+            ),
+        ]
+
+    def __str__(self):
+        return f"Erinnerungen: {self.due_soon_hours} h vorher, alle {self.overdue_repeat_days} Tage"
+
+
+class EquipmentReminderSettingsAudit(models.Model):
+    """Append-only audit of global reminder timing changes."""
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    revision = models.PositiveIntegerField(unique=True)
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    changed_fields = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"Erinnerungseinstellungen Stand {self.revision}"
+
+
+class EquipmentExportRun(models.Model):
+    """Minimal audit of a generated equipment export; no search text or PII."""
+
+    class Kind(models.TextChoices):
+        INVENTORY = "inventory", "Inventar"
+        LOANS = "loans", "Ausleihen"
+
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    row_count = models.PositiveIntegerField()
+    columns = models.JSONField(default=list)
+    filtered = models.BooleanField(default=False)
+    status_filter = models.CharField(max_length=16, blank=True, default="")
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(
+                condition=Q(kind__in=("inventory", "loans")),
+                name="equipment_export_run_kind_valid",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.get_kind_display()}export · {self.row_count} Zeilen"

@@ -81,7 +81,15 @@ class Command(BaseCommand):
 
         lifecycle.process_due()
         # Production scaffold remains idle until the explicit transport gate.
+        # Loan reminders still record their manual obligations without a
+        # released mail channel; no message is submitted to SMTP.
         if not mail.transport_ready():
+            try:
+                equipment_reminders.schedule_due()
+            except ValidationError as error:
+                raise CommandError("Mailplanung fehlgeschlagen.") from error
+            except Exception:
+                raise CommandError("Mailworker-Durchlauf fehlgeschlagen.") from None
             return
         try:
             counts = outbox.run_batch()

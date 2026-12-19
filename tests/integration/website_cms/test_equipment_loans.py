@@ -1293,7 +1293,7 @@ def test_admin_extension_decision_and_notice_http_flow(local_cms):
     extension = loan.extensions.get(status="requested")
     detail_path = reverse("equipment_admin:loan_detail", args=[loan.pk])
     page = client.get(detail_path)
-    assert extension.proposed_due_at.strftime("%d.%m.%Y").encode() in page.content
+    assert timezone.localtime(extension.proposed_due_at).strftime("%d.%m.%Y").encode() in page.content
     ids = _ids(page.content.decode())
     assert len(ids) == len(set(ids))
     decide = client.post(detail_path, {

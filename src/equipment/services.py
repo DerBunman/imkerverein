@@ -985,7 +985,7 @@ def _supersede_return_obligations(actor, loan):
         extension.save(update_fields=["status", "revision", "updated_at"])
         _loan_event(actor, loan, "extension_superseded", {"extension_id": str(extension.pk)})
     EquipmentNotice.objects.select_for_update().filter(
-        loan=loan, kind="loan_overdue", state="pending",
+        loan=loan, kind__in=("loan_due_soon", "loan_overdue"), state="pending",
     ).update(state="superseded")
 
 
@@ -1129,7 +1129,7 @@ def _approve_loan_extension(actor, loan, extension):
         "status", "decided_by", "decided_at", "decision_reason", "revision", "updated_at",
     ])
     EquipmentNotice.objects.select_for_update().filter(
-        loan=loan, kind="loan_overdue", state="pending",
+        loan=loan, kind__in=("loan_due_soon", "loan_overdue"), state="pending",
     ).update(state="superseded")
     details = {
         "extension_id": str(extension.pk),

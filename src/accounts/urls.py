@@ -3,6 +3,7 @@ from django.urls import path
 
 from fees import account_views
 from members import colony_views, public_profile_views
+from notifications import views as notification_views
 
 from . import email_change_views, invitation_views, mfa_views, profile_views, role_admin_views
 from .views import (
@@ -29,6 +30,7 @@ urlpatterns = [
     path("profil/aenderungswunsch/<int:key>/zurueckziehen/", profile_views.withdraw_request,
          name="profile_request_withdraw"),
     path("sicherheit/", home, {"section": "security"}, name="security"),
+    path("benachrichtigungen/", notification_views.preferences_page, name="notifications"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
     path("rollen/", role_admin_views.overview, name="role_admin"),

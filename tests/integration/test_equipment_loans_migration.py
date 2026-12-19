@@ -7,14 +7,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.utils import timezone
 
 from accounts.models import User
-from equipment.models import (
-    EquipmentAsset,
-    EquipmentAudit,
-    EquipmentNotice,
-    Loan,
-    LoanEvent,
-    LoanExtension,
-)
+from equipment.models import LoanEvent as CurrentLoanEvent
 from members.models import Member
 
 PREVIOUS = ("equipment", "0001_initial")
@@ -92,49 +85,59 @@ def assert_forward_schema(seeded):
     with connection.cursor() as cursor:
         cursor.execute("SELECT EXISTS (SELECT FROM pg_extension WHERE extname='btree_gist')")
         assert cursor.fetchone() == (True,)
-    existing_notice = EquipmentNotice.objects.get(pk=seeded["notice"].pk)
+    Notice = models_at(LOANS, "EquipmentNotice")[0]
+    existing_notice = Notice.objects.get(pk=seeded["notice"].pk)
     assert existing_notice.reservation_id == seeded["reservation"].pk
     assert existing_notice.loan_id is None
-    assert EquipmentAsset.objects.filter(pk=seeded["asset"].pk).exists()
-    assert EquipmentNotice.objects.count() == 1
+    Asset = models_at(LOANS, "EquipmentAsset")[0]
+    assert Asset.objects.filter(pk=seeded["asset"].pk).exists()
+    assert Notice.objects.count() == 1
 
 
 def create_loan_constraints(seeded):
     now = seeded["now"]
-    asset = EquipmentAsset.objects.get(pk=seeded["asset"].pk)
+    Asset, Loan, LoanEvent, LoanExtension = models_at(
+        LOANS, "EquipmentAsset", "Loan", "LoanEvent", "LoanExtension",
+    )
+    asset = Asset.objects.get(pk=seeded["asset"].pk)
     user = User.objects.get(pk=seeded["user"].pk)
     member = Member.objects.get(pk=seeded["member"].pk)
     loan = Loan.objects.create(
-        asset=asset, member=member, issued_at=now,
-        due_at=now + timedelta(days=1), issued_by=user, status="active",
+        asset_id=asset.pk, member_id=member.pk, issued_at=now,
+        due_at=now + timedelta(days=1), issued_by_id=user.pk, status="active",
     )
-    event = LoanEvent.objects.create(loan=loan, actor=user, action="issued", details={})
+    event = CurrentLoanEvent.objects.create(
+        loan_id=loan.pk, actor_id=user.pk, action="issued", details={},
+    )
     event.action = "returned"
     with pytest.raises(ValueError, match="unveränderlich"):
         event.save()
     with pytest.raises(IntegrityError) as conflict, transaction.atomic():
         Loan.objects.create(
-            asset=asset, member=member, issued_at=now,
-            due_at=now + timedelta(days=1), issued_by=user, status="active",
+            asset_id=asset.pk, member_id=member.pk, issued_at=now,
+            due_at=now + timedelta(days=1), issued_by_id=user.pk, status="active",
         )
     assert conflict.value.__cause__.diag.constraint_name == "equipment_loan_one_active_per_asset"
     LoanExtension.objects.create(
-        loan=loan, proposed_due_at=now + timedelta(days=2), requested_by=user,
+        loan_id=loan.pk, proposed_due_at=now + timedelta(days=2), requested_by_id=user.pk,
     )
     with pytest.raises(IntegrityError) as duplicate, transaction.atomic():
         LoanExtension.objects.create(
-            loan=loan, proposed_due_at=now + timedelta(days=3), requested_by=user,
+            loan_id=loan.pk, proposed_due_at=now + timedelta(days=3), requested_by_id=user.pk,
         )
     assert duplicate.value.__cause__.diag.constraint_name == "equipment_loan_extension_one_open"
     return loan
 
 
 def exercise_reverse_cycle(seeded, loan):
+    Asset, Audit, Loan, LoanEvent, LoanExtension = models_at(
+        LOANS, "EquipmentAsset", "EquipmentAudit", "Loan", "LoanEvent", "LoanExtension",
+    )
     with pytest.raises(RuntimeError, match="loan data"):
         migrate(PREVIOUS)
     assert applied_contains(LOANS)
     assert Loan.objects.filter(pk=loan.pk).exists()
-    LoanExtension.objects.filter(loan=loan).delete()
+    LoanExtension.objects.filter(loan_id=loan.pk).delete()
     with connection.cursor() as cursor:
         cursor.execute("DELETE FROM equipment_loanevent WHERE loan_id = %s", [loan.pk])
     Loan.objects.filter(pk=loan.pk).delete()
@@ -145,8 +148,10 @@ def exercise_reverse_cycle(seeded, loan):
     assert OldNotice.objects.get(pk=seeded["notice"].pk).reservation_id == seeded["reservation"].pk
     migrate(LOANS)
     assert applied_contains(LOANS)
-    assert EquipmentNotice.objects.get(pk=seeded["notice"].pk).reservation_id == seeded["reservation"].pk
-    assert EquipmentAudit.objects.filter(pk=seeded["decision"].pk).exists()
+    Notice = models_at(LOANS, "EquipmentNotice")[0]
+    assert Notice.objects.get(pk=seeded["notice"].pk).reservation_id == seeded["reservation"].pk
+    Audit = models_at(LOANS, "EquipmentAudit")[0]
+    assert Audit.objects.filter(pk=seeded["decision"].pk).exists()
 
 
 @pytest.mark.django_db(transaction=True)

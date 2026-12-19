@@ -17,7 +17,9 @@ from django.views.decorators.debug import sensitive_variables
 from accounts import role_admin
 from members import colony_reminders
 from notifications import mail
-from notifications.outbox import QueueFull, restore_quarantine_active
+from notifications import preferences as notification_preferences
+from notifications.models import OutboxMessage
+from notifications.outbox import PREFERENCE_REVOKED, QueueFull, restore_quarantine_active
 
 from . import access, notifications
 from .models import Event, EventReminder, ManualNotice, Registration
@@ -52,6 +54,8 @@ def schedule_one(event_id, registration_id):
     ).first()
     if event is None or registration is None or not due(event, timezone.now()):
         return False
+    if not notification_preferences.optional_category_enabled(registration.member, "events"):
+        return False
     if EventReminder.objects.filter(
         registration=registration, generation=registration.generation,
         revision=event.revision, reminder_version=event.reminder_version,
@@ -81,6 +85,7 @@ def schedule_one(event_id, registration_id):
 def _enqueue_reminder(registration, record):
     member = registration.member
     if (not colony_reminders.recipient_allowed(member)
+            or not notification_preferences.optional_delivery_allowed(member, "events")
             or not access.notification_audience_allowed(member.user, registration.event)):
         return None
     try:
@@ -102,6 +107,8 @@ def _due_candidates(now):
     return Registration.objects.filter(
         ~Exists(recorded), state="confirmed", event__reminder_enabled=True,
         event__published=True, event__cancelled=False, event__starts_at__gt=now,
+        member__user__notification_preference__events_enabled=True,
+        member__user__is_active=True,
         event__starts_at__lte=now + timedelta(hours=MAX_LEAD_HOURS),
     ).filter(event__starts_at__lte=now + lead).order_by(
         "event__starts_at", "event_id", "pk",
@@ -119,3 +126,62 @@ def schedule_due():
             break
         queued += int(schedule_one(event_id, registration_id))
     return queued
+
+
+def cancel_optional_reminders_for_user(user):
+    """Terminate pending optional event reminders after an opt-out.
+
+    Caller holds ``RoleControl`` and the surrounding transaction. Pending mail
+    jobs become terminal cancelled (never revived by a later opt-in), pending
+    manual reminder tasks become superseded so they neither appear as manual
+    fallback nor remain completable.
+    """
+    reminder_jobs = set(
+        ManualNotice.objects.filter(
+            registration__member__user_id=user.pk, kind="reminder", state="pending",
+            mail_event__isnull=False,
+        ).values_list("mail_event", flat=True),
+    ) | set(
+        EventReminder.objects.filter(
+            registration__member__user_id=user.pk, mail_event__isnull=False,
+        ).values_list("mail_event", flat=True),
+    )
+    if reminder_jobs:
+        now = timezone.now()
+        locked = OutboxMessage.objects.select_for_update().filter(pk__in=reminder_jobs)
+        for job in locked:
+            if job.state == "pending" or (
+                job.state == "dead" and job.error_code == "connect"
+            ):
+                job.state = "cancelled"
+                job.error_code = "event_unavailable"
+                job.encrypted_payload = ""
+                job.save(update_fields=["state", "error_code", "encrypted_payload", "updated_at"])
+            elif job.state == "sending":
+                if job.lease_until is not None and job.lease_until <= now:
+                    # Lease expired: an SMTP handover may have happened; never
+                    # report this ambiguous outcome as safely cancelled.
+                    job.state = "uncertain"
+                    job.error_code = "lease_expired"
+                    job.lease_until = None
+                    job.lease_token = None
+                    job.encrypted_payload = ""
+                    job.save(update_fields=[
+                        "state", "error_code", "lease_until", "lease_token",
+                        "encrypted_payload", "updated_at",
+                    ])
+                else:
+                    # Claimed but not yet submitted; the worker/guard and the
+                    # delivery check will terminate it cancelled before sending.
+                    job.error_code = PREFERENCE_REVOKED
+                    job.save(update_fields=["error_code", "updated_at"])
+    ManualNotice.objects.filter(
+        registration__member__user_id=user.pk, kind="reminder", state="pending",
+    ).update(state="superseded")
+
+
+def supersede_manual_for_job(job_id):
+    """A cancelled/refused reminder mail leaves no manual substitute task."""
+    ManualNotice.objects.filter(
+        kind="reminder", state="pending", mail_event=job_id,
+    ).update(state="superseded")

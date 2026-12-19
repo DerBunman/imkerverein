@@ -1,12 +1,83 @@
 {% extends "website/portal_base.html" %}
 {% block title %}Geräteverwaltung{% endblock %}
 {% block content %}
-<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1>Geräteverwaltung</h1><p class="muted">Inventar, Gerätezustand und Reservierungen. Lokaler Testbetrieb – keine echte Ausleihe.</p></div></header>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="wrench" only %} Geräteverwaltung</h1><p class="muted">Gerätewart-Übersicht für Bestand, Reservierungen, Ausleihen und Rückgaben im eigenen Berechtigungs-Scope. Lokaler Testbetrieb – keine echte Ausleihe.</p></div>
 <div class="admin-actions">
   {% if can_inventory %}<a class="button secondary" href="{% url 'equipment_admin:type_list' %}">Gerätetypen</a><a class="button secondary" href="{% url 'equipment_admin:asset_list' %}">Geräte</a>{% endif %}
-  {% if can_reservations %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Reservierungen</a><a class="button secondary" href="{% url 'equipment_admin:notice_list' %}">Mitteilungen{% if equipment_counts.notices %} ({{ equipment_counts.notices }}){% endif %}</a>{% endif %}
-  {% if can_loans %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Ausleihen</a>{% if not can_reservations %}<a class="button secondary" href="{% url 'equipment_admin:notice_list' %}?art=leihe">Mitteilungen{% if equipment_counts.loan_notices %} ({{ equipment_counts.loan_notices }}){% endif %}</a>{% endif %}{% endif %}
+  {% if can_reservations %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}">Reservierungen</a>{% endif %}
+  {% if can_loans %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Ausleihen</a>{% endif %}
+  {% if can_reservations or can_loans %}<a class="button secondary" href="{% url 'equipment_admin:notice_list' %}{% if not can_reservations %}?art=leihe{% endif %}">Mitteilungen{% if can_reservations and equipment_counts.notices %} ({{ equipment_counts.notices }}){% elif can_loans and equipment_counts.loan_notices %} ({{ equipment_counts.loan_notices }}){% endif %}</a>{% endif %}
+  {% if can_configure_reminders %}<a class="button secondary icon-label" href="{% url 'equipment_admin:reminder_settings' %}">{% include "website/components/portal_icon.html" with icon="clock" only %} Erinnerungseinstellungen</a>{% endif %}
+</div></header>
+
+<div class="portal-metrics" aria-label="Kennzahlen der Geräteübersicht">
+  {% include "website/components/metric.html" with subheading=True icon="check-circle" label="Verfügbar" value=metrics.available hint="Status verfügbar, nicht ausgeliehen oder reserviert" only %}
+  {% include "website/components/metric.html" with subheading=True icon="calendar" label="Reserviert" value=metrics.reserved hint="Bestätigte Reservierung mit Ende in der Zukunft" only %}
+  {% include "website/components/metric.html" with subheading=True icon="wrench" label="Verliehen" value=metrics.loaned hint="Aktive Ausleihe ohne Überfälligkeit" only %}
+  {% include "website/components/metric.html" with subheading=True icon="alert-circle" label="Überfällig" value=metrics.overdue hint="Aktive Ausleihe mit überschrittener Fälligkeit" only %}
+  {% include "website/components/metric.html" with subheading=True icon="alert-circle" label="Wartung/defekt" value=metrics.maintenance hint="Status Wartung mit Grund und Zustand" only %}
+  {% include "website/components/metric.html" with subheading=True icon="circle-dash" label="Ausgemustert" value=metrics.retired hint="Endgültig ausgemusterte Geräte" only %}
+  {% if metrics.unclear %}{% include "website/components/metric.html" with subheading=True icon="info" label="Belegung nicht sichtbar" value=metrics.unclear hint="Ohne vollständige Ausleih-/Reservierungssicht nicht als frei wertbar" only %}{% endif %}
 </div>
+
+<form method="get" class="admin-form card" aria-label="Geräte suchen und filtern">
+  <label for="overview-q">Geräte suchen</label>
+  <input id="overview-q" name="q" type="search" value="{{ search }}" maxlength="120" placeholder="Gerätetyp, Inventarnummer oder Beschreibung">
+  <label for="overview-status">Status</label>
+  <select id="overview-status" name="status">
+    <option value="">Alle Status</option>
+    <option value="available"{% if status == "available" %} selected{% endif %}>Verfügbar</option>
+    <option value="reserved"{% if status == "reserved" %} selected{% endif %}>Reserviert</option>
+    <option value="loaned"{% if status == "loaned" %} selected{% endif %}>Verliehen</option>
+    <option value="overdue"{% if status == "overdue" %} selected{% endif %}>Überfällig</option>
+    <option value="maintenance"{% if status == "maintenance" %} selected{% endif %}>Wartung/defekt</option>
+    <option value="retired"{% if status == "retired" %} selected{% endif %}>Ausgemustert</option>
+    <option value="unclear"{% if status == "unclear" %} selected{% endif %}>Belegung nicht sichtbar</option>
+  </select>
+  <button type="submit">Filtern</button><a href="{% url 'equipment_admin:index' %}">Zurücksetzen</a>
+</form>
+
+<section class="card portal-table-card" aria-labelledby="overview-assets-heading">
+  <h2 id="overview-assets-heading">Geräte im Überblick ({{ asset_page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Gerät</th><th scope="col">Status</th><th scope="col">Details</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+      <tbody>{% for row in asset_rows %}<tr>
+        <th scope="row">{{ row.asset.equipment_type.name }} · {{ row.asset.inventory_number }}{% if row.can_inventory and row.asset.description %}<br><small>{{ row.asset.description }}</small>{% endif %}</th>
+        <td>{% if row.status == "available" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=row.status_label only %}{% elif row.status == "reserved" %}{% include "website/components/status_inline.html" with icon="calendar" tone="neutral" label=row.status_label only %}{% elif row.status == "loaned" %}{% include "website/components/status_inline.html" with icon="wrench" tone="warning" label=row.status_label only %}{% elif row.status == "overdue" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=row.status_label only %}{% elif row.status == "maintenance" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=row.status_label only %}{% elif row.status == "unclear" %}{% include "website/components/status_inline.html" with icon="info" tone="neutral" label=row.status_label only %}{% else %}{% include "website/components/status_inline.html" with icon="circle-dash" tone="neutral" label=row.status_label only %}{% endif %}</td>
+        <td>{% if row.can_inventory %}{% if row.asset.status == "maintenance" %}{% if row.asset.status_reason %}Grund: {{ row.asset.status_reason }}{% else %}Kein Grund erfasst{% endif %}{% if row.asset.condition %}<br>Zustand: {{ row.asset.condition }}{% endif %}{% elif row.asset.storage_location %}Standort: {{ row.asset.storage_location }}{% else %}—{% endif %}{% else %}Keine Inventarberechtigung für dieses Gerät{% endif %}</td>
+        <td class="table-action">{% if row.can_inventory %}<a class="button secondary" href="{% url 'equipment_admin:asset_detail' row.asset.pk %}">Ansehen / Bearbeiten</a>{% else %}—{% endif %}</td>
+      </tr>{% empty %}<tr><td colspan="4">{% include "website/components/empty_state.html" with icon="wrench" title="Keine Geräte im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=asset_page page_param="page" query_params=query_params label="Geräte im Überblick" only %}
+</section>
+
+{% if can_loans %}
+<section class="card portal-table-card" aria-labelledby="overview-returns-heading">
+  <h2 id="overview-returns-heading">Bevorstehende Rückgaben ({{ returns_page.paginator.count }})</h2>
+  <p class="muted">Aktive Ausleihen im eigenen Geräte- und Mitglieder-Scope, früheste Fälligkeit zuerst. Kontaktdaten erscheinen nur mit frischem Mitglieder-Scope als E-Mail- oder Telefonentwurf; es wird keine Nachricht automatisch versendet.</p>
+  {% if returns_restricted %}<p role="status">{% include "website/components/status_inline.html" with tone="warning" icon="alert-circle" label="Mitglieder-Scope fehlt" only %} Ausleiherdaten und Kontakte sind ohne frischen Mitglieds-Scope nicht sichtbar; die anonymisierten Kennzahlen bleiben davon getrennt.</p>{% endif %}
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Gerät</th><th scope="col">Ausleiher</th><th scope="col">Kontakt (Entwurf)</th><th scope="col">Fälligkeit</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+      <tbody>{% for row in return_rows %}<tr>
+        <th scope="row">{{ row.loan.asset.equipment_type.name }} · {{ row.loan.asset.inventory_number }}</th>
+        <td>{% if row.member_visible %}{{ row.member_name }}{% else %}Mitgliederdaten nicht sichtbar{% endif %}</td>
+        <td>{% if row.member_visible and row.contact.email_href %}<a href="{{ row.contact.email_href }}">{{ row.contact.email }}</a>{% endif %}
+          {% if row.member_visible and row.contact.phone_href %}<div><a href="{{ row.contact.phone_href }}">Tel. {{ row.contact.phone }}</a></div>{% endif %}
+          {% if row.member_visible and row.contact.mobile_href %}<div><a href="{{ row.contact.mobile_href }}">Mobil {{ row.contact.mobile }}</a></div>{% endif %}
+          {% if not row.member_visible or not row.contact.email_href and not row.contact.phone_href and not row.contact.mobile_href %}Keine Kontaktdaten{% endif %}</td>
+        <td>{{ row.loan.due_at|date:"d.m.Y H:i" }} Uhr</td>
+        <td>{% include "equipment/_loan_status.html" with loan=row.loan only %}</td>
+        <td class="table-action"><a class="button secondary" href="{% url 'equipment_admin:loan_detail' row.loan.pk %}">Zur Ausleihe</a></td>
+      </tr>{% empty %}<tr><td colspan="6">{% include "website/components/empty_state.html" with icon="check-circle" title="Keine aktiven Ausleihen im eigenen Scope." only %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=returns_page page_param="returns_page" query_params=query_params label="Bevorstehende Rückgaben" only %}
+</section>
+{% endif %}
+
 {% if can_reservations %}
 <section class="card"><h2>Reservierungen</h2><p>Offene Anfragen und Verlängerungen prüfen und entscheiden. Offline-Mitglieder kannst du gleichwertig erfassen.</p><p><a class="button" href="{% url 'equipment_admin:reservation_create' %}">Reservierung erfassen</a></p></section>
 {% if equipment_counts.requests %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}?status=requested">Offene Anfragen ({{ equipment_counts.requests }})</a>{% endif %}
@@ -21,8 +92,12 @@
 {% endif %}
 {% if can_inventory %}
 <section class="card"><h2>Inventar</h2><p>Gerätetypen und Einzelgeräte pflegen, Zustand und Wartung/Ausmusterung mit Grund dokumentieren.</p>
-<p>{% if can_create_type %}<a class="button" href="{% url 'equipment_admin:type_create' %}">Gerätetyp anlegen</a>{% endif %}
+<div class="admin-actions">{% if can_create_type %}<a class="button" href="{% url 'equipment_admin:type_create' %}">Gerätetyp anlegen</a>{% endif %}
 {% if can_create_asset %}<a class="button" href="{% url 'equipment_admin:asset_create' %}">Gerät anlegen</a>{% endif %}
-<a class="button secondary" href="{% url 'equipment_admin:inventory_communications' %}">Bestandsänderungen mitteilen{% if equipment_counts.inventory %} ({{ equipment_counts.inventory }}){% endif %}</a></p></section>
+<a class="button secondary" href="{% url 'equipment_admin:inventory_communications' %}">Bestandsänderungen mitteilen{% if equipment_counts.inventory %} ({{ equipment_counts.inventory }}){% endif %}</a>
+{% if can_export_inventory %}<form method="post" action="{% url 'equipment_admin:inventory_export' %}">{% csrf_token %}{% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}<button type="submit" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Inventar als CSV exportieren</button></form>{% endif %}</div></section>
+{% endif %}
+{% if can_export_loans %}
+<section class="card"><h2>Export</h2><p>Berechtigte Ausleihen im eigenen Geräte- und Mitglieder-Scope als CSV herunterladen. Kein automatischer Versand.</p><div class="admin-actions"><form method="post" action="{% url 'equipment_admin:loan_export' %}">{% csrf_token %}{% if search %}<input type="hidden" name="q" value="{{ search }}">{% endif %}{% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}<button type="submit" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Ausleihen als CSV exportieren</button></form></div></section>
 {% endif %}
 {% endblock %}

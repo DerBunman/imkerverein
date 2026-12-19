@@ -18,5 +18,8 @@ urlpatterns = [
     path("ausleihen/ausgeben/", views.loan_create, name="loan_create"),
     path("ausleihen/<uuid:loan_id>/", views.admin_loan_detail, name="loan_detail"),
     path("mitteilungen/", views.notice_list, name="notice_list"),
+    path("einstellungen/", views.reminder_settings, name="reminder_settings"),
+    path("export/inventar.csv", views.inventory_export, name="inventory_export"),
+    path("export/ausleihen.csv", views.loans_export, name="loan_export"),
     path("bestandsmeldungen/", views.inventory_communications, name="inventory_communications"),
 ]

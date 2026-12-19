@@ -12,6 +12,7 @@ from django.views.decorators.debug import sensitive_variables
 from accounts import role_admin
 from members import colony_reminders
 from notifications import mail, outbox
+from notifications import preferences as notification_preferences
 from notifications.models import OutboxMessage
 from notifications.outbox import QueueFull
 
@@ -81,11 +82,17 @@ def delivery_allowed(payload):
     ):
         return False
     member = registration.member
+    return _member_delivery_allowed(kind, member, event) and bool(
+        payload["recipients"] == [member.contact_email.strip().lower()]
+        and payload["context"] == {"path": reverse("accounts:login")}
+    )
+
+
+def _member_delivery_allowed(kind, member, event):
     return bool(
         colony_reminders.recipient_allowed(member)
+        and notification_preferences.optional_kind_allowed(kind, member)
         and access.notification_audience_allowed(member.user, event)
-        and payload["recipients"] == [member.contact_email.strip().lower()]
-        and payload["context"] == {"path": reverse("accounts:login")}
     )
 
 

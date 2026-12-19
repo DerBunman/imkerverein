@@ -167,3 +167,15 @@ class ReturnLoanForm(RevisionForm):
                            widget=forms.Textarea(attrs={"rows": 2}))
     location = forms.CharField(label="Standort / Verbleib (Freitext, optional)", required=False,
                                max_length=200)
+
+
+class ReminderSettingsForm(forms.Form):
+    due_soon_hours = forms.IntegerField(
+        label="Vorlauf vor Fälligkeit (Stunden)", min_value=1, max_value=168,
+        help_text="Erinnerung einmalig innerhalb dieses Zeitraums vor der Fälligkeit (1 bis 168 Stunden).",
+    )
+    overdue_repeat_days = forms.IntegerField(
+        label="Wiederholung bei Überfälligkeit (Tage)", min_value=1, max_value=30,
+        help_text="Erinnerung ab Fälligkeit und danach in diesem Abstand, solange die Ausleihe aktiv ist (1 bis 30 Tage).",
+    )
+    expected = forms.IntegerField(widget=forms.HiddenInput, min_value=0)

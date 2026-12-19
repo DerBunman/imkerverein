@@ -1,10 +1,140 @@
-# Geräteinventar, Reservierungen und Ausleihen (#78/#87)
+# Geräteinventar, Reservierungen, Ausleihen und Benachrichtigungen (#78/#87/#46/#88)
 
 Implementierungsstand des Issue #78: **Inventar und Reservierungen**. Die
 tatsächliche Ausgabe/Rückgabe, Verlängerung, Überfälligkeit und
 Folge-Reservierungssperren wurden anschließend in #87 ergänzt (siehe
 [#87 Geräteausgabe, Rückgabe und Leihhistorie](#87-geräteausgabe-rückgabe-und-leihhistorie));
-die #78-Funktionen und Invarianten bleiben unverändert erhalten.
+die #78-Funktionen und Invarianten bleiben unverändert erhalten. Der
+Owner-freigegebene Integrationsbatch #46 + #88 ergänzt Benachrichtigungs-
+einstellungen, die Gerätewart-Übersicht, konfigurierbare Rückgabeerinnerungen
+sowie gescopte CSV-Exporte und Audit-Regressionen.
+
+## #46 Benachrichtigungseinstellungen
+
+- **Pflichtmitteilungen** sind nicht abbestellbar und unabhängig von
+  Präferenzen: Konto/Sicherheit (Einladung, Anmeldeerinnerung, Antrags- und
+  E-Mail-Wechsel-Bestätigung), Zahlung/Beiträge (Abrechnung, Korrektur,
+  Zahlungserinnerung), Leihpflichten/Gerätevertrag (Reservierungs- und
+  Leihausgabe, Rückgabe, Verlängerungsentscheidungen, Fälligkeits- und
+  Überfälligkeitserinnerungen) sowie gesetzliche/Vereinspflichten
+  (insbesondere Völkermeldung). Transaktionale Terminbestätigungen, -absagen,
+  -änderungen, -entfernungen und Wartelisten-Nachrückungen bleiben
+  Pflichtantworten auf die eigene Anmeldung.
+- **Optionale Kategorien** sind `Termine`, `News` und `Rundschreiben`.
+  Sie sind standardmäßig **Opt-in = aus** (Datenschutz/B08). Die eigenen
+  Einstellungen werden ausschließlich im angemeldeten Bereich unter
+  `/konto/benachrichtigungen/` (Navigation „Mein Konto → Benachrichtigungen“)
+  mit CSRF-Schutz, Revisionsprüfung, Änderungsprotokoll und ohne öffentlichen
+  Abmeldelink verwaltet. Eine bestätigte Anmeldung löst **keine** optionale
+  Terminerinnerung aus; nur ausdrücklich aktivierte Konten erhalten optionale
+  `event_reminder`-Mitteilungen. Die Pflichtantworten (Bestätigung, Absage,
+  Änderung, Entfernung, Nachrücken) bleiben davon getrennt und werden nicht
+  als optionale Erinnerungen ausgegeben.
+- Optionale E-Mails gehen nur an eine aktuell verifizierte, eindeutig
+  zugeordnete Konto-Adresse eines aktiven gebundenen Mitglieds
+  (`notifications.preferences.optional_delivery_allowed`). Ungeeignete,
+  geteilte, unverifizierte oder unklare Adressen erhalten keine optionale
+  Mail. Termin-Erinnerungen prüfen die Präferenz beim Planen und erneut vor
+  dem Versand (Widerruf bricht wartende Aufträge ab und bleibt auch bei einem
+  Verbindungsfehler-Retry atomar wirksam); die Option bleibt für
+  künftige Terminankündigungen vorbereitet. News-/Rundschreiben-Präferenzen
+  sind schon jetzt gespeichert und getestet, die tatsächlichen Versandpfade
+  folgen mit #33/#48 und müssen dieselbe zentrale Gate-Funktion verwenden.
+- Migration `notifications.0005_notification_preferences` legt
+  `NotificationPreference` (eindeutig je Konto, Revision) und das
+  append-only `NotificationPreferenceEvent`-Audit an; der Reverse-Guard
+  verweigert den Rückbau bei vorhandenen Präferenz- oder Auditdaten.
+
+## #88 Gerätewart-Übersicht, Erinnerungen, Export und Audit
+
+- **Übersicht** `/verwaltung/geraete/` bleibt die bestehende
+  Verwaltungsübersicht und wird zur Gerätewart-Übersicht erweitert. Sie zeigt
+  innerhalb der frischen Geräte-Scopes die Kennzahlen verfügbar, reserviert,
+  verliehen, überfällig, Wartung/defekt und ausgemustert („defekt“ bleibt
+  Status `maintenance` mit Grund/Zustand; kein neuer Gerätestatus), eine
+  Suche-/Statusfilter-Tabelle mit Pagination sowie bevorstehende Rückgaben
+  (aktive Ausleihen, früheste Fälligkeit zuerst, 10 je Seite). Belegung wird
+  anonymisiert aus den Geräte-Scopes abgeleitet: Ein tatsächlich verliehenes
+  oder reserviertes Gerät wird nie allein deshalb als „verfügbar“ gezählt,
+  weil der Ausleiher außerhalb des Mitglieds-Scopes liegt. Fehlen für die
+  Beurteilung notwendige Leih-/Reservierungs-Scopes, wird der Status
+  ausdrücklich als „Belegung nicht sichtbar“ (`unclear`) ausgewiesen und weder
+  als verfügbar noch als verliehen/reserviert gezählt. Die Abdeckung wird
+  dabei **je Gerät** geprüft: Nur wenn Leih- und Reservierungssicht (oder ein
+  globales Recht) dieses Gerät abdecken, darf es „verfügbar“ sein; gekreuzte
+  Scopes (z. B. Leihrecht nur Gerät A, Reservierungsrecht nur Gerät B) führen
+  für beide Geräte zu `unclear`, auch in CSV-Filter und Kennzahlen. Die Suche folgt der
+  Feldfreigabe: Typ und Inventarnummer sind sichtbar, die
+  Inventarbeschreibung wird nur für inventarberechtigte Geräte durchsucht.
+  Ausleihername und Kontaktdaten erscheinen nur bei aktuellem
+  Mitglieds-Objekt-Scope (`members.read`/`members.manage`) und ausschließlich
+  als `mailto:`-/`tel:`-Entwurfslinks; es gibt keinen automatischen Versand.
+  Ohne Mitglieds-Scope bleiben Ausleiherdaten und Exportformulare ausgeblendet,
+  und die Rückgabenliste weist den fehlenden Mitglieds-Scope aus. Links und
+  Exportformulare zu Inventar, Export, Einstellungen und Detailseiten werden
+  nur bei passender Berechtigung gerendert; Exportformulare übernehmen die
+  aktuelle Such-/Status-Auswahl. Kennzahlen sind keine Autorisierung.
+- **Rückgabeerinnerungen** laufen über die gemeinsame Outbox bzw. bei
+  fehlendem sicherem Kanal als genau eine manuelle Gerätewart-Aufgabe je
+  Erinnerung. Standard sind einmalig 24 Stunden vor Fälligkeit
+  (`loan_due_soon`) sowie ab Fälligkeit und danach alle 7 Tage
+  (`loan_overdue`). Die globalen Werte konfiguriert die berechtigte Verwaltung
+  mit globalem Scope eines bestehenden Geräteverwaltungsrechts
+  (`equipment.inventory.manage`, `equipment.reservation.manage`,
+  `equipment.loan.issue` oder `equipment.loan.return`), MFA, CSRF und Audit unter
+  `/verwaltung/geraete/einstellungen/`; validiert
+  sind 1–168 Stunden Vorlauf und 1–30 Tage Wiederholung. Die Erinnerungs-
+  Slots sind deterministisch (Fälligkeitszyklus + Zeitpunkt) und durch
+  `RoleControl`, Lock und Unique-Constraints gegen doppelte oder parallele
+  Worker-Läufe gesichert. Auch ohne freigegebenen Mailtransport
+  (`transport_ready=False`) erzeugt der Scheduler die manuelle Aufgabe; es
+  wird nie automatisch versendet. Eine Vorlauf-Erinnerung (`loan_due_soon`)
+  ist nur bis zur Fälligkeit wirksam: danach verschwindet sie aus der
+  Arbeitsliste/Zählung, wird beim Erzeugen der ersten Überfälligkeitserinnerung
+  überholt und ist nicht mehr manuell abschließbar; es bleibt genau ein
+  wirksamer Handlungsbedarf (`loan_overdue`). Verlängerungsgenehmigungen mit
+  neuer Fälligkeit überholen offene Erinnerungen und planen den neuen Zyklus
+  neu; Rückgaben überholen offene Erinnerungen und beenden weitere Planung.
+  Scheduler laufen bounded (Batch-/Zeitlimit), beachten die Restore-Fence und
+  die bestehende Worker-Fehlerisolation. Migration `equipment.0003` ist
+  additiv und nutzt für die Übernahme bestehender #87-Überfälligkeitsmeldungen
+  historische Evidenz aus `LoanEvent` (Erinnerungsereignis bzw.
+  Fälligkeitsverlauf zum Erinnerungszeitpunkt) statt der heutigen
+  `Loan.due_at`; nur explizit migrationsmarkierte (`legacy_reminder`) gültige
+  wartende #87-Alt-Aufträge ohne die neuen Payload-Zeitfelder bleiben über
+  einen expliziten Übergang zustellbar. Neue #88-Slots ohne Zeitfelder werden
+  abgelehnt; überholte/abgelaufene/unklare Aufträge werden nicht wiederbelebt.
+  Der Reverse-Guard verweigert den Rückbau bei neuen Erinnerungs-,
+  Einstellungs- oder Export-Auditdaten.
+- **Exporte**: CSRF-geschützte POST-Formulare/Endpunkte unter
+  `/verwaltung/geraete/export/inventar.csv` (nur `equipment.inventory.manage`
+  im Objekt-Scope; Formelschutz, 500 Zeilen/256 KiB, Filter vor Export) und
+  `/verwaltung/geraete/export/ausleihen.csv` (nur mit frischem fachlichem
+  Leih-Scope UND frischem Mitglieds-Scope für Borrowerdaten; sonst
+  fail-closed; nur sichtbare/gescopte Objekte; keine Fremdnamen). GET ist
+  lesend und liefert für die Exportendpunkte 405. Zuerst erfolgt die frische
+  Autorisierung (403), danach die Filtervalidierung; unbekannte Statusfilter
+  werden abgelehnt (fail-closed, keine stille Verbreiterung), bekannte, nicht
+  auf den Export anwendbare Übersichtsstatus liefern eine leere, gefilterte
+  Datei. Exportformulare übernehmen die aktuelle Such-/Status-Auswahl der
+  Übersicht. Die Inventar-CSV trennt `Bestandsstatus` und
+  `Belegungsstatus` eindeutig (kein Widerspruch zwischen Filter und
+  ausgegebenem Status) und gibt die effektive Höchstleihdauer inklusive
+  Typ-Vererbung aus. Jeder erfolgreiche POST-Export wird ohne Suchtext, Datei
+  oder personenbezogene Werte in `EquipmentExportRun` (Akteur, Art, Zeilen,
+  Spalten-Allowlist, gefiltert/Status) auditiert; es gibt in diesem Batch
+  keinen UI-/HTTP-Lesepfad für dieses Audit. Es werden keine neuen
+  Permission-Codes eingeführt; Exportformulare erscheinen nur bei Berechtigung;
+  Antworten sind `no-store`.
+- **Audit**: Änderungsprotokolle bleiben über die bestehenden gescopten
+  Audit-Sichten der Typ-/Geräte-/Reservierungs-/Leihdetails geschützt. Eine
+  Reservierungsdetailansicht ohne Leih-Scope zeigt keine Leihdaten/-links und
+  ohne frischen Mitglieds-Scope des tatsächlichen Ausleihers keine fremde
+  Ausleihfälligkeit (nur anonymisierter Belegungshinweis); eine
+  Leihdetailansicht ohne Reservierungs-Scope keine Reservierungszeiten;
+  Inventar-Audit schließt weiterhin Reservierungs-/Leihbezüge aus. Die
+  Negativtests prüfen die Trennung zwischen Typ-, Asset-, Reservierungs- und
+  Leih-Scope.
 
 ## #87 Geräteausgabe, Rückgabe und Leihhistorie
 
@@ -37,7 +167,8 @@ Reservierungseintrag allein ist weiterhin keine Ausleihe.
   `loan`-/`loan_extension`-Verknüpfungen; Reservierungsmeldungen bleiben
   unverändert gebunden, Leihmeldungen binden an Ausleihe/Entscheidung/
   Verlängerung, die einzelne Überfälligkeitserinnerung ohne Entscheidungs-Audit
-  mit partiellem Unique-Constraint je Ausleihe.
+  mit partiellem Unique-Constraint je Ausleihe (durch #88 auf
+  Fälligkeitszyklus/Intervall-Slots erweitert).
 - Bestehende GiST-Exclusion für bestätigte Reservierungen bleibt erhalten.
   Ausgabe und Verlängerung prüfen bestätigte Reservierungen unter derselben
   `RoleControl`-Serialisierung; ein Reservierungskonflikt bei der Ausgabe ist
@@ -132,10 +263,12 @@ Reservierungseintrag allein ist weiterhin keine Ausleihe.
 - Überfällig ist eine aktive Ausleihe mit `due_at < now`. Der Worker-Scheduler
   `mail_outbox --scheduled` ruft zusätzlich `equipment.reminders.schedule_due`
   auf (bounded, unter `RoleControl`, Restore-Fence beachtet,
-  Fehlerisolation wie die übrigen Scheduler). Pro Ausleihe entsteht genau
-  einmal eine Erinnerung (Outbox-Mail bei sicherem Kanal, sonst manuelle
-  Gerätewart-Aufgabe; kein täglicher Versand/keine Duplikate bei parallelen
-  Workern oder Retries). Kein automatischer Versand ohne Transportfreigabe.
+  Fehlerisolation wie die übrigen Scheduler). Der ursprüngliche #87-Stand
+  erzeugte einmalig eine Überfälligkeitserinnerung; #88 erweitert dies auf
+  den konfigurierbaren Vorlauf-/Wiederholungszyklus (siehe oben). Pro
+  Erinnerung entsteht genau eine Outbox-Mail bei sicherem Kanal, sonst genau
+  eine manuelle Gerätewart-Aufgabe; kein automatischer Versand ohne
+  Transportfreigabe.
 
 ### UI #87
 
@@ -183,7 +316,20 @@ Reservierungseintrag allein ist weiterhin keine Ausleihe.
   PostgreSQL-Daten den #78→#87-Upgrade, Erhalt bestehender #78-Daten,
   Constraints/GiST, Reverse-Guard bei Leihdaten und erneuten Upgrade;
   `tests/integration/test_equipment_migration.py` wurde für den historischen
-  Modellstand angepasst.
+  Modellstand angepasst. Für #46/#88 kommen
+  `tests/integration/website_cms/test_notification_preferences.py`,
+  `tests/integration/test_notification_preferences_migration.py`,
+  `tests/integration/website_cms/test_equipment_dashboard_reminders.py` und
+  `tests/integration/test_equipment_reminders_migration.py`,
+  `tests/integration/test_equipment_reminder_upgrade_delivery.py` hinzu (Präferenzen,
+  Pflicht-/Optional-Gating, Termin-Erinnerungs-Opt-in/Widerruf, Einstellungen,
+  Fälligkeits-/Wiederholungsplanung, Parallelität, manueller Fallback ohne
+  Transport, Verlängerung/Rückgabe, Übersicht/Kontaktschutz/CSV-Exporte/
+  Audit-Scope, Migrationen). Die Regressionen decken zusätzlich Opt-out/
+  erneutes Opt-in/Worker/manuelle Abschlussprüfung, fremde Ausleihfälligkeit,
+  anonymisierte Belegung vs. „nicht sichtbar“, Suchfeldfreigabe,
+  Vorlauf-Ablauf, historische Upgrade-Evidenz/Legacy-Auftrag,
+  Exportfilter/POST-Exportformulare/GET-405/Audit/effektive Höchstleihdauer ab.
 - Der unabhängige Review (GPT-Sol) und eine lokale synthetische
   Browser-Nachprüfung (Desktop/360px, zentrale #87-Abläufe) sind abgeschlossen;
   automatisierte Tests und diese Nachprüfung ersetzen keine vollständige
@@ -450,6 +596,21 @@ und `tests/integration/test_equipment_loans_migration.py` hinzu.
   Audit/Notice) vorhanden sind; dann failt der Rollback atomar mit
   `loan data`, ohne #78-Daten zu verlieren. Bestehende #78-Notices bleiben
   gültig und werden beim Upgrade erhalten.
+- `equipment.0003_reminder_settings_and_intervals` ergänzt Erinnerungsfelder
+  an `EquipmentNotice`, `loan_due_soon`/`due_soon_reminder`,
+  `EquipmentReminderSettings`, `EquipmentReminderSettingsAudit` und
+  `EquipmentExportRun`, erweitert die Unique-Constraints auf
+  Zyklus/Intervall und füllt bestehende #87-Überfälligkeitsmeldungen aus der
+  historischen `LoanEvent`-Evidenz (Fallback: Fälligkeitsverlauf zum
+  Erinnerungszeitpunkt, zuletzt `Loan.due_at`). Der Reverse-Guard verweigert
+  den Rückbau bei vorhandenen Einstellungen, Einstellungs-/Export-Audit,
+  Fälligkeitserinnerungen, `due_soon_reminder`-Leihhistorie, nicht als
+  Legacy markierten #88-Überfälligkeitserinnerungen oder
+  mehreren/abweichenden Überfälligkeitserinnerungen; eine einzelne
+  bestehende #87-Meldung (`legacy_reminder=True`) bleibt beim Rückbau
+  erhalten und wird beim erneuten Upgrade nicht falsch reklassifiziert.
+- `notifications.0005_notification_preferences` ist additiv und schützt
+  vorhandene Präferenz-/Auditdaten beim Rückbau durch einen Reverse-Guard.
 
 ## Offene Punkte / Grenzen
 
@@ -488,6 +649,7 @@ und `tests/integration/test_equipment_loans_migration.py` hinzu.
   `equip87-admin-index-360.png`.
 - Browser-Nachprüfung 19.12.2026 (isolierter synthetischer Stack `127.0.0.1:8765`, Migrationen bis `equipment.0001`/`accounts.0025`): Gerätetyp und Einzelgerät über die Verwaltungsoberfläche angelegt; Mitgliederkatalog, Verfügbarkeit/Anfrage, eigene Reservierungen, Bestätigung, Verlängerungsantrag und -genehmigung, Fehlerzustand bei ungültigem Zeitraum, Änderungsprotokoll per Tastatur sowie Desktop/360-px-Ansichten von Katalog, Reservierung, Gerätedetail und Mitteilungen ohne globalen horizontalen Überlauf geprüft; keine Standort-/Zustandsdaten und keine fremden Namen im Mitgliedskatalog, keine doppelten Formular-IDs. Screenshots: `/tmp/opencode/equip78-type-detail-desktop.png`, `equip78-asset-detail-desktop.png`, `equip78-catalog-desktop.png`, `equip78-reservation-list-desktop.png`, `equip78-reservation-detail-desktop.png`, `equip78-reservation-confirmed-desktop.png`, `equip78-extension-approved-desktop.png`, `equip78-request-error-desktop.png`, `equip78-catalog-360.png`, `equip78-reservation-360.png`, `equip78-asset-360.png`, `equip78-notices-360.png`.
 - Noch offen: vollständige Browser-/Tastatur-/Zoom-/Fehlermatrix für alle Rollen und Zustände, Mailpit-/SMTP-Ende-zu-Ende, Produktions-/Restore-/Lastnachweis; keine Releasefreigabe.
+- Browser-Nachprüfung #46/#88 20.12.2026 (isolierter synthetischer Stack `127.0.0.1:8765`, Migrationen bis `notifications.0005`/`equipment.0003`, synthetische Mitglieder/Geräte): Benachrichtigungsseite unter `/konto/benachrichtigungen/` mit anfänglichem Hinweis bei nicht verifizierter Adresse und nach verifizierter Test-Einladung mit aktivierbaren optionalen Kategorien; Umschalten `Termine` Aus → An → Aus gespeichert und im Änderungsprotokoll sichtbar. Erweiterte Gerätewart-Übersicht `/verwaltung/geraete/` mit Kennzahlen (verfügbar/reserviert/verliehen/überfällig/Wartung-defekt/ausgemustert), Suche/Statusfilter, auf den Member-Scope begrenzter Rückgabenliste mit E-Mail-/Telefonentwurf für das berechtigte Mitglied und ohne Fremddaten für das andere Mitglied sowie POST/CSRF-Exportformularen mit übernommener Such-/Statusauswahl; Browser-POST mit ungültigem Status lieferte 400, gültiger gefilterter Ausleihexport 200 als Attachment. Erinnerungseinstellungen `/verwaltung/geraete/einstellungen/` mit Defaults 24 h/7 Tage, Hinweis auf Grenzen 1–168 h/1–30 Tage und nativem Validierungsschutz gegen ungültige Werte. Desktop- und 360-px-Ansichten ohne globalen horizontalen Überlauf und ohne doppelte Formular-IDs; Screenshots: `/tmp/opencode/equip46-prefs-desktop.png`, `equip46-prefs-360.png`, `equip88-dashboard-desktop.png`, `equip88-admin-index-360.png`, `equip88-settings-desktop.png`, `equip88-settings-error-desktop.png`, `equip88-settings-360.png`. Offen bleiben vollständige Tastatur-/Zoom-/Rollen-/Fehlermatrix, Mailpit-/SMTP-Ende-zu-Ende, Produktions-/Restore-/Lastnachweis; keine Releasefreigabe.
 
 ## Fachliche Annahmen (bewusst getroffene Minimalentscheidungen)
 

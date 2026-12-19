@@ -12,6 +12,7 @@ from accounts.permissions import PermissionCode
 from members import member_admin
 from members.models import Member
 from members.selectors import active_member
+from notifications import preferences as notification_preferences
 from notifications.models import OutboxMessage
 from notifications.outbox import QueueFull
 
@@ -505,6 +506,15 @@ def _validate_delivery_date(notice, occurred_on):
         raise ValidationError("Bitte ein gültiges Zustelldatum zwischen Erstellung und heute angeben.")
 
 
+def _require_current_reminder_preference(notice):
+    if notice.kind != "reminder":
+        return
+    if notice.registration_id is None or not notification_preferences.optional_category_enabled(
+        notice.registration.member, "events",
+    ):
+        raise ValidationError("Diese optionale Terminerinnerung ist nicht mehr aktiv.")
+
+
 @transaction.atomic
 def record_manual_notice(request, notice_id, *, method, note, occurred_on):
     role_admin.lock_control()
@@ -514,7 +524,10 @@ def record_manual_notice(request, notice_id, *, method, note, occurred_on):
         raise PermissionDenied
     event = _notice_event(request, actor, notice.event_id)
     job = OutboxMessage.objects.select_for_update().filter(pk=notice.mail_event).first() if notice.mail_event else None
-    notice = ManualNotice.objects.select_for_update().get(pk=notice.pk)
+    notice = ManualNotice.objects.select_for_update(of=("self",)).select_related(
+        "registration__member__user",
+    ).get(pk=notice.pk)
+    _require_current_reminder_preference(notice)
     if notice.mail_state == "sent":
         raise ValidationError("Der Mailauftrag wurde bereits angenommen.")
     if job and job.state == "pending" and job.expires_at <= timezone.now():
