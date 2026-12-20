@@ -372,7 +372,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: scan file not found: {path}")
     if violations:
         print(f"FEHLER: {len(violations)} nicht erlaubte/verbotene Modellnennung(en):")
-        for path, lineno, token, status, unit in violations:
+        for path, lineno, token, status, _unit in violations:
             print(f"  {path}:{lineno}: {token} [{status}]")
     else:
         print("OK: keine nicht erlaubten oder verbotenen Modellnamen in Doku/Regeln.")
