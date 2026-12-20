@@ -20,7 +20,8 @@ sowie gescopte CSV-Exporte und Audit-Regressionen.
   (insbesondere Völkermeldung). Transaktionale Terminbestätigungen, -absagen,
   -änderungen, -entfernungen und Wartelisten-Nachrückungen bleiben
   Pflichtantworten auf die eigene Anmeldung.
-- **Optionale Kategorien** sind `Termine`, `News` und `Rundschreiben`.
+- **Optionale Kategorien** sind `Termine` und `News` (die frühere Kategorie
+  `Rundschreiben` ist mit #48 als Pflichtmitteilung entfallen).
   Sie sind standardmäßig **Opt-in = aus** (Datenschutz/B08). Die eigenen
   Einstellungen werden ausschließlich im angemeldeten Bereich unter
   `/konto/benachrichtigungen/` (Navigation „Mein Konto → Benachrichtigungen“)
@@ -37,9 +38,11 @@ sowie gescopte CSV-Exporte und Audit-Regressionen.
   Mail. Termin-Erinnerungen prüfen die Präferenz beim Planen und erneut vor
   dem Versand (Widerruf bricht wartende Aufträge ab und bleibt auch bei einem
   Verbindungsfehler-Retry atomar wirksam); die Option bleibt für
-  künftige Terminankündigungen vorbereitet. News-/Rundschreiben-Präferenzen
-  sind schon jetzt gespeichert und getestet, die tatsächlichen Versandpfade
-  folgen mit #33/#48 und müssen dieselbe zentrale Gate-Funktion verwenden.
+  künftige Terminankündigungen vorbereitet. News-Präferenzen sind schon jetzt
+  gespeichert und getestet, der tatsächliche Versandpfad folgt mit #33 und
+  muss dieselbe zentrale Gate-Funktion verwenden. Rundschreiben (#48) sind
+  Pflichtmitteilungen ohne Opt-in; `notifications.0006` entfernt die frühere
+  Rundschreiben-Spalte, ohne Zeilen oder Ereignisse zu löschen.
 - Migration `notifications.0005_notification_preferences` legt
   `NotificationPreference` (eindeutig je Konto, Revision) und das
   append-only `NotificationPreferenceEvent`-Audit an; der Reverse-Guard

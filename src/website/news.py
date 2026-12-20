@@ -184,6 +184,41 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
     return (results, total) if include_total else results
 
 
+def visible_public_keys(keys, *, now=None):
+    """Bounded batch check equivalent to visible(None, key=key, summary=True)."""
+    if not role_admin.local_enabled():
+        return set()
+    key_list = [
+        key for key in dict.fromkeys(keys)
+        if cms.is_news(key)
+    ]
+    if not key_list:
+        return set()
+    now = now or timezone.now()
+    due = Q(scheduled__isnull=False, scheduled_for__lte=now)
+    allowed_filter = (
+        (due & Q(scheduled__payload__audience="public"))
+        | (~due & Q(published__payload__audience="public"))
+    )
+    docs = Document.objects.filter(
+        pk__in=key_list, key__startswith="news-", archived_at__isnull=True,
+    ).filter(allowed_filter).select_related("published", "scheduled")
+    found = set()
+    for doc in docs:
+        try:
+            revision = effective(doc, now)
+            if revision is None:
+                continue
+            payload = revision.payload
+            if not isinstance(payload, dict) or payload.get("audience") != "public":
+                continue
+            cms.validate(doc.pk, payload)
+        except ValidationError:
+            continue
+        found.add(doc.pk)
+    return found
+
+
 def collect_entries(docs, request, scopes, now, *, internal, key, limit, offset, summary,
                     teasers, include_total, full_first):
     results = []

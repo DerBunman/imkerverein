@@ -1,0 +1,81 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ subject }} – Rundschreiben{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'circulars_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Rundschreiben</a></p>
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Vereinsverwaltung · Rundschreiben</p>
+    <h1 class="portal-break">{{ subject }}</h1>
+    <p class="muted">Pflichtmitteilung an aktive Mitglieder mit E-Mail-Adresse – unabhängig von einem Onlinekonto, ohne Opt-in und ohne Briefversand.</p>
+  </div>
+  <div class="admin-actions">
+    {% if can_edit and not dispatch %}<a class="button secondary" href="{% url 'circulars_admin:edit' circular.pk %}">Bearbeiten</a>{% endif %}
+    {% if not dispatch %}<a class="button icon-label" href="{% url 'circulars_admin:preview' circular.pk %}">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Vorschau und Versand prüfen</span></a>{% endif %}
+  </div>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=error_message only %}</p>{% endif %}
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2>Status</h2>
+    <div class="cms-status-line">{% include "circulars/components/status.html" with status=status only %}</div>
+    <dl class="portal-fields">
+      <div><dt>Empfängerauswahl</dt><dd>{{ mode_label }}</dd></div>
+      {% if dispatch %}
+        <div><dt>Empfänger gesamt</dt><dd>{{ recipient_count }}</dd></div>
+        <div><dt>Ausgeschlossen</dt><dd>{{ excluded_total }}</dd></div>
+        <div><dt>Bestätigt am</dt><dd>{{ dispatch.confirmed_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+        <div><dt>Bestätigt durch</dt><dd>Konto #{{ dispatch.confirmed_by_id }}</dd></div>
+        <div><dt>Entwurfsrevision</dt><dd>{{ circular.revision }}</dd></div>
+      {% else %}
+        <div><dt>Stand</dt><dd>Revision {{ circular.revision }}</dd></div>
+        <div><dt>Aktualisiert</dt><dd>{{ circular.updated_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+      {% endif %}
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Empfänger und Ausschlüsse</h2>
+    <p class="muted">Es werden keine Namen oder Adressen angezeigt. Nach Bestätigung wird die geprüfte Empfängermenge unveränderlich mit HMAC-Adressdigests gespeichert.</p>
+    {% if role_rows %}
+    <div class="portal-table-wrap" tabindex="0" aria-label="Empfänger je Rolle">
+      <table class="portal-table"><thead><tr><th scope="col">Rolle</th><th scope="col">Empfänger</th></tr></thead><tbody>
+        {% for row in role_rows %}<tr><td>{{ row.name }}</td><td>{% if row.recipient_count is not None %}{{ row.recipient_count }}{% else %}nach Vorschau{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% endif %}
+    {% if excluded_rows %}
+    <h3>Ausschlussgründe</h3>
+    <div class="portal-table-wrap" tabindex="0" aria-label="Ausschlussgründe">
+      <table class="portal-table"><thead><tr><th scope="col">Grund</th><th scope="col">Anzahl</th></tr></thead><tbody>
+        {% for row in excluded_rows %}<tr><td>{{ row.label }}</td><td>{{ row.count }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% elif dispatch %}<p class="muted">Bei der Bestätigung wurden keine Empfänger ausgeschlossen.</p>{% endif %}
+  </section>
+</div>
+{% if dispatch %}
+<section class="card">
+  <h2>Versandstatus</h2>
+  <p class="muted">Die SMTP-Annahme ist keine Zustellbestätigung. Unklare oder fehlgeschlagene Fälle bleiben hier sichtbar; Aufträge werden nicht blind wiederholt.</p>
+  {% if state_rows %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Versandstatus">
+    <table class="portal-table"><thead><tr><th scope="col">Status</th><th scope="col">Anzahl</th></tr></thead><tbody>
+      {% for row in state_rows %}<tr><td>{% include "website/components/status_inline.html" with tone=row.tone icon=row.icon label=row.label only %}</td><td>{{ row.count }}</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  {% endif %}
+  {% if error_rows %}
+  <h3>Fehler- und Hinweisgründe</h3>
+  <ul>{% for row in error_rows %}<li>{{ row.label }}: {{ row.count }}</li>{% endfor %}</ul>
+  {% endif %}
+</section>
+{% endif %}
+<section class="card">
+  <h2>Inhalt</h2>
+  {% if preview_html %}<div class="rich-content">{% autoescape off %}{{ preview_html }}{% endautoescape %}</div>{% else %}<p class="muted">Kein darstellbarer Inhalt gespeichert.</p>{% endif %}
+</section>
+<section class="card" id="circular-audit">
+  <h2>Historie</h2>
+  {% include "website/components/audit_entries.html" with entries=audit only %}
+  {% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Historie" fragment="#circular-audit" only %}
+</section>
+{% endblock %}

@@ -1,0 +1,49 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Rundschreiben{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Vereinsverwaltung · Rundschreiben</p>
+    <h1>Rundschreiben</h1>
+    <p class="muted">Pflichtmitteilungen an alle aktiven Mitglieder mit E-Mail-Adresse unabhängig von einem Onlinekonto. Entwurf, Vorschau und bestätigter Sofortversand sind getrennt; Empfängerlisten oder Adressen werden nicht angezeigt.</p>
+  </div>
+  {% if can_edit %}<div class="admin-actions"><a class="button icon-label" href="{% url 'circulars_admin:create' %}">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Rundschreiben anlegen</span></a></div>{% endif %}
+</header>
+<form method="get" class="admin-form card" aria-label="Rundschreiben filtern">
+  <label for="circular-search">Betreff oder Inhalt</label>
+  <input id="circular-search" type="search" name="q" value="{{ search }}" maxlength="120">
+  <label for="circular-status">Status</label>
+  <select id="circular-status" name="status">
+    {% for value, label in status_choices %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}
+  </select>
+  <button type="submit">Filtern</button>
+  <a href="{% url 'circulars_admin:index' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-card">
+  <h2>Rundschreiben ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Rundschreiben">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Betreff</th><th scope="col">Status</th><th scope="col">Empfängerauswahl</th><th scope="col">Empfänger</th><th scope="col">Aktualisiert</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+      <tbody>
+        {% for entry in entries %}
+        <tr>
+          <th scope="row"><a href="{% url 'circulars_admin:detail' entry.circular.pk %}">{{ entry.circular.subject }}</a><small>Revision {{ entry.circular.revision }}{% if entry.dispatch %} · Bestätigt {{ entry.dispatch.confirmed_at|date:"d.m.Y H:i" }} Uhr{% endif %}</small></th>
+          <td>{% include "circulars/components/status.html" with status=entry.status only %}</td>
+          <td>{{ entry.mode_label }}{% if entry.role_names %}<small>{{ entry.role_names }}</small>{% endif %}</td>
+          <td>{% if entry.recipient_count is not None %}{{ entry.recipient_count }}{% else %}—{% endif %}</td>
+          <td>{{ entry.circular.updated_at|date:"d.m.Y H:i" }} Uhr</td>
+          <td class="table-action">
+            <div class="admin-actions">
+              <a class="button secondary" href="{% url 'circulars_admin:detail' entry.circular.pk %}">Ansehen</a>
+              {% if can_edit and not entry.dispatch %}<a class="button secondary" href="{% url 'circulars_admin:edit' entry.circular.pk %}">Bearbeiten</a>{% endif %}
+              {% if not entry.dispatch %}<a class="button secondary" href="{% url 'circulars_admin:preview' entry.circular.pk %}">Vorschau</a>{% endif %}
+            </div>
+          </td>
+        </tr>
+        {% empty %}<tr><td colspan="6">{% include "website/components/empty_state.html" with icon="mail" title="Keine Rundschreiben gefunden." description="Lege ein Rundschreiben als Entwurf an oder passe die Filter an." only %}</td></tr>{% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label="Rundschreiben" only %}
+</section>
+{% endblock %}

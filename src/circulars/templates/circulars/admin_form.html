@@ -1,0 +1,34 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Rundschreiben bearbeiten{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'circulars_admin:detail' circular.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zum Rundschreiben</a></p>
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Vereinsverwaltung · Rundschreiben</p>
+    <h1>{{ circular.subject|default:"Rundschreiben bearbeiten" }}</h1>
+    <p class="muted">Pflichtmitteilung an aktive Mitglieder mit E-Mail-Adresse. Änderungen sind während deiner MFA-bestätigten Anmeldung möglich; versendet wird erst nach Vorschau und ausdrücklicher Bestätigung.</p>
+  </div>
+  <div class="admin-actions">
+    <a class="button secondary" href="{% url 'circulars_admin:preview' circular.pk %}">Vorschau und Empfänger prüfen</a>
+    <a class="button secondary" href="{% url 'circulars_admin:detail' circular.pk %}">Details und Verlauf</a>
+  </div>
+</header>
+{% if message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=message only %}</p>{% endif %}
+{% if unavailable_roles %}<p role="alert" class="notice">Ausgewählte Rollen sind nicht mehr aktiv oder archiviert: {% for role in unavailable_roles %}{{ role.name }}{% if not forloop.last %}, {% endif %}{% endfor %}. Bitte die Rollenauswahl vor der Vorschau anpassen.</p>{% endif %}
+<form class="card cms-editor" method="post">
+  {% csrf_token %}
+  {{ form.expected }}{{ form.expected.errors }}
+  {{ form.non_field_errors }}
+  {{ form.subject.as_field_group }}
+  {{ form.recipient_mode.as_field_group }}
+  <p class="muted">„Alle aktiven Mitglieder“ umfasst auch Mitglieder ohne Onlinekonto. Bei Rollenauswahl werden aktive, gebundene Mitglieder der ausgewählten Rollen als deduplizierte ODER-Vereinigung angeschrieben; doppelte Adressen erhalten nur eine E-Mail.</p>
+  {{ form.roles.as_field_group }}
+  {% include "website/components/rich_editor.html" with editor_mode="email" editor_legend="Inhalt des Rundschreibens" editor_target_url=editor_target_url editor_link_check_url=editor_link_check_url key=circular.pk %}
+  <div class="admin-actions">
+    <button type="submit">Entwurf speichern</button>
+    <a class="button secondary" href="{% url 'circulars_admin:detail' circular.pk %}">Zur Detailansicht</a>
+    <a class="button secondary" href="{% url 'circulars_admin:preview' circular.pk %}">Vorschau prüfen</a>
+  </div>
+</form>
+{% endblock %}
+{% block scripts %}<script src="{% url 'website:editor_asset' %}" defer></script>{% endblock %}

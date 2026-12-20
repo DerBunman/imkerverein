@@ -388,14 +388,7 @@ def published_payload(key, *, request=None):
     return read_cached(request, ("published-payload", key), lambda: _published_payload(key))
 
 
-def _published_payload(key):
-    # Prevent any synthetic local publication from becoming production content.
-    if not role_admin.local_enabled() or key in RESTRICTED or (key not in KEYS and not is_custom_page(key)):
-        return None
-    docs = Document.objects.filter(pk=key).select_related("published")
-    if key == "theme":
-        docs = docs.select_related("published__identity_snapshot")
-    doc = docs.first()
+def _published_payload_for_doc(key, doc):
     if doc is None or doc.published is None or doc.archived_at is not None:
         return None
     try:
@@ -404,6 +397,37 @@ def _published_payload(key):
     except ValidationError:
         # Corrupt/untrusted stored data must not render.
         return None
+
+
+def _published_payload(key):
+    # Prevent any synthetic local publication from becoming production content.
+    if not role_admin.local_enabled() or key in RESTRICTED or (key not in KEYS and not is_custom_page(key)):
+        return None
+    docs = Document.objects.filter(pk=key).select_related("published")
+    if key == "theme":
+        docs = docs.select_related("published__identity_snapshot")
+    return _published_payload_for_doc(key, docs.first())
+
+
+def published_payloads(keys):
+    """Batch public page projection for typed link rendering without request cache."""
+    key_list = list(dict.fromkeys(key for key in keys if isinstance(key, str)))
+    if not role_admin.local_enabled():
+        return {key: None for key in key_list}
+    eligible = [
+        key for key in key_list
+        if key not in RESTRICTED and (key in KEYS or is_custom_page(key))
+    ]
+    if not eligible:
+        return {key: None for key in key_list}
+    queryset = Document.objects.filter(pk__in=eligible).select_related("published")
+    if "theme" in eligible:
+        queryset = queryset.select_related("published__identity_snapshot")
+    docs = {doc.pk: doc for doc in queryset}
+    return {
+        key: _published_payload_for_doc(key, docs.get(key)) if key in eligible else None
+        for key in key_list
+    }
 
 
 def public_custom_pages(request=None):

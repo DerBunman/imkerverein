@@ -46,6 +46,7 @@ SUBJECTS = {
     "loan_extension_rejected": "Deine Leihverlängerung wurde abgelehnt",
     "loan_due_soon": "Erinnerung: Dein Vereinsgerät wird bald fällig",
     "loan_overdue": "Erinnerung: Dein Vereinsgerät ist überfällig",
+    "circular": "Rundschreiben – Imkerverein",
 }
 
 # Guest notices are informational and carry no member-area link.
@@ -142,13 +143,19 @@ def message_for(kind, recipients, context, *, reply_to=None):
         if kind == "reminder" and path != reverse("accounts:login"):
             raise ValidationError("Anmeldeerinnerung darf nur auf die Anmeldung verweisen.")
         context["url"] = canonical_link(path)
+    subject = SUBJECTS[kind]
+    if kind == "circular":
+        from circulars import notifications as circular_notifications
+
+        subject, body_html, body_text = circular_notifications.mail_content(context)
+        context.update({"subject": subject, "body_html": body_html, "body_text": body_text})
     if reply_to:
         if kind != "contact" or len(reply_to) != 1:
             raise ValidationError("Ungültige Antwortadresse.")
         validate_email(reply_to[0])
     # BCC protects other configured recipients from unnecessary disclosure.
     message = EmailMultiAlternatives(
-        subject=SUBJECTS[kind],
+        subject=subject,
         body=render_to_string(f"notifications/{kind}.txt", context),
         from_email=settings.DEFAULT_FROM_EMAIL,
         to=recipients if len(recipients) == 1 else [],

@@ -33,6 +33,7 @@ EXPECTED = {
     "members.accounts.manage": ("members", True, True, False),
     "members.invitations.send": ("members", True, True, False),
     "members.lifecycle.manage": ("members", True, True, False),
+    "members.circulars.send": ("members", True, False, False),
     "members.export": ("members", True, False, False),
     "members.applications": ("members", True, False, False),
     "members.import": ("members", True, False, False),

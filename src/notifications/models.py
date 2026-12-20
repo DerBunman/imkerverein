@@ -40,6 +40,8 @@ class RestoreQuarantine(models.Model):
     id = models.PositiveSmallIntegerField(primary_key=True, default=1, editable=False)
     active = models.BooleanField(default=True)
     set_at = models.DateTimeField(null=True, blank=True)
+    generation = models.PositiveIntegerField(default=0)
+    generation_token = models.UUIDField(default=uuid4, editable=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -90,8 +92,9 @@ class NotificationPreference(models.Model):
     """Per-account opt-in for optional communication categories.
 
     Mandatory notices are never controlled by these flags; only optional
-    categories (events, news, circulars) check them. Defaults are deliberately
-    off (privacy/B08): no optional mail without an explicit opt-in.
+    categories (events, news) check them. Defaults are deliberately off
+    (privacy/B08): no optional mail without an explicit opt-in. Circulars are
+    mandatory club notices for active members (#48) and have no opt-in.
     """
 
     user = models.OneToOneField(
@@ -99,7 +102,6 @@ class NotificationPreference(models.Model):
     )
     events_enabled = models.BooleanField(default=False)
     news_enabled = models.BooleanField(default=False)
-    circulars_enabled = models.BooleanField(default=False)
     revision = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 

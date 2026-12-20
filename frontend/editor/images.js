@@ -3,6 +3,7 @@ import { prepareImage } from '../../src/website/static/website/image-processing.
 export function imageSelection(root) {
   let selectedImage = null;
   const imagePanel = root.querySelector('[data-selected-image]');
+  if (!imagePanel) return () => {};
   return editor => {
     const selection = editor.state.selection;
     const node = selection.node;
@@ -26,7 +27,10 @@ export function installImageTools({ root, editor, form, status, activity, sync }
   const fileInput = root.querySelector('#editor-image');
   const uploadButton = root.querySelector('[data-command="upload"]');
   const coverToggle = root.querySelector('[data-upload-cover]');
-  const coverSelect = form.querySelector('select[name="cover_image"]');
+  const coverSelect = form?.querySelector('select[name="cover_image"]');
+  if (!uploadPanel || !uploadOptions || !fileInput || !uploadButton || !coverToggle || !coverSelect) {
+    return { upload: async () => {}, updateText: () => {}, syncUploadButton: () => {} };
+  }
   const updateAutoCover = () => {
     const automatic = [...coverSelect.options].find(option => option.value === 'auto');
     let first = null;

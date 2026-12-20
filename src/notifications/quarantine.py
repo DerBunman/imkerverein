@@ -1,4 +1,6 @@
 """The persistent interlock shared by all local mail producers and transports."""
+from uuid import uuid4
+
 from django.core.exceptions import ValidationError
 from django.db import connection, transaction
 from django.db.models import Q
@@ -36,6 +38,13 @@ def restore_quarantine_active(*, lock=False):
         return cursor.fetchone() != (False,)
 
 
+def restore_generation():
+    """Opaque persistente Restore-Kennung, die jeden Restore unabhängig vom Datenstand neu erzeugt."""
+    return str(RestoreQuarantine.objects.filter(pk=1).values_list(
+        "generation_token", flat=True,
+    ).first() or "")
+
+
 def _replayable():
     return OutboxMessage.objects.filter(
         Q(state__in=["pending", "sending"]) | Q(state="dead", error_code="connect"),
@@ -49,10 +58,31 @@ def quarantine_restored():
     # Fee retries and reissues already hold RoleControl when locking a job.
     # Drain them before taking the gate and retiring any replayable jobs.
     role_admin.lock_control()
-    RestoreQuarantine.objects.update_or_create(pk=1, defaults={"active": True, "set_at": timezone.now()})
+    now = timezone.now()
+    new_token = uuid4()
+    gate = RestoreQuarantine.objects.select_for_update().filter(pk=1).first()
+    if gate is None:
+        RestoreQuarantine.objects.create(
+            pk=1, active=True, set_at=now, generation=1, generation_token=new_token,
+        )
+    else:
+        gate.active = True
+        gate.set_at = now
+        gate.generation += 1
+        gate.generation_token = new_token
+        gate.save(update_fields=["active", "set_at", "generation", "generation_token"])
+    # Circular snapshot rows may have been materialized/sent after the backup
+    # even though no outbox row exists in the restored database. Fail closed:
+    # every still-unqueued row becomes visibly uncertain/restore_review and is
+    # never materialized or delivered after a later quarantine release.
+    from circulars.models import CircularRecipient
+
+    CircularRecipient.objects.filter(
+        queued_at__isnull=True, skipped_reason="", mail_state="", mail_event__isnull=True,
+    ).update(mail_state="uncertain", mail_error="restore_review", updated_at=now)
     return _replayable().update(
         state="uncertain", error_code="restore_review", encrypted_payload="",
-        lease_until=None, lease_token=None, updated_at=timezone.now(),
+        lease_until=None, lease_token=None, updated_at=now,
     )
 
 

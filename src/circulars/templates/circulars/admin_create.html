@@ -1,0 +1,17 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Rundschreiben anlegen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'circulars_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Rundschreiben</a></p>
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Vereinsverwaltung · Rundschreiben</p>
+    <h1>Neues Rundschreiben</h1>
+    <p class="muted">Zuerst einen Entwurf anlegen. Inhalt, Empfängerauswahl und Vorschau werden anschließend im Entwurf bearbeitet; versendet wird erst nach ausdrücklicher Bestätigung.</p>
+  </div>
+</header>
+<form class="card admin-form" method="post">
+  {% csrf_token %}
+  {% include "website/components/form_fields.html" with form=form only %}
+  <div class="admin-actions"><button type="submit">Entwurf anlegen</button><a class="button secondary" href="{% url 'circulars_admin:index' %}">Abbrechen</a></div>
+</form>
+{% endblock %}

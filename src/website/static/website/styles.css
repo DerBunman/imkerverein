@@ -198,6 +198,7 @@ img,svg { max-width:100%; }
 /* Shared rich content rendering and editor UI. */
 .rich-content { width:100%; min-width:0; overflow-wrap:anywhere; }
 .rich-content > * { min-width:0; max-width:100%; }
+.plain-text-preview { margin:0; white-space:pre-wrap; max-width:100%; overflow-wrap:anywhere; font-family:inherit; }
 .editor-toolbar { display:flex; flex-wrap:wrap; gap:.4rem; margin-block:.6rem; }
 .editor-toolbar button { font-size:.88rem; padding:.45rem .7rem; }
 .editor-toolbar button[aria-pressed=true] { background:var(--primary); color:var(--on-primary); }
