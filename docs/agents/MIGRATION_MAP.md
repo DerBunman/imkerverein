@@ -60,7 +60,7 @@ Nachweis der migrationsbedingten Aufteilung der `AGENTS.md` (Stand vor der Neust
 
 ## Neustrukturierung 2026-12-20: Kern-AGENTS.md und Regel-IDs
 
-Die frühere Aufteilung oben bleibt als historischer Nachweis erhalten. Die neue Kernfassung `AGENTS.md` enthält die Regeln R1–R34; Details bleiben in den genannten Dateien und sind je Regel-ID verlinkt. Die vollständige Bestandsaufnahme jeder alten Regel mit Disposition und Durchsetzungsprüfung steht in [docs/audits/2026-12-20-agentenregeln-inventar.md](../audits/2026-12-20-agentenregeln-inventar.md).
+Die frühere Aufteilung oben bleibt als historischer Nachweis erhalten. Die Kernfassung `AGENTS.md` enthält nach der Nachbesserung die Regeln R1–R29 (unter 600 Wörter, je Regel höchstens etwa 25 Wörter); Details bleiben in den genannten Dateien und sind je Regel-ID verlinkt. Die vollständige Bestandsaufnahme jeder alten Regel mit Disposition und Durchsetzungsprüfung steht in [docs/audits/2026-12-20-agentenregeln-inventar.md](../audits/2026-12-20-agentenregeln-inventar.md).
 
 | Kern-ID | Thema (Kurzfassung) | Detaildatei(en) |
 |---|---|---|
@@ -69,17 +69,17 @@ Die frühere Aufteilung oben bleibt als historischer Nachweis erhalten. Die neue
 | R3 | Widersprüche eskalieren, Unbekanntes nicht erfinden | docs/agents/DOMAIN_RULES.md, docs/agents/DECISIONS.md |
 | R4 | Roadmap-Selbsttest nach Graphänderung | docs/agents/README.md |
 | R5 | Technische Doku, Context7/MCP, Untrusted Content | docs/agents/MODELS_AND_PROVIDERS.md |
-| R6 | Menschliche Freigaben und sichere Alternativen | docs/agents/DECISIONS.md, docs/RELEASE_GATES.md |
-| R7 | Automatisierungsgate und Release-Klassen | docs/agents/CI_AND_TESTS.md |
+| R6 | Menschliche Freigaben, Sandbox, sichere Alternativen | docs/RELEASE_GATES.md, docs/agents/DECISIONS.md |
+| R7 | Automatisierungsgate und Release-Klassen | docs/RELEASE_GATES.md, docs/agents/CI_AND_TESTS.md |
 | R8 | Keine CI-/Git-/Käufe-/Rechteänderungen ohne Freigabe | docs/agents/CI_AND_TESTS.md |
 | R9 | Ehrlichkeit bei Nachweisen und Tests | docs/agents/README.md |
 | R10 | Geheimnis-, Daten- und Fixture-Schutz | docs/agents/README.md |
 | R11 | Keine falsche Unabhängigkeit/Prüferbehauptung | docs/agents/MODELS_AND_PROVIDERS.md |
-| R12 | Deny by default, Autorisierung, Framework-Sicherheit | docs/agents/DOMAIN_RULES.md, docs/agents/UI_ACCEPTANCE.md |
+| R12 | Deny by default, Autorisierung, Framework-Sicherheit | docs/agents/DOMAIN_RULES.md |
 | R13 | Geld-, Transaktions- und Zahlungsintegrität | docs/agents/DOMAIN_RULES.md |
 | R14 | Testpflichten und unveränderte Gates | docs/agents/CI_AND_TESTS.md |
 | R15 | Abhängigkeiten, SBOM, CVE-Gate und Multiarch | docs/agents/CI_AND_TESTS.md |
-| R16 | Barrierefreie UI und Portalmodul-Standards | docs/agents/UI_ACCEPTANCE.md |
+| R16 | Barrierefreie UI und Portalmodul-Standards | docs/agents/UI_ACCEPTANCE.md, docs/UI_GUIDELINES.md |
 | R17 | Fach- und Finanzregeln | docs/agents/DOMAIN_RULES.md |
 | R18 | Performance, Wartbarkeit und Betrieb | docs/agents/PERFORMANCE_AND_CODE.md, docs/agents/OPERATIONS_AND_HOSTING.md |
 | R19 | Deutsch für UI/Fachdoku, Englisch für Code/Commits | docs/agents/README.md |
@@ -89,14 +89,25 @@ Die frühere Aufteilung oben bleibt als historischer Nachweis erhalten. Die neue
 | R23 | Doku, Migration Notes, ADRs, keine Regeländerung | docs/agents/README.md |
 | R24 | Keine Selbst-Freigabe; Parallelisierung/Migrationen | docs/agents/DECISIONS.md |
 | R25 | Zeitgebundenes nur in DECISIONS | docs/agents/DECISIONS.md |
-| R26 | Orchestrierung nur DeepSeek Flash, nie OpenAI | docs/agents/MODELS_AND_PROVIDERS.md |
-| R27 | Ist-Zustand Modellauswahl und Provider | docs/agents/MODELS_AND_PROVIDERS.md |
-| R28 | DeepSeek V4 Pro verboten; Eskalation/Fallback | docs/agents/MODELS_AND_PROVIDERS.md |
-| R29 | Zweistufiger Review kritisch/nichtkritisch | docs/agents/MODELS_AND_PROVIDERS.md |
-| R30 | Ohne OpenAI offen halten, Label, kein Merge/G3/G4 | docs/agents/MODELS_AND_PROVIDERS.md |
-| R31 | Kontingent sparen, Vorreview, schmale Pakete | docs/agents/MODELS_AND_PROVIDERS.md |
-| R32 | Kritischer Review nur OpenAI, Ersatz nur Owner | docs/agents/MODELS_AND_PROVIDERS.md |
-| R33 | Modell-Allowlist und Prüfskript | docs/agents/MODELS_AND_PROVIDERS.md, docs/agents/models.allowlist |
-| R34 | Messregel inklusive offener kritischer Reviews | docs/agents/MODELS_AND_PROVIDERS.md |
+| R26 | Orchestrierung nur DeepSeek Flash, Standardmodell, nie OpenAI | docs/agents/MODELS_AND_PROVIDERS.md |
+| R27 | OpenAI-Einsatz, Kontingentprobe, Messung | docs/agents/MODELS_AND_PROVIDERS.md |
+| R28 | Review kritisch/nichtkritisch, ohne OpenAI offen, Vorreview | docs/agents/MODELS_AND_PROVIDERS.md |
+| R29 | Verbotene Modelle, Eskalation/Fallback, Allowlist-Prüfung | docs/agents/MODELS_AND_PROVIDERS.md, docs/agents/models.allowlist |
+
+### Zusammenführung der früheren Modell-/Reviewregeln
+
+Die erste Fassung hatte R26–R34 getrennt; die Nachbesserung zieht sie auf vier Modell-/Reviewregeln zusammen. Kein Inhalt entfällt, die Details stehen weiterhin in `docs/agents/MODELS_AND_PROVIDERS.md`.
+
+| Frühere ID | Inhalt | Heutige Kern-ID | Detailziel |
+|---|---|---|---|
+| R26 | Orchestrierung nur DeepSeek Flash, nie OpenAI | R26 | MODELS_AND_PROVIDERS.md#R26 |
+| R27 | Standardmodell, OpenAI-Einsatz, Provider-Auswahl | R26, R27, R29 | MODELS_AND_PROVIDERS.md#R26, #R27, #R29 |
+| R28 | DeepSeek V4 Pro verboten; Eskalation/Fallback | R29 | MODELS_AND_PROVIDERS.md#R29 |
+| R29 | Zweistufiger Review kritisch/nichtkritisch | R28 | MODELS_AND_PROVIDERS.md#R28 |
+| R30 | Ohne OpenAI offen halten, Label, kein Merge/G3/G4 | R28 | MODELS_AND_PROVIDERS.md#R28 |
+| R31 | Kontingent sparen, Vorreview, schmale Pakete | R28 | MODELS_AND_PROVIDERS.md#R28 |
+| R32 | Kritischer Review nur OpenAI, Ersatz nur Owner | R28 | MODELS_AND_PROVIDERS.md#R28; eigene ID entfällt |
+| R33 | Modell-Allowlist und Prüfskript | R29 | MODELS_AND_PROVIDERS.md#R29, docs/agents/models.allowlist |
+| R34 | Messregel inklusive offener kritischer Reviews | R27 | MODELS_AND_PROVIDERS.md#R27 |
 
 Zeitgebundene Verweise und Ausnahmen (u. a. frühere Issue-/PR-/Datumsbezüge aus CI_AND_TESTS, PERFORMANCE_AND_CODE, DOMAIN_RULES, UI_ACCEPTANCE und MODELS_AND_PROVIDERS) sind nach [DECISIONS.md](DECISIONS.md) verschoben; die Datensätze vom 2026-12-18 und 2026-12-19 bleiben dort als Historie erhalten, werden in den betroffenen Punkten aber durch den Entwurf vom 2026-12-20 aufgehoben.

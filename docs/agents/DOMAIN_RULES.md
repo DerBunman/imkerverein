@@ -33,7 +33,15 @@ Grundlegende Mitgliedsbeiträge, Benachrichtigungen, druckbare/PDF-Abrechnungen,
 Der Roadmap und den Härtungs-Issue-Checklisten folgen; die datierten Härtungs- und Gate-Blockaden stehen in [DECISIONS.md](DECISIONS.md) und sind bindend. Jede geldliche Operation muss exakte Cent-Erhaltung, Atomarität, historische Evidenz und frische Autorisierung unter der gemeinsamen Mitgliedersperre wahren; Replay, Races, Korrektur/Rückerstattung und Cross-Member-Denial prüfen. Donations nie still verbrauchen, keine Payout-Orders erzeugen, externe Verzichtserklärungen nicht ableiten und inkonsistente Ledger nicht beim Lesen reparieren. Manuelles Banking/Bargeld, Verbandsnachweise und Jahresabschlussprüfung müssen ohne Provider funktionieren. Keine Produktionsfinanzfreigabe oder Schließung erforderlicher Härtungspakete ohne dokumentierte lokale/CI/unabhängige Review-Nachweise; die Gate-Blockade gemäß [DECISIONS.md](DECISIONS.md) gilt, und die Board-Integration wiederholt betroffene Tests. Für jeden entdeckten Invariantenbruch einen Negativ- und Regressionstest ergänzen; reproduzierbare generierte Sequenzen und getrennte PostgreSQL-Verbindungen nutzen. Lokale-first-CI-Berechtigung und Pico-Limits erhalten.
 
 <a id="R12"></a>
+## Sicherheit und Autorisierung
+
+Deny by default; serverseitige Rollen- und Objekt-Autorisierung für Exporte, Medien, APIs und Feeds. Framework-Sicherheit nutzen; CSRF, TLS, Webhook-Verifikation, Tests und Scanner nie deaktivieren oder umgehen.
+
 <a id="R13"></a>
+## Geld- und Zahlungsintegrität
+
+Geld in ganzzahligen Cent oder exaktem Decimal mit positiven Mengen, Transaktionsgrenzen, eindeutigen Provider-IDs, unveränderlichen Preis-Snapshots und idempotenter Verarbeitung. Browser-Werte für Preis, Zahlungserfolg oder Rolle nie vertrauen; PayPal-Webhook-Signaturen und autoritative Capture-Details prüfen.
+
 <a id="aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18"></a>
 ## Aus Audit abgeleitete Invarianten
 
