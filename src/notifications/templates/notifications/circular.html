@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="de">
+<head><meta charset="utf-8"><title>{{ subject }}</title></head>
+<body>
+<h1>{{ subject }}</h1>
+<div>{% autoescape off %}{{ body_html }}{% endautoescape %}</div>
+<hr>
+<p>Diese Pflichtmitteilung wurde vom Verein an aktive Mitglieder mit hinterlegter E-Mail-Adresse gesendet.</p>
+<p><a href="{{ url }}">Zur Vereinswebseite</a></p>
+</body>
+</html>

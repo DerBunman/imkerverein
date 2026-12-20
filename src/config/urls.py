@@ -14,6 +14,7 @@ urlpatterns = [
     path("verwaltung/finanzen/", include("payments.urls")),
     path("verwaltung/geraete/", include("equipment.admin_urls")),
     path("verwaltung/bestellungen/", include("orders.admin_urls")),
+    path("verwaltung/rundschreiben/", include("circulars.admin_urls")),
     path("verwaltung/termine/", include("events.urls")),
     path("verwaltung/mitgliedschaftstypen/", include("members.urls")),
     path("mitglieder/", include("members.public_profile_urls")),

@@ -1,10 +1,10 @@
 """Optional notification categories, opt-in defaults and mandatory separation.
 
 Mandatory notices (account/security, payments/contributions, equipment/loan
-obligations and statutory/club obligations such as colony reporting) never
-consult these preferences. Optional categories (events, news, circulars) are
-off by default and only delivered to a currently verified, uniquely assigned
-account address of an active bound member.
+obligations, statutory/club obligations such as colony reporting and circulars)
+never consult these preferences. Optional categories (events, news) are off by
+default and only delivered to a currently verified, uniquely assigned account
+address of an active bound member.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -16,16 +16,15 @@ from .models import NotificationPreference, NotificationPreferenceEvent
 CATEGORY_FIELDS = {
     "events": "events_enabled",
     "news": "news_enabled",
-    "circulars": "circulars_enabled",
 }
 CATEGORY_LABELS = {
     "events": "Termine",
     "news": "News",
-    "circulars": "Rundschreiben",
 }
 OPTIONAL_CATEGORIES = tuple(CATEGORY_FIELDS)
 # Optional mail kinds currently connected to a preference category. Future
-# news/circulars mail producers (#33/#48) must consult optional_delivery_allowed.
+# news producers (#33) must consult optional_delivery_allowed. Circulars (#48)
+# are mandatory club notices and never consult an optional preference.
 OPTIONAL_MAIL_KIND_CATEGORIES = {
     "event_reminder": "events",
 }
@@ -33,19 +32,18 @@ MANDATORY_GROUPS = (
     ("Konto und Sicherheit", "Anmeldung, Einladung, E-Mail-Änderung und Zugangsicherheit."),
     ("Zahlung und Beiträge", "Abrechnungen, Korrekturen und Hinweise zu offenen Beiträgen."),
     ("Leihpflichten und Gerätevertrag", "Ausgabe, Rückgabe, Reservierungsentscheidungen, Verlängerungen und Fälligkeits- oder Überfälligkeitserinnerungen."),
-    ("Gesetzliche und Vereinspflichten", "Insbesondere Völkermeldungen und Pflichtmitteilungen der Vereinsverwaltung."),
+    ("Gesetzliche und Vereinspflichten", "Insbesondere Völkermeldungen, Rundschreiben des Vereins und Pflichtmitteilungen der Vereinsverwaltung."),
     ("Transaktionale Terminantworten", "Bestätigung, Absage, Änderung oder Entfernung eines Termins, zu dem du angemeldet warst, sowie Nachrücken von der Warteliste."),
 )
 
 
-def field_values(events_enabled=False, news_enabled=False, circulars_enabled=False):
-    for value in (events_enabled, news_enabled, circulars_enabled):
+def field_values(events_enabled=False, news_enabled=False):
+    for value in (events_enabled, news_enabled):
         if type(value) is not bool:
             raise ValidationError("Ungültige Einstellung für optionale Mitteilungen.")
     return {
         "events": events_enabled,
         "news": news_enabled,
-        "circulars": circulars_enabled,
     }
 
 
@@ -66,11 +64,11 @@ def current(user):
 
 
 def history(user, limit=10):
-    if user is None or not getattr(user, "pk", None):
+    if user is None or not getattr(user, "pk", None) or limit <= 0:
         return []
-    rows = NotificationPreferenceEvent.objects.filter(user_id=user.pk).order_by("-created_at", "-pk")[:limit]
     entries = []
-    for row in rows:
+    rows = NotificationPreferenceEvent.objects.filter(user_id=user.pk).order_by("-created_at", "-pk")
+    for row in rows.iterator():
         changes = []
         before = row.before if isinstance(row.before, dict) else {}
         after = row.after if isinstance(row.after, dict) else {}
@@ -82,7 +80,11 @@ def history(user, limit=10):
                     "before": "An" if before.get(category) else "Aus",
                     "after": "An" if after.get(category) else "Aus",
                 })
+        if not changes:
+            continue
         entries.append({"created_at": row.created_at, "changes": changes})
+        if len(entries) >= limit:
+            break
     return entries
 
 
@@ -100,11 +102,11 @@ def editable_user(request, *, lock=False):
 
 
 @transaction.atomic
-def save(request, *, expected, events_enabled, news_enabled, circulars_enabled):
+def save(request, *, expected, events_enabled, news_enabled):
     """Persist own optional preferences atomically with revision and audit."""
     role_admin.lock_control()
     user = editable_user(request, lock=True)
-    values = field_values(events_enabled, news_enabled, circulars_enabled)
+    values = field_values(events_enabled, news_enabled)
     if type(expected) is not int or expected < 0:
         raise ValidationError("Die Einstellungen wurden inzwischen geändert. Bitte neu laden.")
     preference = (

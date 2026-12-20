@@ -14,6 +14,7 @@ class PermissionCode(models.TextChoices):
     MEMBER_ACCOUNTS_MANAGE = "members.accounts.manage", "Mitgliederkonten sperren und entsperren"
     MEMBER_INVITATIONS_SEND = "members.invitations.send", "Mitglieder einladen und erinnern"
     MEMBER_LIFECYCLE_MANAGE = "members.lifecycle.manage", "Mitgliedschaftslebenszyklus verwalten"
+    MEMBERS_CIRCULARS_SEND = "members.circulars.send", "Rundschreiben versenden"
     MEMBERS_EXPORT = "members.export", "Mitglieder exportieren"
     MEMBERS_APPLICATIONS = "members.applications", "Mitgliedsanträge einsehen"
     MEMBERS_IMPORT = "members.import", "Mitglieder importieren"
@@ -65,6 +66,7 @@ CATALOG = MappingProxyType({
     PermissionCode.MEMBER_ACCOUNTS_MANAGE: PermissionRule("members", True, True),
     PermissionCode.MEMBER_INVITATIONS_SEND: PermissionRule("members", True, True),
     PermissionCode.MEMBER_LIFECYCLE_MANAGE: PermissionRule("members", True, True),
+    PermissionCode.MEMBERS_CIRCULARS_SEND: PermissionRule("members", True, False),
     PermissionCode.MEMBERS_EXPORT: PermissionRule("members", True, False),
     PermissionCode.MEMBERS_APPLICATIONS: PermissionRule("members", True, False),
     PermissionCode.MEMBERS_IMPORT: PermissionRule("members", True, False),

@@ -29,7 +29,6 @@ def preferences_page(request):
             "expected": snapshot["revision"],
             "events_enabled": snapshot["events"],
             "news_enabled": snapshot["news"],
-            "circulars_enabled": snapshot["circulars"],
         },
         auto_id="notification_%s",
     )

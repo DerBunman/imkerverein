@@ -26,6 +26,9 @@ from .quarantine import (
 from .quarantine import (
     quarantine_restored as quarantine_restored,
 )
+from .quarantine import (
+    restore_generation as restore_generation,
+)
 from .quarantine import restore_quarantine_active
 
 MAX_ATTEMPTS = 4
@@ -266,50 +269,67 @@ def _fee_delivery_allowed(job, payload):
     return notices.delivery_allowed(payload)
 
 
-@sensitive_variables()
-def delivery_allowed(job, payload):
-    from equipment import notifications as equipment_notifications
-    from events import notifications as event_notifications
+_MEMBER_DELIVERY_KINDS = frozenset({
+    "colony_reminder", "application", "email_change", "email_change_notice",
+    "invitation", "reminder",
+})
 
-    if job.error_code == PREFERENCE_REVOKED or (
+
+def _member_delivery_allowed(kind, payload):
+    from members import applications, colony_reminders, email_changes, member_invites
+
+    if kind == "colony_reminder":
+        return colony_reminders.delivery_allowed(payload)
+    if kind == "application":
+        return applications.delivery_allowed(payload)
+    if kind in {"email_change", "email_change_notice"}:
+        return email_changes.delivery_allowed(payload)
+    if kind in {"invitation", "reminder"}:
+        return member_invites.delivery_allowed(payload)
+    return False
+
+
+def _revoked_event_job(job):
+    return job.error_code == PREFERENCE_REVOKED or (
         job.kind == "event_reminder"
         and OutboxMessage.objects.filter(
             pk=job.pk, state="sending", error_code=PREFERENCE_REVOKED,
         ).exists()
-    ):
-        allowed = False
-    elif job.kind in event_notifications.EVENT_KINDS:
-        allowed = event_notifications.delivery_allowed(payload)
-    elif job.kind in {"fee_reminder", "assessment", "annual_decision"}:
-        allowed = _fee_delivery_allowed(job, payload)
-    elif job.kind == "contact":
+    )
+
+
+def _other_delivery_allowed(job, payload):
+    from circulars import notifications as circular_notifications
+    from equipment import notifications as equipment_notifications
+
+    if job.kind == "contact":
         config = contact_settings.current()
-        allowed = (
+        return (
             contact_settings.available() and config.revision == payload["revision"]
             and config.recipients == payload["recipients"]
         )
-    elif job.kind == "colony_reminder":
-        from members import colony_reminders
+    if job.kind in equipment_notifications.MAIL_KINDS:
+        return (payload["event"] == str(job.pk) and payload["kind"] == job.kind
+                and equipment_notifications.delivery_allowed(payload))
+    if job.kind == circular_notifications.MAIL_KIND:
+        return (payload.get("event") == str(job.pk) and payload.get("kind") == job.kind
+                and circular_notifications.delivery_allowed(payload))
+    return False
 
-        allowed = colony_reminders.delivery_allowed(payload)
-    elif job.kind == "application":
-        from members import applications
 
-        allowed = applications.delivery_allowed(payload)
-    elif job.kind in {"email_change", "email_change_notice"}:
-        from members import email_changes
+@sensitive_variables()
+def delivery_allowed(job, payload):
+    from events import notifications as event_notifications
 
-        allowed = email_changes.delivery_allowed(payload)
-    elif job.kind in {"invitation", "reminder"}:
-        from members import member_invites
-
-        allowed = member_invites.delivery_allowed(payload)
-    elif job.kind in equipment_notifications.MAIL_KINDS:
-        allowed = (payload["event"] == str(job.pk) and payload["kind"] == job.kind
-                   and equipment_notifications.delivery_allowed(payload))
-    else:
-        allowed = False
-    return allowed
+    if _revoked_event_job(job):
+        return False
+    if job.kind in event_notifications.EVENT_KINDS:
+        return event_notifications.delivery_allowed(payload)
+    if job.kind in {"fee_reminder", "assessment", "annual_decision"}:
+        return _fee_delivery_allowed(job, payload)
+    if job.kind in _MEMBER_DELIVERY_KINDS:
+        return _member_delivery_allowed(job.kind, payload)
+    return _other_delivery_allowed(job, payload)
 
 
 @transaction.atomic
@@ -339,8 +359,10 @@ def maintain():
     event_notifications.retain_terminal_history(old)
     notices.retain_terminal_history(old)
     reminders.retain_terminal_history(old)
+    from circulars import notifications as circular_notifications
     from equipment import notifications as equipment_notifications
 
+    circular_notifications.retain_terminal_history(old)
     equipment_notifications.retain_terminal_history(old)
     OutboxMessage.objects.filter(pk__in=old).delete()
 
@@ -468,6 +490,8 @@ def _cancel_unavailable(job):
         code = "loan_unavailable"
     elif job.kind in equipment_notifications.RESERVATION_MAIL_KINDS:
         code = "reservation_unavailable"
+    elif job.kind == "circular":
+        code = "circular_unavailable"
     else:
         code = "configuration_changed" if job.kind == "contact" else (
             "application_unavailable" if job.kind == "application" else
@@ -492,6 +516,10 @@ def _deliver(job, payload, message):
             from fees import reminders
 
             guard = reminders.delivery_guard(payload)
+        elif job.kind == "circular":
+            from circulars import notifications as circular_notifications
+
+            guard = circular_notifications.delivery_guard()
         else:
             from equipment import notifications as equipment_notifications
             from events import notifications as event_notifications

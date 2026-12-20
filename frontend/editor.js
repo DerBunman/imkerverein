@@ -3,6 +3,7 @@ import { secureUrl, ClubLink, MediaImage } from './editor/extensions.js';
 import { commands, syncFormattingControls } from './editor/toolbar.js';
 import { plainDocument } from './editor/document.js';
 import { installImageTools, imageSelection } from './editor/images.js';
+import { editorMode } from './editor/mode.js';
 import { installLinkSearch, installLinkCheck, applyLink } from './editor/links.js';
 import { installPersistence } from './editor/persistence.js';
 import { installAttachments } from './editor/attachments.js';
@@ -19,6 +20,7 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
     // Only the server-validated initial document, never raw invalid bound POST JSON.
     const stored = JSON.parse(root.querySelector('#rich-editor-initial').textContent);
     const initial = stored ?? plainDocument(fallback.value);
+    const mode = editorMode(root);
     const syncImageSelection = imageSelection(root);
     const syncToolbar = () => {
       syncImageSelection(editor);
@@ -40,13 +42,17 @@ for (const root of document.querySelectorAll('[data-rich-editor]')) {
         }),
         TableKit.configure({ table: { resizable: false } }),
         ClubLink,
-        MediaImage.configure({ template: root.dataset.mediaTemplate }),
+        ...(mode.includeMediaImages ? [MediaImage.configure({ template: root.dataset.mediaTemplate })] : []),
       ],
       content: initial,
       enableContentCheck: true,
       injectCSS: false,
       editorProps: {
-        attributes: { role: 'textbox', 'aria-label': 'Formatierter Seiteninhalt', 'aria-multiline': 'true', tabindex: '0' },
+        attributes: {
+          role: 'textbox',
+          'aria-label': mode.ariaLabel,
+          'aria-multiline': 'true', tabindex: '0',
+        },
       },
       onUpdate: () => { if (editor) sync(); },
       onSelectionUpdate: () => { if (editor) syncToolbar(); },

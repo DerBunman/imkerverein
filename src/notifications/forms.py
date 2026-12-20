@@ -13,8 +13,3 @@ class NotificationPreferenceForm(forms.Form):
         required=False,
         help_text="Optionale Hinweise zu neuen Vereinsnachrichten. Vorbereitet; die Zustellung wird erst mit dem späteren Nachrichtenversand aktiviert.",
     )
-    circulars_enabled = forms.BooleanField(
-        label="Rundschreiben",
-        required=False,
-        help_text="Optionale Rundschreiben des Vereins. Vorbereitet; die Zustellung wird erst mit dem späteren Rundschreibenversand aktiviert.",
-    )

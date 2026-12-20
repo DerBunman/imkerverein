@@ -1,0 +1,80 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Vorschau: {{ subject }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'circulars_admin:detail' circular.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zum Rundschreiben</a></p>
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Vereinsverwaltung · Rundschreiben</p>
+    <h1>Vorschau und Bestätigung</h1>
+    <p class="muted">Inhaltliche Vorschau und aggregierte Empfängerprüfung. Erst die ausdrückliche Bestätigung speichert den unveränderlichen Empfängersnapshot und übergibt den Sofortversand an die Mailwarteschlange.</p>
+  </div>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=error_message only %}</p>{% endif %}
+{% if fence_active %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with tone="warning" icon="lock" label="Mailversand gesperrt" only %} Nach einer Wiederherstellung ist der Versand gesperrt; zuerst den kontrollierten Wiederanlauf durchführen.</p>{% endif %}
+{% if not transport_ready %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with tone="warning" icon="mail-off" label="Mailtransport nicht freigegeben" only %} Ein Sofortversand ist derzeit nicht möglich.</p>{% endif %}
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2>Inhaltliche Vorschau</h2>
+    <p class="portal-break"><strong>Betreff:</strong> {{ subject }}</p>
+    {% if preview_html %}<div class="rich-content">{{ preview_html }}</div>{% else %}<p class="muted">Kein Inhalt vorhanden.</p>{% endif %}
+    <h3>Textfassung (Plain-Text-Alternative)</h3>
+    {% if body_plain %}<pre class="plain-text-preview">{{ body_plain }}</pre>{% else %}<p class="muted">Keine Textfassung vorhanden.</p>{% endif %}
+  </section>
+  <section class="card">
+    <h2>Empfänger und Ausschlüsse</h2>
+    {% if summary %}
+    <dl class="portal-fields">
+      <div><dt>Empfänger gesamt</dt><dd>{{ summary.recipient_count }}</dd></div>
+      <div><dt>Ausgeschlossen</dt><dd>{{ summary.excluded_total }}</dd></div>
+      <div><dt>Auswahl</dt><dd>{{ circular.get_recipient_mode_display }}</dd></div>
+    </dl>
+    {% if summary.roles %}
+    <h3>Empfänger je Rolle</h3>
+    <div class="portal-table-wrap" tabindex="0" aria-label="Empfänger je Rolle">
+      <table class="portal-table"><thead><tr><th scope="col">Rolle</th><th scope="col">Empfänger</th></tr></thead><tbody>
+        {% for role in summary.roles %}<tr><td>{{ role.name }}</td><td>{{ role.recipient_count }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    <p class="muted">Rollen werden als ODER-Vereinigung zusammengeführt; die Gesamtzahl ist nach Adresse dedupliziert.</p>
+    {% endif %}
+    <h3>Ausschlussgründe</h3>
+    {% if summary.excluded %}
+    <div class="portal-table-wrap" tabindex="0" aria-label="Ausschlussgründe">
+      <table class="portal-table"><thead><tr><th scope="col">Grund</th><th scope="col">Anzahl</th></tr></thead><tbody>
+        {% for row in summary.excluded %}<tr><td>{{ row.label }}</td><td>{{ row.count }}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+    {% else %}<p class="muted">Keine ausgeschlossenen Kandidaten in der aktuellen Auswahl.</p>{% endif %}
+    <p class="muted">Keine Namen oder Adressen in Vorschau, Historie oder Audit. Doppelte Adressen werden zusammengeführt.</p>
+    {% else %}
+    <p class="muted">Die Empfängerauswahl konnte nicht berechnet werden. Bitte Rollen und Entwurf prüfen.</p>
+    {% endif %}
+  </section>
+</div>
+<section class="card">
+  <h2>Sofortversand bestätigen</h2>
+  {% if send_available %}
+  <p>Mit der Bestätigung werden Betreff, Inhalt und die geprüften Empfänger unveränderlich gespeichert und der Versand sofort in die Mailwarteschlange übernommen. Es gibt keinen automatischen Zeitversand; die SMTP-Annahme ist keine Zustellbestätigung. Vor dem Versand wird erneut geprüft, ob das Mitglied aktiv und die Adresse unverändert zustellbar ist.</p>
+  <form method="post" action="{% url 'circulars_admin:send' circular.pk %}" class="admin-form">
+    {% csrf_token %}
+    {{ send_form.expected }}{{ send_form.expected.errors }}
+    {{ send_form.preview_token }}{{ send_form.preview_token.errors }}
+    {{ send_form.non_field_errors }}
+    <p>{{ send_form.confirm }} {{ send_form.confirm.label_tag }}</p>
+    {{ send_form.confirm.errors }}
+    <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="send" only %}<span>Sofortversand bestätigen</span></button>
+  </form>
+  {% else %}
+  <p class="muted">
+    {% if not can_send %}
+      {% if not can_publish %}Für die Bestätigung wird zusätzlich das globale Recht „Inhalte veröffentlichen“ benötigt.{% endif %}
+      {% if not can_send_grant %}Für den Versand wird zusätzlich das globale Recht „Rundschreiben versenden“ benötigt.{% endif %}
+    {% elif fence_active %}Der Mailversand ist nach einer Wiederherstellung gesperrt.
+    {% elif not transport_ready %}Der Mailtransport ist nicht freigegeben.
+    {% elif summary and summary.recipient_count == 0 %}Es gibt keine zustellbaren Empfänger in der aktuellen Auswahl.
+    {% elif empty_content %}Der Inhalt ist leer; bitte zuerst einen Inhalt speichern.
+    {% else %}Der Sofortversand ist derzeit nicht verfügbar.{% endif %}
+  </p>
+  {% endif %}
+</section>
+{% endblock %}

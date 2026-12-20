@@ -1,0 +1,5 @@
+{% autoescape off %}{{ body_text }}
+
+Diese Pflichtmitteilung wurde vom Verein an aktive Mitglieder mit hinterlegter E-Mail-Adresse gesendet.
+Zur Vereinswebseite: {{ url }}
+{% endautoescape %}

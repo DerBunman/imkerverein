@@ -15,6 +15,7 @@ from django.utils import timezone
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
+from circulars import access as circulars_access
 from equipment import access as equipment_access
 from equipment import selectors as equipment_selectors
 from events import access as event_access
@@ -492,6 +493,10 @@ def navigation_permissions(request):
     if request.method not in {"GET", "HEAD"}:
         return projected
     projected.update(cms.content_navigation_permissions(request))
+    content_scopes = cms.permission_scopes_many(
+        request, PermissionCode.CONTENT_EDIT, PermissionCode.CONTENT_PUBLISH,
+    )
+    projected["circulars"] = any(value is None for value in content_scopes.values())
     codes = {
         "contact-settings": PermissionCode.WEBSITE_MANAGE_CONTACT,
         "member-applications": PermissionCode.MEMBERS_APPLICATIONS,
@@ -772,6 +777,10 @@ register_navigation(NavigationAdapter(
 register_navigation(NavigationAdapter(
     "event-delivery", "club", "events:manual_notices", "Terminbenachrichtigungen",
     event_delivery.can_list, route_matches("events", "manual_notices"), icon="calendar",
+))
+register_navigation(NavigationAdapter(
+    "circulars", "club", "circulars_admin:index", "Rundschreiben",
+    circulars_access.can_read, route_matches("circulars_admin", prefix=""), icon="mail",
 ))
 register_navigation(NavigationAdapter(
     "membership-types", "club", "members:types", "Mitgliedschaftstypen",

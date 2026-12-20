@@ -22,6 +22,25 @@ def public_event_url(key):
     return reverse("public_event_detail", kwargs={"event_id": key})
 
 
+def public_event_urls(keys):
+    """Bounded batch resolution for public typed event links."""
+    key_list = list(dict.fromkeys(
+        key for key in keys if isinstance(key, str) and EVENT_ID.fullmatch(key) is not None
+    ))
+    if not key_list:
+        return {}
+    allowed = {
+        str(pk) for pk in Event.objects.filter(
+            pk__in=key_list, audience="public", published=True, cancelled=False,
+        ).values_list("pk", flat=True)
+    }
+    return {
+        key: reverse("public_event_detail", kwargs={"event_id": key})
+        if key in allowed else None
+        for key in key_list
+    }
+
+
 def public_targets(search=""):
     """Bounded editor choices from public target metadata only."""
     events = Event.objects.filter(

@@ -65,7 +65,7 @@ def test_preferences_defaults_navigation_and_initial_render(local_cms):
     other, other_member, _ = create_profile("notification-prefs-other")
     # Default: no rows, all optional categories off.
     assert preferences.current(user) == {
-        "revision": 0, "events": False, "news": False, "circulars": False,
+        "revision": 0, "events": False, "news": False,
     }
     home = client.get(reverse("accounts:home"))
     assert home.status_code == HTTPStatus.OK
@@ -84,14 +84,19 @@ def test_preferences_defaults_navigation_and_initial_render(local_cms):
     assert "no-store" in page["Cache-Control"]
     content = page.content.decode()
     assert "Pflichtmitteilungen" in content and "Optionale Mitteilungen" in content
-    for label in ("Termine", "News", "Rundschreiben"):
+    for label in ("Termine", "News"):
         assert label in content
+    # The obsolete #46 Rundschreiben opt-in category was removed in #48;
+    # circulars remain listed as mandatory club notices.
+    assert "circulars_enabled" not in content
+    assert "Optionale Rundschreiben" not in content
+    assert "Rundschreiben des Vereins" in content
     ids = re.findall(r'\bid="([^"]+)"', content)
     assert len(ids) == len(set(ids))
     assert "Ein öffentlicher Abmeldelink ohne Anmeldung existiert nicht" in content
     form = page.context["form"]
-    assert [form[name].value() for name in ("events_enabled", "news_enabled", "circulars_enabled")] == [
-        False, False, False,
+    assert [form[name].value() for name in ("events_enabled", "news_enabled")] == [
+        False, False,
     ]
     del member, other_member
 
@@ -109,7 +114,7 @@ def test_preferences_update_audit_stale_csrf_and_mfa(local_cms):
     })
     assert response.status_code == HTTPStatus.FOUND
     preference = NotificationPreference.objects.get(user=user)
-    assert (preference.events_enabled, preference.news_enabled, preference.circulars_enabled) == (True, False, False)
+    assert (preference.events_enabled, preference.news_enabled) == (True, False)
     assert preference.revision == 1
     event = NotificationPreferenceEvent.objects.get(user=user)
     assert event.actor == user
@@ -127,18 +132,18 @@ def test_preferences_update_audit_stale_csrf_and_mfa(local_cms):
     assert NotificationPreferenceEvent.objects.filter(user=user).count() == 1
 
     response = client.post(PREFERENCES_PATH, {
-        "expected": 1, "events_enabled": "", "news_enabled": "on", "circulars_enabled": "on",
+        "expected": 1, "events_enabled": "", "news_enabled": "on",
     })
     assert response.status_code == HTTPStatus.FOUND
     preference.refresh_from_db()
     assert preference.revision == PREFERENCE_REVISION_TWO
-    assert (preference.events_enabled, preference.news_enabled, preference.circulars_enabled) == (False, True, True)
+    assert (preference.events_enabled, preference.news_enabled) == (False, True)
     events = list(NotificationPreferenceEvent.objects.filter(user=user).order_by("pk"))
     assert events[0].changed_fields == ["events"]
-    assert events[1].changed_fields == ["circulars", "events", "news"]
+    assert events[1].changed_fields == ["events", "news"]
     # No duplicate event/revision when nothing changes.
     assert client.post(PREFERENCES_PATH, {
-        "expected": 2, "news_enabled": "on", "circulars_enabled": "on",
+        "expected": 2, "news_enabled": "on",
     }).status_code == HTTPStatus.FOUND
     assert NotificationPreference.objects.get(user=user).revision == PREFERENCE_REVISION_TWO
     assert NotificationPreferenceEvent.objects.filter(user=user).count() == TWO_EVENTS
@@ -178,10 +183,11 @@ def test_mandatory_mail_ignores_preferences_and_optional_helpers(local_cms):
     assert not preferences.optional_delivery_allowed(member, "news")
     assert not preferences.optional_delivery_allowed(member, "circulars")
 
-    enable_preference(user, events_enabled=True, news_enabled=True, circulars_enabled=True)
+    enable_preference(user, events_enabled=True, news_enabled=True)
     assert preferences.optional_delivery_allowed(member, "events") is True
     assert preferences.optional_delivery_allowed(member, "news") is True
-    assert preferences.optional_delivery_allowed(member, "circulars") is True
+    # Removed #46 category: circulars are mandatory notices (#48), never optional.
+    assert preferences.optional_delivery_allowed(member, "circulars") is False
     assert preferences.optional_kind_allowed("event_reminder", member) is True
 
     # Unverified, shared, or inactive addresses never receive optional mail.
@@ -234,7 +240,7 @@ def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallba
     preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=False, news_enabled=False, circulars_enabled=False,
+        events_enabled=False, news_enabled=False,
     )
     job.refresh_from_db()
     manual.refresh_from_db()
@@ -252,7 +258,7 @@ def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallba
     preference.refresh_from_db()
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=True, news_enabled=False, circulars_enabled=False,
+        events_enabled=True, news_enabled=False,
     )
     assert event_reminders.schedule_due() == 0
     job.refresh_from_db()
@@ -263,7 +269,7 @@ def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallba
     current_preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=current_preference.revision,
-        events_enabled=False, news_enabled=False, circulars_enabled=False,
+        events_enabled=False, news_enabled=False,
     )
     stale = ManualNotice.objects.create(
         event=event, registration=manual.registration, kind="reminder",
@@ -302,7 +308,7 @@ def test_revocation_cancels_claimed_not_yet_sent_job_after_reopt_in(local_cms, m
     preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=False, news_enabled=False, circulars_enabled=False,
+        events_enabled=False, news_enabled=False,
     )
     claimed.refresh_from_db()
     assert claimed.state == "sending" and claimed.encrypted_payload
@@ -310,7 +316,7 @@ def test_revocation_cancels_claimed_not_yet_sent_job_after_reopt_in(local_cms, m
     preference.refresh_from_db()
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=True, news_enabled=False, circulars_enabled=False,
+        events_enabled=True, news_enabled=False,
     )
     assert outbox.process(claimed) == "cancelled"
     claimed.refresh_from_db()
@@ -342,14 +348,14 @@ def test_revocation_cancels_dead_connect_job_and_blocks_retry_after_reopt_in(loc
     preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=False, news_enabled=False, circulars_enabled=False,
+        events_enabled=False, news_enabled=False,
     )
     job.refresh_from_db()
     assert job.state == "cancelled" and job.encrypted_payload == ""
     preference.refresh_from_db()
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=True, news_enabled=False, circulars_enabled=False,
+        events_enabled=True, news_enabled=False,
     )
     with pytest.raises(ValidationError):
         outbox.retry_dead(job.pk)
@@ -376,14 +382,14 @@ def test_revocation_preserves_uncertain_delivery_as_ambiguous(local_cms, mailout
     preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=False, news_enabled=False, circulars_enabled=False,
+        events_enabled=False, news_enabled=False,
     )
     job.refresh_from_db()
     assert job.state == "uncertain" and job.error_code == "send_unknown"
     preference.refresh_from_db()
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=True, news_enabled=False, circulars_enabled=False,
+        events_enabled=True, news_enabled=False,
     )
     with pytest.raises(ValidationError):
         outbox.retry_dead(job.pk)
@@ -411,7 +417,7 @@ def test_revocation_marks_expired_sending_lease_uncertain_without_sending(local_
     preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=False, news_enabled=False, circulars_enabled=False,
+        events_enabled=False, news_enabled=False,
     )
     claimed.refresh_from_db()
     assert claimed.state == "uncertain"
@@ -423,7 +429,7 @@ def test_revocation_marks_expired_sending_lease_uncertain_without_sending(local_
     preference.refresh_from_db()
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=True, news_enabled=False, circulars_enabled=False,
+        events_enabled=True, news_enabled=False,
     )
     assert outbox.process(claimed) == "uncertain"
     with pytest.raises(ValidationError):
@@ -480,7 +486,7 @@ def test_revocation_survives_connect_failure_after_reopt_in(local_cms, mailoutbo
             preference = NotificationPreference.objects.get(user=user)
             preferences.save(
                 request_for(user, member_client), expected=preference.revision,
-                events_enabled=False, news_enabled=False, circulars_enabled=False,
+                events_enabled=False, news_enabled=False,
             )
             current = OutboxMessage.objects.get(pk=claimed.pk)
             assert current.state == "sending" and current.encrypted_payload
@@ -497,7 +503,7 @@ def test_revocation_survives_connect_failure_after_reopt_in(local_cms, mailoutbo
     preference.refresh_from_db()
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
-        events_enabled=True, news_enabled=False, circulars_enabled=False,
+        events_enabled=True, news_enabled=False,
     )
     assert outbox.run_batch() == {}
     claimed.refresh_from_db()
@@ -567,13 +573,34 @@ def test_preference_service_rejects_invalid_bool_and_stale_revision(local_cms):
     request = request_for(user, client)
     with pytest.raises(ValidationError):
         preferences.save(
-            request, expected=0, events_enabled=True, news_enabled=1, circulars_enabled=False,
+            request, expected=0, events_enabled=True, news_enabled=1,
         )
     with pytest.raises(ValidationError):
         preferences.save(
-            request, expected=99, events_enabled=True, news_enabled=False, circulars_enabled=False,
+            request, expected=99, events_enabled=True, news_enabled=False,
         )
     assert not NotificationPreferenceEvent.objects.exists()
+
+
+def test_history_filters_removed_circulars_events_without_deleting_audit(local_cms):
+    user, member, client = create_profile("notification-prefs-history-legacy")
+    real = NotificationPreferenceEvent.objects.create(
+        user=user, actor=user, before={"events": False}, after={"events": True},
+        changed_fields=["events"],
+    )
+    legacy = NotificationPreferenceEvent.objects.create(
+        user=user, actor=user, before={"circulars": True}, after={"circulars": False},
+        changed_fields=["circulars"],
+    )
+    entries = preferences.history(user, limit=1)
+    assert len(entries) == 1
+    assert entries[0]["changes"] == [{"label": "Termine", "before": "Aus", "after": "An"}]
+    assert NotificationPreferenceEvent.objects.filter(pk=legacy.pk).exists()
+    assert NotificationPreferenceEvent.objects.filter(pk=real.pk).exists()
+    page = client.get(PREFERENCES_PATH)
+    assert page.status_code == HTTPStatus.OK
+    assert len(page.context["history"]) == 1
+    del member
 
 
 def test_preferences_page_query_budget_and_history_growth(local_cms):

@@ -73,6 +73,7 @@ class Command(BaseCommand):
     def _scheduled(self):
         if outbox.restore_quarantine_active():
             return
+        from circulars import notifications as circular_notifications
         from equipment import reminders as equipment_reminders
         from events import batches
         from events import reminders as event_reminders
@@ -93,24 +94,36 @@ class Command(BaseCommand):
             return
         try:
             counts = outbox.run_batch()
-            invalid = False
-            for schedule in (
-                colony_reminders.schedule_due, notices.schedule_due, notices.schedule_decisions,
-                reminders.schedule_due, event_reminders.schedule_due, batches.schedule_due,
-                equipment_reminders.schedule_due,
-            ):
-                try:
-                    schedule()
-                except ValidationError:
-                    # A rejected mail configuration in one module must not
-                    # prevent another from recording manual obligations.
-                    invalid = True
         except Exception:
             raise CommandError("Mailworker-Durchlauf fehlgeschlagen.") from None
+        invalid, failed = self._run_planners((
+            colony_reminders.schedule_due, notices.schedule_due, notices.schedule_decisions,
+            reminders.schedule_due, event_reminders.schedule_due, batches.schedule_due,
+            circular_notifications.materialize_due, equipment_reminders.schedule_due,
+        ))
+        if failed:
+            raise CommandError("Mailworker-Durchlauf fehlgeschlagen.")
         if invalid:
             raise CommandError("Mindestens eine Mailplanung ist fehlgeschlagen.")
         if counts:
             self._report(counts)
+
+    @staticmethod
+    def _run_planners(planners):
+        invalid = False
+        failed = False
+        for schedule in planners:
+            try:
+                schedule()
+            except ValidationError:
+                # A rejected mail configuration in one module must not
+                # prevent another from recording manual obligations.
+                invalid = True
+            except Exception:
+                # An unexpected failure in one planner is isolated from the
+                # remaining planners and reported after the full pass.
+                failed = True
+        return invalid, failed
 
     def _status(self):
         if outbox.restore_quarantine_active():
