@@ -47,6 +47,7 @@ SUBJECTS = {
     "loan_due_soon": "Erinnerung: Dein Vereinsgerät wird bald fällig",
     "loan_overdue": "Erinnerung: Dein Vereinsgerät ist überfällig",
     "circular": "Rundschreiben – Imkerverein",
+    "order_pickup_ready": "Deine Bestellung ist abholbereit – Imkerverein",
 }
 
 # Guest notices are informational and carry no member-area link.

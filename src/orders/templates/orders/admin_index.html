@@ -8,6 +8,7 @@
     <a class="button secondary" href="{% url 'orders_admin:campaign_list' %}">Kampagnen</a>
     {% if has_member_scope %}<a class="button secondary" href="{% url 'orders_admin:order_list' %}">Bestellungen</a><a class="button secondary" href="{% url 'orders_admin:order_create' %}">Offline erfassen</a>{% endif %}
     <a class="button secondary" href="{% url 'orders_admin:aggregation' %}">Mengenauswertung</a>
+    <a class="button secondary" href="{% url 'fulfillment_admin:index' %}">Bestellabwicklung</a>
   </div>
 </header>
 <div class="portal-metrics" aria-label="Kennzahlen der Bestellverwaltung">

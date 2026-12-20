@@ -12,7 +12,7 @@
     <h2>Status</h2>
     <dl class="portal-fields">
       <div><dt>Bestellstatus</dt><dd>{% include "orders/_order_status.html" with order=order only %}</dd></div>
-      <div><dt>Abholung</dt><dd>{{ order.get_pickup_status_display }}</dd></div>
+      <div><dt>Abholung</dt><dd>{{ pickup.pickup_label }}{% if order.status != "reserved" and order.status != "cancelled" %}<small>Abgeholt {{ pickup.total_picked }} von {{ pickup.total_ordered }} · offen {{ pickup.total_open }}{% if pickup.total_over %} · über {{ pickup.total_over }}{% endif %}</small>{% endif %}{% if pickup.legacy_pickup %}<small>{{ pickup.legacy_pickup_note }}</small>{% endif %}</dd></div>
       <div><dt>Gesamtbetrag</dt><dd>{{ order.total_label }}</dd></div>
       <div><dt>Offener Betrag</dt><dd>{{ order.open_label }}</dd></div>
       <div><dt>Zahlungsfälligkeit</dt><dd>{{ order.due_on|date:"d.m.Y"|default:"Wird nach Bestätigung festgelegt" }}</dd></div>
@@ -34,14 +34,16 @@
 <section class="card portal-table-card">
   <h2>{% if order.confirmed_at %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% else %}Positionen (unverbindliche Reservierung){% endif %}</h2>
   <div class="portal-table-wrap" tabindex="0">
-    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Menge</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt</th><th scope="col">Abgeholt</th><th scope="col">Offen</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
     <tbody>{% for item in items %}<tr>
       <th scope="row">{{ item.product_name }}</th>
       <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
       <td>{{ item.quantity }}</td>
+      <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.picked_quantity }}{% if item.over_quantity %} <small>Überabholung {{ item.over_quantity }}</small>{% endif %}{% endif %}</td>
+      <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.open_quantity }}{% endif %}</td>
       <td class="portal-amount">{{ item.unit_price_label }}</td>
       <td class="portal-amount">{{ item.line_total_label }}</td>
-    </tr>{% empty %}<tr><td colspan="5">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
+    </tr>{% empty %}<tr><td colspan="7">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
   </div>
 </section>
 {% if can_confirm %}

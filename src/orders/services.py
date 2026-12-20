@@ -1257,6 +1257,13 @@ def cancel_own_order(request, order_id, expected, reason=""):
         raise PermissionDenied
     if order.status != "reserved":
         raise ValidationError("Nur eigene unbestätigte Reservierungen können storniert werden.")
+    from fulfillment.models import OrderPickup
+
+    if OrderPickup.objects.filter(order=order).exists():
+        raise ValidationError(
+            "Storno gesperrt: Es liegt bereits eine dokumentierte Abholung vor. "
+            "Bitte zuerst Abholkorrektur oder Abrechnung klären.",
+        )
     if not selectors.campaign_is_orderable(campaign):
         raise ValidationError("Die Reservierung kann nur in der offenen Bestellphase storniert werden.")
     if type(expected) is not int or expected != order.revision:
@@ -1289,6 +1296,13 @@ def cancel_offline_order(request, order_id, expected, reason):
         raise ValidationError("Bereits abgeholte Bestellungen können nicht storniert werden.")
     if order.status not in {"reserved", "confirmed"}:
         raise ValidationError("Bestellung kann nicht storniert werden.")
+    from fulfillment.models import OrderPickup
+
+    if OrderPickup.objects.filter(order=order).exists():
+        raise ValidationError(
+            "Storno gesperrt: Bestellung hat bereits dokumentierte (Teil-)Abholungen. "
+            "Die Forderung bleibt erhalten; bitte zuerst Abholkorrektur oder Abrechnung klären.",
+        )
     if type(expected) is not int or expected != order.revision:
         raise ValidationError("Die Bestellung wurde inzwischen geändert. Bitte neu laden.")
     reason = _require_reason(reason)
@@ -1318,6 +1332,8 @@ def cancel_offline_order(request, order_id, expected, reason):
     order.cancellation_reason = reason
     order.revision += 1
     order.save()
+    if previous == "confirmed":
+        _close_fulfillment_notices(order, actor, "order_cancelled")
     _audit(actor, "order_cancelled", {
         "order_number": order.order_number, "campaign_title": campaign.title,
         "previous_status": previous, "reason": reason, "source": "verwaltung",
@@ -1327,6 +1343,12 @@ def cancel_offline_order(request, order_id, expected, reason):
         **_member_details(member), "actor_is_member": _actor_member(actor, member),
     }, campaign=campaign, order=order)
     return order
+
+
+def _close_fulfillment_notices(order, actor, reason):
+    from fulfillment import services as fulfillment_services
+
+    fulfillment_services.close_order_notices_locked(order, actor, reason)
 
 
 @transaction.atomic
@@ -1341,11 +1363,14 @@ def mark_pickup_ready(request, order_id, expected):
     order.pickup_status = "ready"
     order.revision += 1
     order.save(update_fields=["pickup_status", "revision", "updated_at"])
-    _audit(actor, "order_pickup_ready", {
+    audit = _audit(actor, "order_pickup_ready", {
         "order_number": order.order_number, "campaign_title": campaign.title,
         "status": order.status, "pickup_status": order.pickup_status,
         **_member_details(member), "actor_is_member": _actor_member(actor, member),
     }, campaign=campaign, order=order)
+    from fulfillment import notifications as fulfillment_notifications
+
+    fulfillment_notifications.notify_pickup_ready(order, actor, audit)
     return order
 
 
@@ -1360,16 +1385,24 @@ def mark_collected(request, order_id, expected, note=""):
         raise ValidationError("Die Bestellung wurde inzwischen geändert. Bitte neu laden.")
     note = _clean_text(note, 300, "Notiz ist zu lang.")
     now = timezone.now()
+    from fulfillment import services as fulfillment_services
+
+    _pickup, audit_items = fulfillment_services.record_full_pickup_locked(
+        order, actor, note=note,
+    )
     order.status = "fulfilled"
     order.pickup_status = "collected"
     order.fulfilled_by = actor
     order.fulfilled_at = now
     order.revision += 1
     order.save()
+    _close_fulfillment_notices(order, actor, "pickup_completed")
     _audit(actor, "order_collected", {
         "order_number": order.order_number, "campaign_title": campaign.title,
         "status": order.status, "pickup_status": order.pickup_status, "note": note,
-        "fulfilled_at": _iso(now),
+        "fulfilled_at": _iso(now), "items": audit_items,
+        "open_total": sum(item["open_after"] for item in audit_items),
+        "over_total": sum(item["over_after"] for item in audit_items),
         **_member_details(member), "actor_is_member": _actor_member(actor, member),
     }, campaign=campaign, order=order)
     return order

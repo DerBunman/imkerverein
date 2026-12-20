@@ -6,6 +6,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import (
     BigIntegerField,
     Case,
+    Exists,
     F,
     IntegerField,
     OuterRef,
@@ -392,7 +393,8 @@ def own_order(request, order_id):
     key = _as_uuid(order_id)
     order = _payment_annotation(
         Order.objects.filter(pk=key, member=member).select_related(
-            "campaign", "payment_receivable", "created_by", "confirmed_by", "cancelled_by", "fulfilled_by",
+            "campaign", "payment_receivable", "created_by", "confirmed_by", "cancelled_by",
+            "fulfilled_by", "legacy_pickup",
         ),
     ).first() if key else None
     if order is None:
@@ -619,10 +621,14 @@ def admin_order(request, order_id):
     key = _as_uuid(order_id)
     if actor is None or key is None:
         raise PermissionDenied
+    from fulfillment.models import OrderPickup
+
     order = _payment_annotation(
         Order.objects.select_related(
             "member", "campaign", "payment_receivable", "created_by", "confirmed_by",
-            "cancelled_by", "fulfilled_by",
+            "cancelled_by", "fulfilled_by", "legacy_pickup",
+        ).annotate(
+            has_pickups=Exists(OrderPickup.objects.filter(order_id=OuterRef("pk"))),
         ).filter(pk=key),
     ).first()
     if order is None:
@@ -649,11 +655,14 @@ def admin_order_detail_context(request, order_id):
     preview = None
     if can_confirm:
         preview = preview_for_order_items(campaign, items)
+    has_pickups = bool(getattr(order, "has_pickups", False))
+    cancel_blocked_by_pickup = order.status in {"reserved", "confirmed"} and has_pickups
     return {
         "order": order, "items": items, "campaign": campaign,
         "can_edit": order.status == "reserved" and campaign.prices_finalized_at is None
         and campaign.status in {"open", "closed"},
-        "can_cancel": order.status in {"reserved", "confirmed"},
+        "can_cancel": order.status in {"reserved", "confirmed"} and not has_pickups,
+        "cancel_blocked_by_pickup": cancel_blocked_by_pickup,
         "can_confirm": can_confirm,
         "can_mark_ready": order.status == "confirmed" and order.pickup_status == "not_ready",
         "can_mark_collected": order.status == "confirmed" and order.pickup_status == "ready",

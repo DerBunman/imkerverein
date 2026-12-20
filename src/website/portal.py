@@ -329,19 +329,32 @@ def _order_member_count(request):
     return order_selectors.pending_member_count(request)
 
 
-def _order_admin_count(request):
+_SCOPES_UNSET = object()
+
+
+def _order_admin_count(request, scopes=_SCOPES_UNSET):
     if request.method in {"GET", "HEAD"} and not render_navigation_permissions(request).get("orders-admin"):
         return 0
-    return order_selectors.pending_admin_count(request)
+    if scopes is _SCOPES_UNSET:
+        return order_selectors.pending_admin_count(request)
+    return order_selectors.pending_admin_count(request, scopes=scopes)
 
 
 def _orders_pending(request):
     state = _active_state(request)
     if state is not None:
         if state.orders_pending is None:
+            scopes = _SCOPES_UNSET
+            if (
+                request.method in {"GET", "HEAD"}
+                and render_navigation_permissions(request).get("orders-admin")
+            ):
+                scopes = order_access.scopes(request)
             state.orders_pending = {
                 "member": _order_member_count(request),
-                "admin": _order_admin_count(request),
+                "admin": _order_admin_count(request, scopes=scopes),
+                "scopes": None if scopes is _SCOPES_UNSET else scopes,
+                "scopes_resolved": scopes is not _SCOPES_UNSET,
             }
         return state.orders_pending
     return {
@@ -356,6 +369,28 @@ def pending_order_member_count(request):
 
 def pending_order_admin_count(request):
     return _orders_pending(request)["admin"]
+
+
+def pending_fulfillment_notice_count(request):
+    is_read = request.method in {"GET", "HEAD"}
+    if is_read and not render_navigation_permissions(request).get("fulfillment-admin"):
+        return 0
+    from fulfillment import selectors as fulfillment_selectors
+
+    state = _active_state(request)
+    scopes_resolved = False
+    scopes = None
+    if state is not None:
+        if state.orders_pending is None and is_read:
+            _orders_pending(request)
+        if state.orders_pending is not None:
+            scopes_resolved = bool(state.orders_pending.get("scopes_resolved"))
+            scopes = state.orders_pending.get("scopes")
+    member_scopes = member_render_scopes(request) if is_read else None
+    return fulfillment_selectors.pending_manual_notice_count(
+        request, known_grant=is_read, scopes=scopes, scopes_resolved=scopes_resolved,
+        member_scopes=member_scopes,
+    )
 
 
 def render_membership_allows(request):
@@ -386,6 +421,7 @@ def _tasks_for_state(request, state):
     projected = render_navigation_permissions(request) if is_read else {}
     orders_member_enabled = projected.get("orders", True) if is_read else True
     orders_admin_enabled = projected.get("orders-admin", True) if is_read else True
+    fulfillment_admin_enabled = projected.get("fulfillment-admin", True) if is_read else True
     if is_read and equipment_enabled:
         _equipment_pending(request)
     if is_read and (orders_member_enabled or orders_admin_enabled):
@@ -395,6 +431,7 @@ def _tasks_for_state(request, state):
         if not (is_read and key.startswith("equipment-") and not equipment_enabled)
         and not (is_read and key == "orders-member" and not orders_member_enabled)
         and not (is_read and key == "orders-admin" and not orders_admin_enabled)
+        and not (is_read and key == "fulfillment-notices" and not fulfillment_admin_enabled)
         and (count := source.count(request)) > 0
     )
     return state.tasks
@@ -517,6 +554,7 @@ def navigation_permissions(request):
     projected["equipment-admin"] = bool(granted.intersection(set(equipment_access.EQUIPMENT_CODES)))
     projected["orders"] = equipment_member
     projected["orders-admin"] = order_access.MANAGE in granted
+    projected["fulfillment-admin"] = order_access.MANAGE in granted
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -836,6 +874,11 @@ register_navigation(NavigationAdapter(
     order_access.can_manage_any, route_matches("orders_admin", prefix=""),
     icon="tag",
 ))
+register_navigation(NavigationAdapter(
+    "fulfillment-admin", "club", "fulfillment_admin:index", "Bestellabwicklung",
+    order_access.can_manage_any, route_matches("fulfillment_admin", prefix=""),
+    icon="tag",
+))
 register_task("equipment-requests", TaskSource(
     "equipment-admin", "Offene Geräteanfragen", "equipment_admin:reservation_list",
     pending_equipment_request_count, "Reservierungsanfragen prüfen und entscheiden.", "?status=requested",
@@ -878,6 +921,11 @@ register_task("orders-admin", TaskSource(
     pending_order_admin_count,
     "Bestellschluss setzen oder Endpreise feststellen.",
     "?action=1",
+))
+register_task("fulfillment-notices", TaskSource(
+    "fulfillment-admin", "Offene Abholmitteilungen", "fulfillment_admin:notice_list",
+    pending_fulfillment_notice_count,
+    "Manuelle Abholmitteilungen dokumentieren.",
 ))
 register_task("fees-own", TaskSource(
     "fees-own", "Offene Jahresbeiträge", "accounts:fees_own",

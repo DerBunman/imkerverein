@@ -28,6 +28,9 @@ from payments import ledger
 
 ORDERS_V1 = ("orders", "0001_initial")
 ORDERS = ("orders", "0002_submission_digest_constraints")
+FULFILLMENT = (
+    "fulfillment", "0003_orderpickuplegacy_ordernotice_close_reason_and_more",
+)
 EXISTING_RECEIVABLE_CENTS = 1234
 EXPECTED_CONSTRAINTS = {
     "orders_order_confirmation_pair",
@@ -179,7 +182,7 @@ def test_orders_migration_preserves_data_and_guards_reverse():
         assert Membership.objects.filter(member=member).exists()
         assert MembershipStatusPeriod.objects.filter(member=member).exists()
         assert MembershipType.objects.filter(pk=kind.pk).exists()
-        migrate(ORDERS)
+        migrate(ORDERS, FULFILLMENT)
         assert "orders_order" in tables()
         assert "submission_digest" in column_names("orders_order")
         assert constraint_names() >= EXPECTED_CONSTRAINTS
@@ -192,6 +195,9 @@ def test_orders_migration_preserves_data_and_guards_reverse():
         order, audit, campaign, row, product, category, unit, supplier = seed_order_data(actor, member)
         with pytest.raises(RuntimeError, match="collective order data"):
             migrate(("orders", None))
+        # The dependent fulfillment app rolls back first when empty; restore it before
+        # continuing to exercise the preserved order data.
+        migrate(FULFILLMENT)
         assert "orders_order" in tables()
         assert Order.objects.filter(pk=order.pk, order_number="SB-MIG-1").exists()
         assert OrderAudit.objects.filter(pk=audit.pk).exists()
@@ -208,7 +214,7 @@ def test_orders_migration_preserves_data_and_guards_reverse():
         _remove_order_data((order, audit, campaign, row, product, category, unit, supplier))
         migrate(("orders", None))
         assert not any(name.startswith("orders_") for name in tables())
-        migrate(ORDERS)
+        migrate(ORDERS, FULFILLMENT)
         assert "orders_order" in tables()
         assert "submission_digest" in column_names("orders_order")
         assert constraint_names() >= EXPECTED_CONSTRAINTS
@@ -229,7 +235,7 @@ def test_orders_0002_upgrade_from_old_0001_preserves_data_and_guards_reverse():
         assert "submission_digest" not in column_names("orders_order")
         actor, member, kind, receivable = seed_unrelated_data()
         old_order, submission = seed_old_0001_order(actor, member)
-        migrate(ORDERS)
+        migrate(ORDERS, FULFILLMENT)
         assert "submission_digest" in column_names("orders_order")
         assert constraint_names() >= EXPECTED_CONSTRAINTS
         definitions = constraint_definitions()
@@ -255,6 +261,7 @@ def test_orders_0002_upgrade_from_old_0001_preserves_data_and_guards_reverse():
             )
         with pytest.raises(RuntimeError, match="collective order data"):
             migrate(ORDERS_V1)
+        migrate(FULFILLMENT)
         assert "submission_digest" in column_names("orders_order")
         Order.objects.filter(pk=upgraded.pk).delete()
         Campaign.objects.filter(pk=upgraded.campaign_id).delete()

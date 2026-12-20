@@ -1,0 +1,39 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Druckansicht Lieferantenbestellung {{ supplier_order.order_number }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fulfillment_admin:supplier_order_detail' supplier_order.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zur Lieferantenbestellung</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Druckansicht</p><h1>Lieferantenbestellung {{ supplier_order.order_number }}</h1><p class="muted">{{ supplier_order.supplier_name }} · {{ supplier_order.campaign.title }} · Version {{ supplier_order.version }} · bestätigt {{ supplier_order.confirmed_at|date:"d.m.Y H:i" }} Uhr</p></div>
+</header>
+<section class="card portal-table-card">
+  <h2>Positionen</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Druckbare Lieferantenbestellpositionen">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Kategorie / Einheit</th><th scope="col">Bestellt (Original)</th><th scope="col">Kunden bezahlt (Stand Bestätigung)</th><th scope="col">Kunden offen/unbezahlt (Stand Bestätigung)</th><th scope="col">Korrektur Bestellmenge</th><th scope="col">Maßgeblich bestellt</th><th scope="col">Geliefert</th><th scope="col">Offen / Fehlmenge</th><th scope="col">Überlieferung</th></tr></thead>
+    <tbody>{% for line in lines %}<tr>
+      <th scope="row">{{ line.product_name }}</th>
+      <td>{{ line.category_name }} · {{ line.unit_name }}{% if line.unit_abbreviation %} ({{ line.unit_abbreviation }}){% endif %}</td>
+      <td>{{ line.ordered_quantity }}</td>
+      <td>{{ line.paid_quantity }}</td>
+      <td>{{ line.unpaid_quantity }}</td>
+      <td>{% if line.correction_delta > 0 %}+{% endif %}{{ line.correction_delta }}</td>
+      <td>{{ line.effective_ordered }}</td>
+      <td>{{ line.received_quantity }}</td>
+      <td>{{ line.open_quantity }}</td>
+      <td>{{ line.over_quantity }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+<section class="card">
+  <h2>Summen</h2>
+  <dl class="portal-fields">
+    <div><dt>Bestellt (Original)</dt><dd>{{ totals.ordered_quantity }}</dd></div>
+    <div><dt>Korrektur Bestellmenge</dt><dd>{% if totals.correction_delta > 0 %}+{% endif %}{{ totals.correction_delta }}</dd></div>
+    <div><dt>Maßgeblich bestellt</dt><dd>{{ totals.effective_ordered }}</dd></div>
+    <div><dt>Kundenbestellungen bezahlt / offen (Stand Bestätigung)</dt><dd>{{ totals.paid_quantity }} / {{ totals.unpaid_quantity }}</dd></div>
+    <div><dt>Geliefert</dt><dd>{{ totals.received_quantity }}</dd></div>
+    <div><dt>Offen / Fehlmenge</dt><dd>{{ totals.open_quantity }}</dd></div>
+    <div><dt>Überlieferung</dt><dd>{{ totals.over_quantity }}</dd></div>
+  </dl>
+  <p class="muted">B05 offen: bestätigte Menge inklusive offener Zahlungen als Bestellmenge; bezahlte und unbezahlte Mengen als Stand bei Bestätigung getrennt. Spätere Zahlungen lösen keine neue Bestellversion aus. Keine automatische Übermittlung an Lieferanten; keine Zahlungs- oder Erstattungswirkung.</p>
+</section>
+{% endblock %}

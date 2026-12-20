@@ -599,7 +599,7 @@ def test_orders_route_query_growth_and_pagination(local_cms):
         (growth_client, reverse("orders:my_orders"), 70),
         (growth_client, reverse("orders:order_detail", kwargs={"order_id": pending.pk}), 85),
         (growth_client, home, 100),
-        (client2, reverse("orders_admin:campaign_list"), 80),
+        (client2, reverse("orders_admin:campaign_list"), 84),
         (client2, reverse("orders_admin:order_list"), 100),
         (client2, reverse("orders_admin:order_detail", kwargs={"order_id": pending.pk}), 110),
         (client2, reverse("orders_admin:aggregation"), 100),

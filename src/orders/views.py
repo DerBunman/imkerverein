@@ -160,6 +160,11 @@ def my_orders(request):
 def order_detail(request, order_id):
     projection = selectors.member_order_projection(request, order_id)
     order = projection["order"]
+    from fulfillment import selectors as fulfillment_selectors
+
+    pickup = fulfillment_selectors.decorate_order_items(order, projection["items"])
+    projection["items"] = pickup["items"]
+    projection["pickup"] = pickup
     cancel_form = OrderCancelForm(initial={"expected": order.revision}, auto_id="order-cancel-%s")
     confirm_form = OrderConfirmForm(initial={"expected": order.revision}, auto_id="order-confirm-%s")
     error_message = ""

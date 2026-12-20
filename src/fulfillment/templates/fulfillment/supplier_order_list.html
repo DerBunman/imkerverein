@@ -1,0 +1,32 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Lieferantenbestellungen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fulfillment_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellabwicklung</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Bestellabwicklung</p><h1>Lieferantenbestellungen</h1><p class="muted">Bestätigte Lieferantenbestellungen sind unveränderlich und versioniert. Nur Kampagnen im eigenen Berechtigungs-Scope.</p></div>
+  <a class="button" href="{% url 'fulfillment_admin:supplier_order_create' %}">+ Lieferantenbestellung</a>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<form method="get" class="admin-form card" aria-label="Lieferantenbestellungen filtern">
+  <label for="supplier-order-search">Suche (Bestellnummer, Lieferant, Kampagne)</label>
+  <input id="supplier-order-search" type="search" name="q" value="{{ search }}" maxlength="120">
+  <label for="supplier-order-campaign">Kampagne</label>
+  <select id="supplier-order-campaign" name="campaign"><option value="">Alle</option>{% for campaign in campaign_choices %}<option value="{{ campaign.pk }}"{% if campaign_id == campaign.pk|stringformat:"s" %} selected{% endif %}>{{ campaign.title }}</option>{% endfor %}</select>
+  <button type="submit">Filtern</button>
+  <a class="button secondary" href="{% url 'fulfillment_admin:supplier_order_list' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-card">
+  <h2>Lieferantenbestellungen ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Lieferantenbestellungen">
+    <table class="portal-table"><thead><tr><th scope="col">Bestellnummer / Lieferant</th><th scope="col">Kampagne</th><th scope="col">Version</th><th scope="col">Bestätigt</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for order in page %}<tr>
+      <th scope="row">{{ order.order_number }}<small>{{ order.supplier_name }}</small></th>
+      <td>{{ order.campaign.title }}</td>
+      <td>Version {{ order.version }}{% if order.version_reason %}<small>{{ order.version_reason }}</small>{% endif %}</td>
+      <td>{{ order.confirmed_at|date:"d.m.Y H:i" }}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'fulfillment_admin:supplier_order_detail' order.pk %}">Ansehen</a></td>
+    </tr>{% empty %}<tr><td colspan="5">{% include "website/components/empty_state.html" with icon="tag" title="Keine Lieferantenbestellungen im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label="Lieferantenbestellungen" only %}
+</section>
+{% endblock %}
