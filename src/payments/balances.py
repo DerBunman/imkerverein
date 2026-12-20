@@ -1,5 +1,5 @@
 """Read-only derived amounts. No stored paid flags or mutable totals."""
-from django.db.models import BigIntegerField, F, OuterRef, Subquery, Sum, Value
+from django.db.models import BigIntegerField, Count, F, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
 
 from members.models import Member
@@ -42,8 +42,11 @@ def releasable(allocation):
     return allocation.amount_cents - total(allocation.releases)
 
 
-def sum_for_key(model, key_field, amount_field="amount_cents"):
-    rows = model.objects.filter(**{key_field: OuterRef("pk")}).order_by().values(key_field)
+def sum_for_key(model, key_field, amount_field="amount_cents", extra_filter=None):
+    rows = model.objects.filter(**{key_field: OuterRef("pk")})
+    if extra_filter is not None:
+        rows = rows.filter(extra_filter)
+    rows = rows.order_by().values(key_field)
     totals = rows.annotate(result=Sum(amount_field)).values("result")
     return Coalesce(Subquery(totals, output_field=BigIntegerField()), Value(0), output_field=BigIntegerField())
 
@@ -73,21 +76,86 @@ def member_totals(member):
             "outstanding": billed - assigned_total, "credit": received - refunded - payment_assigned - donation_total}
 
 
-def receivable_rows(rows):
+def _created_filter(as_of):
+    return Q(created_at__date__lte=as_of) if as_of is not None else None
+
+
+def _refund_filter(as_of):
+    if as_of is None:
+        return None
+    return Q(occurred_on__lte=as_of) | Q(occurred_on__isnull=True, created_at__date__lte=as_of)
+
+
+def _release_filter(as_of):
+    if as_of is None:
+        return None
+    return Q(allocation__created_at__date__lte=as_of) & (
+        Q(refund__isnull=True, created_at__date__lte=as_of)
+        | Q(refund__isnull=False, refund__occurred_on__lte=as_of)
+        | Q(
+            refund__isnull=False, refund__occurred_on__isnull=True,
+            refund__created_at__date__lte=as_of,
+        )
+    )
+
+
+def _open_receivable_totals(rows):
+    result = rows.filter(open_cents__gt=0).aggregate(
+        count=Count("pk"), total_cents=Sum("open_cents"),
+    )
+    return result["count"] or 0, result["total_cents"] or 0
+
+
+def receivable_metrics(today, due_soon):
+    """SQL aggregate snapshots over the central receivable_rows formula."""
+    rows = receivable_rows(Receivable.objects.all())
+    open_rows = rows.filter(open_cents__gt=0)
+    open_count, open_cents = _open_receivable_totals(open_rows)
+    overdue_count, overdue_cents = _open_receivable_totals(
+        open_rows.filter(due_on__lt=today),
+    )
+    due_soon_count, due_soon_cents = _open_receivable_totals(
+        open_rows.filter(due_on__gte=today, due_on__lte=due_soon),
+    )
+    return {
+        "open_count": open_count, "open_cents": open_cents,
+        "overdue_count": overdue_count, "overdue_cents": overdue_cents,
+        "due_soon_count": due_soon_count, "due_soon_cents": due_soon_cents,
+    }
+
+
+def credit_metrics():
+    """Single SQL aggregate snapshot over the central payment_rows formula."""
+    result = payment_rows(Payment.objects.all()).filter(credit_cents__gt=0).aggregate(
+        count=Count("pk"), total_cents=Sum("credit_cents"),
+    )
+    return {"count": result["count"] or 0, "total_cents": result["total_cents"] or 0}
+
+
+def receivable_rows(rows, as_of=None):
     """Bounded callers select rows; independent aggregates avoid join fan-out."""
+    created = _created_filter(as_of)
+    releases = _release_filter(as_of)
     return rows.annotate(
-        adjustment_total=sum_for_key(ReceivableAdjustment, "receivable_id", "delta_cents"),
-        assignment_total=sum_for_key(Allocation, "receivable_id"),
-        release_total=sum_for_key(AllocationRelease, "allocation__receivable_id"),
+        adjustment_total=sum_for_key(ReceivableAdjustment, "receivable_id", "delta_cents", created),
+        assignment_total=sum_for_key(Allocation, "receivable_id", extra_filter=created),
+        release_total=sum_for_key(
+            AllocationRelease, "allocation__receivable_id", extra_filter=releases,
+        ),
     ).annotate(open_cents=F("amount_cents") + F("adjustment_total") - F("assignment_total") + F("release_total"))
 
 
-def payment_rows(rows):
+def payment_rows(rows, as_of=None):
     """Available non-donation balance, including refunds and allocation releases."""
+    created = _created_filter(as_of)
+    refunds = _refund_filter(as_of)
+    releases = _release_filter(as_of)
     return rows.annotate(
-        refund_total=sum_for_key(Refund, "payment_id"),
-        donation_refund_total=sum_for_key(Refund, "payment_id", "donation_cents"),
-        assignment_total=sum_for_key(Allocation, "payment_id"),
-        release_total=sum_for_key(AllocationRelease, "allocation__payment_id"),
+        refund_total=sum_for_key(Refund, "payment_id", extra_filter=refunds),
+        donation_refund_total=sum_for_key(Refund, "payment_id", "donation_cents", refunds),
+        assignment_total=sum_for_key(Allocation, "payment_id", extra_filter=created),
+        release_total=sum_for_key(
+            AllocationRelease, "allocation__payment_id", extra_filter=releases,
+        ),
     ).annotate(credit_cents=F("amount_cents") - F("donation_cents") - F("refund_total")
                + F("donation_refund_total") - F("assignment_total") + F("release_total"))

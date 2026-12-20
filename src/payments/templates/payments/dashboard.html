@@ -1,0 +1,95 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Kassierer-Dashboard{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Finanzen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Finanzen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="dashboard" only %} Kassierer-Dashboard</h1><p class="muted">Aggregierte Finanzübersicht für {{ today|date:"d.m.Y" }}. Mitglieds-Ledger und Kassenbestände werden getrennt ausgewiesen und nicht addiert. Keine Einzelmitglieds-, Spender- oder Kontodaten.</p></div>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'cashbook:index' %}">Kasse / Kassenbuch</a>{% if can_export %}<a class="button" href="{% url 'payments:finance_export' %}">{% include "website/components/portal_icon.html" with icon="download" only %} Finanzexport</a>{% endif %}</div>
+</header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if metrics_error %}<p role="alert">{{ metrics_error }}</p>{% endif %}
+<div class="portal-metrics" aria-label="Offene Posten und Zahlungen">
+  {% include "website/components/metric.html" with subheading=True icon="file" label="Offene Forderungen" value=open_receivables_total hint=open_receivables_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="alert-circle" label="Überfällig" value=overdue_total hint=overdue_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="clock" label="Fällig in 30 Tagen" value=due_soon_total hint=due_soon_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="tag" label="Unzugeordnetes Guthaben" value=credit_total hint=credit_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="award" label="Spenden verbleibend" value=donation_remaining hint=donation_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="undo" label="Rückbuchungen / Erstattungen" value=refund_total hint=refund_hint only %}
+</div>
+<section class="card portal-table-card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Mitglieds-Ledger (Quelle für Forderungen und Zahlungen)</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Ledger-Kennzahlen">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Kennzahl</th><th scope="col" class="portal-amount">Wert</th><th scope="col">Hinweis</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Zahlungseingänge brutto</th><td class="portal-amount"><strong>{{ payment_gross }}</strong></td><td>{{ payment_count }} Belege; manuelle Überweisung/Bar: {{ manual_payment_count }} ({{ manual_payment_gross }}).</td></tr>
+        <tr><th scope="row">Gebühren</th><td class="portal-amount">{{ payment_fee }}</td><td>Im manuellen Ledger werden keine Provider-/Bankgebühren erfasst; unbekannt ist nicht 0.</td></tr>
+        <tr><th scope="row">Netto</th><td class="portal-amount">{{ payment_net }}</td><td>Ohne erfasste Gebühren nicht berechenbar; unbekannt ist nicht 0.</td></tr>
+        <tr><th scope="row">Davon ursprünglich Spende</th><td class="portal-amount">{{ donation_original }}</td><td>Spenden werden nicht automatisch als Guthaben verrechnet.</td></tr>
+        <tr><th scope="row">Freies Guthaben</th><td class="portal-amount">{{ credit_total }}</td><td>{{ credit_count }} Zahlungseingänge mit nicht zugeordnetem Guthaben.</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+<section class="card portal-table-card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Kassenbestände (Bank/Barkasse, getrennt vom Ledger)</h2>
+  <div class="portal-metrics">{% include "website/components/metric.html" with label="Buchbestand Kasse gesamt" value=cashbook_total hint=cashbook_total_hint icon="tag" tone="primary" only %}</div>
+  {% if cashbook_error %}<p role="alert">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label="Negativer Kassenbestand erkannt" only %} Datenintegrität prüfen; keine stillen Korrekturen.</p>{% endif %}
+  {% if accounts_overflow %}<p role="alert">Mehr als 100 Kassenkonten: Die Liste zeigt höchstens 100 Konten; Gesamtbestand, Abweichungen und Abgleichstatus sind unvollständig und werden als unbekannt ausgewiesen. Bitte Konten eingrenzen.</p>{% endif %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kassenbestände">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Konto</th><th scope="col">Status</th><th scope="col" class="portal-amount">Buchbestand</th><th scope="col">Letzter Abgleich</th><th scope="col" class="portal-amount">Differenz</th></tr></thead>
+      <tbody>{% for account in accounts %}<tr>
+        <th scope="row"><a href="{% url 'cashbook:account_detail' account.pk %}">{{ account.name }}</a><small>{{ account.get_kind_display }}</small></th>
+        <td>{% if not account.is_active %}Deaktiviert{% elif account.period_mismatch %}Abweichung Abschluss{% elif account.period_event and account.period_event.kind == "close" %}Jahr abgeschlossen{% else %}Aktiv{% endif %}</td>
+        <td class="portal-amount"><strong>{{ account.book_label }}</strong></td>
+        <td>{% if account.reconciliation %}{{ account.reconciliation.as_of_date|date:"d.m.Y" }}<small>Ist {{ account.actual_label }}</small>{% else %}Nicht abgeglichen{% endif %}</td>
+        <td class="portal-amount">{{ account.difference_label }}</td>
+      </tr>{% empty %}<tr><td colspan="5">{% include "website/components/empty_state.html" with icon="tag" title="Keine Kassenkonten angelegt." description="Die Kasse dokumentiert tatsächliche Bestände unabhängig vom Mitglieds-Ledger." only %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+<div class="portal-review-grid">
+<section class="card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="alert-circle" only %} Abweichungen Buch vs. tatsächlicher Bestand</h2>
+  {% if accounts_overflow %}<p role="alert">Abweichungen und Abgleichstatus sind wegen mehr als 100 Konten nicht vollständig bestimmbar (unbekannt).</p>{% elif discrepancies %}<ul>{% for account in discrepancies %}<li><strong>{{ account.name }}</strong>: Differenz {{ account.difference_label }} (Ist {{ account.actual_label }}, Abgleich {{ account.reconciliation.as_of_date|date:"d.m.Y" }})</li>{% endfor %}</ul>{% else %}<p class="muted">Keine dokumentierten Abweichungen.</p>{% endif %}
+  {% if accounts_overflow %}{% elif unreconciled %}<p class="muted">Ohne dokumentierten Abgleich: {% for account in unreconciled %}{{ account.name }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+  <a class="button secondary" href="{% url 'cashbook:index' %}">Kassenabgleich öffnen</a>
+</section>
+<section class="card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Dubletten- und Prüffälle</h2>
+  <dl class="portal-fields">
+    <div><dt>Quarantäne (CaptureReview)</dt><dd>{{ quarantine_count }} · {{ quarantine_total }}{% if quarantine_rows %}<small>{% for row in quarantine_rows %}{{ row.currency }}: {{ row.amount_label }} ({{ row.count }}){% if not forloop.last %} · {% endif %}{% endfor %}</small>{% endif %}</dd></div>
+    <div><dt>Dokumentierte Dublettenprüfungen</dt><dd>{{ duplicate_count }}</dd></div>
+  </dl>
+  <p class="muted">Prüffälle werden nicht automatisch aufgelöst. Manuelle Dublettenentscheidungen und Quarantänen bleiben bis zur berechtigten Klärung sichtbar.</p>
+</section>
+</div>
+<section class="card portal-table-card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="link" only %} Offene Verbandsverbindlichkeiten (fees-Daten)</h2>
+  <form method="get" class="admin-form portal-list-search"><label for="dashboard-year">Beitragsjahr</label><select id="dashboard-year" name="jahr">{% for item in years %}<option value="{{ item.year }}"{% if selected_year and item.pk == selected_year.pk %} selected{% endif %}>{{ item.year }}</option>{% endfor %}</select><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Anzeigen</button></form>
+  {% if liabilities_error %}<p role="alert">Offene Verbandsverbindlichkeiten nicht bestimmbar (unbekannt, nicht 0): {{ liabilities_error }}</p>
+  {% elif selected_year is None %}<p class="muted">Keine Beitragsjahre vorhanden.</p>
+  {% elif liability_rows %}
+    <div class="portal-metrics">{% include "website/components/metric.html" with label="Offene Verbandsverbindlichkeiten gesamt" value=liability_open_total icon="file" tone="primary" only %}</div>
+    <div class="portal-table-wrap" tabindex="0" aria-label="Verbandsverbindlichkeiten">
+      <table class="portal-table"><thead><tr><th scope="col">Empfänger</th><th scope="col" class="portal-amount">Soll (abgerechnet)</th><th scope="col" class="portal-amount">Ist (Abführung)</th><th scope="col" class="portal-amount">Offen</th></tr></thead><tbody>
+      {% for row in liability_rows %}<tr><th scope="row">{{ row.recipient }}</th><td class="portal-amount">{{ row.billed_label }}</td><td class="portal-amount">{{ row.remitted_label }}</td><td class="portal-amount"><strong>{{ row.open_label }}</strong>{% if row.overpaid_cents %}<small>Überzahlt: {{ row.overpaid_label }}</small>{% endif %}</td></tr>{% endfor %}
+      </tbody></table>
+    </div>
+  {% else %}<p class="muted">Für {{ selected_year.year }} liegen keine abgerechneten Verbandspositionen oder Abführungen vor.</p>{% endif %}
+  <p class="muted">Wirtschaftliche Empfänger aus abgerechneten Beitragspositionen ohne Ortsvereinsbeitrag; Ist nur aus dokumentierten manuellen Abführungen. Keine automatische Verbandsmeldung oder Zahlung.{% if schedule %} Fristen {{ selected_year.year }}: Stichtag {{ schedule.reporting_date|date:"d.m.Y"|default:"unbekannt" }}, Fälligkeit {{ schedule.due_date|date:"d.m.Y"|default:"unbekannt" }}, Nachmeldung {{ schedule.late_report_deadline|date:"d.m.Y"|default:"unbekannt" }}.{% endif %}</p>
+  <a class="button secondary" href="{% url 'payments:association' %}{% if selected_year %}?jahr={{ selected_year.pk }}{% endif %}">Verbandsabgaben öffnen</a>
+</section>
+<section class="card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="clock" only %} Fristen und überfällige Posten</h2>
+  <dl class="portal-fields">
+    <div><dt>Überfällige offene Forderungen</dt><dd>{{ overdue_count }} · {{ overdue_total }}</dd></div>
+    <div><dt>In den nächsten 30 Tagen fällig</dt><dd>{{ due_soon_count }} · {{ due_soon_total }}</dd></div>
+    <div><dt>Ledger-Zahlungen ohne Kassenbeleg-Zuordnung (Dokumentation)</dt><dd>{{ unlinked_payment_gross }} (manuell {{ manual_payment_count }} Belege, davon {{ linked_payment_count }} zugeordnet)</dd></div>
+  </dl>
+  <p class="muted">Die fehlende Kassenbeleg-Zuordnung ist kein Fehler oder offener Posten; Ledger und Kasse werden getrennt geführt. Forderungen und Erinnerungen werden im Mitglieds-Ledger nachgehalten. Abweichungen Buch/Ist und ausstehende Jahresabschlüsse sind eigener Klärungsbedarf der Kassenführung und werden bewusst nicht als Zahlungserinnerungs-Aufgaben gezählt.</p>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'payments:index' %}?status=credit">Zahlungen prüfen</a><a class="button secondary" href="{% url 'payments:fee_reminders' %}">Zahlungserinnerungen</a></div>
+</section>
+<section class="card"><p class="muted">Lokaler synthetischer Entwicklungsstand; keine Produktivfreigabe, kein Bankimport, keine Provider-/PayPal-Anbindung. B09 (Kassenführung, Abgrenzung und Prüfrechte) bleibt fachlich offen. Zähler und Kennzahlen sind keine Autorisierung.</p></section>
+{% endblock %}

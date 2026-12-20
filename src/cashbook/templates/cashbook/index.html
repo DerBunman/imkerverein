@@ -1,0 +1,48 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Kasse und Kassenbuch{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Finanzen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Manuelle Kassenführung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Kasse und Kassenbuch</h1><p class="muted">Bank- und Barkassenkonten mit tatsächlichen Beständen, Belegen, Umbuchungen, Abgleich und Jahresabschluss. Das Mitglieds-Ledger bleibt getrennt; keine automatische Buchung aus Zahlungen, Bestellungen oder Wareneingang.</p></div>
+  <div class="admin-actions">
+    {% if can_manage %}<a class="button" href="{% url 'cashbook:account_create' %}">+ Konto anlegen</a>{% endif %}
+    <a class="button secondary" href="{% url 'payments:cashier_dashboard' %}">Kassierer-Dashboard</a>
+    <a class="button secondary" href="{% url 'cashbook:annual_report' %}?jahr={{ current_year }}">Jahresbericht {{ current_year }}</a>
+    {% if can_export %}<a class="button secondary" href="{% url 'payments:finance_export' %}">Finanzexport</a>{% endif %}
+  </div>
+</header>
+<div class="portal-metrics" aria-label="Kennzahlen der Kasse">
+  {% include "website/components/metric.html" with subheading=True icon="tag" label="Aktive Konten" value=active_count hint="Bank- und Barkassenkonten" only %}
+  {% include "website/components/metric.html" with subheading=True icon="file" label="Buchbestand gesamt" value=total_book hint=total_book_hint tone="primary" only %}
+  {% include "website/components/metric.html" with subheading=True icon="alert-circle" label="Abweichungen" value=discrepancy_count hint="Dokumentierte Soll/Ist-Differenzen" only %}
+  {% include "website/components/metric.html" with subheading=True icon="clock" label="Ohne Abgleich" value=unreconciled_count hint="Konten ohne dokumentierten Abgleich" only %}
+</div>
+{% if accounts_overflow %}<p role="alert" class="muted">Mehr als 100 Konten: Die Liste zeigt höchstens 100 Konten; Summen und Statuszähler sind unvollständig und werden als unbekannt ausgewiesen. Bitte Konten eingrenzen.</p>{% endif %}
+<section class="card portal-table-card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="list" only %} Kassenkonten <small class="muted">({{ page.paginator.count }})</small></h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kassenkonten">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Konto / Art</th><th scope="col">Status</th><th scope="col" class="portal-amount">Anfangsbestand</th><th scope="col" class="portal-amount">Laufender Bestand</th><th scope="col">Letzter Abgleich</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+      <tbody>
+      {% for account in page %}
+        <tr>
+          <th scope="row">{{ account.name }}<small>{{ account.get_kind_display }}{% if account.description %} · {{ account.description }}{% endif %}</small></th>
+          <td>{% if not account.is_active %}{% include "website/components/status_inline.html" with icon="ban" tone="neutral" label="Deaktiviert" only %}{% elif account.period_mismatch %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label="Abweichung Abschluss" only %}{% elif account.period_event and account.period_event.kind == "close" %}{% include "website/components/status_inline.html" with icon="lock" tone="warning" label="Jahr abgeschlossen" only %}{% else %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Aktiv" only %}{% endif %}</td>
+          <td class="portal-amount">{{ account.opening_label }}<small>seit {{ account.opening_on|date:"d.m.Y" }}</small></td>
+          <td class="portal-amount"><strong>{{ account.book_label }}</strong></td>
+          <td>{% if account.reconciliation %}{{ account.reconciliation.as_of_date|date:"d.m.Y" }}<small>Ist {{ account.actual_label }} · Differenz {{ account.difference_label }}</small>{% else %}<small class="muted">Nicht abgeglichen</small>{% endif %}</td>
+          <td class="table-action"><a class="button secondary icon-label" href="{% url 'cashbook:account_detail' account.pk %}?jahr={{ current_year }}">{% include "website/components/portal_icon.html" with icon="file" only %} Belege</a></td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">{% include "website/components/empty_state.html" with icon="tag" title="Noch keine Kassenkonten." description="Mit dem Verwaltungsrecht für Zahlungen kann ein manuelles Bank- oder Barkassenkonto mit Anfangsbestand angelegt werden." only %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="account_page" label="Konten" only %}
+</section>
+<section class="card">
+  <h2>Fachliche Grenze</h2>
+  <p class="muted">Das Kassenbuch dokumentiert tatsächliche Bestände und Bewegungen (sonstige Einnahmen/Ausgaben, Transfers, Anfangsbestand, belegte Storno/Korrekturen, optionale eindeutige Zuordnung zu manuellen Ledger-Zahlungen). Forderungen, Zahlungen, Zuordnungen, Guthaben, Spenden und Rückbuchungen werden weiterhin ausschließlich im Mitglieds-Ledger geführt. Beide Sichten werden im Dashboard getrennt und abgleichbar ausgewiesen; es findet keine automatische Buchung oder Saldenverrechnung statt. B09 (Kassenführung, Abgrenzung, Prüfrechte) bleibt offen.</p>
+</section>
+{% endblock %}

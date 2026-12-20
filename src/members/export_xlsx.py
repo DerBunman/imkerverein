@@ -2,7 +2,7 @@
 import io
 import re
 from html import escape
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from django.core.exceptions import ValidationError
 
@@ -38,8 +38,9 @@ def _row_xml(number, values):
     return f'<row r="{number}">{cells}</row>'
 
 
-def workbook(headers, rows):
+def workbook(headers, rows, sheet_name="Mitglieder"):
     """Produce a bounded workbook from the already authorized export projection."""
+    safe_sheet = re.sub(r"[\[\]:*?/\\]", "_", (sheet_name or "Export").strip())[:31] or "Export"
     end = _column_name(len(headers))
     columns = "".join(
         f'<col min="{i}" max="{i}" width="{min(40, max(14, len(label) + 4))}" customWidth="1"/>'
@@ -70,7 +71,7 @@ def workbook(headers, rows):
         ),
         "xl/workbook.xml": (
             f'<workbook xmlns="{SHEET_NS}" xmlns:r="{REL_NS}"><bookViews><workbookView/></bookViews><sheets>'
-            '<sheet name="Mitglieder" sheetId="1" r:id="rId1"/></sheets></workbook>'
+            f'<sheet name="{escape(safe_sheet, quote=True)}" sheetId="1" r:id="rId1"/></sheets></workbook>'
         ),
         "xl/_rels/workbook.xml.rels": (
             f'<Relationships xmlns="{PACKAGE_NS}"><Relationship Id="rId1" '
@@ -81,5 +82,8 @@ def workbook(headers, rows):
     buffer = io.BytesIO()
     with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
         for path, xml in parts.items():
-            archive.writestr(path, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + xml)
+            info = ZipInfo(path, date_time=(1980, 1, 1, 0, 0, 0))
+            info.compress_type = ZIP_DEFLATED
+            info.external_attr = 0o600 << 16
+            archive.writestr(info, '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' + xml)
     return buffer.getvalue()

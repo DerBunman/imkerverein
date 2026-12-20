@@ -1,0 +1,22 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{% if title %}{{ title }}{% else %}Beleg buchen{% endif %}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'cashbook:account_detail' account.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zum Konto {{ account.name }}</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Kasse</p><h1>{% if title %}{{ title }}{% else %}Beleg buchen{% endif %}</h1><p class="muted">Konto {{ account.name }}. Nur tatsächlich erfolgte Bewegungen mit Beleg erfassen; Storno oder Korrektur statt Löschen. Keine automatische Buchung aus Ledger, Bestellungen oder Wareneingang.</p></div></header>
+{% if correcting %}<section class="card"><h2>Ursprünglicher Beleg {{ correcting.voucher_number }}</h2><p>{{ correcting.booking_date|date:"d.m.Y" }} · {% if correcting.direction == "in" %}Eingang{% else %}Ausgang{% endif %} · {{ correcting.get_category_display }} · {{ correcting.amount_label }}<br>{{ correcting.purpose }}{% if correcting.reference %} · Beleg {{ correcting.reference }}{% endif %}</p><p class="muted">Die Korrektur erzeugt in einer Transaktion einen unveränderlichen Stornobeleg und einen neuen Beleg mit Korrekturgrund.</p></section>{% endif %}
+<section class="card">
+  <form method="post" class="admin-form" novalidate>{% csrf_token %}
+    {% for hidden in form.hidden_fields %}{{ hidden }}{{ hidden.errors }}{% endfor %}
+    {{ form.non_field_errors }}
+    <div class="portal-form-fields">
+      {% for field in form.visible_fields %}
+        {% if field.name != "payment" and field.name != "refund" or not correcting %}
+          {% include "website/components/form_field.html" with field=field only %}
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% if not correcting %}<p class="muted">Die Felder „Ledger-Zahlungseingang“ und „Ledger-Rückbuchung“ sind nur für die eindeutige Dokumentationszuordnung einer manuellen Ledger-Zahlung bzw. -Rückbuchung gedacht. Solche Zuordnungen werden in Übersichten und Exporten getrennt von sonstigen Einnahmen/Ausgaben ausgewiesen und nicht doppelt gezählt. Ein Ledger-Beleg bleibt im Ledger unverändert.</p>{% endif %}
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="save" only %} Speichern</button><a class="button secondary" href="{% url 'cashbook:account_detail' account.pk %}">Abbrechen</a></div>
+  </form>
+</section>
+{% endblock %}

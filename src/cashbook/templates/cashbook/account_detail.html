@@ -1,0 +1,56 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Kassenkonto {{ account.name }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'cashbook:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Kasse und Kassenbuch</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Kassenkonto</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} {{ account.name }}</h1><p class="muted">{{ account.get_kind_display }} · Eröffnung {{ account.opening_on|date:"d.m.Y" }} · Anfangsbestand {{ summary.opening_label|default:"—" }} · Belegnachweis {{ account.opening_reference|default:"—" }} · {% if not account.is_active %}Deaktiviert{% else %}Aktiv{% endif %}</p></div>
+  <div class="admin-actions">
+    {% if can_manage %}<a class="button" href="{% url 'cashbook:entry_create' account.pk %}">+ Beleg buchen</a><a class="button secondary" href="{% url 'cashbook:transfer_create' %}">Umbuchung</a><a class="button secondary" href="{% url 'cashbook:reconcile' account.pk %}">Abgleich</a><a class="button secondary" href="{% url 'cashbook:account_edit' account.pk %}">Bearbeiten</a>{% endif %}
+    <a class="button secondary" href="{% url 'cashbook:annual_report' %}?jahr={{ year }}">Jahresbericht {{ year }}</a>
+  </div>
+</header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="card portal-list-controls"><form method="get" class="admin-form portal-list-search"><label for="account-year">Jahr</label><input type="number" id="account-year" name="jahr" min="1900" max="9999" value="{{ year }}"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Anzeigen</button><a class="button secondary icon-label" href="{% url 'cashbook:account_detail' account.pk %}?jahr={{ current_year }}">Aktuelles Jahr</a></form></section>
+{% if summary %}
+<div class="portal-metrics" aria-label="Bestände und Bewegungen {{ year }}">
+  {% include "website/components/metric.html" with subheading=True icon="tag" label="Anfangsbestand" value=summary.opening_label hint=opening_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="arrow-right" label="Sonstige Einnahmen" value=summary.income_label hint="Netto nach Storno" only %}
+  {% include "website/components/metric.html" with subheading=True icon="arrow-left" label="Sonstige Ausgaben" value=summary.expense_label hint="Netto nach Storno" only %}
+  {% include "website/components/metric.html" with subheading=True icon="refresh" label="Transfers (neutral)" value=summary.transfer_in_label hint=summary.transfer_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="file" label="Ledger-Zuordnungen" value=summary.ledger_payment_label hint=summary.ledger_hint only %}
+  {% include "website/components/metric.html" with subheading=True icon="check-circle" label=closing_title value=summary.closing_label hint="Laufender Buchbestand" tone="primary" only %}
+</div>
+{% endif %}
+<p class="muted">Aktueller Buchbestand: <strong>{{ current_balance }}</strong> · Letzter Abgleich: {% if summary.reconciliation %}{{ summary.reconciliation.as_of_date|date:"d.m.Y" }} · Soll {{ summary.reconciliation.book_label }} · Ist {{ summary.reconciliation.actual_label }} · Differenz {{ summary.reconciliation.difference_label }}{% if summary.reconciliation.outdated %} · aktueller Buchbestand {{ summary.reconciliation.current_book_label }}{% endif %}{% else %}nicht abgeglichen{% endif %}</p>
+{% if summary.period_mismatch %}<section class="card" role="alert"><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label="Abweichung zum Abschlussnachweis" only %} Der gespeicherte Abschluss weist {{ summary.period_event.balance_label }} aus, der berechnete Endbestand beträgt {{ summary.closing_label }}. Bitte Datenintegrität prüfen; der Abschluss wird nicht als gültig dargestellt.</p></section>{% endif %}
+{% if summary.period_closed %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="lock" tone="warning" label="Zeitraum abgeschlossen" only %} Für {{ year }} sind keine neuen Buchungen, Stornos, Korrekturen oder Umbuchungen mehr zulässig. Eine Wiedereröffnung ist nur mit Grund und Audit möglich.</p>{% if can_manage %}<a class="button secondary" href="{% url 'cashbook:period_reopen' account.pk %}?jahr={{ year }}">Zeitraum wiedereröffnen</a>{% endif %}</section>{% elif can_manage %}<section class="card"><div class="admin-actions"><a class="button secondary icon-label" href="{% url 'cashbook:period_close' account.pk %}?jahr={{ year }}">{% include "website/components/portal_icon.html" with icon="lock" only %} Zeitraum {{ year }} abschließen</a></div></section>{% endif %}
+<section class="card portal-table-card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="list" only %} Belege {{ year }} <small class="muted">({{ page.paginator.count }})</small></h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kassenbelege">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Datum / Beleg</th><th scope="col">Art / Richtung</th><th scope="col">Bezug / Zweck</th><th scope="col" class="portal-amount">Betrag</th><th scope="col" class="portal-amount">Saldo</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+      <tbody>
+      {% for item in rows %}
+        <tr>
+          <th scope="row">{{ item.booking_date|date:"d.m.Y" }}<small>{{ item.voucher_number }}{% if item.reference %} · {{ item.reference }}{% endif %}</small></th>
+          <td>{{ item.get_category_display }}<small>{% if item.direction == "in" %}Eingang{% else %}Ausgang{% endif %}{% if item.is_reversed or item.transfer_is_reversed %} · storniert{% endif %}{% if item.has_replacement %} · ersetzt{% endif %}</small></td>
+          <td>{{ item.purpose }}{% if item.counterparty %}<small>{{ item.counterparty }}</small>{% endif %}{% if item.reversal_of %}<small>Storno von {{ item.reversal_of.voucher_number }}: {{ item.reason }}</small>{% endif %}{% if item.corrects %}<small>Korrektur von {{ item.corrects.voucher_number }}: {{ item.reason }}</small>{% endif %}{% if item.transfer %}<small>Umbuchung {{ item.transfer.from_account.name }} → {{ item.transfer.to_account.name }}{% if item.transfer.reversal_of %} (Storno){% endif %}</small>{% endif %}{% if item.payment %}<small>Ledger-Zahlung #{{ item.payment.pk }}{% if item.payment.received_on %} · {{ item.payment.received_on|date:"d.m.Y" }}{% endif %}</small>{% endif %}{% if item.refund %}<small>Ledger-Rückbuchung #{{ item.refund.pk }}</small>{% endif %}</td>
+          <td class="portal-amount"><strong>{% if item.direction == "in" %}+{% else %}−{% endif %}{{ item.amount_label }}</strong></td>
+          <td class="portal-amount">{{ item.running_label }}</td>
+          <td class="table-action">
+            {% if can_manage and not item.is_reversed and item.category != "reversal" and item.category != "transfer" %}<a class="button secondary" href="{% url 'cashbook:entry_reverse' account.pk item.pk %}">Storno</a>{% endif %}
+            {% if can_manage and not item.is_reversed %}{% if item.category == "income" or item.category == "expense" %}<a class="button secondary" href="{% url 'cashbook:entry_correct' account.pk item.pk %}">Korrektur</a>{% endif %}{% endif %}
+            {% if can_manage and item.transfer and item.direction == "out" and not item.transfer.reversal_of and not item.transfer_is_reversed %}<a class="button secondary" href="{% url 'cashbook:transfer_reverse' item.transfer.pk %}">Umbuchung stornieren</a>{% endif %}
+          </td>
+        </tr>
+      {% empty %}
+        <tr><td colspan="6">{% include "website/components/empty_state.html" with icon="file" title="Keine Belege in dieser Auswahl." description="Bitte Jahr prüfen oder einen neuen Beleg buchen." only %}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Belege" query_params=query_params only %}
+</section>
+{% if reconciliations %}<section class="card portal-table-card"><h2>Letzte Kassenabgleiche</h2><div class="portal-table-wrap" tabindex="0" aria-label="Kassenabgleiche"><table class="portal-table"><thead><tr><th scope="col">Stichtag</th><th scope="col" class="portal-amount">Buchbestand</th><th scope="col" class="portal-amount">Tatsächlich</th><th scope="col" class="portal-amount">Differenz</th><th scope="col">Hinweis / Akteur</th></tr></thead><tbody>{% for row in reconciliations %}<tr><th scope="row">{{ row.as_of_date|date:"d.m.Y" }}</th><td class="portal-amount">{{ row.book_label }}</td><td class="portal-amount">{{ row.actual_label }}</td><td class="portal-amount"><strong>{{ row.difference_label }}</strong>{% if row.outdated %}<small>Aktueller Buchbestand {{ row.current_book_label }}</small>{% endif %}</td><td>{{ row.note }}<small>{{ row.actor }} · {{ row.created_at|date:"d.m.Y H:i" }}</small></td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% if audit %}<section class="card portal-table-card"><h2>Änderungsprotokoll (letzte 25)</h2><div class="portal-table-wrap" tabindex="0" aria-label="Änderungsprotokoll"><table class="portal-table"><thead><tr><th scope="col">Zeit</th><th scope="col">Aktion</th><th scope="col">Akteur / Grund</th></tr></thead><tbody>{% for item in audit %}<tr><td>{{ item.created_at|date:"d.m.Y H:i" }}</td><th scope="row">{{ item.action_label }}{% for line in item.detail_lines %}<small>{{ line }}</small>{% endfor %}</th><td>{{ item.actor }}{% if item.reason %}<small>{{ item.reason }}</small>{% endif %}</td></tr>{% endfor %}</tbody></table></div></section>{% endif %}
+{% endblock %}

@@ -10,7 +10,7 @@ from django import forms
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import OuterRef, Subquery
+from django.db.models import OuterRef, Q, Subquery, Sum
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -24,10 +24,18 @@ from members.models import ColonyReportingYear
 from payments import access
 
 from . import presentation
-from .models import AnnualAssessment, AnnualCorrection, AssociationEvidence
+from .models import (
+    AnnualAssessment,
+    AnnualCorrection,
+    AssociationEvidence,
+    FeeItem,
+    FeeRecipient,
+)
 
 MAX_ASSESSMENTS = 250
 MAX_LINES = 100000
+MAX_ASSOCIATION_RECIPIENTS = 100
+MAX_RECIPIENT_VARIANTS = 400
 
 
 def position_key(recipient, item, label):
@@ -36,9 +44,13 @@ def position_key(recipient, item, label):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def snapshot_rows(year, *, details=False):
+def snapshot_rows(year, *, details=False, as_of=None):
     latest = AnnualCorrection.objects.filter(assessment_id=OuterRef("pk")).order_by("-pk")
-    query = AnnualAssessment.objects.filter(campaign=year).annotate(
+    query = AnnualAssessment.objects.filter(campaign=year)
+    if as_of is not None:
+        latest = latest.filter(created_at__date__lte=as_of)
+        query = query.filter(created_at__date__lte=as_of)
+    query = query.annotate(
         current_lines=Subquery(latest.values("lines")[:1]),
         current_count=Subquery(latest.values("colony_revision__count")[:1]),
     )
@@ -65,6 +77,105 @@ def snapshot_rows(year, *, details=False):
         if size > MAX_LINES:
             raise ValidationError("Auswertungsgrenze für Tarifpositionen überschritten.")
     return rows
+
+
+def normalize_recipient(value):
+    return " ".join(str(value or "").replace("\u00a0", " ").split()).casefold()
+
+
+def _recipient_lookup():
+    return {
+        normalize_recipient(name): name
+        for name in FeeRecipient.objects.values_list("name", flat=True)
+    }
+
+
+def _resolve_recipient(value, lookup):
+    raw = " ".join(str(value or "").replace("\u00a0", " ").split())
+    normalized = normalize_recipient(raw)
+    return f"name:{normalized}", lookup.get(normalized, raw)
+
+
+def _local_fee_items():
+    return set(FeeItem.objects.filter(key="LOCAL_CLUB").values_list("pk", flat=True))
+
+
+def _register_recipient(seen, names, identity, display, max_recipients):
+    if identity in seen:
+        return
+    if len(seen) >= max_recipients:
+        raise ValidationError(
+            f"Mehr als {max_recipients} Verbandsempfänger; keine unvollständige Summe.",
+        )
+    seen.add(identity)
+    names.setdefault(identity, display)
+
+
+def _billed_recipient_groups(rows, lookup, local_items, max_recipients):
+    billed = defaultdict(int)
+    names = {}
+    seen = set()
+    for row in rows:
+        for line in row["effective_lines"]:
+            if line.get("item") in local_items:
+                continue
+            identity, display = _resolve_recipient(line.get("recipient", ""), lookup)
+            _register_recipient(seen, names, identity, display, max_recipients)
+            billed[identity] += line["amount_cents"]
+    return billed, names, seen
+
+
+def _remitted_recipient_groups(year, evidence_as_of, lookup, state, max_recipients):
+    names, seen = state
+    evidence = AssociationEvidence.objects.filter(campaign=year, kind="remittance")
+    if evidence_as_of is not None:
+        evidence = evidence.filter(
+            Q(occurred_on__lte=evidence_as_of)
+            | Q(occurred_on__isnull=True, created_at__date__lte=evidence_as_of),
+        )
+    evidence_rows = list(
+        evidence.values("recipient").annotate(total=Sum("amount_cents"))
+        .order_by("recipient")[:MAX_RECIPIENT_VARIANTS + 1]
+    )
+    if len(evidence_rows) > MAX_RECIPIENT_VARIANTS:
+        raise ValidationError(
+            f"Mehr als {MAX_RECIPIENT_VARIANTS} Empfängerschreibweisen; keine unvollständige Summe.",
+        )
+    remitted = defaultdict(int)
+    for row in evidence_rows:
+        identity, display = _resolve_recipient(row["recipient"], lookup)
+        _register_recipient(seen, names, identity, display, max_recipients)
+        remitted[identity] += row["total"] or 0
+    return remitted
+
+
+def association_liability_rows(
+    year, *, snapshot_as_of=None, evidence_as_of=None,
+    max_recipients=MAX_ASSOCIATION_RECIPIENTS,
+):
+    """Group Soll/Ist by stable recipient identity, normalized fallback name."""
+    rows = snapshot_rows(year) if snapshot_as_of is None else snapshot_rows(year, as_of=snapshot_as_of)
+    lookup = _recipient_lookup()
+    billed, names, seen = _billed_recipient_groups(
+        rows, lookup, _local_fee_items(), max_recipients,
+    )
+    remitted = _remitted_recipient_groups(
+        year, evidence_as_of, lookup, (names, seen), max_recipients,
+    )
+    identities = sorted(seen, key=lambda key: (names.get(key, "").casefold(), key))
+    result = []
+    for identity in identities:
+        due = billed.get(identity, 0)
+        paid = remitted.get(identity, 0)
+        result.append({
+            "identity": identity,
+            "recipient": names.get(identity, identity),
+            "billed_cents": due,
+            "remitted_cents": paid,
+            "open_cents": max(due - paid, 0),
+            "overpaid_cents": max(paid - due, 0),
+        })
+    return result
 
 
 def summarize(year):

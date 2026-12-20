@@ -408,3 +408,36 @@ def test_concurrent_auto_credit_cannot_allocate_twice(parties):
     assert balances.outstanding(fee) == 0
     assert balances.credit(payment) == 500
     assert payment.allocations.count() == 1
+
+
+def test_refund_date_cannot_precede_payment_or_released_allocation(parties):
+    actor, member, _ = parties
+    day = timezone.localdate()
+    received = day - timedelta(days=5)
+    claim_obj = claim(actor, member, "date-claim", 1000)
+    payment = ledger.record_manual_payment(
+        member=member, source="date-test", reference="payment", amount_cents=2000,
+        method="bank", reason="Datumsprüfung", actor=actor,
+        details=ledger.ReceiptDetails(received_on=received),
+    )
+    allocation = assign(actor, payment, claim_obj, "date-allocation", 500)
+    with pytest.raises(ValidationError, match="Rückbuchungsdatum"):
+        ledger.record_refund(
+            payment=payment, source="date-test", reference="too-early-payment",
+            amount_cents=100, kind="refund", reason="Datumsprüfung", actor=actor,
+            occurred_on=received - timedelta(days=1),
+        )
+    with pytest.raises(ValidationError, match="Zuordnung"):
+        ledger.record_refund(
+            payment=payment, source="date-test", reference="too-early-allocation",
+            amount_cents=200, kind="refund", reason="Datumsprüfung", actor=actor,
+            releases={allocation.pk: 100}, occurred_on=day - timedelta(days=1),
+        )
+    assert not Refund.objects.filter(source="date-test").exists()
+    refund = ledger.record_refund(
+        payment=payment, source="date-test", reference="same-day",
+        amount_cents=200, kind="refund", reason="Datumsprüfung", actor=actor,
+        releases={allocation.pk: 100}, occurred_on=day,
+    )
+    assert refund.occurred_on == day
+    assert refund.releases.get().allocation_id == allocation.pk

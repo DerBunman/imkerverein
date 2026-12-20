@@ -82,8 +82,11 @@ def index(request):
         payment.credit_label = money(payment.credit_cents)
         payment.assigned_label = money(payment.assignment_total - payment.release_total)
         payment.refund_label = money(payment.refund_total)
+    from cashbook import access as cashbook_access
+
     return render(request, "payments/index.html", {
-        "page": page, "can_manage": access.MANAGE in granted, "filters": filters,
+        "page": page, "can_manage": access.MANAGE in granted,
+        "can_export": cashbook_access.can_export(request), "filters": filters,
         "reminder_count": reminders.render_count(request) if access.MANAGE in granted else 0,
         "methods": PAYMENT_METHODS, "states": PAYMENT_STATES, "error": error,
         "filter_query": urlencode({key: value for key, value in filters.items() if value}),

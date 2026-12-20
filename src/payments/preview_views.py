@@ -5,7 +5,6 @@ from collections import defaultdict
 from django.core.exceptions import ValidationError
 from django.http import Http404, JsonResponse
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
@@ -160,15 +159,12 @@ def refund(request, payment_id):
         amount = data["amount_cents"]
         donation = data["donation_cents"]
         ledger.refund_values(payment, amount, data["kind"], data["reason"] or "Vorschau", donation)
-        if data["occurred_on"] > timezone.localdate() or (
-            payment.received_on and data["occurred_on"] < payment.received_on
-        ):
-            raise ValidationError("Ungültiges tatsächliches Rückbuchungsdatum.")
         current_donation = payment.donation_cents - payment.donation_refund_total
         if donation > current_donation:
             raise ValidationError("Rücknahme übersteigt den verbleibenden Spendenanteil.")
         plan = ledger.release_plan(data["releases"])
         ledger.validate_release_plan(payment, plan, amount - donation)
+        ledger.validate_refund_date(payment, plan, data["occurred_on"])
         released = sum(plan.values())
         return response([
             ("Geldabfluss", amount), ("Forderungen wieder offen", released),

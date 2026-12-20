@@ -1,0 +1,14 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'cashbook:account_detail' account.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zum Konto {{ account.name }}</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Kasse</p><h1>{{ title }}</h1><p class="muted">Das Original bleibt unverändert erhalten. Es entsteht ein neuer, unveränderlicher Storno-Beleg mit Grund, Akteur und Audit.</p></div></header>
+<section class="card">
+  {% if entry %}<p><strong>{{ entry.voucher_number }}</strong> · {{ entry.booking_date|date:"d.m.Y" }} · {{ entry.get_category_display }} · {{ entry.amount_label }}<br>{{ entry.purpose }}{% if entry.reference %} · Belegreferenz {{ entry.reference }}{% endif %}</p>{% endif %}
+  {% if transfer %}<p><strong>Umbuchung</strong> · {{ transfer.booking_date|date:"d.m.Y" }} · {{ transfer.from_account.name }} → {{ transfer.to_account.name }} · {{ transfer.amount_label }}<br>{{ transfer.purpose }}{% if transfer.reference %} · Belegreferenz {{ transfer.reference }}{% endif %}</p>{% endif %}
+  <form method="post" class="admin-form" novalidate>{% csrf_token %}
+    {% include "website/components/form_fields.html" with form=form only %}
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="undo" only %} Storno verbindlich speichern</button><a class="button secondary" href="{% url 'cashbook:account_detail' account.pk %}">Abbrechen</a></div>
+  </form>
+</section>
+{% endblock %}

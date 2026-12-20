@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Finanzexport{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Finanzen</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Kassenprüfung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Finanzexport</h1><p class="muted">Vollständiger, deterministischer Kassenprüfungs-/Finanzexport als CSV oder XLSX. Enthält Ledger, Kasse, Transfers, Belege, Abschlüsse, Abgleiche, Verbands-Soll/Ist, Korrekturen und Summenabgleich. Keine Mitgliedsnamen, Kontaktdaten, Spendernamen, Bankdaten oder Geheimnisse; UUID-Kennungen in Beitrags-/Ledger-Referenzen werden redigiert.</p></div></header>
+<section class="card">
+  {% if account_overflow %}<p role="alert">Mehr als 100 Kassenkonten: Die Kontoauswahl ist unvollständig und gesperrt; bitte Konten eingrenzen.</p>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    {% include "website/components/form_fields.html" with form=form only %}
+    <p class="muted">Filter: entweder ein Jahr oder ein Zeitraum. Ohne Filter wird der gesamte Bestand exportiert, sofern die Zeilengrenze von 2000 Zeilen nicht überschritten wird; sonst lehnt der Export mit Hinweis ab. Spalten sind fest auf 20 Allowlist-Felder begrenzt. Unbekannte Gebühren/Netto werden als „unbekannt“ ausgewiesen, nie als 0. Konto filtert nur die Kassenbuch-Abschnitte. CSV formelgeschützt (UTF-8-BOM, Semikolon); XLSX statisch mit Inline-Text ohne Formeln. Der Export wird ohne Dateiinhalt/PII im Audit gespeichert. Strukturierte Mitglieds-, Kontakt-, Spender- und Bankdaten sowie der freie Gegenpartei-Text der Kasse werden nicht exportiert; Freitextfelder (Zweck, Referenz, Grund/Hinweis, Konto- und Empfängernamen) sind von Berechtigten gepflegt und können personenbezogene Angaben enthalten – der Export ist daher nicht anonym und nur mit notwendigen Angaben und entsprechendem Zugriffsschutz zu verwenden.</p>
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Export erzeugen</button><a class="button secondary" href="{% url 'payments:cashier_dashboard' %}">Kassierer-Dashboard</a><a class="button secondary" href="{% url 'cashbook:annual_report' %}">Jahresbericht §14</a></div>
+  </form>
+</section>
+<section class="card"><h2>Abgrenzung und offene Punkte</h2><p class="muted">Der Export dokumentiert die manuelle Vereinsbuchführung mit exakten Centwerten. Er ersetzt keine Vollbuchhaltung, keine Bank-/PayPal-Integration und keine Prüfungsbestätigung durch zwei Rechnungsprüfer. B09, B03 und B05 bleiben fachlich offen; keine Produktivfreigabe.</p></section>
+{% endblock %}

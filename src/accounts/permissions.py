@@ -39,6 +39,7 @@ class PermissionCode(models.TextChoices):
     ORDERS_MANAGE = "orders.manage", "Sammelbestellungen verwalten"
     PAYMENTS_READ = "payments.read", "Zahlungen lesen"
     PAYMENTS_MANAGE = "payments.manage", "Zahlungen verwalten"
+    PAYMENTS_EXPORT = "payments.export", "Finanzen exportieren"
     FEES_MANAGE = "fees.catalog.manage", "Beitragskatalog und Tarife pflegen"
     FEES_APPROVE = "fees.schedule.approve", "Jahrestarife freigeben"
     FEES_ASSESSMENTS_GENERATE = "fees.assessments.generate", "Jahresabrechnungen erzeugen"
@@ -91,6 +92,7 @@ CATALOG = MappingProxyType({
     PermissionCode.ORDERS_MANAGE: PermissionRule("orders", True, True),
     PermissionCode.PAYMENTS_READ: PermissionRule("payments", True, True),
     PermissionCode.PAYMENTS_MANAGE: PermissionRule("payments", True, True),
+    PermissionCode.PAYMENTS_EXPORT: PermissionRule("payments", True, False),
     PermissionCode.FEES_MANAGE: PermissionRule("fees", True, True),
     PermissionCode.FEES_APPROVE: PermissionRule("fees", True, True),
     PermissionCode.FEES_ASSESSMENTS_GENERATE: PermissionRule("fees", True, True),
