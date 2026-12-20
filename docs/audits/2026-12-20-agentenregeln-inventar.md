@@ -4,7 +4,7 @@ Bestandsaufnahme aller Regeln aus `AGENTS.md` und `docs/agents/*.md` vor der Str
 
 **Dispositionen:** `übernommen` (mit neuer Kern-ID/Datei), `verschoben` (mit Ziel), `übernommen; zeitgebunden verschoben` (dauerhafter Kern übernommen, Zeitbezug/Ausnahme nach `docs/agents/DECISIONS.md` verschoben) sowie `übernommen; aufgehoben` bzw. `übernommen; aktualisiert` für historische Beschlüsse, die erhalten bleiben und in betroffenen Punkten ausdrücklich ersetzt/ergänzt wurden. **Keine alte Regel wurde verworfen**; deshalb enthält das Inventar keine Disposition „verworfen“. Neue, nicht aus altem Bestand stammende Inhalte stehen am Ende.
 
-**Neue Kernregeln:** R1–R34 in [`AGENTS.md`](../../AGENTS.md); Details in `docs/agents/*` per Regel-ID verlinkt. Zeitgebundene Verweise und Ausnahmen stehen in [`DECISIONS.md`](../../docs/agents/DECISIONS.md).
+**Neue Kernregeln:** R1–R29 in [`AGENTS.md`](../../AGENTS.md); Details in `docs/agents/*` per Regel-ID verlinkt. Zeitgebundene Verweise und Ausnahmen stehen in [`DECISIONS.md`](../../docs/agents/DECISIONS.md).
 
 ## Übersicht
 
@@ -798,8 +798,8 @@ Dispositionen gesamt:
 
 | Neuer Inhalt | Ziel | Status |
 |---|---|---|
-| Kern-AGENTS.md mit Regel-IDs R1–R34 | AGENTS.md | Entwurf, wartet auf Owner-Freigabe |
-| Modell-/Reviewpolitik 2026-12-20 (Orchestrierung nur Flash, OpenAI nur Sol/Review, zweistufiger Review, Kontingent sparen, V4-Pro-Verbot, lokale Agenten deaktiviert, Messerweiterung) | MODELS_AND_PROVIDERS.md; AGENTS.md R26–R34; DECISIONS.md | Vorschlag/Entwurf, wartet auf Owner-Freigabe |
+| Kern-AGENTS.md mit Regel-IDs R1–R29 (nach Zusammenführung der Modell-/Reviewregeln R26–R34) | AGENTS.md | Entwurf, wartet auf Owner-Freigabe |
+| Modell-/Reviewpolitik 2026-12-20 (Orchestrierung nur Flash, OpenAI nur Sol/Review, zweistufiger Review, Kontingent sparen, V4-Pro-Verbot, lokale Agenten deaktiviert, Messerweiterung) | MODELS_AND_PROVIDERS.md; AGENTS.md R26–R29; DECISIONS.md | Vorschlag/Entwurf, wartet auf Owner-Freigabe |
 | Provider-Allowlist DeepSeek/OpenAI, Anthropic/lokale/Drittanbieter nicht zugelassen | MODELS_AND_PROVIDERS.md | Entwurf, wartet auf Owner-Freigabe |
 | Modell-Allowlist und lokales Prüfskript | docs/agents/models.allowlist; docs/tools/validate_agent_models.py | lokaler Prototyp, keine CI-Änderung |
 | Regel-ID-/Doku-Konsistenzprüfung | docs/tools/validate_agent_rules.py | lokaler Prototyp, keine CI-Änderung |
@@ -807,6 +807,48 @@ Dispositionen gesamt:
 | Durchsetzungsübersicht je Kernregel | unten in diesem Dokument | Prüfstand 2026-12-20 |
 | Regel-ID-Detailzuordnung | MIGRATION_MAP.md Abschnitt „Neustrukturierung 2026-12-20“ | Nachweis |
 
+
+
+## Nachbesserung 2026-12-20: Zuordnung der gekürzten Kernregeln
+
+Die Kernfassung wurde nach Prüfung von 34 auf 29 Regeln gestrafft; jede Regel hat höchstens etwa 25 Wörter, und die Modell-/Reviewregeln wurden auf vier Regeln R26–R29 zusammengezogen. Keine Anforderung entfällt: Gekürzte Detailanteile stehen in den verlinkten Detaildateien. R32 entfällt als eigene ID, ihr Inhalt ist in R28 enthalten.
+
+| Alte Kern-ID | Neue Kern-ID | Detailziel / Bemerkung |
+|---|---|---|
+| R1 | R1 | README.md#R1 |
+| R2 | R2 | README.md#R2; vollständige Quellenrangordnung nach README verschoben |
+| R3 | R3 | DOMAIN_RULES.md#R3 |
+| R4 | R4 | README.md#R4 |
+| R5 | R5 | MODELS_AND_PROVIDERS.md#R5 |
+| R6 | R6 | RELEASE_GATES.md#R6; Langdetails nach RELEASE_GATES verschoben |
+| R7 | R7 | RELEASE_GATES.md#R7; Langdetails nach RELEASE_GATES verschoben |
+| R8 | R8 | CI_AND_TESTS.md#R8 |
+| R9 | R9 | README.md#R9 |
+| R10 | R10 | README.md#R10 |
+| R11 | R11 | MODELS_AND_PROVIDERS.md#R11 |
+| R12 | R12 | DOMAIN_RULES.md#R12; Sicherheitsdetails ergänzt |
+| R13 | R13 | DOMAIN_RULES.md#R13; Zahlungsintegritätsdetails ergänzt |
+| R14 | R14 | CI_AND_TESTS.md#R14 |
+| R15 | R15 | CI_AND_TESTS.md#R15 |
+| R16 | R16 | UI_ACCEPTANCE.md#R16; Portal-/UI-Details und Verweise auf UI_GUIDELINES ergänzt |
+| R17 | R17 | DOMAIN_RULES.md#R17 |
+| R18 | R18 | PERFORMANCE_AND_CODE.md#R18, OPERATIONS_AND_HOSTING.md#R18 |
+| R19 | R19 | README.md#R19 |
+| R20 | R20 | README.md#R20 |
+| R21 | R21 | PERFORMANCE_AND_CODE.md#R21 |
+| R22 | R22 | PERFORMANCE_AND_CODE.md#R22 |
+| R23 | R23 | README.md#R23 |
+| R24 | R24 | DECISIONS.md |
+| R25 | R25 | DECISIONS.md |
+| R26 | R26 | MODELS_AND_PROVIDERS.md#R26 |
+| R27 | R26, R27, R29 | Standard/OpenAI/Provider in MODELS_AND_PROVIDERS.md#R26, #R27, #R29 |
+| R28 | R29 | Verbotene Modelle/Eskalation/Fallback in MODELS_AND_PROVIDERS.md#R29 |
+| R29 | R28 | Zweistufiger Review in MODELS_AND_PROVIDERS.md#R28 |
+| R30 | R28 | Ohne OpenAI/offener Review/Label in MODELS_AND_PROVIDERS.md#R28 |
+| R31 | R28 | Vorreview/Kontingent sparen in MODELS_AND_PROVIDERS.md#R28 |
+| R32 | R28 | Inhalt in R28 enthalten; eigene ID entfällt |
+| R33 | R29 | Allowlist/Prüfskript in MODELS_AND_PROVIDERS.md#R29 |
+| R34 | R27 | Messregel in MODELS_AND_PROVIDERS.md#R27 |
 
 <a id="durchsetzung-der-kernregeln"></a>
 ## Durchsetzung der Kernregeln
@@ -839,13 +881,8 @@ Prüfstand 2026-12-20 anhand der vorhandenen Repository-Mechanismen. „Prosa“
 | R22 | Lokale Prüfungen/einzige PR-CI | Teilweise: CI-Workflow startet bei PR/push; `main_ci_reuse.py` fail-closed mit Tests; `deploy/dev/dev.sh` für lokale Checks | Keine technische Sperre gegen doppelten Dispatch oder veraltete Merges ohne Branch Protection; Vorschlag: Branch Protection + Policy-Check für erforderliche Checks (nur mit Owner-Freigabe) |
 | R23 | Doku/Migration Notes/ADRs | Teilweise: `makemigrations --check` in CI/lokal; Doku/ADR-Prüfung nur Prosa | Vorschlag: PR-Checkliste für Doku/Migration/ADR; keine neue CI ohne Freigabe |
 | R24 | Keine Selbst-Freigabe; Parallelisierung/Migrationen | Prosa und PR-Template „Human approvals needed“; keine technische Selbstapproval-Sperre/Branch-Protection geprüft | Vorschlag: Branch Protection mit fremder Approval-Pflicht und Review-Nachweis (nur vorschlagen); Migrations-Ownership im Issue/PR dokumentieren |
-| R25 | Zeitgebundenes nur in DECISIONS | Ja, lokal: `docs/tools/validate_agent_rules.py` prüft aktive Regeldateien auf Issue-/Datumsbezüge außerhalb von Dateipfaden | Nicht in CI/Makefile eingebunden; Vorschlag: in bestehenden lokalen Check/CI-Policy-Test aufnehmen (Owner-Freigabe, kein neuer Job) |
-| R26 | Orchestrierung nur Flash, nie OpenAI | Prosa + `validate_agent_models.py` meldet die aktuelle globale Konfiguration mit OpenAI-Orchestratoren (nur lesend); keine Durchsetzung im Repo | Vorschlag: Owner passt globale Agentenzuordnung an; Allowlist-Skript regelmäßig lokal ausführen; optional in bestehenden CI-Policy-Test aufnehmen (Freigabe) |
-| R27 | Modellstandard/Ist-Zustand/Provider | Teilweise: `models.allowlist` + `validate_agent_models.py` prüfen Doku/Allowlist lokal; globale Abweichungen (Terra/Luna/lokale Agenten) werden nur berichtet | Keine automatische Sperre in OpenCode/CI; Vorschlag: Owner-Konfigurationsabgleich, Agenten-Hooks und Integration des lokalen Prüfskripts in bestehende Checks nach Freigabe |
-| R28 | DeepSeek V4 Pro verboten/Eskalation/Fallback | Teilweise: V4-Pro-Einträge in `models.allowlist`, Skript erkennt sie in Doku/Config; Fallback-Kette nur Konfiguration/Doku | Automatischer Fallback/Rückwechsel nicht belegt (offener Punkt); Vorschlag: realer Rate-Limit-/Fallback-Test und Owner-Review der Plugin-Kette; keine unbelegte Garantie |
-| R29 | Zweistufiger Review | Prosa (MODELS_AND_PROVIDERS/DECISIONS); keine technische Autor-/Reviewer-Erkennung | Vorschlag: verpflichtende Review-Felder im Issue/PR (Autor-Modell, Flash-Vorreview abhängig, OpenAI-Review unabhängig) und Label-Auswertung |
-| R30 | Ohne OpenAI offen halten, Label, kein Merge/G3/G4 | Prosa; Label `needs-independent-review` manuell (nicht angelegt/geprüft, keine GitHub-Mutation) | Vorschlag: Branch-Protection/Required-Label-Regel (nur vorschlagen) und Issue-Filter für offene Reviews; keine Gate-Umgehung |
-| R31 | Kontingent sparen/Vorreview/schmale Pakete | Prosa; keine Automatisierung | Vorschlag: Issue-Template für getrennte Reviews, Diff-Umfang und Paketgröße; Prüfung im Review |
-| R32 | Kritischer Review nur OpenAI, Ersatz nur Owner | Prosa; keine technische Modellprüfung | Vorschlag: Review-Nachweis im Issue/PR mit Modell-ID und Owner-Ersatzentscheid dokumentieren |
-| R33 | Allowlist und Prüfskript | Ja, lokal als Prototyp: `docs/agents/models.allowlist`, `docs/tools/validate_agent_models.py` (Doku-Prüfung + optionale globale Berichterstattung, keine Änderung/Secrets); nicht in Makefile/CI | Vorschlag: in `make check` bzw. bestehenden CI-Policy-Test einbinden (Owner-Freigabe, kein neuer Job) und Owner-Abgleich der globalen Config |
-| R34 | Messregel inkl. offener kritischer Reviews | Prosa; Issue-Dokumentation; keine automatische Auswertung | Vorschlag: Messfelder im Issue/PR-Template und regelmäßige Auswertung von Anzahl/ Alter offener kritischer Reviews; keine erfundenen Messwerte |
+| R25 | Zeitgebundenes nur in DECISIONS | Ja, lokal: `docs/tools/validate_agent_rules.py` prüft aktive Regeldateien auf Issue-/Datumsbezüge außerhalb von Dateipfaden; eingebunden über `make check-agent-rules` in `make check`/`make check-all` | Keine eigenen CI-Jobs; Pytest-Tests decken grünen und Fehlerfall ab; optional bestehenden CI-Policy-Test nur nach Owner-Freigabe erweitern |
+| R26 | Orchestrierung/Standardmodell | Prosa + Allowlist/Prüfskript; globale Abweichungen werden nur lesend berichtet | Vorschlag: Owner gleicht globale Konfiguration ab; keine unbelegte Automatik |
+| R27 | OpenAI-Einsatz/Kontingent/Messung | Prosa; Messfelder im Issue; `validate_agent_models.py` prüft Doku/Allowlist lokal | Vorschlag: Messfelder im Issue/PR-Template und regelmäßige Auswertung offener kritischer Reviews; keine erfundenen Messwerte |
+| R28 | Zweistufiger Review/ohne OpenAI/Vorreview | Prosa; Label-Antwort dokumentiert; keine technische Autor-/Reviewer-Erkennung | Vorschlag: Pflichtfelder für Autor-/Reviewmodell und Unabhängigkeit im Issue/PR, Label-Auswertung; kein Gate-Umgehen |
+| R29 | Verbotene Modelle/Eskalation/Allowlist | Ja, lokal: `docs/agents/models.allowlist`, `docs/tools/validate_agent_models.py`, `make check-agent-rules`; prüft Doku und meldet globale Abweichungen nur lesend | Automatischer Fallback/Rückwechsel und vollständiger globaler Abgleich offen; keine globalen Konfigurationsänderungen ohne Owner-Freigabe |

@@ -37,3 +37,13 @@ Gültige Runtime-Image-CVE-Befunde warnen nur während der Entwicklung und werde
 
 - #141 is a mandatory blocker before G4 and automerge stays disabled until #138/#141 qualify it.
 - reassess before automerge/G4 (#138/#141).
+
+<a id="R6"></a>
+## Menschliche Freigabegates und sichere Alternativen
+
+Keine autonome Produktion, echte Zahlungen, Mitgliederimporte, Datenlöschung, öffentliche Repo-/Lizenzänderungen oder destruktive Migrationen. PayPal nur Sandbox bis ausdrückliche Freigabe; keine Repo-Rechte ohne Autorisierung. Bei fehlenden Zugangsdaten oder Entscheidungen sichere lokale/test-Alternativen implementieren und den Blocker dokumentieren.
+
+<a id="R7"></a>
+## Automatisierungsgate und Release-Klassen
+
+Nach freigegebenem Automatisierungsgate dürfen nur vorab genehmigte Dependency-/Security-Release-Klassen unter dokumentierten fail-closed Safeguards automatisch deployen; Code/Feature, inkompatible Schemas, Major- und destruktive Änderungen bleiben menschlich kontrolliert.

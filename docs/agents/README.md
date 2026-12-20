@@ -6,7 +6,7 @@ Diese Datei beschreibt, wann welche Regeldatei geladen wird und welche Quellen j
 
 | Datei | Inhalt | Wann laden |
 |---|---|---|
-| [`AGENTS.md`](../../AGENTS.md) | Kernregeln R1–R34: Quellen/Eskalation, Freigaben, Ehrlichkeit, Sicherheit, Workflow, Review/Modelle | Immer |
+| [`AGENTS.md`](../../AGENTS.md) | Kernregeln R1–R29: Quellen/Eskalation, Freigaben, Ehrlichkeit, Sicherheit, Workflow, Review/Modelle | Immer |
 | [DOMAIN_RULES.md](DOMAIN_RULES.md) | Vereins- und Beitragsinvarianten, Fachregeln, Audits, Manual finance first, Finanzhärtung, Audit-Invarianten | Bei Fachdomäne (Mitglieder, Beiträge, Finanzen, Verbände) |
 | [UI_ACCEPTANCE.md](UI_ACCEPTANCE.md) | Visuelle Qualität, progressive Interaktion, OpenCode Browse | Bei jeder UI-Änderung und UI-Abnahme |
 | [CI_AND_TESTS.md](CI_AND_TESTS.md) | CI-Kadenz, Test-Effizienz, Renovate-Bezug, Runtime-CVE, Multiarch | Bei CI-, Test-, Security-, Abhängigkeits- und Release-Arbeit |
@@ -15,7 +15,7 @@ Diese Datei beschreibt, wann welche Regeldatei geladen wird und welche Quellen j
 | [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md) | Aktuelle Modell- und Reviewpolitik, Provider-Allowlist, Fallback-Grenzen, Werkzeuge/Doku, Messregel, offene Punkte | Bei Delegation, Modellwahl, Review-, Tool- und Doku-Fragen |
 | [models.allowlist](models.allowlist) | Zulässige, verbotene und derzeit deaktivierte Modell-IDs | Bei Modellwahl und Prüfung der Modellkonfiguration |
 | [DECISIONS.md](DECISIONS.md) | Datiertes Beschlussprotokoll des Owners, zeitgebundene Ausnahmen, offene Entscheidungen | Bei Auslegung von Owner-Entscheidungen, Zeitbezügen und Widersprüchen |
-| [MIGRATION_MAP.md](MIGRATION_MAP.md) | Nachweis der früheren Aufteilung und der neuen Kernregel-IDs R1–R34 | Einmalige Migration/Nachprüfung |
+| [MIGRATION_MAP.md](MIGRATION_MAP.md) | Nachweis der früheren Aufteilung und der neuen Kernregel-IDs R1–R29 | Einmalige Migration/Nachprüfung |
 | [README.md](README.md) | Diese Übersicht, Pflichtlektüre und Durchsetzungsverweis | Beim Start |
 | docs/PERFORMANCE_GUIDELINES.md | Performance-Standards | Bei Code-, Performance- und Dashboard-Arbeit (zusätzlich zu den Agentenregeln) |
 | docs/LASTENHEFT.md, docs/PFLICHTENHEFT.md, docs/BUSINESS_RULES.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/DATA_MODEL.md, relevante ADRs, zugewiesenes Issue | Fachliche Quellen und Rangordnung gemäß R2 | Nur nach Aufgabenbezug/Quellenrangordnung und Ladetabelle, nicht mehr pauschale Basis-Pflichtlektüre |
@@ -43,12 +43,12 @@ Vor jeder Aufgabe lesen: `AGENTS.md` (Kernregeln), `docs/CODE_QUALITY.md`, `docs
 <a id="R2"></a>
 ## Quellenrangordnung und Eskalation
 
-Die verbindliche Rangordnung und Quellenzuordnung ist in `AGENTS.md` R2 zusammengefasst. Bei Widersprüchen oder fehlenden Entscheidungen wird gemäß R3/Kernregeln eskaliert; datierte Ausnahmen und Beschlüsse stehen in [DECISIONS.md](DECISIONS.md), nicht in den Dauerregeln.
+Rangordnung: LASTENHEFT (Was), PFLICHTENHEFT (Wie), BUSINESS_RULES (bestätigte/offene Fachregeln), PERMISSION_MODEL (Autorisierung/MFA), UI_GUIDELINES (UI), MODULE_CONTRACTS (Schnittstellen), RELEASE_GATES (Freigaben), ROADMAP/roadmap.json (Reihenfolge/Umfang), Issues (Fortschritt/Akzeptanz). ADRs bewahren Entscheidungen; spätere genehmigte Änderungen haben Vorrang. Widersprüche oder fehlende Entscheidungen werden gemäß R3 eskaliert; datierte Ausnahmen und Beschlüsse stehen in [DECISIONS.md](DECISIONS.md), nicht in den Dauerregeln.
 
 <a id="R4"></a>
 ## Roadmap- und Dokumentkonsistenz
 
-Nach Änderungen am Roadmap-Graphen ist `python3 docs/tools/validate_roadmap.py --self-test` auszuführen. Regel-ID- und Dokumentkonsistenz wird lokal mit `python3 docs/tools/validate_agent_rules.py` geprüft; Modellregeln mit `python3 docs/tools/validate_agent_models.py` (siehe R33).
+Nach Änderungen am Roadmap-Graphen ist `python3 docs/tools/validate_roadmap.py --self-test` auszuführen. Regel-ID-/Dokumentkonsistenz und Modellregeln werden lokal mit `make check-agent-rules` geprüft (`validate_agent_rules.py`, `validate_agent_models.py`; siehe R29); `make check-agent-rules` ist in `make check`/`make check-all` eingebunden.
 
 <a id="R9"></a>
 ## Ehrlichkeit und Nachweise
