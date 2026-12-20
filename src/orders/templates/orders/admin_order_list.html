@@ -1,0 +1,31 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestellungen – Bestellverwaltung{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1>Bestellungen</h1><p class="muted">Nur Bestellungen im eigenen Kampagnen- und frischen Mitglieder-Scope. Mitgliederdaten ohne passenden Scope werden nicht angezeigt.</p></div><div class="admin-actions"><a class="button" href="{% url 'orders_admin:order_create' %}">Offline-Bestellung erfassen</a><a class="button secondary" href="{% url 'orders_admin:aggregation' %}">Mengenauswertung</a></div></header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<form method="get" class="admin-form card" aria-label="Bestellungen filtern">
+  <label for="order-search">Suche (Bestellnummer, Kampagne, Mitglied)</label><input id="order-search" type="search" name="q" value="{{ filters.q }}" maxlength="120">
+  <label for="order-campaign">Kampagne</label><select id="order-campaign" name="campaign"><option value="">Alle</option>{% for campaign in campaign_choices %}<option value="{{ campaign.pk }}"{% if filters.campaign == campaign.pk|stringformat:"s" %} selected{% endif %}>{{ campaign.title }}</option>{% endfor %}</select>
+  <label for="order-filter-status">Bestellstatus</label><select id="order-filter-status" name="status"><option value="">Alle</option>{% for value, label in status_choices %}<option value="{{ value }}"{% if filters.status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <label for="order-filter-payment">Zahlung</label><select id="order-filter-payment" name="payment">{% for value, label in payment_choices %}<option value="{{ value }}"{% if filters.payment == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <label for="order-filter-pickup">Abholung</label><select id="order-filter-pickup" name="pickup"><option value="">Alle</option>{% for value, label in pickup_choices %}<option value="{{ value }}"{% if filters.pickup == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <button type="submit">Filtern</button><a href="{% url 'orders_admin:order_list' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-card">
+  <h2>Bestellungen ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Bestellungen">
+    <table class="portal-table"><thead><tr><th scope="col">Bestellnummer / Kampagne</th><th scope="col">Mitglied</th><th scope="col">Erstellt</th><th scope="col" class="portal-amount">Betrag / offen</th><th scope="col">Fälligkeit</th><th scope="col">Status</th><th scope="col">Abholung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for order in page %}<tr>
+      <th scope="row">{{ order.order_number }}<small>{{ order.campaign.title }} · {{ order.get_source_display }}</small></th>
+      <td>{{ order.member.display_name }}<small>{{ order.member.member_number }}</small></td>
+      <td>{{ order.created_at|date:"d.m.Y H:i" }}</td>
+      <td class="portal-amount">{{ order.total_label }}<small>Offen: {{ order.open_label }}</small></td>
+      <td>{{ order.due_on|date:"d.m.Y"|default:"—" }}</td>
+      <td>{% include "orders/_order_status.html" with order=order only %}</td>
+      <td>{{ order.get_pickup_status_display }}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'orders_admin:order_detail' order.pk %}">Bearbeiten</a></td>
+    </tr>{% empty %}<tr><td colspan="8">{% include "website/components/empty_state.html" with icon="tag" title="Keine Bestellungen im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label="Bestellungen" only %}
+</section>
+{% endblock %}

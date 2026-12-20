@@ -16,6 +16,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from accounts import mfa, role_admin
 from events import links as event_links
+from orders import links as order_links
 
 from . import club_identity, cms, media, news, richtext
 from .cms_forms import (
@@ -63,6 +64,7 @@ LINK_TARGET_TYPES = (
     {"kind": "news", "prefix": "News", "label": "News", "icon": "news"},
     {"kind": "event", "prefix": "Termin", "label": "Termine", "icon": "calendar"},
     {"kind": "equipment", "prefix": "Geräte", "label": "Geräteverleih", "icon": "wrench"},
+    {"kind": "campaign", "prefix": "Bestellkampagne", "label": "Sammelbestellungen", "icon": "tag"},
     {"kind": "action", "prefix": "Funktion", "label": "Vereinsfunktionen", "icon": "dashboard"},
 )
 
@@ -72,7 +74,8 @@ def group_editor_targets(targets):
         {**kind, "targets": [(value, label) for value, label in targets
                              if value.split(":", 1)[0] == kind["kind"]]}
         for kind in LINK_TARGET_TYPES
-        if kind["kind"] != "equipment" or any(value == richtext.EQUIPMENT_TARGET for value, _ in targets)
+        if kind["kind"] not in {"equipment", "campaign"}
+        or any(value.split(":", 1)[0] == kind["kind"] for value, _ in targets)
     ]
 
 
@@ -84,6 +87,8 @@ def list_editor_targets(request, current, search=""):
     targets.extend((f"page:{key}", payload["title"]) for key, payload in cms.public_custom_pages())
     if richtext.target_url(richtext.EQUIPMENT_TARGET, request=request, source_audience=audience):
         targets.append((richtext.EQUIPMENT_TARGET, "Geräteverleih und Reservierungen"))
+    if audience in {"internal", "board"}:
+        targets.extend(order_links.editor_targets(request, search))
     if search:
         targets = [(target, label) for target, label in targets if search.casefold() in label.casefold()]
     entries = news.visible(None, limit=30, search=search, summary=True)

@@ -1,0 +1,47 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Offline-Bestellung erfassen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellverwaltung</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1>Offline-Bestellung erfassen</h1><p class="muted">Gleichwertige Erfassung für Mitglieder ohne Onlinekonto oder auf Wunsch. Erfordert Kampagnen-Scope und frischen Mitglieder-Scope; Preise und Mengen werden serverseitig geprüft.</p></div></header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+{% if not campaign %}
+<section class="card portal-table-card">
+  <h2>1. Bestellbare Kampagne wählen</h2>
+  <div class="portal-table-wrap" tabindex="0"><table class="portal-table"><thead><tr><th scope="col">Kampagne</th><th scope="col">Bestellfenster</th><th scope="col">Preismodell</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for item in campaigns %}<tr><th scope="row">{{ item.title }}</th><td>{{ item.order_opens_at|date:"d.m.Y H:i" }} – {{ item.order_closes_at|date:"d.m.Y H:i" }} Uhr</td><td>{{ item.get_price_mode_display }}</td><td class="table-action"><a class="button secondary" href="{% url 'orders_admin:order_create' %}?campaign={{ item.pk }}">Wählen</a></td></tr>{% empty %}<tr><td colspan="4">{% include "website/components/empty_state.html" with icon="tag" title="Keine bestellbare Kampagne im eigenen Scope." only %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "website/components/portal_pagination.html" with page=campaigns page_param="campaign_page" label="Kampagnen" only %}
+</section>
+{% elif not member and members is not None %}
+<section class="card portal-table-card">
+  <h2>2. Mitglied wählen · {{ campaign.title }}</h2>
+  <form method="get" class="admin-form" aria-label="Mitglied suchen"><input type="hidden" name="campaign" value="{{ campaign.pk }}"><label for="offline-member-search">Mitglied suchen</label><input id="offline-member-search" type="search" name="q" value="{{ search }}" maxlength="120"><button type="submit">Suchen</button><a href="{% url 'orders_admin:order_create' %}?campaign={{ campaign.pk }}">Zurücksetzen</a></form>
+  <div class="portal-table-wrap" tabindex="0"><table class="portal-table"><thead><tr><th scope="col">Mitglied</th><th scope="col">Nummer</th><th scope="col">Kontakt</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <tbody>{% for row in members %}<tr><th scope="row">{{ row.display_name }}</th><td>{{ row.member_number }}</td><td>{{ row.contact_email|default:"—" }}</td><td class="table-action"><a class="button secondary" href="{% url 'orders_admin:order_create' %}?campaign={{ campaign.pk }}&member={{ row.pk }}">Bestellen</a></td></tr>{% empty %}<tr><td colspan="4">{% include "website/components/empty_state.html" with icon="member" title="Keine Mitglieder im aktuellen Filter und Scope." only %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "website/components/portal_pagination.html" with page=members page_param="page" query_params=member_query label="Mitglieder" only %}
+</section>
+{% elif member %}
+<section class="card">
+  <h2>3. Bestellung erfassen · {{ campaign.title }}</h2>
+  <dl class="portal-fields"><div><dt>Mitglied</dt><dd>{{ member.display_name }} ({{ member.member_number }})</dd></div><div><dt>Kampagne</dt><dd>{{ campaign.title }}</dd></div><div><dt>Preismodell</dt><dd>{{ campaign.get_price_mode_display }}</dd></div></dl>
+</section>
+<form class="card admin-form" method="post" action="{% url 'orders_admin:order_create' %}?campaign={{ campaign.pk }}&member={{ member.pk }}" data-order-preview-form>
+  {% csrf_token %}{{ form.submission_id }}{{ form.submission_id.errors }}{{ form.non_field_errors }}
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Preis</th><th scope="col">Menge</th></tr></thead>
+    <tbody>{% for row, field in form.quantity_fields %}<tr>
+      <th scope="row">{{ row.product.name }}<small>{{ row.product.category.name }} · {{ row.product.supplier.name }} · {{ row.product.unit.name }}</small></th>
+      <td>{{ row.price_label }}{% if row.tier_labels %}<small>{{ row.tier_labels|join:" · " }}</small>{% endif %}</td>
+      <td><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<small class="muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+  <p class="muted" role="status" aria-live="polite" data-order-preview-status></p>
+  <section class="card" aria-label="Vorschau"><h2>Vorschau</h2><div data-order-preview-result aria-busy="false">{% include "orders/_preview.html" with preview=preview only %}</div></section>
+  {% include "website/components/form_field.html" with field=form.reason only %}
+  <div class="admin-actions"><button type="submit" class="button secondary" name="action" value="preview">Vorschau berechnen</button><button type="submit" name="action" value="order">Bestellung erfassen</button></div>
+</form>
+{% elif campaign %}
+<section class="card"><p>Mitgliederdaten sind ohne frischen Mitglieder-Scope nicht sichtbar.</p></section>
+{% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}{% if form %}<script src="{% static 'orders/preview.js' %}" defer></script>{% endif %}{% endblock %}

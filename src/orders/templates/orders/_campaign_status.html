@@ -1,0 +1,6 @@
+{% if campaign.status == "draft" %}{% include "website/components/status_inline.html" with icon="edit" tone="warning" label=campaign.get_status_display only %}
+{% elif campaign.status == "open" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=campaign.get_status_display only %}
+{% elif campaign.status == "closed" %}{% include "website/components/status_inline.html" with icon="clock" tone="neutral" label=campaign.get_status_display only %}
+{% elif campaign.status == "fulfilling" %}{% include "website/components/status_inline.html" with icon="wrench" tone="warning" label=campaign.get_status_display only %}
+{% elif campaign.status == "completed" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=campaign.get_status_display only %}
+{% else %}{% include "website/components/status_inline.html" with icon="ban" tone="neutral" label=campaign.get_status_display only %}{% endif %}

@@ -1,0 +1,31 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mengenauswertung – Sammelbestellungen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Mengenauswertung</h1><p class="muted">Aggregation je Kampagne, Produkt, Lieferant und Einheit im eigenen Kampagnen-Scope. Keine Mitgliederdaten. B05 (Bestellverbindlichkeit, Storno, Staffelpreise) ist als Vorstandsentscheidung offen.</p></div></header>
+<section class="card" role="note"><p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Konservative synthetische Annahme" only %} Als Bestellmenge gilt die bestätigte Gesamtmenge einschließlich noch offener Zahlungen; unbezahlte Mengen werden zusätzlich getrennt ausgewiesen. Unbestätigte Reservierungen und stornierte Mengen sind separat sichtbar. Vor verbindlicher Lieferantenbestellung ist die B05-Policy durch den Vorstand zu bestätigen.</p></section>
+<form method="get" class="admin-form card" aria-label="Mengenauswertung filtern">
+  <label for="aggregation-campaign">Kampagne</label>
+  <select id="aggregation-campaign" name="campaign"><option value="">Alle Kampagnen im Scope</option>{% for item in campaign_choices %}<option value="{{ item.pk }}"{% if campaign_id == item.pk|stringformat:"s" %} selected{% endif %}>{{ item.title }}</option>{% endfor %}</select>
+  <button type="submit">Filtern</button><a href="{% url 'orders_admin:aggregation' %}">Zurücksetzen</a>
+</form>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<section class="card portal-table-card">
+  <h2>Mengen je Produkt ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Mengenaggregation">
+    <table class="portal-table"><thead><tr><th scope="col">Kampagne</th><th scope="col">Produkt</th><th scope="col">Kategorie / Lieferant / Einheit</th><th scope="col" class="portal-amount">Reserviert</th><th scope="col" class="portal-amount">Bestätigt</th><th scope="col" class="portal-amount">Bezahlt</th><th scope="col" class="portal-amount">Offen/unbezahlt</th><th scope="col" class="portal-amount">Storniert</th></tr></thead>
+    <tbody>{% for row in page %}<tr>
+      <th scope="row">{{ row.campaign.title }}</th>
+      <td>{{ row.product.name }}</td>
+      <td>{{ row.category.name }} · {{ row.supplier.name }} · {{ row.unit.name }}</td>
+      <td class="portal-amount">{{ row.reserved }}</td>
+      <td class="portal-amount"><strong>{{ row.confirmed }}</strong></td>
+      <td class="portal-amount">{{ row.paid }}</td>
+      <td class="portal-amount">{{ row.unpaid }}</td>
+      <td class="portal-amount">{{ row.cancelled }}</td>
+    </tr>{% empty %}<tr><td colspan="8">{% include "website/components/empty_state.html" with icon="tag" title="Keine Bestellmengen im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label="Mengen" only %}
+</section>
+<section class="card"><h2>CSV-Export</h2><p class="muted">Formelgeschützte CSV (UTF-8 mit BOM, Semikolon), maximal 500 Zeilen und 256 KiB. Bei Überschreitung erfolgt eine Fehlermeldung ohne unvollständige Teilausgabe; der Export wird ohne Suchtext/Personendaten auditiert.</p>
+<form method="post" action="{% url 'orders_admin:aggregation_export' %}">{% csrf_token %}{% if campaign_id %}<input type="hidden" name="campaign" value="{{ campaign_id }}">{% endif %}<input type="hidden" name="back" value="{{ request.get_full_path }}"><button type="submit" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Mengen als CSV exportieren</button></form></section>
+{% endblock %}

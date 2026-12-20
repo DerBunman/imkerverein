@@ -1,0 +1,94 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestellung {{ order.order_number }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:order_list' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellungen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Bestellung</p><h1>{{ order.order_number }}</h1><p class="muted">{{ campaign.title }} · {{ order.member.display_name }} ({{ order.member.member_number }}) · {{ order.get_source_display }}</p></div>
+  {% if can_edit %}<a class="button secondary" href="{% url 'orders_admin:order_edit' order.pk %}">Reservierung korrigieren</a>{% endif %}
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2>Bestellung</h2>
+    <dl class="portal-fields">
+      <div><dt>Status</dt><dd>{% include "orders/_order_status.html" with order=order only %}</dd></div>
+      <div><dt>Abholung</dt><dd>{{ order.get_pickup_status_display }}</dd></div>
+      <div><dt>{% if order.confirmed_at %}Gesamtbetrag (Snapshot){% else %}Gesamtbetrag{% endif %}</dt><dd>{{ order.total_label }}</dd></div>
+      <div><dt>Offener Betrag (Ledger)</dt><dd>{{ order.open_label }}</dd></div>
+      <div><dt>Zahlungsfälligkeit</dt><dd>{{ order.due_on|date:"d.m.Y"|default:"—" }}</dd></div>
+      {% if order.payment_receivable_id %}<div><dt>Forderungsreferenz</dt><dd>{{ order.order_number }}</dd></div>{% endif %}
+      <div><dt>Erfasst</dt><dd>Konto #{{ order.created_by_id }} · {{ order.created_at|date:"d.m.Y H:i" }}</dd></div>
+      <div><dt>Stand</dt><dd>Revision {{ order.revision }}</dd></div>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Mitglied &amp; Kampagne</h2>
+    <dl class="portal-fields">
+      <div><dt>Mitglied</dt><dd>{{ order.member.display_name }}<small>{{ order.member.member_number }}</small></dd></div>
+      <div><dt>Kampagne</dt><dd>{{ campaign.title }}</dd></div>
+      <div><dt>Preismodell</dt><dd>{{ campaign.get_price_mode_display }}</dd></div>
+      <div><dt>Bestellfenster</dt><dd>{{ campaign.order_opens_at|date:"d.m.Y H:i" }} – {{ campaign.order_closes_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+      <div><dt>Kampagnenstatus</dt><dd>{% include "orders/_campaign_status.html" with campaign=campaign only %}</dd></div>
+    </dl>
+  </section>
+</div>
+<section class="card portal-table-card">
+  <h2>{% if order.confirmed_at %}Positionen (unveränderlicher Snapshot){% else %}Positionen (Reservierung){% endif %}</h2>
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Menge</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
+    <tbody>{% for item in items %}<tr>
+      <th scope="row">{{ item.product_name }}</th>
+      <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
+      <td>{{ item.quantity }}</td>
+      <td class="portal-amount">{{ item.unit_price_label }}</td>
+      <td class="portal-amount">{{ item.line_total_label }}</td>
+    </tr>{% empty %}<tr><td colspan="5">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+{% if can_confirm %}
+<section class="card" id="admin-confirm">
+  <h2>Offline bestätigen</h2>
+  <p class="muted">Bestätigt die unverbindliche Reservierung zu den festgestellten Endpreisen und erzeugt die Forderung im Finanzledger. Einmal bestätigt, bleibt der Snapshot unveränderlich; Änderungen nur durch Storno mit Grund.</p>
+  {% if confirmation_preview %}<div data-order-preview-result>{% include "orders/_preview.html" with preview=confirmation_preview only %}</div>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    {{ confirm_form.expected }}{{ confirm_form.expected.errors }}{{ confirm_form.non_field_errors }}
+    {% include "website/components/form_field.html" with field=confirm_form.reason only %}
+    {% include "website/components/form_field.html" with field=confirm_form.confirm only %}
+    <button type="submit" name="action" value="confirm">Bestellung bestätigen</button>
+  </form>
+</section>
+{% endif %}
+{% if can_mark_ready or can_mark_collected %}
+<section class="card" id="admin-pickup">
+  <h2>Abholung</h2>
+  {% if can_mark_ready %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="ready">{{ ready_form.expected }}{{ ready_form.expected.errors }}
+    <p><label><input type="checkbox" id="ready-confirm" name="confirm" required> Abholung als bereit markieren</label></p>
+    <button type="submit">Abholbereit markieren</button>
+  </form>
+  {% endif %}
+  {% if can_mark_collected %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="collected">{{ collected_form.expected }}{{ collected_form.expected.errors }}
+    {% include "website/components/form_field.html" with field=collected_form.note only %}
+    {% include "website/components/form_field.html" with field=collected_form.confirm only %}
+    <button type="submit">Abholung dokumentieren</button>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+{% if can_cancel %}
+<section class="card" id="admin-cancel">
+  <h2>Bestellung stornieren</h2>
+  <p class="muted">Storno mit Grund und Audit. Bei bereits erzeugter Forderung wird diese automatisch über die bestehende Ledger-Korrektur reduziert, sofern sie noch nicht zugeordnet ist. Es erfolgt keine automatische Erstattung oder Auszahlung; bestehende Zahlungen bleiben unverändert und müssen in der Finanzverwaltung geprüft werden. Abholbestandene Bestellungen sind ausgeschlossen (offene B05-Regel).</p>
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="cancel">{{ cancel_form.expected }}{{ cancel_form.expected.errors }}{{ cancel_form.non_field_errors }}
+    {% include "website/components/form_field.html" with field=cancel_form.reason only %}
+    {% include "website/components/form_field.html" with field=cancel_form.confirm only %}
+    <button type="submit" class="button secondary">Bestellung stornieren</button>
+  </form>
+</section>
+{% endif %}
+<section class="card" id="admin-order-history"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#admin-order-history" only %}</section>
+{% endblock %}

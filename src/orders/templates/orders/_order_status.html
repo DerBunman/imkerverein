@@ -1,0 +1,8 @@
+{% if order.status == "reserved" %}{% include "website/components/status_inline.html" with icon="clock" tone="warning" label=order.get_status_display only %}
+{% elif order.status == "confirmed" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=order.get_status_display only %}
+{% elif order.status == "fulfilled" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=order.get_status_display only %}
+{% else %}{% include "website/components/status_inline.html" with icon="circle-dash" tone="neutral" label=order.get_status_display only %}{% endif %}
+{% if order.payment and order.status != "reserved" %}<br>{% if order.payment.key == "paid" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=order.payment_label only %}
+{% elif order.payment.key == "overdue" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=order.payment_label only %}
+{% elif order.payment.key == "cancelled" or order.payment.key == "none" %}{% include "website/components/status_inline.html" with icon="info" tone="neutral" label=order.payment_label only %}
+{% else %}{% include "website/components/status_inline.html" with icon="clock" tone="warning" label=order.payment_label only %}{% endif %}{% endif %}

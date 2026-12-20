@@ -1,0 +1,28 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Meine Bestellungen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich · Sammelbestellungen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Meine Bestellungen</h1><p class="muted">Eigene Bestellungen, Reservierungen, Zahlungsstatus und Fälligkeit. Fremde Bestellungen sind nicht sichtbar.</p></div>
+  <a class="button secondary" href="{% url 'orders:index' %}">Offene Kampagnen</a>
+</header>
+<form method="get" class="admin-form card" aria-label="Eigene Bestellungen filtern">
+  <label for="order-status">Status</label>
+  <select id="order-status" name="status"><option value="">Alle</option>{% for value, label in status_choices %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <button type="submit">Filtern</button><a href="{% url 'orders:my_orders' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-card">
+  <h2>Bestellungen ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Meine Bestellungen">
+    <table class="portal-table"><thead><tr><th scope="col">Bestellnummer / Kampagne</th><th scope="col">Erstellt</th><th scope="col" class="portal-amount">Betrag</th><th scope="col">Fälligkeit</th><th scope="col">Status</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for order in page %}<tr>
+      <th scope="row">{{ order.order_number }}{% if order.campaign_visible %}<small>{{ order.campaign.title }}</small>{% endif %}</th>
+      <td>{{ order.created_at|date:"d.m.Y H:i" }}</td>
+      <td class="portal-amount">{{ order.total_label }}</td>
+      <td>{{ order.due_on|date:"d.m.Y"|default:"—" }}</td>
+      <td>{% include "orders/_order_status.html" with order=order only %}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'orders:order_detail' order.pk %}">Ansehen</a></td>
+    </tr>{% empty %}<tr><td colspan="6">{% include "website/components/empty_state.html" with icon="tag" title="Keine Bestellungen im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label="Meine Bestellungen" only %}
+</section>
+{% endblock %}

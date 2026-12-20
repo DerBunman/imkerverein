@@ -1,0 +1,78 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ campaign.title }} – Bestellverwaltung{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:campaign_list' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellkampagnen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Kampagne</p><h1 class="portal-break">{{ campaign.title }}</h1><p class="muted">{{ campaign.description }}</p></div>
+  <div class="admin-actions">
+    {% if can_edit %}<a class="button secondary" href="{% url 'orders_admin:campaign_edit' campaign.pk %}">Kampagne bearbeiten</a>{% endif %}
+    {% if has_member_scope %}<a class="button secondary" href="{% url 'orders_admin:order_list' %}?campaign={{ campaign.pk }}">Bestellungen ({{ orders_count }})</a><a class="button secondary" href="{% url 'orders_admin:order_create' %}?campaign={{ campaign.pk }}">Offline erfassen</a>{% endif %}
+  </div>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2>Kampagnenstatus</h2>
+    <dl class="portal-fields">
+      <div><dt>Status</dt><dd>{% include "orders/_campaign_status.html" with campaign=campaign only %}</dd></div>
+      <div><dt>Sichtbarkeit</dt><dd>{{ campaign.get_visibility_display }}</dd></div>
+      <div><dt>Preismodell</dt><dd>{{ campaign.get_price_mode_display }}</dd></div>
+      <div><dt>Bestellfenster</dt><dd>{{ campaign.order_opens_at|date:"d.m.Y H:i" }} – {{ campaign.order_closes_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+      <div><dt>Zahlungsfälligkeit</dt><dd>{% if campaign.payment_due_mode == "fixed_date" %}Fest am {{ campaign.payment_due_on|date:"d.m.Y" }}{% else %}{{ campaign.payment_due_days }} Tage nach Bestätigung{% endif %}</dd></div>
+      {% if campaign.price_mode == "variable" %}<div><dt>Preisfeststellung</dt><dd>{% if campaign.prices_finalized_at %}{{ campaign.prices_finalized_at|date:"d.m.Y H:i" }} Uhr{% else %}Ausstehend{% endif %}</dd></div>{% endif %}
+      <div><dt>Stand</dt><dd>Revision {{ campaign.revision }}</dd></div>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Aktionen</h2>
+    {% if can_publish %}
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="publish"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p><label><input type="checkbox" name="confirm" required> Kampagne ausdrücklich veröffentlichen</label></p><button type="submit">Veröffentlichen</button></form>
+    {% endif %}
+    {% if can_close %}
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="close"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p><label><input type="checkbox" id="close-confirm" name="confirm" required> Bestellschluss ausdrücklich setzen</label></p><button type="submit">Bestellschluss setzen</button></form>
+    {% endif %}
+    {% if can_finalize %}
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="finalize"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p class="muted">Berechnet je Produkt die Staffel über die Gesamtmenge aller nicht stornierten Reservierungen. Die Ergebnisse sind danach unveränderlich.</p><p><label><input type="checkbox" id="finalize-confirm" name="confirm" required> Endpreise ausdrücklich feststellen</label></p><button type="submit">Endpreise feststellen</button></form>
+    {% endif %}
+    {% if can_start_fulfilling %}
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="fulfilling"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p><label><input type="checkbox" id="fulfilling-confirm" name="confirm" required> Abwicklung starten</label></p><button type="submit">Abwicklung starten</button></form>
+    {% endif %}
+    {% if can_complete %}
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="complete"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p><label><input type="checkbox" id="complete-confirm" name="confirm" required> Kampagne abschließen (nur ohne offene Bestellungen)</label></p><button type="submit">Kampagne abschließen</button></form>
+    {% endif %}
+    {% if can_cancel %}
+    <details class="account-access-action"><summary class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="ban" only %} Kampagne stornieren</summary>
+      <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="expected" value="{{ campaign.revision }}">
+        <p class="muted">Storniert nur unverbindliche Reservierungen. Kampagnen mit verbindlichen Bestellungen können nicht pauschal storniert werden; bitte Bestellungen einzeln stornieren.</p>
+        <label for="campaign-cancel-reason">Grund</label><textarea id="campaign-cancel-reason" name="reason" maxlength="300" rows="2" required></textarea>
+        <p><label><input type="checkbox" id="campaign-cancel-confirm" name="confirm" required> Kampagnenstornierung ausdrücklich bestätigen</label></p>
+        <button type="submit" class="button secondary">Kampagne stornieren</button>
+      </form>
+    </details>
+    {% endif %}
+    {% if not can_publish and not can_close and not can_finalize and not can_start_fulfilling and not can_complete and not can_cancel %}<p class="muted">Derzeit keine Statusaktion möglich.</p>{% endif %}
+  </section>
+</div>
+<section class="card portal-table-card">
+  <h2>Produkte{% if can_manage_products %} · <a href="{% url 'orders_admin:campaign_product_create' campaign.pk %}">+ Produkt hinzufügen</a>{% endif %}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kampagnenprodukte">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Kategorie / Lieferant / Einheit</th><th scope="col">Preis</th><th scope="col">Mengen</th><th scope="col">Staffeln / Endmenge</th>{% if can_manage_products %}<th scope="col" class="table-action">Aktion</th>{% endif %}</tr></thead>
+    <tbody>{% for row in products %}<tr>
+      <th scope="row">{{ row.product.name }}<small>Position {{ row.position }}</small></th>
+      <td>{{ row.product.category.name }} · {{ row.product.supplier.name }} · {{ row.product.unit.name }}</td>
+      <td>{% if campaign.price_mode == "fixed" %}{{ row.fixed_price_label }}{% else %}{{ row.final_price_label }}{% endif %}</td>
+      <td>Ab {{ row.min_quantity }}{% if row.max_quantity %} bis {{ row.max_quantity }}{% endif %}</td>
+      <td>{% if campaign.price_mode == "variable" %}{% if row.final_unit_price_cents is not None %}Endmenge {{ row.final_total_quantity }} · {{ row.tier_labels|join:", " }}{% elif row.tier_labels %}{{ row.tier_labels|join:", " }}{% else %}Keine Staffel{% endif %}{% else %}—{% endif %}</td>
+      {% if can_manage_products %}<td class="table-action">
+        <a class="button secondary" href="{% url 'orders_admin:campaign_product_edit' campaign.pk row.pk %}">Bearbeiten</a>
+        <details class="account-access-action"><summary class="button secondary">Entfernen</summary>
+          <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="remove_product"><input type="hidden" name="expected" value="{{ campaign.revision }}"><input type="hidden" name="product" value="{{ row.pk }}">
+            <p><label><input type="checkbox" id="remove-confirm-{{ row.pk }}" name="confirm" required> Entfernen ausdrücklich bestätigen</label></p><button type="submit" class="button secondary">Entfernen</button>
+          </form>
+        </details>
+      </td>{% endif %}
+    </tr>{% empty %}<tr><td colspan="{% if can_manage_products %}6{% else %}5{% endif %}">{% include "website/components/empty_state.html" with icon="tag" title="Noch keine Produkte in dieser Kampagne." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+<section class="card" id="campaign-audit"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#campaign-audit" only %}</section>
+{% endblock %}

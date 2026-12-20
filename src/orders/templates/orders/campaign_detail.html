@@ -1,0 +1,64 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}{{ campaign.title }} – Sammelbestellungen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Sammelbestellungen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich · Sammelbestellung</p><h1 class="portal-break">{{ campaign.title }}</h1><p class="muted">{{ campaign.description }}</p></div>
+  <a class="button secondary" href="{% url 'orders:my_orders' %}">Meine Bestellungen</a>
+</header>
+<section class="card">
+  <dl class="portal-fields">
+    <div><dt>Status</dt><dd>{% include "orders/_campaign_status.html" with campaign=campaign only %}</dd></div>
+    <div><dt>Bestellfenster</dt><dd>{{ campaign.order_opens_at|date:"d.m.Y H:i" }} – {{ campaign.order_closes_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+    <div><dt>Preismodell</dt><dd>{{ campaign.get_price_mode_display }}</dd></div>
+    <div><dt>Zahlungsfälligkeit</dt><dd>{% if campaign.payment_due_mode == "fixed_date" %}Fest am {{ campaign.payment_due_on|date:"d.m.Y" }}{% else %}{{ campaign.payment_due_days }} Tage nach Bestätigung{% endif %}</dd></div>
+  </dl>
+</section>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+{% if not eligible %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Nicht teilnahmeberechtigt" only %} {{ eligibility_reason }}</p></section>{% endif %}
+{% if not orderable %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Bestellung derzeit nicht möglich" only %} Die Bestellfrist ist nicht geöffnet oder die Kampagne ist abgeschlossen. Deine bestehenden Bestellungen findest du unter „Meine Bestellungen“.</p></section>{% endif %}
+{% if can_order %}
+<form class="card admin-form" method="post" action="{% url 'orders:campaign_detail' campaign.pk %}" data-order-preview-form>
+  {% csrf_token %}
+  {{ form.submission_id }}{{ form.submission_id.errors }}
+  <h2>Warenkorb</h2>
+  <p class="muted">Mehrere Produkte kombinierbar. Mengen werden serverseitig geprüft; die Vorschau wird bei Eingaben automatisch aktualisiert. Ohne JavaScript bleiben „Vorschau berechnen“ und „Bestellung abschließen“ normal nutzbar.</p>
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Produkt</th><th scope="col">Preis</th><th scope="col">Menge</th></tr></thead>
+      <tbody>{% for row, field in form.quantity_fields %}<tr>
+        <th scope="row">{{ row.product.name }}<small>{{ row.product.category.name }} · {{ row.product.supplier.name }} · {{ row.product.description }}</small></th>
+        <td>{{ row.price_label }}{% if row.tier_labels %}<small>{{ row.tier_labels|join:" · " }}</small>{% endif %}</td>
+        <td><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<small class="muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  <p class="muted" role="status" aria-live="polite" data-order-preview-status></p>
+  <section class="card" aria-label="Preis- und Mengenvorschau">
+    <h2>Vorschau</h2>
+    <div data-order-preview-result aria-busy="false">{% include "orders/_preview.html" with preview=preview only %}</div>
+  </section>
+  <p class="muted">{% if campaign.price_mode == "fixed" %}Mit dem Abschluss wird die Bestellung sofort verbindlich; der Preis- und Mengenstand wird unveränderlich gespeichert und eine Forderung im Finanzledger erzeugt.{% else %}Die Reservierung ist zunächst unverbindlich. Nach Bestellschluss wird der finale Staffelpreis über die Gesamtmenge der Kampagne pro Produkt festgestellt; erst deine ausdrückliche Bestätigung erzeugt eine verbindliche Bestellung und Forderung.{% endif %}</p>
+  <div class="admin-actions">
+    <button type="submit" class="button secondary" name="action" value="preview">Vorschau berechnen</button>
+    <button type="submit" name="action" value="order">{% if campaign.price_mode == "fixed" %}Bestellung verbindlich abschließen{% else %}Unverbindlich reservieren{% endif %}</button>
+  </div>
+</form>
+{% endif %}
+{% if not can_order %}
+<section class="card portal-table-card">
+  <h2>Produkte der Kampagne</h2>
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Kategorie</th><th scope="col">Preis</th><th scope="col">Mengenhinweis</th></tr></thead>
+    <tbody>{% for row in products %}<tr>
+      <th scope="row">{{ row.product.name }}<small>{{ row.product.description }}</small></th>
+      <td>{{ row.product.supplier.name }} · {{ row.product.category.name }}</td>
+      <td>{{ row.price_label }}{% if row.tier_labels %}<small>{{ row.tier_labels|join:" · " }}</small>{% endif %}</td>
+      <td>{{ row.min_label }}{% if row.min_label and row.max_label %}<br>{% endif %}{{ row.max_label|default:"Keine Obergrenze" }}</td>
+    </tr>{% empty %}<tr><td colspan="4">Keine Produkte konfiguriert.</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+{% block scripts %}{{ block.super }}{% if can_order %}<script src="{% static 'orders/preview.js' %}" defer></script>{% endif %}{% endblock %}

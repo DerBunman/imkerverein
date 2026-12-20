@@ -1,0 +1,21 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Reservierung korrigieren{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:order_detail' order.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zur Bestellung</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Bestellung</p><h1>Reservierung korrigieren</h1><p class="muted">{{ order.order_number }} · {{ campaign.title }} · {{ order.member.display_name }} · nur unbestätigte Reservierungen vor Preisfeststellung.</p></div></header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<form class="card admin-form" method="post">{% csrf_token %}
+  {{ form.expected }}{{ form.expected.errors }}{{ form.non_field_errors }}
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Preis</th><th scope="col">Menge</th></tr></thead>
+    <tbody>{% for row, field in form.quantity_fields %}<tr>
+      <th scope="row">{{ row.product.name }}<small>{{ row.product.supplier.name }} · {{ row.product.unit.name }}</small></th>
+      <td>{{ row.price_label }}</td>
+      <td><label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}{% if field.help_text %}<small class="muted">{{ field.help_text }}</small>{% endif %}{{ field.errors }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+  <section class="card" aria-label="Vorschau"><h2>Vorschau</h2>{% include "orders/_preview.html" with preview=preview only %}</section>
+  {% include "website/components/form_field.html" with field=form.reason only %}
+  <div class="admin-actions"><button type="submit">Korrektur speichern</button><a class="button secondary" href="{% url 'orders_admin:order_detail' order.pk %}">Abbrechen</a></div>
+</form>
+{% endblock %}

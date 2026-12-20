@@ -1,0 +1,22 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Sammelbestellungen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Sammelbestellungen</h1><p class="muted">Aktuelle Bestellaktionen des Vereins. Teilnahmeberechtigt sind aktive Mitglieder mit freigegebener Sammelbestellung; Offline-Mitglieder werden durch die Verwaltung erfasst.</p></div>
+  <a class="button secondary" href="{% url 'orders:my_orders' %}">Meine Bestellungen</a>
+</header>
+{% if not eligible %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Derzeit nicht teilnahmeberechtigt" only %} {{ eligibility_reason }}</p></section>{% endif %}
+<section class="card portal-table-card">
+  <h2>Offene Kampagnen ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Offene Kampagnen">
+    <table class="portal-table"><thead><tr><th scope="col">Kampagne</th><th scope="col">Bestellfenster</th><th scope="col">Preismodell</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for campaign in page %}<tr>
+      <th scope="row">{{ campaign.title }}{% if campaign.description %}<small>{{ campaign.description|truncatechars:140 }}</small>{% endif %}</th>
+      <td>{{ campaign.order_opens_at|date:"d.m.Y H:i" }} – {{ campaign.order_closes_at|date:"d.m.Y H:i" }} Uhr</td>
+      <td>{{ campaign.get_price_mode_display }}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'orders:campaign_detail' campaign.pk %}">Ansehen{% if eligible %} und bestellen{% endif %}</a></td>
+    </tr>{% empty %}<tr><td colspan="4">{% include "website/components/empty_state.html" with icon="tag" title="Derzeit keine offenen Bestellkampagnen." description="Sobald eine Kampagne freigegeben ist, erscheint sie hier." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Kampagnen" only %}
+</section>
+{% endblock %}

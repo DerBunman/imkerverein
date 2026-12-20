@@ -40,6 +40,8 @@ from members import (
 )
 from members.selectors import bound_account_allows, club_membership_summary
 from notifications import contact_settings
+from orders import access as order_access
+from orders import selectors as order_selectors
 from payments import access as payment_access
 
 from . import cms, news
@@ -120,6 +122,7 @@ class _PortalReadState:
     member_scopes: dict | None = None
     tasks: tuple | None = None
     equipment_pending: dict | None = None
+    orders_pending: dict | None = None
 
 
 _READ_STATE: ContextVar[_PortalReadState | None] = ContextVar(
@@ -315,6 +318,45 @@ def pending_equipment_loan_notice_count(request):
     return _equipment_pending(request)["loan_notices"]
 
 
+def _order_member_count(request):
+    if request.method in {"GET", "HEAD"}:
+        if not render_navigation_permissions(request).get("orders"):
+            return 0
+        return order_selectors.pending_member_count_for_user(request)
+    if order_access.current_member(request) is None:
+        return 0
+    return order_selectors.pending_member_count(request)
+
+
+def _order_admin_count(request):
+    if request.method in {"GET", "HEAD"} and not render_navigation_permissions(request).get("orders-admin"):
+        return 0
+    return order_selectors.pending_admin_count(request)
+
+
+def _orders_pending(request):
+    state = _active_state(request)
+    if state is not None:
+        if state.orders_pending is None:
+            state.orders_pending = {
+                "member": _order_member_count(request),
+                "admin": _order_admin_count(request),
+            }
+        return state.orders_pending
+    return {
+        "member": _order_member_count(request),
+        "admin": _order_admin_count(request),
+    }
+
+
+def pending_order_member_count(request):
+    return _orders_pending(request)["member"]
+
+
+def pending_order_admin_count(request):
+    return _orders_pending(request)["admin"]
+
+
 def render_membership_allows(request):
     state = _active_state(request)
     if state is not None:
@@ -340,11 +382,18 @@ def _tasks_for_state(request, state):
         equipment_enabled = bool(
             render_navigation_permissions(request).get("equipment-admin"),
         )
+    projected = render_navigation_permissions(request) if is_read else {}
+    orders_member_enabled = projected.get("orders", True) if is_read else True
+    orders_admin_enabled = projected.get("orders-admin", True) if is_read else True
     if is_read and equipment_enabled:
         _equipment_pending(request)
+    if is_read and (orders_member_enabled or orders_admin_enabled):
+        _orders_pending(request)
     state.tasks = tuple(
         (key, source, count) for key, source in TASKS.items()
         if not (is_read and key.startswith("equipment-") and not equipment_enabled)
+        and not (is_read and key == "orders-member" and not orders_member_enabled)
+        and not (is_read and key == "orders-admin" and not orders_admin_enabled)
         and (count := source.count(request)) > 0
     )
     return state.tasks
@@ -452,7 +501,7 @@ def navigation_permissions(request):
     granted, equipment_member = policy.local_portal_navigation_projection(
         request, codes.values(),
         global_object_permissions=fee_access.READ_CODES + payment_access.READ_CODES + fee_batch.CODES,
-        any_scope_object_permissions=equipment_access.EQUIPMENT_CODES,
+        any_scope_object_permissions=equipment_access.EQUIPMENT_CODES + (order_access.MANAGE,),
     )
     projected["fees"] = bool(granted.intersection(fee_access.READ_CODES))
     projected["annual-generate"] = fee_batch.GENERATE in granted
@@ -461,6 +510,8 @@ def navigation_permissions(request):
     projected["finances-manage"] = payment_access.MANAGE in granted
     projected["equipment"] = equipment_member
     projected["equipment-admin"] = bool(granted.intersection(set(equipment_access.EQUIPMENT_CODES)))
+    projected["orders"] = equipment_member
+    projected["orders-admin"] = order_access.MANAGE in granted
     projected.update({key: code in granted for key, code in codes.items()})
     return projected
 
@@ -766,6 +817,16 @@ register_navigation(NavigationAdapter(
     can_manage_equipment, route_matches("equipment_admin", prefix=""),
     icon="wrench",
 ))
+register_navigation(NavigationAdapter(
+    "orders", "member", "orders:index", "Sammelbestellungen",
+    order_access.can_view_member_area, route_matches("orders", prefix=""),
+    icon="tag",
+))
+register_navigation(NavigationAdapter(
+    "orders-admin", "club", "orders_admin:index", "Bestellverwaltung",
+    order_access.can_manage_any, route_matches("orders_admin", prefix=""),
+    icon="tag",
+))
 register_task("equipment-requests", TaskSource(
     "equipment-admin", "Offene Geräteanfragen", "equipment_admin:reservation_list",
     pending_equipment_request_count, "Reservierungsanfragen prüfen und entscheiden.", "?status=requested",
@@ -796,6 +857,18 @@ register_task("equipment-loan_notices", TaskSource(
     "equipment-admin", "Offene Leihmitteilungen", "equipment_admin:notice_list",
     pending_equipment_loan_notice_count, "Manuelle Mitteilungen zu Ausleihen dokumentieren.",
     "?art=leihe",
+))
+register_task("orders-member", TaskSource(
+    "orders", "Bestellreservierungen bestätigen", "orders:my_orders",
+    pending_order_member_count,
+    "Endpreise prüfen und unverbindliche Reservierungen bestätigen oder stornieren.",
+    "?status=reserved",
+))
+register_task("orders-admin", TaskSource(
+    "orders-admin", "Bestellkampagnen mit Handlungsbedarf", "orders_admin:campaign_list",
+    pending_order_admin_count,
+    "Bestellschluss setzen oder Endpreise feststellen.",
+    "?action=1",
 ))
 register_task("fees-own", TaskSource(
     "fees-own", "Offene Jahresbeiträge", "accounts:fees_own",

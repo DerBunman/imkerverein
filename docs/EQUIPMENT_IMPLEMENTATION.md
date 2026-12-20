@@ -499,7 +499,7 @@ Mail-Kinds: `reservation_confirmed`, `reservation_rejected`,
   Mitglied aufgelöst. Öffentliche Inhalte erhalten keine Auflösung und keinen
   Rückschluss auf Mitgliedsdaten; die Zielberechtigung wird durch den Link nie
   erweitert. `news_projection.VALIDATION_VERSION` wurde wegen der erweiterten
-  Zielprüfung auf `v2:` erhöht.
+  Zielprüfung auf `v2:` und für das Kampagnenziel später auf `v3:` erhöht.
 - Der freie Standort ist ein administratives Feld. Mitgliederkatalog und
   Gerätedetail geben weder Standort noch freien Zustand aus; nur Typ,
   Inventarnummer, Beschreibung, Zubehör, Status, verfügbare Belegungen und
