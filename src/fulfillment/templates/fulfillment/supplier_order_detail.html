@@ -1,0 +1,141 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Lieferantenbestellung {{ supplier_order.order_number }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fulfillment_admin:supplier_order_list' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Lieferantenbestellungen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Lieferantenbestellung</p><h1>{{ supplier_order.order_number }}</h1><p class="muted">{{ supplier_order.supplier_name }} · {{ supplier_order.campaign.title }} · Version {{ supplier_order.version }}</p></div>
+  <div class="admin-actions">
+    <a class="button secondary" href="{% url 'fulfillment_admin:supplier_order_print' supplier_order.pk %}" target="_blank" rel="noopener">Druckansicht</a>
+    <form method="post" action="{% url 'fulfillment_admin:supplier_order_export' supplier_order.pk %}" class="inline-form">{% csrf_token %}<button type="submit" class="button secondary">CSV exportieren</button></form>
+  </div>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<div class="portal-detail-grid">
+  <section class="card">
+    <h2>Bestellstand</h2>
+    <dl class="portal-fields">
+      <div><dt>Status</dt><dd>{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Bestätigt und unveränderlich" only %}</dd></div>
+      <div><dt>Bestätigt</dt><dd>{{ supplier_order.confirmed_at|date:"d.m.Y H:i" }} Uhr · {{ supplier_order.confirmed_by_label }}</dd></div>
+      <div><dt>Version</dt><dd>Version {{ supplier_order.version }}{% if supplier_order.version_reason %}<small>{{ supplier_order.version_reason }}</small>{% endif %}</dd></div>
+      <div><dt>Kampagne</dt><dd><a href="{% url 'orders_admin:campaign_detail' supplier_order.campaign.pk %}">{{ supplier_order.campaign.title }}</a><small>{{ supplier_order.campaign.get_status_display }}</small></dd></div>
+    </dl>
+  </section>
+  <section class="card">
+    <h2>Mengenübersicht</h2>
+    <dl class="portal-fields">
+      <div><dt>Bestellt (Original)</dt><dd>{{ totals.ordered_quantity }}</dd></div>
+      <div><dt>Korrektur Bestellmenge</dt><dd>{% if totals.correction_delta > 0 %}+{% endif %}{{ totals.correction_delta }}</dd></div>
+      <div><dt>Maßgeblich bestellt</dt><dd>{{ totals.effective_ordered }}</dd></div>
+      <div><dt>Kundenbestellungen bezahlt / offen (Stand Bestätigung)</dt><dd>{{ totals.paid_quantity }} / {{ totals.unpaid_quantity }}</dd></div>
+      <div><dt>Geliefert</dt><dd>{{ totals.received_quantity }}</dd></div>
+      <div><dt>Offen / Fehlmenge</dt><dd>{{ totals.open_quantity }}</dd></div>
+      <div><dt>Überlieferung</dt><dd>{{ totals.over_quantity }}</dd></div>
+    </dl>
+    <p class="muted">B05 bleibt offen: Bestellmenge ist die bestätigte Menge inklusive offener Zahlungen; bezahlte und unbezahlte Mengen werden als Stand bei Bestätigung getrennt ausgewiesen. Spätere Zahlungen lösen keine neue Bestellversion aus. Keine automatische Lieferantenübermittlung und keine Zahlung aus dieser Ansicht.</p>
+  </section>
+</div>
+<section class="card portal-table-card">
+  <h2>Positionen (Bestell-Snapshot)</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Lieferantenbestellpositionen">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt / Kategorie</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt (Original)</th><th scope="col">Kunden bezahlt (Stand Bestätigung)</th><th scope="col">Kunden offen/unbezahlt (Stand Bestätigung)</th><th scope="col">Korrektur Bestellmenge</th><th scope="col">Maßgeblich bestellt</th><th scope="col">Geliefert</th><th scope="col">Offen / Fehlmenge</th><th scope="col">Überlieferung</th><th scope="col">Abweichung</th></tr></thead>
+    <tbody>{% for line in lines %}<tr>
+      <th scope="row">{{ line.product_name }}<small>{{ line.category_name }}</small></th>
+      <td>{{ line.supplier_name }} · {{ line.unit_name }}{% if line.unit_abbreviation %} ({{ line.unit_abbreviation }}){% endif %}</td>
+      <td>{{ line.ordered_quantity }}</td>
+      <td>{{ line.paid_quantity }}</td>
+      <td>{{ line.unpaid_quantity }}</td>
+      <td>{% if line.correction_delta > 0 %}+{% endif %}{{ line.correction_delta }}</td>
+      <td>{{ line.effective_ordered }}</td>
+      <td>{{ line.received_quantity }}</td>
+      <td>{{ line.open_quantity }}</td>
+      <td>{{ line.over_quantity }}</td>
+      <td>{% if line.deviation.tone == "success" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=line.deviation.label only %}{% elif line.deviation.tone == "warning" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=line.deviation.label only %}{% else %}{% include "website/components/status_inline.html" with icon="circle-dash" tone="neutral" label=line.deviation.label only %}{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="11">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+<div class="portal-detail-grid">
+  <section class="card" id="goods-receipt">
+    <h2>Wareneingang dokumentieren</h2>
+    <p class="muted">Mehrere Wareneingänge werden addiert. Leere Felder werden nicht erfasst; eine eingetragene 0 dokumentiert eine Fehllieferung. Überlieferungen sind zulässig und werden sichtbar ausgewiesen. Bestehende Belege werden nie geändert.</p>
+    {% if receipt_form.errors %}<div role="alert" class="notice">{{ receipt_form.non_field_errors }}{% for row in receipt_form.rows %}{% if row.field.errors %}<p>{{ row.line.product_name }}: {{ row.field.errors|join:", " }}</p>{% endif %}{% endfor %}</div>{% endif %}
+    <form method="post" class="admin-form">{% csrf_token %}
+      <input type="hidden" name="action" value="record_receipt">
+      {{ receipt_form.submission_id }}{{ receipt_form.submission_id.errors }}
+      <div class="portal-table-wrap" tabindex="0" aria-label="Wareneingangsmengen">
+        <table class="portal-table"><thead><tr><th scope="col">Position</th><th scope="col">Geliefert</th></tr></thead>
+        <tbody>{% for row in receipt_form.rows %}<tr>
+          <th scope="row">{{ row.line.product_name }}<small>{{ row.line.unit_name }} · bestellt {{ row.line.effective_ordered }} · geliefert {{ row.line.received_quantity }}</small></th>
+          <td><label class="visually-hidden" for="{{ row.field.id_for_label }}">Wareneingang {{ row.line.product_name }}</label>{{ row.field }}</td>
+        </tr>{% endfor %}</tbody></table>
+      </div>
+      {% include "website/components/form_field.html" with field=receipt_form.note only %}
+      {% include "website/components/form_field.html" with field=receipt_form.confirm only %}
+      <button type="submit">Wareneingang speichern</button>
+    </form>
+  </section>
+  <section class="card" id="receipt-correction">
+    <h2>Wareneingang korrigieren</h2>
+    <p class="muted">Korrekturen sind eigene unveränderliche Belege mit Grund, Akteur und Zeit. Negative Deltas reduzieren die gelieferte Menge, positive erhöhen sie; die Gesamtmenge darf nicht negativ werden.</p>
+    {% if receipt_correction_form.errors %}<div role="alert" class="notice">{{ receipt_correction_form.non_field_errors }}{% for row in receipt_correction_form.rows %}{% if row.field.errors %}<p>{{ row.line.product_name }}: {{ row.field.errors|join:", " }}</p>{% endif %}{% endfor %}</div>{% endif %}
+    <form method="post" class="admin-form">{% csrf_token %}
+      <input type="hidden" name="action" value="correct_receipt">
+      {{ receipt_correction_form.submission_id }}{{ receipt_correction_form.submission_id.errors }}
+      <div class="portal-table-wrap" tabindex="0" aria-label="Korrekturmengen Wareneingang">
+        <table class="portal-table"><thead><tr><th scope="col">Position</th><th scope="col">Delta</th></tr></thead>
+        <tbody>{% for row in receipt_correction_form.rows %}<tr>
+          <th scope="row">{{ row.line.product_name }}<small>{{ row.line.unit_name }} · geliefert {{ row.line.received_quantity }}</small></th>
+          <td><label class="visually-hidden" for="{{ row.field.id_for_label }}">Korrektur Wareneingang {{ row.line.product_name }}</label>{{ row.field }}</td>
+        </tr>{% endfor %}</tbody></table>
+      </div>
+      {% include "website/components/form_field.html" with field=receipt_correction_form.reason only %}
+      {% include "website/components/form_field.html" with field=receipt_correction_form.confirm only %}
+      <button type="submit" class="button secondary">Korrektur speichern</button>
+    </form>
+  </section>
+</div>
+<section class="card">
+  <h2>Bestellmengen korrigieren</h2>
+  <p class="muted">Die bestätigte Lieferantenbestellung bleibt unverändert. Korrekturen sind eigene unveränderliche Datensätze mit Grund, Akteur und Zeit; negative Deltas reduzieren die maßgebliche Bestellmenge, positive erhöhen sie.</p>
+  {% if supplier_correction_form.errors %}<div role="alert" class="notice">{{ supplier_correction_form.non_field_errors }}{% for row in supplier_correction_form.rows %}{% if row.field.errors %}<p>{{ row.line.product_name }}: {{ row.field.errors|join:", " }}</p>{% endif %}{% endfor %}</div>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="correct_supplier_order">
+    {{ supplier_correction_form.submission_id }}{{ supplier_correction_form.submission_id.errors }}
+    <div class="portal-table-wrap" tabindex="0" aria-label="Korrekturmengen Bestellung">
+      <table class="portal-table"><thead><tr><th scope="col">Position</th><th scope="col">Delta</th></tr></thead>
+      <tbody>{% for row in supplier_correction_form.rows %}<tr>
+        <th scope="row">{{ row.line.product_name }}<small>{{ row.line.unit_name }} · maßgeblich {{ row.line.effective_ordered }}</small></th>
+        <td><label class="visually-hidden" for="{{ row.field.id_for_label }}">Korrektur Bestellmenge {{ row.line.product_name }}</label>{{ row.field }}</td>
+      </tr>{% endfor %}</tbody></table>
+    </div>
+    {% include "website/components/form_field.html" with field=supplier_correction_form.reason only %}
+    {% include "website/components/form_field.html" with field=supplier_correction_form.confirm only %}
+    <button type="submit" class="button secondary">Bestellmengen-Korrektur speichern</button>
+  </form>
+</section>
+<section class="card portal-table-card" id="receipts">
+  <h2>Wareneingänge und Korrekturen ({{ receipt_page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Wareneingänge und Korrekturen">
+    <table class="portal-table"><thead><tr><th scope="col">Beleg</th><th scope="col">Zeit / Akteur</th><th scope="col">Positionen</th><th scope="col">Grund / Hinweis</th></tr></thead>
+    <tbody>{% for receipt in receipt_page %}<tr>
+      <th scope="row">{{ receipt.get_kind_display }}<small>Beleg {{ receipt.pk }}</small></th>
+      <td>{{ receipt.created_at|date:"d.m.Y H:i" }}<small>{{ receipt.actor_label }}</small></td>
+      <td>{% for row in receipt.lines.all %}{{ row.supplier_order_line.product_name }}: {% if row.quantity_delta > 0 %}+{% endif %}{{ row.quantity_delta }} {{ row.supplier_order_line.unit_abbreviation|default:row.supplier_order_line.unit_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% if receipt.reason %}{{ receipt.reason }}{% endif %}{% if receipt.reason and receipt.note %}<br>{% endif %}{% if receipt.note %}{{ receipt.note }}{% endif %}{% if not receipt.reason and not receipt.note %}—{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="4">{% include "website/components/empty_state.html" with icon="tag" title="Noch keine Wareneingänge dokumentiert." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=receipt_page page_param="receipt_page" label="Wareneingänge" fragment="#receipts" only %}
+</section>
+<section class="card portal-table-card" id="supplier-corrections">
+  <h2>Bestellmengen-Korrekturen ({{ correction_page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Bestellmengen-Korrekturen">
+    <table class="portal-table"><thead><tr><th scope="col">Zeit / Akteur</th><th scope="col">Positionen</th><th scope="col">Grund</th></tr></thead>
+    <tbody>{% for correction in correction_page %}<tr>
+      <th scope="row">{{ correction.created_at|date:"d.m.Y H:i" }}<small>{{ correction.actor_label }}</small></th>
+      <td>{% for row in correction.lines.all %}{{ row.supplier_order_line.product_name }}: {% if row.quantity_delta > 0 %}+{% endif %}{{ row.quantity_delta }} {{ row.supplier_order_line.unit_abbreviation|default:row.supplier_order_line.unit_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{{ correction.reason }}</td>
+    </tr>{% empty %}<tr><td colspan="3">{% include "website/components/empty_state.html" with icon="tag" title="Keine Bestellmengen-Korrekturen." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=correction_page page_param="correction_page" label="Korrekturen" fragment="#supplier-corrections" only %}
+</section>
+<section class="card" id="fulfillment-audit"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#fulfillment-audit" only %}</section>
+{% endblock %}

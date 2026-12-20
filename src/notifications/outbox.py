@@ -301,6 +301,7 @@ def _revoked_event_job(job):
 def _other_delivery_allowed(job, payload):
     from circulars import notifications as circular_notifications
     from equipment import notifications as equipment_notifications
+    from fulfillment import notifications as fulfillment_notifications
 
     if job.kind == "contact":
         config = contact_settings.current()
@@ -314,6 +315,9 @@ def _other_delivery_allowed(job, payload):
     if job.kind == circular_notifications.MAIL_KIND:
         return (payload.get("event") == str(job.pk) and payload.get("kind") == job.kind
                 and circular_notifications.delivery_allowed(payload))
+    if job.kind in fulfillment_notifications.MAIL_KINDS:
+        return (payload.get("event") == str(job.pk) and payload.get("kind") == job.kind
+                and fulfillment_notifications.delivery_allowed(payload))
     return False
 
 
@@ -364,6 +368,9 @@ def maintain():
 
     circular_notifications.retain_terminal_history(old)
     equipment_notifications.retain_terminal_history(old)
+    from fulfillment import notifications as fulfillment_notifications
+
+    fulfillment_notifications.retain_terminal_history(old)
     OutboxMessage.objects.filter(pk__in=old).delete()
 
 
@@ -470,6 +477,7 @@ def _defer_transport(job):
 def _cancel_unavailable(job):
     from equipment import notifications as equipment_notifications
     from events import notifications as event_notifications
+    from fulfillment import notifications as fulfillment_notifications
 
     if job.kind in event_notifications.EVENT_KINDS:
         revoked = job.error_code == PREFERENCE_REVOKED or OutboxMessage.objects.filter(
@@ -492,12 +500,38 @@ def _cancel_unavailable(job):
         code = "reservation_unavailable"
     elif job.kind == "circular":
         code = "circular_unavailable"
+    elif job.kind in fulfillment_notifications.MAIL_KINDS:
+        code = "order_unavailable"
     else:
         code = "configuration_changed" if job.kind == "contact" else (
             "application_unavailable" if job.kind == "application" else
             ("email_change_unavailable" if job.kind.startswith("email_change") else "invitation_unavailable")
         )
     return finish(job, "cancelled", code)
+
+
+
+def _delivery_guard(job, payload):
+    if job.kind == "fee_reminder":
+        from fees import reminders
+
+        return reminders.delivery_guard(payload)
+    if job.kind == "circular":
+        from circulars import notifications as circular_notifications
+
+        return circular_notifications.delivery_guard()
+    if job.kind == "order_pickup_ready":
+        from fulfillment import notifications as fulfillment_notifications
+
+        return fulfillment_notifications.delivery_guard()
+    from equipment import notifications as equipment_notifications
+    from events import notifications as event_notifications
+
+    if job.kind in event_notifications.EVENT_KINDS:
+        return event_notifications.delivery_guard()
+    if job.kind in equipment_notifications.MAIL_KINDS:
+        return equipment_notifications.delivery_guard()
+    return nullcontext()
 
 
 @sensitive_variables()
@@ -511,24 +545,7 @@ def _deliver(job, payload, message):
             backend.open()
         except (OSError, SMTPException):
             return connection_failure(job)
-        guard = nullcontext()
-        if job.kind == "fee_reminder":
-            from fees import reminders
-
-            guard = reminders.delivery_guard(payload)
-        elif job.kind == "circular":
-            from circulars import notifications as circular_notifications
-
-            guard = circular_notifications.delivery_guard()
-        else:
-            from equipment import notifications as equipment_notifications
-            from events import notifications as event_notifications
-
-            if job.kind in event_notifications.EVENT_KINDS:
-                guard = event_notifications.delivery_guard()
-            elif job.kind in equipment_notifications.MAIL_KINDS:
-                guard = equipment_notifications.delivery_guard()
-        with guard, transaction.atomic():
+        with _delivery_guard(job, payload), transaction.atomic():
             if restore_quarantine_active(lock=True) or not lease_valid(job):
                 return "uncertain"
             if job.expires_at <= timezone.now():

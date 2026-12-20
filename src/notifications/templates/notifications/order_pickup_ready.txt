@@ -1,0 +1,8 @@
+Hallo,
+
+deine Bestellung {{ order_number }} ist abholbereit. Bitte melde dich im
+Mitgliederbereich an, um den Abholstatus und offene Mengen einzusehen.
+
+{{ url }}
+
+Imkerverein

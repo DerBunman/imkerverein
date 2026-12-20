@@ -12,12 +12,13 @@
     <h2>Bestellung</h2>
     <dl class="portal-fields">
       <div><dt>Status</dt><dd>{% include "orders/_order_status.html" with order=order only %}</dd></div>
-      <div><dt>Abholung</dt><dd>{{ order.get_pickup_status_display }}</dd></div>
+      <div><dt>Abholung</dt><dd>{{ pickup_projection.pickup_label }}{% if order.status != "reserved" and order.status != "cancelled" %}<small>Abgeholt {{ pickup_projection.total_picked }} von {{ pickup_projection.total_ordered }} · offen {{ pickup_projection.total_open }}{% if pickup_projection.total_over %} · über {{ pickup_projection.total_over }}{% endif %}</small>{% endif %}{% if pickup_projection.legacy_pickup %}<small>{{ pickup_projection.legacy_pickup_note }}</small>{% endif %}</dd></div>
+      <div><dt>Abholbenachrichtigung</dt><dd>{% if notice_status.tone == "success" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=notice_status.label only %}{% elif notice_status.tone == "warning" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=notice_status.label only %}{% else %}{% include "website/components/status_inline.html" with icon="info" tone="neutral" label=notice_status.label only %}{% endif %}{% if notice_status.actionable %}<small><a href="{% url 'fulfillment_admin:notice_list' %}">Zur Abholmitteilung</a></small>{% endif %}</dd></div>
       <div><dt>{% if order.confirmed_at %}Gesamtbetrag (Snapshot){% else %}Gesamtbetrag{% endif %}</dt><dd>{{ order.total_label }}</dd></div>
       <div><dt>Offener Betrag (Ledger)</dt><dd>{{ order.open_label }}</dd></div>
       <div><dt>Zahlungsfälligkeit</dt><dd>{{ order.due_on|date:"d.m.Y"|default:"—" }}</dd></div>
       {% if order.payment_receivable_id %}<div><dt>Forderungsreferenz</dt><dd>{{ order.order_number }}</dd></div>{% endif %}
-      <div><dt>Erfasst</dt><dd>Konto #{{ order.created_by_id }} · {{ order.created_at|date:"d.m.Y H:i" }}</dd></div>
+      <div><dt>Erfasst</dt><dd>{{ order.created_by_label }} · {{ order.created_at|date:"d.m.Y H:i" }}</dd></div>
       <div><dt>Stand</dt><dd>Revision {{ order.revision }}</dd></div>
     </dl>
   </section>
@@ -35,14 +36,16 @@
 <section class="card portal-table-card">
   <h2>{% if order.confirmed_at %}Positionen (unveränderlicher Snapshot){% else %}Positionen (Reservierung){% endif %}</h2>
   <div class="portal-table-wrap" tabindex="0">
-    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Menge</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt</th><th scope="col">Abgeholt</th><th scope="col">Offen</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
     <tbody>{% for item in items %}<tr>
       <th scope="row">{{ item.product_name }}</th>
       <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
       <td>{{ item.quantity }}</td>
+      <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.picked_quantity }}{% if item.over_quantity %} <small>Überabholung {{ item.over_quantity }}</small>{% endif %}{% endif %}</td>
+      <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.open_quantity }}{% endif %}</td>
       <td class="portal-amount">{{ item.unit_price_label }}</td>
       <td class="portal-amount">{{ item.line_total_label }}</td>
-    </tr>{% empty %}<tr><td colspan="5">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
+    </tr>{% empty %}<tr><td colspan="7">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
   </div>
 </section>
 {% if can_confirm %}
@@ -58,9 +61,10 @@
   </form>
 </section>
 {% endif %}
-{% if can_mark_ready or can_mark_collected %}
+{% if can_mark_ready or can_mark_collected or can_record_pickup or can_correct_pickup %}
 <section class="card" id="admin-pickup">
-  <h2>Abholung</h2>
+  <h2>Abholung und Übergabe</h2>
+  <p class="muted">Der Zahlungsstatus wird nur angezeigt und ist keine Voraussetzung für die Abholung. Teilabholungen lassen die Bestellung nachvollziehbar offen; erst die vollständige Abholung setzt „Abgeholt“. Bestehende Abholbelege werden nie geändert, Korrekturen sind eigene Belege mit Grund und Audit.</p>
   {% if can_mark_ready %}
   <form method="post" class="admin-form">{% csrf_token %}
     <input type="hidden" name="action" value="ready">{{ ready_form.expected }}{{ ready_form.expected.errors }}
@@ -68,20 +72,78 @@
     <button type="submit">Abholbereit markieren</button>
   </form>
   {% endif %}
+  {% if can_record_pickup %}
+  <h3>Teil- oder vollständige Abholung dokumentieren</h3>
+  <p class="muted">Mengen je Position eintragen; leere Felder bleiben unberührt. Die bestellte Menge darf ohne ausdrückliche Korrektur nicht überschritten werden.</p>
+  {% if pickup_form.errors %}<div role="alert" class="notice">{{ pickup_form.non_field_errors }}{% for row in pickup_form.rows %}{% if row.field.errors %}<p>{{ row.line.product_name }}: {{ row.field.errors|join:", " }}</p>{% endif %}{% endfor %}</div>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="pickup">{{ pickup_form.expected }}{{ pickup_form.expected.errors }}{{ pickup_form.submission_id }}{{ pickup_form.submission_id.errors }}
+    <div class="portal-table-wrap" tabindex="0" aria-label="Abholmengen je Position">
+      <table class="portal-table"><thead><tr><th scope="col">Position</th><th scope="col">Bestellt / Abgeholt / Offen</th><th scope="col">Abholmenge</th></tr></thead>
+      <tbody>{% for row in pickup_form.rows %}<tr>
+        <th scope="row">{{ row.line.product_name }}<small>{{ row.line.unit_name }}{% if row.line.unit_abbreviation %} ({{ row.line.unit_abbreviation }}){% endif %}</small></th>
+        <td>{{ row.line.quantity }} / {{ row.line.picked_quantity }} / {{ row.line.open_quantity }}</td>
+        <td><label class="visually-hidden" for="{{ row.field.id_for_label }}">Abholmenge {{ row.line.product_name }}</label>{{ row.field }}</td>
+      </tr>{% endfor %}</tbody></table>
+    </div>
+    {% include "website/components/form_field.html" with field=pickup_form.note only %}
+    {% include "website/components/form_field.html" with field=pickup_form.confirm only %}
+    <button type="submit">Abholung / Übergabe dokumentieren</button>
+  </form>
+  {% endif %}
+  {% if can_correct_pickup %}
+  <h3>Abholung korrigieren</h3>
+  <p class="muted">Explizite Korrektur mit Grund. Eine Korrektur kann eine Teilabholung oder eine falsch erfasste Abholung berichtigen; wird eine vollständig abgeholte Bestellung unter die bestellte Menge korrigiert, wird sie wieder als abholbereit offen geführt.</p>
+  {% if pickup_correction_form.errors %}<div role="alert" class="notice">{{ pickup_correction_form.non_field_errors }}{% for row in pickup_correction_form.rows %}{% if row.field.errors %}<p>{{ row.line.product_name }}: {{ row.field.errors|join:", " }}</p>{% endif %}{% endfor %}</div>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="pickup_correct">{{ pickup_correction_form.expected }}{{ pickup_correction_form.expected.errors }}{{ pickup_correction_form.submission_id }}{{ pickup_correction_form.submission_id.errors }}
+    <div class="portal-table-wrap" tabindex="0" aria-label="Abholkorrekturen je Position">
+      <table class="portal-table"><thead><tr><th scope="col">Position</th><th scope="col">Bestellt / Abgeholt / Offen</th><th scope="col">Delta</th></tr></thead>
+      <tbody>{% for row in pickup_correction_form.rows %}<tr>
+        <th scope="row">{{ row.line.product_name }}<small>{{ row.line.unit_name }}{% if row.line.unit_abbreviation %} ({{ row.line.unit_abbreviation }}){% endif %}</small></th>
+        <td>{{ row.line.quantity }} / {{ row.line.picked_quantity }} / {{ row.line.open_quantity }}</td>
+        <td><label class="visually-hidden" for="{{ row.field.id_for_label }}">Abholkorrektur {{ row.line.product_name }}</label>{{ row.field }}</td>
+      </tr>{% endfor %}</tbody></table>
+    </div>
+    {% include "website/components/form_field.html" with field=pickup_correction_form.reason only %}
+    {% include "website/components/form_field.html" with field=pickup_correction_form.confirm only %}
+    <button type="submit" class="button secondary">Abholkorrektur speichern</button>
+  </form>
+  {% endif %}
   {% if can_mark_collected %}
   <form method="post" class="admin-form">{% csrf_token %}
     <input type="hidden" name="action" value="collected">{{ collected_form.expected }}{{ collected_form.expected.errors }}
     {% include "website/components/form_field.html" with field=collected_form.note only %}
     {% include "website/components/form_field.html" with field=collected_form.confirm only %}
-    <button type="submit">Abholung dokumentieren</button>
+    <button type="submit">Gesamte offene Menge abholen</button>
   </form>
   {% endif %}
+</section>
+{% endif %}
+<section class="card portal-table-card" id="admin-pickup-history">
+  <h2>Abholbelege ({{ pickup_page.paginator.count }})</h2>
+  {% if pickup_projection.legacy_pickup %}<p class="muted" role="note">{{ pickup_projection.legacy_pickup_note }}</p>{% endif %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Abholbelege">
+    <table class="portal-table"><thead><tr><th scope="col">Beleg</th><th scope="col">Zeit / Akteur</th><th scope="col">Positionen</th><th scope="col">Grund / Hinweis</th></tr></thead>
+    <tbody>{% for pickup in pickup_page %}<tr>
+      <th scope="row">{{ pickup.get_kind_display }}<small>Beleg {{ pickup.pk }}</small></th>
+      <td>{{ pickup.created_at|date:"d.m.Y H:i" }}<small>{{ pickup.actor_label }}</small></td>
+      <td>{% for row in pickup.lines.all %}{{ row.order_item.product_name }}: {% if row.quantity_delta > 0 %}+{% endif %}{{ row.quantity_delta }} {{ row.order_item.unit_abbreviation|default:row.order_item.unit_name }}{% if not forloop.last %}<br>{% endif %}{% endfor %}</td>
+      <td>{% if pickup.reason %}{{ pickup.reason }}{% endif %}{% if pickup.reason and pickup.note %}<br>{% endif %}{% if pickup.note %}{{ pickup.note }}{% endif %}{% if not pickup.reason and not pickup.note %}—{% endif %}</td>
+    </tr>{% empty %}<tr><td colspan="4">{% if pickup_projection.legacy_pickup %}{% include "website/components/empty_state.html" with icon="tag" title="Abholung vor #65 dokumentiert – keine Einzelbelege vorhanden." only %}{% else %}{% include "website/components/empty_state.html" with icon="tag" title="Noch keine Abholbelege." only %}{% endif %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=pickup_page page_param="pickup_page" label="Abholbelege" fragment="#admin-pickup-history" only %}
+</section>
+{% if cancel_blocked_by_pickup %}
+<section class="card" id="admin-cancel-blocked">
+  <h2>Storno nicht verfügbar</h2>
+  <p class="muted" role="status">Storno gesperrt: Es liegt bereits eine dokumentierte (Teil-)Abholung vor. Die Forderung bleibt unverändert erhalten; bitte zuerst Abholkorrektur oder Abrechnung klären.</p>
 </section>
 {% endif %}
 {% if can_cancel %}
 <section class="card" id="admin-cancel">
   <h2>Bestellung stornieren</h2>
-  <p class="muted">Storno mit Grund und Audit. Bei bereits erzeugter Forderung wird diese automatisch über die bestehende Ledger-Korrektur reduziert, sofern sie noch nicht zugeordnet ist. Es erfolgt keine automatische Erstattung oder Auszahlung; bestehende Zahlungen bleiben unverändert und müssen in der Finanzverwaltung geprüft werden. Abholbestandene Bestellungen sind ausgeschlossen (offene B05-Regel).</p>
+  <p class="muted">Storno mit Grund und Audit. Bei bereits erzeugter Forderung wird diese automatisch über die bestehende Ledger-Korrektur reduziert, sofern sie noch nicht zugeordnet ist. Es erfolgt keine automatische Erstattung oder Auszahlung; bestehende Zahlungen bleiben unverändert und müssen in der Finanzverwaltung geprüft werden. Sobald eine (Teil-)Abholung dokumentiert ist, ist das Storno gesperrt; bitte zuerst Abholkorrektur oder Abrechnung klären.</p>
   <form method="post" class="admin-form">{% csrf_token %}
     <input type="hidden" name="action" value="cancel">{{ cancel_form.expected }}{{ cancel_form.expected.errors }}{{ cancel_form.non_field_errors }}
     {% include "website/components/form_field.html" with field=cancel_form.reason only %}

@@ -26,7 +26,11 @@ ACTION_LABELS = {
     "order_confirmed": "Bestellung bestätigt",
     "order_cancelled": "Bestellung storniert",
     "order_pickup_ready": "Abholung als bereit markiert",
+    "order_partial_pickup": "Teilabholung dokumentiert",
     "order_collected": "Abholung dokumentiert",
+    "order_pickup_corrected": "Abholung korrigiert",
+    "order_pickup_notice_handled": "Abholmitteilung dokumentiert",
+    "order_pickup_notice_closed": "Abholmitteilung beendet",
 }
 FIELD_LABELS = {
     "title": "Titel",
@@ -57,6 +61,7 @@ DUE_MODE_LABELS = dict((value, label) for value, label in (
 ))
 SOURCE_LABELS = {"member": "Mitglied", "offline": "Offline erfasst", "verwaltung": "Verwaltung",
                  "campaign_cancelled": "Kampagnenstornierung"}
+NOTICE_RECIPIENT_LABELS = {"member": "Mitglied", "manager": "Bestellwart"}
 
 
 def _value(value):
@@ -131,7 +136,29 @@ def _items_summary(details):
     return ", ".join(parts) if parts else "Keine Positionen erfasst"
 
 
-def _order_notes(entry, action, details):
+def _pickup_items_summary(details):
+    items = details.get("items") if isinstance(details, dict) else None
+    if not isinstance(items, list):
+        return ""
+    parts = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        unit = item.get("unit_abbreviation") or item.get("unit_name") or ""
+        label = item.get("product_name", "Produkt")
+        delta = item.get("quantity_delta", item.get("quantity"))
+        part = f"{label}: {delta} {unit}".strip()
+        after = item.get("picked_after")
+        ordered = item.get("ordered_quantity")
+        if after is not None and ordered is not None:
+            part += f" (abgeholt {after}/{ordered})"
+        if item.get("over_after"):
+            part += f", Überabholung {item.get('over_after')}"
+        parts.append(part)
+    return ", ".join(parts)
+
+
+def _order_notes(entry, action, details, *, member_view=False):
     _note(entry, "Mitglied", details.get("member_name"))
     _note(entry, "Mitgliedsnummer", details.get("member_number"))
     _note(entry, "Herkunft", SOURCE_LABELS.get(details.get("source"), details.get("source")))
@@ -165,10 +192,46 @@ def _order_notes(entry, action, details):
     elif action == "order_pickup_ready":
         _note(entry, "Bestellnummer", details.get("order_number"))
     elif action == "order_collected":
-        _note(entry, "Bestellnummer", details.get("order_number"))
-        _note(entry, "Abholzeitpunkt", details.get("fulfilled_at"))
+        _order_collected_notes(entry, details, member_view=member_view)
+
+
+def _order_collected_notes(entry, details, *, member_view):
+    _note(entry, "Bestellnummer", details.get("order_number"))
+    _note(entry, "Abholzeitpunkt", details.get("fulfilled_at"))
+    if not member_view:
         _note(entry, "Notiz", details.get("note"))
 
+
+def _pickup_notes(entry, action, details, *, member_view=False):
+    if action == "order_collected":
+        _note(entry, "Positionen", _pickup_items_summary(details))
+    elif action == "order_partial_pickup":
+        _note(entry, "Bestellnummer", details.get("order_number"))
+        _note(entry, "Offene Menge gesamt", details.get("open_total"))
+        if not member_view:
+            _note(entry, "Notiz", details.get("note"))
+        _note(entry, "Positionen", _pickup_items_summary(details))
+    elif action == "order_pickup_corrected":
+        _note(entry, "Bestellnummer", details.get("order_number"))
+        if not member_view:
+            _note(entry, "Grund", details.get("reason"))
+        _note(entry, "Wieder geöffnet", "Ja" if details.get("reopened") else "Nein")
+        _note(entry, "Abholzeitpunkt", details.get("fulfilled_at"))
+        _note(entry, "Positionen", _pickup_items_summary(details))
+    elif action == "order_pickup_notice_handled":
+        _note(entry, "Bestellnummer", details.get("order_number"))
+        _note(
+            entry, "Empfänger",
+            NOTICE_RECIPIENT_LABELS.get(details.get("recipient_kind"), details.get("recipient_kind")),
+        )
+        _note(entry, "Nachweis", details.get("note"))
+    elif action == "order_pickup_notice_closed":
+        _note(entry, "Bestellnummer", details.get("order_number"))
+        _note(
+            entry, "Empfänger",
+            NOTICE_RECIPIENT_LABELS.get(details.get("recipient_kind"), details.get("recipient_kind")),
+        )
+        _note(entry, "Grund", details.get("reason_label") or details.get("reason"))
 
 def _campaign_created_notes(entry, details):
     after = details.get("after") if isinstance(details.get("after"), dict) else {}
@@ -279,13 +342,16 @@ def _catalog_notes(entry, action, details):
                 _note(entry, FIELD_LABELS[field], _format_value(field, value))
 
 
-def _decorate(entry, action, details):
+def _decorate(entry, action, details, *, member_view=False):
     if action.startswith("catalog_"):
         _catalog_notes(entry, action, details)
     elif action.startswith(("campaign_product_", "campaign_")):
         _campaign_notes(entry, action, details)
     elif action.startswith("order_"):
-        _order_notes(entry, action, details)
+        if member_view and action in {"order_pickup_notice_handled", "order_pickup_notice_closed"}:
+            return
+        _order_notes(entry, action, details, member_view=member_view)
+        _pickup_notes(entry, action, details, member_view=member_view)
 
 
 def order_entries(audits, actor_labels=None, *, member_view=False):
@@ -313,23 +379,22 @@ def order_entries(audits, actor_labels=None, *, member_view=False):
             "notes": [],
             "changes": [],
         }
-        _decorate(entry, audit.action, details)
+        _decorate(entry, audit.action, details, member_view=member_view)
         entries.append(entry)
     return entries
 
 
-def paginated_entries(request, queryset, *, page_param="audit_page", page_size=PAGE_SIZE,
-                      member_view=False):
-    page = Paginator(queryset.select_related("actor").order_by("-created_at", "-id"), page_size).get_page(
+def paginated_entries(request, queryset, *, page_param="audit_page", member_view=False,
+                      display_scopes=None):
+    page = Paginator(queryset.select_related("actor").order_by("-created_at", "-id"), PAGE_SIZE).get_page(
         request.GET.get(page_param),
     )
     audits = list(page)
     if member_view:
         labels = {}
     else:
-        display_scopes = (
-            member_admin.detail_display_scopes(request) if request.method in {"GET", "HEAD"} else None
-        )
+        if display_scopes is None and request.method in {"GET", "HEAD"}:
+            display_scopes = member_admin.detail_display_scopes(request)
         labels = member_audit_history.actor_labels(
             request,
             {audit.actor_id: audit.actor for audit in audits if audit.actor_id and audit.actor},

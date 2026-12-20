@@ -13,6 +13,7 @@ urlpatterns = [
     path("verwaltung/beitraege/", include("fees.urls")),
     path("verwaltung/finanzen/", include("payments.urls")),
     path("verwaltung/geraete/", include("equipment.admin_urls")),
+    path("verwaltung/bestellungen/abwicklung/", include("fulfillment.admin_urls")),
     path("verwaltung/bestellungen/", include("orders.admin_urls")),
     path("verwaltung/rundschreiben/", include("circulars.admin_urls")),
     path("verwaltung/termine/", include("events.urls")),

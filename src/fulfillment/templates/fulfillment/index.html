@@ -1,0 +1,32 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestellabwicklung{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellverwaltung</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Bestellabwicklung</h1><p class="muted">Lieferantenbestellungen, Wareneingang, Abholung und Abholmitteilungen im eigenen Kampagnen- und frischen Mitglieder-Scope. Keine automatische Lieferantenübermittlung, keine Zahlung oder Zahlungsfreigabe aus der Abwicklung.</p></div>
+  <div class="admin-actions">
+    {% if can_create %}<a class="button" href="{% url 'fulfillment_admin:supplier_order_create' %}">+ Lieferantenbestellung</a>{% endif %}
+    <a class="button secondary" href="{% url 'fulfillment_admin:supplier_order_list' %}">Lieferantenbestellungen</a>
+    {% if has_member_scope %}<a class="button secondary" href="{% url 'fulfillment_admin:notice_list' %}">Abholmitteilungen</a>{% endif %}
+  </div>
+</header>
+<div class="portal-metrics" aria-label="Kennzahlen der Bestellabwicklung">
+  {% include "website/components/metric.html" with subheading=True icon="tag" label="Lieferantenbestellungen im Scope" value=supplier_order_count hint="Bestätigte, unveränderliche Versionen" tone="primary" only %}
+  {% include "website/components/metric.html" with subheading=True icon="list" label="Geschlossene/abwickelnde Kampagnen" value=eligible_count hint="Mit festgestellten Preisen bzw. Fixpreis" only %}
+  {% include "website/components/metric.html" with subheading=True icon="mail" label="Offene Abholmitteilungen" value=pending_notices hint="Manuelle Bestellwart-Aufgaben" only %}
+</div>
+{% if not has_member_scope %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Mitglieder-Scope fehlt" only %} Abholung, Abholmitteilungen und Bestelldetails erfordern zusätzlich einen frischen Mitglieder-Lese- oder -Verwaltungsumfang.</p></section>{% endif %}
+<section class="card portal-table-card">
+  <h2>Letzte Lieferantenbestellungen</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Letzte Lieferantenbestellungen">
+    <table class="portal-table"><thead><tr><th scope="col">Bestellnummer / Lieferant</th><th scope="col">Kampagne</th><th scope="col">Version</th><th scope="col">Bestätigt</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for order in recent_orders %}<tr>
+      <th scope="row">{{ order.order_number }}<small>{{ order.supplier_name }}</small></th>
+      <td>{{ order.campaign.title }}</td>
+      <td>Version {{ order.version }}</td>
+      <td>{{ order.confirmed_at|date:"d.m.Y H:i" }}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'fulfillment_admin:supplier_order_detail' order.pk %}">Ansehen</a></td>
+    </tr>{% empty %}<tr><td colspan="5">{% include "website/components/empty_state.html" with icon="tag" title="Noch keine Lieferantenbestellungen." description="Sobald eine Kampagne geschlossen ist und bestätigte Bestellmengen vorliegen, kann je Lieferant eine unveränderliche Lieferantenbestellung bestätigt werden." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+{% endblock %}

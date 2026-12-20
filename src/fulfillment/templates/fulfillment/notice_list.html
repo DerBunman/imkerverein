@@ -1,0 +1,33 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Abholmitteilungen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fulfillment_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellabwicklung</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Bestellabwicklung</p><h1>Abholmitteilungen</h1><p class="muted">Manuelle Bestellwart-Aufgaben für Abholbereitschaft, wenn keine verifizierte E-Mail, kein freigegebener Transport oder die Mailwarteschlange keine elektronische Benachrichtigung zulässt. Elektronisch angenommene Mails erscheinen hier nicht.</p></div>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<p class="muted">Bei unklarem Versand zuerst die Zustellung prüfen. Nur tatsächlich erfolgte Mitteilungen dokumentieren; die Dokumentation bricht einen wartenden oder fehlgeschlagenen Mailauftrag ab und verhindert einen Doppelversand.</p>
+<section class="card portal-table-card">
+  <h2>Offene Abholmitteilungen ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Offene Abholmitteilungen">
+    <table class="portal-table"><thead><tr><th scope="col">Bestellung / Kampagne</th><th scope="col">Mitglied</th><th scope="col">Status</th><th scope="col">Auslöser</th><th scope="col" class="table-action">Dokumentation</th></tr></thead>
+    <tbody>{% for notice in page %}<tr>
+      <th scope="row"><a href="{% url 'orders_admin:order_detail' notice.order.pk %}">{{ notice.order.order_number }}</a><small>{{ notice.order.campaign.title }}</small></th>
+      <td>{{ notice.order.member.display_name }}<small>{{ notice.order.member.member_number }}</small></td>
+      <td>{% include "website/components/status_inline.html" with icon="alert-circle" tone=notice.manual_status.tone label=notice.manual_status.label only %}<small>Bestellwart-Aufgabe</small></td>
+      <td>Abholbereit seit {{ notice.created_at|date:"d.m.Y H:i" }} Uhr<small>{{ notice.get_kind_display }}</small></td>
+      <td class="table-action">
+        <form method="post" class="admin-form inline">{% csrf_token %}
+          <input type="hidden" name="notice" value="{{ notice.pk }}">
+          <input type="hidden" name="expected" value="{{ notice.revision }}">
+          <label class="visually-hidden" for="notice-note-{{ notice.pk }}">Nachweis zur Abholmitteilung {{ notice.order.order_number }}</label>
+          <textarea id="notice-note-{{ notice.pk }}" name="note" maxlength="300" rows="2" required placeholder="Nachweis / Hinweis"></textarea>
+          <label class="form-choice"><input id="notice-confirm-{{ notice.pk }}" type="checkbox" name="confirm" required> Mitteilung ausdrücklich dokumentieren</label>
+          <button type="submit">Dokumentieren</button>
+        </form>
+      </td>
+    </tr>{% empty %}<tr><td colspan="5">{% include "website/components/empty_state.html" with icon="check-circle" title="Keine offenen Abholmitteilungen." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" label="Abholmitteilungen" only %}
+</section>
+{% endblock %}

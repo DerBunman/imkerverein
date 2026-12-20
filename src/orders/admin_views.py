@@ -13,6 +13,12 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
+from fulfillment import forms as fulfillment_forms
+from fulfillment import selectors as fulfillment_selectors
+from fulfillment import services as fulfillment_services
+from members import audit_history as member_audit_history
+from members import member_admin
+
 from . import access, audit_history, export, selectors, services
 from .forms import (
     AdminOrderCancelForm,
@@ -30,6 +36,7 @@ from .models import Campaign, CampaignProduct, Order
 from .views import _posted_quantities, _preview_json
 
 PAGE_SIZE = 25
+DETAIL_PAGE_SIZE = 20
 
 
 def _require_global(request):
@@ -419,16 +426,22 @@ def order_list(request):
     }, status=status_code)
 
 
-def _initial_order_forms(order):
+def _initial_order_forms(order, items):
     return {
         "confirm_form": OrderConfirmForm(initial={"expected": order.revision}, auto_id="admin-confirm-%s"),
         "cancel_form": AdminOrderCancelForm(initial={"expected": order.revision}, auto_id="admin-cancel-%s"),
         "ready_form": PickupForm(initial={"expected": order.revision}, auto_id="admin-ready-%s"),
         "collected_form": PickupForm(initial={"expected": order.revision}, auto_id="admin-collected-%s"),
+        "pickup_form": fulfillment_forms.OrderPickupForm(
+            items, initial={"expected": order.revision}, auto_id="admin-pickup-%s",
+        ),
+        "pickup_correction_form": fulfillment_forms.OrderPickupCorrectionForm(
+            items, initial={"expected": order.revision}, auto_id="admin-pickup-correct-%s",
+        ),
     }
 
 
-def _apply_order_action(request, order, forms):
+def _apply_order_action(request, order, forms, items):
     action = request.POST.get("action")
     if action == "confirm":
         form = forms["confirm_form"] = OrderConfirmForm(request.POST, auto_id="admin-confirm-%s")
@@ -448,33 +461,106 @@ def _apply_order_action(request, order, forms):
         form = forms["collected_form"] = PickupForm(request.POST, auto_id="admin-collected-%s")
         data = _confirmed_form(form, "Bitte die Abholung ausdrücklich bestätigen.")
         services.mark_collected(request, order.pk, data["expected"], note=data.get("note", ""))
+    elif action == "pickup":
+        form = forms["pickup_form"] = fulfillment_forms.OrderPickupForm(
+            items, request.POST, auto_id="admin-pickup-%s",
+        )
+        data = _confirmed_form(form, "Bitte die Übergabe / Abholung ausdrücklich dokumentieren.")
+        fulfillment_services.record_pickup(
+            request, order.pk, expected=data["expected"], quantities=form.entries(),
+            note=data.get("note", ""), submission_id=data["submission_id"],
+        )
+    elif action == "pickup_correct":
+        form = forms["pickup_correction_form"] = fulfillment_forms.OrderPickupCorrectionForm(
+            items, request.POST, auto_id="admin-pickup-correct-%s",
+        )
+        data = _confirmed_form(form, "Bitte Grund und Bestätigung der Abholkorrektur angeben.")
+        fulfillment_services.correct_pickup(
+            request, order.pk, expected=data["expected"], deltas=form.entries(),
+            reason=data["reason"], submission_id=data["submission_id"],
+        )
     else:
         raise PermissionDenied
+
+
+def _attach_order_actor_labels(request, order, pickups, display_scopes=None):
+    actors = {}
+    for attribute in ("created_by", "confirmed_by", "cancelled_by", "fulfilled_by"):
+        user = getattr(order, attribute, None)
+        if user is not None:
+            actors[user.pk] = user
+    for pickup in pickups:
+        if pickup.actor_id and pickup.actor:
+            actors[pickup.actor_id] = pickup.actor
+    labels = member_audit_history.actor_labels(request, actors, display_scopes=display_scopes)
+    order.created_by_label = labels.get(order.created_by_id, f"Konto #{order.created_by_id}")
+    for attribute in ("confirmed_by", "cancelled_by", "fulfilled_by"):
+        user_id = getattr(order, f"{attribute}_id")
+        setattr(order, f"{attribute}_label", labels.get(user_id, f"Konto #{user_id}") if user_id else "")
+    for pickup in pickups:
+        pickup.actor_label = labels.get(pickup.actor_id, f"Konto #{pickup.actor_id}")
+
+
+def _admin_order_detail_context(request, order_id):
+    context = selectors.admin_order_detail_context(request, order_id)
+    order = context["order"]
+    pickup = fulfillment_selectors.decorate_order_items(order, context["items"])
+    context["items"] = pickup["items"]
+    context["pickup_projection"] = pickup
+    context["notice"] = fulfillment_selectors.notice_for_order(order)
+    context["notice_status"] = fulfillment_selectors.notice_status(context["notice"])
+    context["can_record_pickup"] = order.status == "confirmed" and order.pickup_status == "ready"
+    context["can_correct_pickup"] = order.status == "fulfilled" or (
+        order.status == "confirmed" and order.pickup_status == "ready"
+    )
+    return context
 
 
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
 def order_detail(request, order_id):
-    context = selectors.admin_order_detail_context(request, order_id)
+    context = _admin_order_detail_context(request, order_id)
     order = context["order"]
-    forms = _initial_order_forms(order)
+    items = context["items"]
+    forms = _initial_order_forms(order, items)
     error_message = ""
     status_code = 200
     if request.method == "POST":
         try:
-            _apply_order_action(request, order, forms)
+            _apply_order_action(request, order, forms, items)
         except ValidationError as error:
             error_message = " ".join(error.messages)
             status_code = 400
-            context = selectors.admin_order_detail_context(request, order.pk)
+            context = _admin_order_detail_context(request, order.pk)
             order = context["order"]
+            items = context["items"]
+            action = request.POST.get("action")
+            if action == "pickup":
+                forms["pickup_form"] = fulfillment_forms.OrderPickupForm(
+                    items, request.POST, auto_id="admin-pickup-%s",
+                )
+            elif action == "pickup_correct":
+                forms["pickup_correction_form"] = fulfillment_forms.OrderPickupCorrectionForm(
+                    items, request.POST, auto_id="admin-pickup-correct-%s",
+                )
         else:
             messages.success(request, "Bestellung aktualisiert.")
             return redirect("orders_admin:order_detail", order_id=order.pk)
-    audit_page, audit = audit_history.paginated_entries(request, selectors.order_audit(order))
+    display_scopes = (
+        member_admin.detail_display_scopes(request) if request.method in {"GET", "HEAD"} else None
+    )
+    audit_page, audit = audit_history.paginated_entries(
+        request, selectors.order_audit(order), display_scopes=display_scopes,
+    )
+    pickup_page = Paginator(
+        fulfillment_selectors.pickup_history(order), DETAIL_PAGE_SIZE,
+    ).get_page(request.GET.get("pickup_page"))
+    pickups = list(pickup_page)
+    _attach_order_actor_labels(request, order, pickups, display_scopes=display_scopes)
     return render(request, "orders/admin_order_detail.html", {
         **context, **forms, "error_message": error_message, "audit_page": audit_page, "audit": audit,
+        "pickup_page": pickup_page,
     }, status=status_code)
 
 

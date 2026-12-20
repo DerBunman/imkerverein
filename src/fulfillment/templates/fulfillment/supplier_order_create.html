@@ -1,0 +1,74 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Lieferantenbestellung anlegen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'fulfillment_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellabwicklung</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Bestellabwicklung</p><h1>Lieferantenbestellung bestätigen</h1><p class="muted">Aggregiert bestätigte Bestellmengen (einschließlich offener Zahlungen, konservative B05-Annahme) je Lieferant, Produkt und Einheit aus historischen Bestell-Snapshots. Nach Bestätigung unveränderlich; Änderungen nur als neue Version mit Grund oder Korrektur.</p></div>
+</header>
+{% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
+<section class="card">
+  <h2>Kampagne und Lieferant wählen</h2>
+  <form method="get" class="admin-form" aria-label="Vorschau auswählen">
+    <label for="supplier-preview-campaign">Kampagne (geschlossen oder in Abwicklung, Preise festgestellt bzw. Fixpreis)</label>
+    <select id="supplier-preview-campaign" name="campaign">
+      <option value="">Bitte wählen</option>
+      {% for campaign in campaigns %}<option value="{{ campaign.pk }}"{% if campaign_id == campaign.pk|stringformat:"s" %} selected{% endif %}>{{ campaign.title }} · {{ campaign.get_status_display }} · {{ campaign.get_price_mode_display }}</option>{% endfor %}
+    </select>
+    <label for="supplier-preview-supplier">Lieferant</label>
+    <select id="supplier-preview-supplier" name="supplier">
+      <option value="">Bitte wählen</option>
+      {% for supplier in suppliers %}<option value="{{ supplier.supplier_name }}"{% if supplier_name == supplier.supplier_name %} selected{% endif %}>{{ supplier.supplier_name }} ({{ supplier.line_count }} Positionen, {{ supplier.ordered_quantity }} bestellt)</option>{% endfor %}
+    </select>
+    <button type="submit">Vorschau anzeigen</button>
+    {% if campaign_id %}<a class="button secondary" href="{% url 'fulfillment_admin:supplier_order_create' %}">Zurücksetzen</a>{% endif %}
+  </form>
+  {% if not campaigns %}<p class="muted">Keine geschlossene oder abwickelnde Kampagne mit festgestellten Preisen bzw. Fixpreis im eigenen Scope.</p>{% endif %}
+</section>
+{% if campaign %}
+<section class="card portal-table-card">
+  <h2>Bestätigte Mengen · {{ campaign.title }}</h2>
+  {% if suppliers %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Lieferanten mit bestätigten Mengen">
+    <table class="portal-table"><thead><tr><th scope="col">Lieferant</th><th scope="col">Positionen</th><th scope="col">Bestellt gesamt</th><th scope="col">Davon bezahlt</th><th scope="col">Davon offen/unbezahlt</th><th scope="col">Letzte Lieferantenbestellung</th></tr></thead>
+    <tbody>{% for supplier in suppliers %}<tr>
+      <th scope="row">{{ supplier.supplier_name }}</th>
+      <td>{{ supplier.line_count }}</td>
+      <td>{{ supplier.ordered_quantity }}</td>
+      <td>{{ supplier.paid_quantity }}</td>
+      <td>{{ supplier.unpaid_quantity }}</td>
+      <td>{% if supplier.latest_order %}<a href="{% url 'fulfillment_admin:supplier_order_detail' supplier.latest_order.pk %}">{{ supplier.latest_order.order_number }}</a> · Version {{ supplier.latest_order.version }}{% else %}—{% endif %}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+  {% else %}<p class="muted">Für diese Kampagne liegen noch keine bestätigten Bestellmengen vor.</p>{% endif %}
+</section>
+{% endif %}
+{% if selected_lines %}
+<section class="card portal-table-card">
+  <h2>Vorschau · {{ supplier_name }} ({{ totals.line_count }} Positionen)</h2>
+  <p class="muted">Bestellt gesamt: {{ totals.ordered_quantity }} · davon bezahlt: {{ totals.paid_quantity }} · davon offen/unbezahlt: {{ totals.unpaid_quantity }}. B05 ist offen; offene Zahlungen werden nicht abgezogen, sondern transparent ausgewiesen.</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Vorschau der Lieferantenbestellpositionen">
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Kategorie / Einheit</th><th scope="col">Bestellt</th><th scope="col">Davon bezahlt</th><th scope="col">Davon offen/unbezahlt</th></tr></thead>
+    <tbody>{% for line in selected_lines %}<tr>
+      <th scope="row">{{ line.product_name }}</th>
+      <td>{{ line.category_name }} · {{ line.unit_name }}{% if line.unit_abbreviation %} ({{ line.unit_abbreviation }}){% endif %}</td>
+      <td>{{ line.ordered_quantity }}</td>
+      <td>{{ line.paid_quantity }}</td>
+      <td>{{ line.unpaid_quantity }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+</section>
+{% endif %}
+{% if existing_order %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Bereits bestätigt" only %} Für diesen Lieferanten besteht bereits Version {{ existing_order.version }} (<a href="{% url 'fulfillment_admin:supplier_order_detail' existing_order.pk %}">{{ existing_order.order_number }}</a>). Eine unveränderte Wiederholung wird abgelehnt; eine neue Version ist nur mit Grund und verändertem Bestellstand zulässig.</p></section>{% endif %}
+{% if form %}
+<section class="card">
+  <h2>Lieferantenbestellung unveränderlich bestätigen</h2>
+  {% if form.errors %}<div role="alert" class="notice">{{ form.non_field_errors }}{% for field in form %}{% if field.errors %}<p>{{ field.label }}: {{ field.errors|join:", " }}</p>{% endif %}{% endfor %}</div>{% endif %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    {{ form.campaign }}{{ form.supplier }}{{ form.expected_campaign_revision }}{{ form.preview_digest }}{{ form.submission_id }}
+    {% include "website/components/form_field.html" with field=form.reason only %}
+    {% include "website/components/form_field.html" with field=form.confirm only %}
+    <div class="admin-actions"><button type="submit">Lieferantenbestellung bestätigen</button><a class="button secondary" href="{% url 'fulfillment_admin:index' %}">Abbrechen</a></div>
+  </form>
+</section>
+{% endif %}
+{% endblock %}

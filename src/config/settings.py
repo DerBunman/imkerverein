@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "events",
     "equipment",
     "orders",
+    "fulfillment",
     "circulars",
 ]
 
