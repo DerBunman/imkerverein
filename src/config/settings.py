@@ -38,6 +38,7 @@ INSTALLED_APPS = [
     "members",
     "notifications",
     "payments",
+    "cashbook",
     "fees",
     "events",
     "equipment",

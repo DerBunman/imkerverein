@@ -810,7 +810,10 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "finances", "club", "payments:index", "Finanzen",
-    payment_access.can_list, route_matches("payments", prefix=""), icon="tag",
+    payment_access.can_list,
+    lambda match: (route_matches("payments", prefix="")(match)
+                   or route_matches("cashbook", prefix="")(match)),
+    icon="tag",
 ))
 register_navigation(NavigationAdapter(
     "event-delivery", "club", "events:manual_notices", "Terminbenachrichtigungen",

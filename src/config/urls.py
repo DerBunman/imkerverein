@@ -11,6 +11,7 @@ urlpatterns = [
     path("konto/bestellungen/", include("orders.urls")),
     path("konto/", include("accounts.urls")),
     path("verwaltung/beitraege/", include("fees.urls")),
+    path("verwaltung/finanzen/kasse/", include("cashbook.urls")),
     path("verwaltung/finanzen/", include("payments.urls")),
     path("verwaltung/geraete/", include("equipment.admin_urls")),
     path("verwaltung/bestellungen/abwicklung/", include("fulfillment.admin_urls")),

@@ -28,6 +28,27 @@ class AccessContext:
     is_owner: bool = False
 
 
+def privileged_global_codes(user, permissions):
+    """One-statement global-scope projection for explicit privileged codes.
+
+    Caller is responsible for running this inside the relevant serialization/
+    authorization transaction and for separately verifying account/MFA facts.
+    """
+    codes = frozenset(code for code in permissions
+                      if (rule := CATALOG.get(code)) is not None and rule.privileged)
+    if not codes or not isinstance(user, User) or user.pk is None or not user.is_authenticated:
+        return frozenset()
+    eligible = _active_grants(timezone.now()) & Q(scope_resource="", scope_id="")
+    roles = RoleAssignment.objects.filter(
+        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
+        role__permissions__permission__in=codes,
+    ).values_list("role__permissions__permission", flat=True)
+    direct = DirectPermissionGrant.objects.filter(
+        eligible, user_id=user.pk, permission__in=codes,
+    ).values_list("permission", flat=True)
+    return frozenset(roles.union(direct)) & codes
+
+
 def allows(user, permission: str, *, context: AccessContext | None = None) -> bool:
     """Check a catalog code, current account/grants, time, scope and trusted facts.
 

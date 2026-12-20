@@ -1,0 +1,13 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{% if create %}Kassenkonto anlegen{% else %}Kassenkonto bearbeiten{% endif %}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% if account %}{% url 'cashbook:account_detail' account.pk %}{% else %}{% url 'cashbook:index' %}{% endif %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zur Kasse</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Kasse</p><h1>{% if create %}Kassenkonto anlegen{% else %}Kassenkonto bearbeiten{% endif %}</h1><p class="muted">{% if create %}Anfangsbestand, Belegnachweis und Eröffnungsdatum werden unveränderlich gespeichert. Korrekturen erfolgen später als dokumentierte Buchung.{% else %}Anfangsbestand, Belegnachweis und Eröffnungsdatum bleiben unverändert; Bezeichnung, Beschreibung und Aktivstatus sind mit Revisionsschutz änderbar.{% endif %}</p></div></header>
+<section class="card">
+  <form method="post" class="admin-form">{% csrf_token %}
+    {% include "website/components/form_fields.html" with form=form only %}
+    {% if account %}<p class="muted">Anfangsbestand: {{ opening_label }} seit {{ account.opening_on|date:"d.m.Y" }} · Belegnachweis: {{ opening_reference }} (unveränderlich).</p>{% endif %}
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="save" only %} Speichern</button><a class="button secondary" href="{% if account %}{% url 'cashbook:account_detail' account.pk %}{% else %}{% url 'cashbook:index' %}{% endif %}">Abbrechen</a></div>
+  </form>
+</section>
+{% endblock %}

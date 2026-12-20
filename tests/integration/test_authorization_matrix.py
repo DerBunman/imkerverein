@@ -58,6 +58,7 @@ EXPECTED = {
     "orders.manage": ("orders", True, True, False),
     "payments.read": ("payments", True, True, False),
     "payments.manage": ("payments", True, True, False),
+    "payments.export": ("payments", True, False, False),
     "fees.catalog.manage": ("fees", True, True, False),
     "fees.schedule.approve": ("fees", True, True, False),
     "fees.assessments.generate": ("fees", True, True, False),

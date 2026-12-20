@@ -1,0 +1,15 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Kassenabgleich {{ account.name }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'cashbook:account_detail' account.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zum Konto {{ account.name }}</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Kasse</p><h1>Kassenabgleich ohne Import</h1><p class="muted">Tatsächlichen Bestand (z. B. Kassensturz oder manuell geprüfter Bankauszug) dokumentieren. Es findet kein Bankimport und keine automatische Korrekturbuchung statt; Differenzen bleiben sichtbar.</p></div></header>
+{% if balance_error %}<p role="alert">{{ balance_error }}</p>{% endif %}
+{% if current_book %}<section class="card"><h2>Aktueller Buchbestand</h2><div class="portal-metrics">{% include "website/components/metric.html" with label="Buchbestand (Soll)" value=current_book icon="tag" tone="primary" only %}</div></section>{% endif %}
+{% if outcome %}<section class="card" role="status"><h2>Dokumentierter Abgleich</h2><dl class="portal-fields"><div><dt>Buchbestand (Soll)</dt><dd>{{ outcome.book }}</dd></div><div><dt>Tatsächlicher Bestand (Ist)</dt><dd>{{ outcome.actual }}</dd></div><div><dt>Differenz</dt><dd>{{ outcome.difference }}</dd></div></dl></section>{% endif %}
+<section class="card">
+  <form method="post" class="admin-form" novalidate>{% csrf_token %}
+    {% include "website/components/form_fields.html" with form=form only %}
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="save" only %} Abgleich dokumentieren</button><a class="button secondary" href="{% url 'cashbook:account_detail' account.pk %}">Abbrechen</a></div>
+  </form>
+</section>
+{% endblock %}

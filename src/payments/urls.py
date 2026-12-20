@@ -10,6 +10,7 @@ from fees import (
 
 from . import (
     allocation_views,
+    cashier_views,
     credit_views,
     member_correction_views,
     preview_views,
@@ -20,6 +21,8 @@ from . import (
 app_name = "payments"
 urlpatterns = [
     path("", views.index, name="index"),
+    path("dashboard/", cashier_views.cashier_dashboard, name="cashier_dashboard"),
+    path("export/", cashier_views.finance_export, name="finance_export"),
     path("zahlungserinnerungen/", reminder_views.index, name="fee_reminders"),
     path("beitragszahlungen/", payment_policy_views.index, name="fee_policy"),
     path("guthaben/", credit_views.index, name="credit"),
