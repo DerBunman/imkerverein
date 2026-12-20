@@ -12,10 +12,6 @@ Datiertes Protokoll der Owner-Entscheidungen, die die Agentenregeln betreffen. J
 - **Offene kritische Reviews:** Owner bestätigt im Gespräch, 2026-12-20: Offene unabhängige Reviews kritischer Änderungen werden mit dem GitHub-Label `needs-independent-review` gekennzeichnet; das Label wird bei Bedarf angelegt.
 - **Kern-AGENTS.md:** Owner bestätigt im Gespräch, 2026-12-20: Die neue Kernfassung ersetzt die bisherige `AGENTS.md` direkt auf dem Änderungsbranch (alte Fassung bleibt in der Git-Historie); bis zur Owner-Freigabe des PRs bleibt der Entwurf unverbindlich.
 
-### 2026-12-20 — Bank- und PayPal-Anbindung erst nach Go-live
-
-Owner-Anweisung, 2026-12-20: Die Implementierung der Anbindung von Bank-Schnittstellen (einschließlich Bankumsatzimport/Bankabgleich) und PayPal wird bis nach dem Go-live zurückgestellt. Für EPIC-08 und die manuellen Finanzabläufe werden ausschließlich die bestehenden manuellen Zahlungswege (Überweisung/Barzahlung über das gemeinsame Ledger) umgesetzt; keine Bank- oder PayPal-Integration, keine Provider-Zugangsdaten und keine Live-Zahlungen. Die Roadmap-Zuordnung `v1.2.0/later` für #58–#60/#63/#126 bleibt unverändert; dies ist keine Produktivfreigabe.
-
 ### 2026-12-20 — Entwurf Modell- und Reviewpolitik (Vorschlag/Entwurf, wartet auf Owner-Freigabe)
 
 Status: **Vorschlag/Entwurf, wartet auf Owner-Freigabe.** Grillme-Antworten: Owner bestätigt im Gespräch, 2026-12-20. Dieser Entwurf hebt frühere Orchestrierungs- und Lokalregeln in den genannten Punkten ausdrücklich auf; die bisherigen Einträge vom 2026-12-18 und 2026-12-19 bleiben als Historie erhalten. Details stehen in [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md), die Modell-Allowlist in [models.allowlist](models.allowlist).
