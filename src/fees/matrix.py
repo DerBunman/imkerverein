@@ -100,14 +100,18 @@ def project(schedule, page_number=1):
 def cell_values(row, cell, data):
     rate = cell["rate"]
     if not cell["available"]:
-        return (False, rate.annual_cents, rate.per_colony_cents) if rate else (False, None, None)
+        if rate:
+            return (False, rate.annual_cents, rate.per_colony_cents,
+                    rate.includes_district_rebate_cents)
+        return (False, None, None, None)
     prefix = cell["prefix"]
     enabled = row["required"] or data[prefix + "_enabled"]
     amounts = tuple(
         data[prefix + "_" + basis] if row["basis"] in {basis, "both"} else None
         for basis in BASES
     )
-    return (enabled, *amounts)
+    rebate = data.get(prefix + "_rebate") if row["item"].key == "IVR" else 0
+    return (enabled, *amounts, rebate)
 
 
 def snapshot(rate, kind):
@@ -118,7 +122,7 @@ def snapshot(rate, kind):
 
 def changed_rate(schedule, row, cell, data):
     rate = cell["rate"]
-    enabled, annual, colony = cell_values(row, cell, data)
+    enabled, annual, colony, rebate = cell_values(row, cell, data)
     if rate is None and annual is None and colony is None and (row["required"] or not enabled):
         return None
     before = snapshot(rate, cell["kind"]) if rate else {}
@@ -130,7 +134,9 @@ def changed_rate(schedule, row, cell, data):
         rate = rate or FeeRate(schedule=schedule, membership_type=cell["kind"], item=row["item"])
         rate.schedule, rate.item = schedule, row["item"]
         rate.annual_cents, rate.per_colony_cents, rate.enabled = annual, colony, enabled
+        rate.includes_district_rebate_cents = rebate
         catalog.copy_item_terms(rate)
+        rate.validate_rebate()
     after = snapshot(rate, cell["kind"])
     if before == after:
         return None

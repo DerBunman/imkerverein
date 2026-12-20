@@ -1,4 +1,5 @@
 from datetime import date
+from http import HTTPStatus
 
 import pytest
 from django.db import connection
@@ -23,6 +24,10 @@ pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passw
 MANAGE = PermissionCode.FEES_MANAGE
 APPROVE = PermissionCode.FEES_APPROVE
 GENERATE = PermissionCode.FEES_ASSESSMENTS_GENERATE
+IVR_ANNUAL_CENTS = 2750
+SEED_REBATE_CENTS = 210
+UPDATED_REBATE_CENTS = 250
+NEW_IVR_ANNUAL_CENTS = 1000
 
 
 def seeded():
@@ -212,6 +217,56 @@ def test_matrix_saves_optional_and_both_amounts_atomically(local_cms):
     assert client.post(path, data).status_code == 302
     rate.refresh_from_db()
     assert not rate.enabled and rate.annual_cents == 250
+
+
+def test_matrix_edits_ivr_rebate_with_validation_unknown_and_audit(local_cms):
+    _, client = account("fee-ui-rebate", MANAGE)
+    schedule = seeded()
+    ordinary = MembershipType.objects.get(key="ORDINARY")
+    ivr_rate = schedule.rates.get(item__key="IVR", membership_type=ordinary, scope="type")
+    assert ivr_rate.annual_cents == IVR_ANNUAL_CENTS
+    assert ivr_rate.includes_district_rebate_cents is None
+    path = url("detail", schedule)
+    response = client.get(path)
+    assert response.status_code == HTTPStatus.OK
+    assert "Rückvergütung enthalten" in response.content.decode()
+    prefix = f"cell_{ivr_rate.item_id}_{ordinary.pk}"
+    data = matrix_payload(response)
+    assert data[prefix + "_rebate"] == ""
+    assert client.post(path, data | {prefix + "_rebate": "99,00"}).status_code == HTTPStatus.BAD_REQUEST
+    ivr_rate.refresh_from_db()
+    assert ivr_rate.includes_district_rebate_cents is None
+    assert client.post(path, data | {prefix + "_rebate": "2,10"}).status_code == HTTPStatus.FOUND
+    ivr_rate.refresh_from_db()
+    assert ivr_rate.includes_district_rebate_cents == SEED_REBATE_CENTS
+    data = matrix_payload(client.get(path))
+    assert data[prefix + "_rebate"] == "2,10"
+    assert client.post(path, data | {prefix + "_rebate": "2,50"}).status_code == HTTPStatus.FOUND
+    ivr_rate.refresh_from_db()
+    assert ivr_rate.includes_district_rebate_cents == UPDATED_REBATE_CENTS
+    audit = FeeAudit.objects.filter(
+        target_kind="rate", target_id=ivr_rate.pk, action="update",
+    ).order_by("-pk").first()
+    assert audit.before["includes_district_rebate_cents"] == SEED_REBATE_CENTS
+    assert audit.after["includes_district_rebate_cents"] == UPDATED_REBATE_CENTS
+    data = matrix_payload(client.get(path)) | {prefix + "_rebate": ""}
+    assert client.post(path, data).status_code == HTTPStatus.FOUND
+    ivr_rate.refresh_from_db()
+    assert ivr_rate.includes_district_rebate_cents is None
+    # A new IVR cell left blank stays unknown (None) and rejects a rebate above the amount.
+    custom = MembershipType.objects.create(key="REBATE_CUSTOM", name="Rückvergütungstest")
+    response = client.get(path)
+    new_prefix = f"cell_{ivr_rate.item_id}_{custom.pk}"
+    new_data = matrix_payload(response) | {
+        new_prefix + "_annual": "10,00", new_prefix + "_rebate": "",
+    }
+    assert client.post(
+        path, new_data | {new_prefix + "_rebate": "20,00"},
+    ).status_code == HTTPStatus.BAD_REQUEST
+    assert client.post(path, new_data).status_code == HTTPStatus.FOUND
+    created = schedule.rates.get(item__key="IVR", membership_type=custom)
+    assert created.annual_cents == NEW_IVR_ANNUAL_CENTS
+    assert created.includes_district_rebate_cents is None
 
 
 def test_schedule_metadata_generation_guard(local_cms):

@@ -25,6 +25,8 @@ from .permissions import CATALOG, PermissionCode
 
 ADMIN_CODES = {PermissionCode.ROLES_MANAGE, PermissionCode.ROLES_ASSIGN}
 BUSINESS_CODES = frozenset(CATALOG) - ADMIN_CODES
+FINANCE_AUDITOR_TEMPLATE = "FINANCE_AUDITOR"
+FINANCE_AUDITOR_NAME = "Kassenprüfer"
 
 
 def local_enabled():
@@ -254,6 +256,18 @@ def save_role(request, *, role_id=None, name, description, office_hint, active, 
     return role
 
 
+def _assignment_role(authority, role_id, valid_until):
+    role = Role.objects.filter(pk=role_id, is_active=True, archived_at__isnull=True).first()
+    if role is None:
+        raise PermissionDenied
+    if role.template_key == FINANCE_AUDITOR_TEMPLATE and valid_until is None:
+        raise ValidationError("Für die Rolle „Kassenprüfer“ ist ein Ablaufdatum erforderlich.")
+    selected = check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
+    if not selected:
+        raise ValidationError("Die Rolle enthält keine Berechtigungen.")
+    return role, selected
+
+
 @transaction.atomic
 def assign(request, *, user_id, role_id=None, permission=None, permissions=None, valid_until=None):
     lock_control()
@@ -273,12 +287,7 @@ def assign(request, *, user_id, role_id=None, permission=None, permissions=None,
     if (role_id is not None) == bool(selected_codes):
         raise ValidationError("Eine Rolle oder mindestens ein Einzelrecht auswählen.")
     if role_id is not None:
-        role = Role.objects.filter(pk=role_id, is_active=True, archived_at__isnull=True).first()
-        if role is None:
-            raise PermissionDenied
-        selected = check_codes(authority, list(role.permissions.values_list("permission", flat=True)))
-        if not selected:
-            raise ValidationError("Die Rolle enthält keine Berechtigungen.")
+        role, selected = _assignment_role(authority, role_id, valid_until)
         query = RoleAssignment.objects.filter(user=target, role=role, scope_resource="", scope_id="", automatic_member_role=False)
         if live_grants(query).exists():
             raise ValidationError("Die Rolle ist bereits zugeordnet.")

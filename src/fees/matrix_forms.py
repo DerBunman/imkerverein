@@ -43,6 +43,26 @@ class MatrixForm(VersionedForm):
                 self.fields[name] = field
                 amount["field"] = self[name]
             cell["amounts"].append(amount)
+        cell["rebate"] = None
+        if row["item"].key == "IVR":
+            rebate_cents = rate.includes_district_rebate_cents if rate else None
+            rebate_value = (None if rebate_cents is None
+                            else f"{Decimal(rebate_cents) / 100:.2f}".replace(".", ","))
+            rebate = {
+                "label": "Rückvergütung enthalten",
+                "display": "unbekannt" if rebate_cents is None else presentation.money(rebate_cents),
+            }
+            if cell["available"]:
+                name = prefix + "_rebate"
+                label = f"{row['label']} / {cell['kind'].name}: Rückvergütung enthalten (EUR)"
+                field = euro_field(label)
+                field.initial = rebate_value
+                field.widget.attrs.update({
+                    "aria-label": label, "placeholder": "unbekannt", "inputmode": "decimal",
+                })
+                self.fields[name] = field
+                rebate["field"] = self[name]
+            cell["rebate"] = rebate
 
     def clean(self):
         data = super().clean()

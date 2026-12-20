@@ -10,6 +10,7 @@ from fees import (
 
 from . import (
     allocation_views,
+    audit_views,
     cashier_views,
     credit_views,
     member_correction_views,
@@ -22,6 +23,7 @@ app_name = "payments"
 urlpatterns = [
     path("", views.index, name="index"),
     path("dashboard/", cashier_views.cashier_dashboard, name="cashier_dashboard"),
+    path("pruefung/", audit_views.overview, name="finance_audit"),
     path("export/", cashier_views.finance_export, name="finance_export"),
     path("zahlungserinnerungen/", reminder_views.index, name="fee_reminders"),
     path("beitragszahlungen/", payment_policy_views.index, name="fee_policy"),
@@ -34,6 +36,17 @@ urlpatterns = [
         name="association_report_attestation",
     ),
     path("verbandsabgaben/<int:year>/csv/", association_views.export, name="association_export"),
+    path("verbandsabgaben/<int:year>/abgleich/", association_views.accountability, name="association_accountability"),
+    path(
+        "verbandsabgaben/<int:year>/abgleich/export/",
+        association_views.accountability_export,
+        name="association_accountability_export",
+    ),
+    path(
+        "verbandsabgaben/<int:year>/nachweis/<int:evidence_id>/korrektur/",
+        association_views.evidence_adjust,
+        name="association_evidence_adjust",
+    ),
     path("verbandsabgaben/<int:year>/position/<str:key>/", association_views.position, name="association_position"),
     path("abrechnung/<int:assessment_id>/pdf/", account_views.admin_pdf, name="assessment_pdf"),
     path("erfassen/", views.choose, name="choose"),

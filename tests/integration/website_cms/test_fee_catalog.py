@@ -26,6 +26,7 @@ from .helpers import account
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 MANAGE = PermissionCode.FEES_MANAGE
+REBATE_CENTS = 210
 
 
 def request_for(user, client):
@@ -165,6 +166,47 @@ def test_version_copy_rate_snapshot_and_approved_schedule_guard(local_cms):
                           key=rate.pk, reason="Nicht zulässig")
     audit = FeeAudit.objects.get(target_kind="rate", target_id=rate.pk)
     assert audit.before["annual_cents"] == 1200 and audit.after["annual_cents"] == 1500
+
+
+def test_rate_rebate_validation_audit_and_snapshot_unknown(local_cms):
+    from fees.annual import line_snapshot
+
+    user, client = account("fee-rebate-rule", MANAGE)
+    request = request_for(user, client)
+    schedule = seeded()
+    ordinary = MembershipType.objects.get(key="ORDINARY")
+    ivr_rate = schedule.rates.get(item__key="IVR", membership_type=ordinary, scope="type")
+    local_rate = schedule.rates.get(item__key="LOCAL_CLUB", membership_type=ordinary, scope="type")
+    assert ivr_rate.includes_district_rebate_cents is None
+    updated = catalog.save_rate(
+        request, schedule.pk, schedule.generation,
+        {"includes_district_rebate_cents": REBATE_CENTS},
+        key=ivr_rate.pk, reason="Dokumentierter Wert",
+    )
+    assert updated.includes_district_rebate_cents == REBATE_CENTS
+    schedule.refresh_from_db()
+    with pytest.raises(ValidationError):
+        catalog.save_rate(
+            request, schedule.pk, schedule.generation,
+            {"includes_district_rebate_cents": 3000}, key=ivr_rate.pk, reason="Zu hoch",
+        )
+    with pytest.raises(ValidationError):
+        catalog.save_rate(
+            request, schedule.pk, schedule.generation,
+            {"includes_district_rebate_cents": 10}, key=local_rate.pk, reason="Nur IVR",
+        )
+    updated = catalog.save_rate(
+        request, schedule.pk, schedule.generation,
+        {"includes_district_rebate_cents": 0}, key=ivr_rate.pk, reason="Ausdrücklich null",
+    )
+    assert updated.includes_district_rebate_cents == 0
+    audit = FeeAudit.objects.filter(target_kind="rate", target_id=ivr_rate.pk).order_by("-pk").first()
+    assert audit.before["includes_district_rebate_cents"] == REBATE_CENTS
+    assert audit.after["includes_district_rebate_cents"] == 0
+    updated.includes_district_rebate_cents = None
+    updated.save(update_fields=["includes_district_rebate_cents"])
+    assert line_snapshot(updated, 2750, 10)["district_rebate_cents"] is None
+    assert line_snapshot(local_rate, local_rate.annual_cents, 10)["district_rebate_cents"] == 0
 
 
 def test_readiness_blocks_exemption_conflict_and_missing_required_rate(local_cms):

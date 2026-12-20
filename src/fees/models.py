@@ -4,7 +4,47 @@ from typing import ClassVar
 from django.conf import settings
 from django.contrib.postgres.constraints import ExclusionConstraint
 from django.contrib.postgres.fields import DateRangeField, RangeOperators
+from django.core.exceptions import ValidationError
 from django.db import models
+
+
+class ImmutableEvidenceQuerySet(models.QuerySet):
+    message = "Verbandsnachweise sind unveränderlich; Korrekturen erfolgen als Nachtrag."
+
+    def update(self, **kwargs):
+        if self.exists():
+            raise ValueError(self.message)
+        return super().update(**kwargs)
+
+    def delete(self):
+        if self.exists():
+            raise ValueError(self.message)
+        return super().delete()
+
+    def bulk_update(self, objs, fields, batch_size=None):
+        if any(obj.pk is not None for obj in objs):
+            raise ValueError(self.message)
+        return super().bulk_update(objs, fields, batch_size=batch_size)
+
+    def bulk_create(self, objs, *args, **kwargs):
+        if kwargs.get("update_conflicts"):
+            raise ValueError(self.message)
+        return super().bulk_create(objs, *args, **kwargs)
+
+
+class ImmutableEvidenceModel(models.Model):
+    message: ClassVar[str] = "Verbandsnachweise sind unveränderlich; Korrekturen erfolgen als Nachtrag."
+
+    class Meta:
+        abstract = True
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValueError(self.message)
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError(self.message)
 
 
 class FeeRecipient(models.Model):
@@ -100,6 +140,7 @@ class FeeRate(models.Model):
     option_group = models.CharField(max_length=80, blank=True, default="")
     annual_cents = models.PositiveBigIntegerField(null=True, blank=True)
     per_colony_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    includes_district_rebate_cents = models.PositiveBigIntegerField(null=True, blank=True)
     enabled = models.BooleanField(default=True)
     source_note = models.CharField(max_length=500, blank=True, default="")
 
@@ -112,7 +153,38 @@ class FeeRate(models.Model):
             models.CheckConstraint(condition=models.Q(required=False) | models.Q(option_group=""), name="fees_rate_required_no_option"),
             models.CheckConstraint(condition=models.Q(annual_cents__isnull=True) | models.Q(annual_cents__lte=1000000000), name="fees_rate_annual_cents_limit"),
             models.CheckConstraint(condition=models.Q(per_colony_cents__isnull=True) | models.Q(per_colony_cents__lte=1000000000), name="fees_rate_per_colony_cents_limit"),
+            models.CheckConstraint(condition=(
+                models.Q(includes_district_rebate_cents__isnull=True)
+                | models.Q(includes_district_rebate_cents__lte=1000000000)
+            ), name="fees_rate_rebate_limit"),
+            models.CheckConstraint(condition=(
+                models.Q(includes_district_rebate_cents__isnull=True)
+                | models.Q(includes_district_rebate_cents=0)
+                | models.Q(
+                    basis="annual", annual_cents__isnull=False,
+                    includes_district_rebate_cents__lte=models.F("annual_cents"),
+                )
+            ), name="fees_rate_rebate_within_annual"),
         ]
+
+    def save(self, *args, **kwargs):
+        self.validate_rebate()
+        return super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        self.validate_rebate()
+
+    def validate_rebate(self):
+        rebate = self.includes_district_rebate_cents
+        if rebate is None or rebate == 0:
+            return
+        if not self.item_id or self.item.key != "IVR":
+            raise ValidationError("Eine Kreisrückvergütung ist nur bei IVR-Tarifen zulässig.")
+        if self.basis != "annual" or self.annual_cents is None:
+            raise ValidationError("Eine Kreisrückvergütung erfordert einen bekannten jährlichen IVR-Betrag.")
+        if rebate > self.annual_cents:
+            raise ValidationError("Die Kreisrückvergütung darf den enthaltenen IVR-Betrag nicht überschreiten.")
 
 
 class MemberFeeGroup(models.Model):
@@ -237,28 +309,125 @@ class AssessmentNotice(models.Model):
         ]
 
 
-class AssociationEvidence(models.Model):
+class AssociationEvidence(ImmutableEvidenceModel):
     """Manual evidence of an external action, never an automatic bank transaction."""
 
+    class Kind(models.TextChoices):
+        REPORT = "report", "Meldung"
+        REMITTANCE = "remittance", "Abführung"
+        INVOICE = "invoice", "Verbandsrechnung"
+
     campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
-    kind = models.CharField(max_length=12, choices=[("report", "Meldung"), ("remittance", "Abführung")])
+    kind = models.CharField(max_length=12, choices=Kind.choices)
     recipient = models.CharField(max_length=180)
+    liability_recipient = models.CharField(max_length=180, blank=True, default="")
     reference = models.CharField(max_length=160)
     occurred_on = models.DateField()
     amount_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    submission_id = models.UUIDField(null=True, blank=True, unique=True, editable=False)
     snapshot = models.JSONField(default=dict)
     actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
     created_at = models.DateTimeField(auto_now_add=True)
+    objects = ImmutableEvidenceQuerySet.as_manager()
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
             models.UniqueConstraint(fields=["campaign", "kind", "recipient", "reference"],
                                     name="fees_association_evidence_unique"),
+            models.CheckConstraint(condition=models.Q(kind__in=["report", "remittance", "invoice"]),
+                                   name="fees_association_evidence_kind"),
             models.CheckConstraint(condition=(
                 models.Q(kind="report", amount_cents__isnull=True)
-                | models.Q(kind="remittance", amount_cents__gt=0, amount_cents__isnull=False)
+                | models.Q(kind__in=["remittance", "invoice"], amount_cents__gt=0, amount_cents__isnull=False)
             ), name="fees_association_evidence_amount"),
         ]
+
+
+class AssociationEvidenceAdjustment(ImmutableEvidenceModel):
+    """Append-only counter-entry or additional documented correction."""
+
+    evidence = models.ForeignKey(AssociationEvidence, on_delete=models.PROTECT, related_name="adjustments")
+    submission_id = models.UUIDField(unique=True, editable=False)
+    amount_delta_cents = models.BigIntegerField()
+    occurred_on = models.DateField()
+    reference = models.CharField(max_length=160)
+    reason = models.CharField(max_length=300)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = ImmutableEvidenceQuerySet.as_manager()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["evidence", "reference"],
+                name="fees_association_adjustment_reference_unique",
+            ),
+            models.CheckConstraint(condition=(
+                models.Q(amount_delta_cents__gte=-1000000000000,
+                         amount_delta_cents__lte=1000000000000)
+                & ~models.Q(amount_delta_cents=0)
+            ), name="fees_association_adjustment_amount"),
+            models.CheckConstraint(condition=~models.Q(reference=""), name="fees_association_adjustment_reference"),
+            models.CheckConstraint(condition=~models.Q(reason=""), name="fees_association_adjustment_reason"),
+        ]
+
+    def __str__(self):
+        return f"Korrektur {self.pk} zu Nachweis {self.evidence_id}"
+
+
+class AssociationAudit(ImmutableEvidenceModel):
+    """Append-only audit for association evidence and corrections."""
+
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    evidence = models.ForeignKey(AssociationEvidence, null=True, blank=True, on_delete=models.PROTECT,
+                                 related_name="audit_events")
+    adjustment = models.ForeignKey(AssociationEvidenceAdjustment, null=True, blank=True,
+                                   on_delete=models.PROTECT, related_name="audit_events")
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    action = models.CharField(max_length=32)
+    reason = models.CharField(max_length=300, blank=True, default="")
+    details = models.JSONField(default=dict)
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = ImmutableEvidenceQuerySet.as_manager()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=~models.Q(action=""), name="fees_association_audit_action"),
+        ]
+
+    def __str__(self):
+        return f"Verbandsnachweis-Audit {self.action} ({self.pk})"
+
+
+class AssociationExportRun(ImmutableEvidenceModel):
+    """Minimal historical export metadata; never stores file content or PII."""
+
+    class Kind(models.TextChoices):
+        BREAKDOWN = "breakdown", "Soll/Ist-Auswertung"
+        PACKAGE = "package", "Nachmeldepaket"
+        SUMMARY = "summary", "Beitragsauswertung (Alt-CSV)"
+
+    campaign = models.ForeignKey("members.ColonyReportingYear", on_delete=models.PROTECT)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    file_format = models.CharField(max_length=8, default="csv")
+    as_of_date = models.DateField(null=True, blank=True)
+    row_count = models.PositiveIntegerField()
+    sections = models.JSONField(default=list)
+    filtered = models.BooleanField(default=False)
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+    objects = ImmutableEvidenceQuerySet.as_manager()
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.CheckConstraint(condition=models.Q(file_format="csv"), name="fees_association_export_format"),
+            models.CheckConstraint(condition=models.Q(kind__in=["breakdown", "package", "summary"]),
+                                   name="fees_association_export_kind"),
+        ]
+
+    def __str__(self):
+        return f"Verbandsexport {self.kind} ({self.campaign_id})"
 
 
 class AssociationReport(models.Model):

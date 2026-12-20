@@ -4,7 +4,7 @@
 <p><a class="icon-label" href="{% url 'payments:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Finanzen</a></p>
 <header class="admin-heading">
   <div><p class="eyebrow muted">Vereinsverwaltung · Finanzen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="dashboard" only %} Kassierer-Dashboard</h1><p class="muted">Aggregierte Finanzübersicht für {{ today|date:"d.m.Y" }}. Mitglieds-Ledger und Kassenbestände werden getrennt ausgewiesen und nicht addiert. Keine Einzelmitglieds-, Spender- oder Kontodaten.</p></div>
-  <div class="admin-actions"><a class="button secondary" href="{% url 'cashbook:index' %}">Kasse / Kassenbuch</a>{% if can_export %}<a class="button" href="{% url 'payments:finance_export' %}">{% include "website/components/portal_icon.html" with icon="download" only %} Finanzexport</a>{% endif %}</div>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'cashbook:index' %}">Kasse / Kassenbuch</a><a class="button secondary" href="{% url 'payments:finance_audit' %}">Kassenprüfung</a>{% if can_export %}<a class="button" href="{% url 'payments:finance_export' %}">{% include "website/components/portal_icon.html" with icon="download" only %} Finanzexport</a>{% endif %}</div>
 </header>
 {% if error %}<p role="alert">{{ error }}</p>{% endif %}
 {% if metrics_error %}<p role="alert">{{ metrics_error }}</p>{% endif %}
@@ -71,10 +71,10 @@
   {% if liabilities_error %}<p role="alert">Offene Verbandsverbindlichkeiten nicht bestimmbar (unbekannt, nicht 0): {{ liabilities_error }}</p>
   {% elif selected_year is None %}<p class="muted">Keine Beitragsjahre vorhanden.</p>
   {% elif liability_rows %}
-    <div class="portal-metrics">{% include "website/components/metric.html" with label="Offene Verbandsverbindlichkeiten gesamt" value=liability_open_total icon="file" tone="primary" only %}</div>
+    <div class="portal-metrics">{% include "website/components/metric.html" with label="Offene Verbandsverbindlichkeiten gesamt" value=liability_open_total icon="file" tone="primary" only %}{% include "website/components/metric.html" with label="Enthaltene Kreisrückvergütung" value=liability_rebate_total icon="tag" hint="Im Brutto enthalten, nicht zusätzlich erhoben" only %}</div>
     <div class="portal-table-wrap" tabindex="0" aria-label="Verbandsverbindlichkeiten">
       <table class="portal-table"><thead><tr><th scope="col">Empfänger</th><th scope="col" class="portal-amount">Soll (abgerechnet)</th><th scope="col" class="portal-amount">Ist (Abführung)</th><th scope="col" class="portal-amount">Offen</th></tr></thead><tbody>
-      {% for row in liability_rows %}<tr><th scope="row">{{ row.recipient }}</th><td class="portal-amount">{{ row.billed_label }}</td><td class="portal-amount">{{ row.remitted_label }}</td><td class="portal-amount"><strong>{{ row.open_label }}</strong>{% if row.overpaid_cents %}<small>Überzahlt: {{ row.overpaid_label }}</small>{% endif %}</td></tr>{% endfor %}
+      {% for row in liability_rows %}<tr><th scope="row">{{ row.recipient }}{% if row.payment_paths_label != "—" %}<small>Zahlungswege: {{ row.payment_paths_label }}</small>{% endif %}<small>Rückvergütung enthalten: {{ row.rebate_label }} · Rechnung: {{ row.invoice_label }}</small></th><td class="portal-amount">{{ row.billed_label }}</td><td class="portal-amount">{{ row.remitted_label }}</td><td class="portal-amount"><strong>{{ row.open_label }}</strong>{% if row.overpaid_cents %}<small>Überzahlt: {{ row.overpaid_label }}</small>{% endif %}</td></tr>{% endfor %}
       </tbody></table>
     </div>
   {% else %}<p class="muted">Für {{ selected_year.year }} liegen keine abgerechneten Verbandspositionen oder Abführungen vor.</p>{% endif %}

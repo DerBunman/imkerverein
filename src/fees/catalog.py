@@ -17,7 +17,7 @@ CATALOG_MODELS = {
     "item": (FeeItem, ("name", "recipient", "purpose", "basis", "scope", "required", "option_group", "is_active")),
 }
 RATE_FIELDS = ("item", "membership_type", "association_group", "annual_cents", "per_colony_cents",
-               "enabled", "source_note")
+               "includes_district_rebate_cents", "enabled", "source_note")
 SCHEDULE_FIELDS = ("reporting_date", "due_date", "late_report_deadline", "source_note", "decision")
 
 

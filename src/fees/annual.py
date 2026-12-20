@@ -243,10 +243,16 @@ def submit_change(actor, assessment, data, revision, previous, proposal):
 
 
 def line_snapshot(rate, value, count):
+    rebate = (rate.includes_district_rebate_cents
+              if rate.item.key == "IVR" else 0)
+    membership_type = rate.membership_type
     return {
         "rate": rate.pk, "item": rate.item_id, "label": rate.label, "recipient": rate.recipient_name,
+        "membership_type_id": rate.membership_type_id,
+        "membership_type_name": membership_type.name if membership_type else None,
         "basis": rate.basis, "annual_cents": rate.annual_cents, "per_colony_cents": rate.per_colony_cents,
         "colony_count": count, "amount_cents": value, "required": rate.required,
+        "district_rebate_cents": rebate,
     }
 
 
