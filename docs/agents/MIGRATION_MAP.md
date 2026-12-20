@@ -57,3 +57,46 @@ Nachweis der migrationsbedingten Aufteilung der `AGENTS.md` (Stand vor der Neust
 | `[skip ci]`-Klärung | docs/agents/DECISIONS.md; docs/RELEASE_GATES.md | beschlossen 2026-12-18 |
 | Offene Entscheidungen | docs/agents/DECISIONS.md | 2026-12-18 entschieden (keine offenen) |
 | Ladetabelle / Pflichtlektüre nach Aufgabentyp | docs/agents/README.md | neu |
+
+## Neustrukturierung 2026-12-20: Kern-AGENTS.md und Regel-IDs
+
+Die frühere Aufteilung oben bleibt als historischer Nachweis erhalten. Die neue Kernfassung `AGENTS.md` enthält die Regeln R1–R34; Details bleiben in den genannten Dateien und sind je Regel-ID verlinkt. Die vollständige Bestandsaufnahme jeder alten Regel mit Disposition und Durchsetzungsprüfung steht in [docs/audits/2026-12-20-agentenregeln-inventar.md](../audits/2026-12-20-agentenregeln-inventar.md).
+
+| Kern-ID | Thema (Kurzfassung) | Detaildatei(en) |
+|---|---|---|
+| R1 | Pflichtlektüre und Ladetabelle | docs/agents/README.md |
+| R2 | Quellenrangordnung und ADRs | docs/agents/README.md |
+| R3 | Widersprüche eskalieren, Unbekanntes nicht erfinden | docs/agents/DOMAIN_RULES.md, docs/agents/DECISIONS.md |
+| R4 | Roadmap-Selbsttest nach Graphänderung | docs/agents/README.md |
+| R5 | Technische Doku, Context7/MCP, Untrusted Content | docs/agents/MODELS_AND_PROVIDERS.md |
+| R6 | Menschliche Freigaben und sichere Alternativen | docs/agents/DECISIONS.md, docs/RELEASE_GATES.md |
+| R7 | Automatisierungsgate und Release-Klassen | docs/agents/CI_AND_TESTS.md |
+| R8 | Keine CI-/Git-/Käufe-/Rechteänderungen ohne Freigabe | docs/agents/CI_AND_TESTS.md |
+| R9 | Ehrlichkeit bei Nachweisen und Tests | docs/agents/README.md |
+| R10 | Geheimnis-, Daten- und Fixture-Schutz | docs/agents/README.md |
+| R11 | Keine falsche Unabhängigkeit/Prüferbehauptung | docs/agents/MODELS_AND_PROVIDERS.md |
+| R12 | Deny by default, Autorisierung, Framework-Sicherheit | docs/agents/DOMAIN_RULES.md, docs/agents/UI_ACCEPTANCE.md |
+| R13 | Geld-, Transaktions- und Zahlungsintegrität | docs/agents/DOMAIN_RULES.md |
+| R14 | Testpflichten und unveränderte Gates | docs/agents/CI_AND_TESTS.md |
+| R15 | Abhängigkeiten, SBOM, CVE-Gate und Multiarch | docs/agents/CI_AND_TESTS.md |
+| R16 | Barrierefreie UI und Portalmodul-Standards | docs/agents/UI_ACCEPTANCE.md |
+| R17 | Fach- und Finanzregeln | docs/agents/DOMAIN_RULES.md |
+| R18 | Performance, Wartbarkeit und Betrieb | docs/agents/PERFORMANCE_AND_CODE.md, docs/agents/OPERATIONS_AND_HOSTING.md |
+| R19 | Deutsch für UI/Fachdoku, Englisch für Code/Commits | docs/agents/README.md |
+| R20 | Branch-/Issue-Workflow und Scope | docs/agents/README.md |
+| R21 | Inspizieren, Plan, Umsetzung, Review, Restrisiken | docs/agents/PERFORMANCE_AND_CODE.md |
+| R22 | Lokale Prüfungen und einzige PR-CI | docs/agents/PERFORMANCE_AND_CODE.md |
+| R23 | Doku, Migration Notes, ADRs, keine Regeländerung | docs/agents/README.md |
+| R24 | Keine Selbst-Freigabe; Parallelisierung/Migrationen | docs/agents/DECISIONS.md |
+| R25 | Zeitgebundenes nur in DECISIONS | docs/agents/DECISIONS.md |
+| R26 | Orchestrierung nur DeepSeek Flash, nie OpenAI | docs/agents/MODELS_AND_PROVIDERS.md |
+| R27 | Ist-Zustand Modellauswahl und Provider | docs/agents/MODELS_AND_PROVIDERS.md |
+| R28 | DeepSeek V4 Pro verboten; Eskalation/Fallback | docs/agents/MODELS_AND_PROVIDERS.md |
+| R29 | Zweistufiger Review kritisch/nichtkritisch | docs/agents/MODELS_AND_PROVIDERS.md |
+| R30 | Ohne OpenAI offen halten, Label, kein Merge/G3/G4 | docs/agents/MODELS_AND_PROVIDERS.md |
+| R31 | Kontingent sparen, Vorreview, schmale Pakete | docs/agents/MODELS_AND_PROVIDERS.md |
+| R32 | Kritischer Review nur OpenAI, Ersatz nur Owner | docs/agents/MODELS_AND_PROVIDERS.md |
+| R33 | Modell-Allowlist und Prüfskript | docs/agents/MODELS_AND_PROVIDERS.md, docs/agents/models.allowlist |
+| R34 | Messregel inklusive offener kritischer Reviews | docs/agents/MODELS_AND_PROVIDERS.md |
+
+Zeitgebundene Verweise und Ausnahmen (u. a. frühere Issue-/PR-/Datumsbezüge aus CI_AND_TESTS, PERFORMANCE_AND_CODE, DOMAIN_RULES, UI_ACCEPTANCE und MODELS_AND_PROVIDERS) sind nach [DECISIONS.md](DECISIONS.md) verschoben; die Datensätze vom 2026-12-18 und 2026-12-19 bleiben dort als Historie erhalten, werden in den betroffenen Punkten aber durch den Entwurf vom 2026-12-20 aufgehoben.

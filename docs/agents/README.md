@@ -1,25 +1,31 @@
 # Agentenregeln — Übersicht und Pflichtlektüre
 
-Diese Datei beschreibt, wann welche Regeldatei geladen wird, und welche Quellen je Aufgabentyp Pflichtlektüre sind. Die Rangordnung der Quellen steht in [`AGENTS.md`](../../AGENTS.md#source-of-truth).
+Diese Datei beschreibt, wann welche Regeldatei geladen wird und welche Quellen je Aufgabentyp Pflichtlektüre sind. Die Kernregeln stehen in [`AGENTS.md`](../../AGENTS.md); die Rangordnung der Quellen dort in [R2](#R2). Datierte Owner-Beschlüsse und zeitgebundene Ausnahmen stehen ausschließlich in [DECISIONS.md](DECISIONS.md).
 
 ## Ladetabelle
 
 | Datei | Inhalt | Wann laden |
 |---|---|---|
-| [`AGENTS.md`](../../AGENTS.md) | Kern: Quellen, Workflow, Security and quality, Human approval gates, Ladetabelle | Immer |
-| [DOMAIN_RULES.md](DOMAIN_RULES.md) | Club- und Beitragsinvarianten, Fachregeln, Audits, Manual finance first, Finanzhärtung | Bei Fachdomäne (Mitglieder, Beiträge, Finanzen, Verbände) |
+| [`AGENTS.md`](../../AGENTS.md) | Kernregeln R1–R34: Quellen/Eskalation, Freigaben, Ehrlichkeit, Sicherheit, Workflow, Review/Modelle | Immer |
+| [DOMAIN_RULES.md](DOMAIN_RULES.md) | Vereins- und Beitragsinvarianten, Fachregeln, Audits, Manual finance first, Finanzhärtung, Audit-Invarianten | Bei Fachdomäne (Mitglieder, Beiträge, Finanzen, Verbände) |
 | [UI_ACCEPTANCE.md](UI_ACCEPTANCE.md) | Visuelle Qualität, progressive Interaktion, OpenCode Browse | Bei jeder UI-Änderung und UI-Abnahme |
-| [CI_AND_TESTS.md](CI_AND_TESTS.md) | CI-Kadenz, Test-Effizienz, Renovate-Kadenz, Runtime-CVE, Multiarch | Bei CI-, Test-, Security-, Abhängigkeits- und Release-Arbeit |
+| [CI_AND_TESTS.md](CI_AND_TESTS.md) | CI-Kadenz, Test-Effizienz, Renovate-Bezug, Runtime-CVE, Multiarch | Bei CI-, Test-, Security-, Abhängigkeits- und Release-Arbeit |
 | [PERFORMANCE_AND_CODE.md](PERFORMANCE_AND_CODE.md) | Performance, Wartbarkeit, lokale Abnahme, Aufgaben-Sichtbarkeit, Qualitätsprüfung | Bei Code-, Performance-, Dashboard- und Abnahme-Arbeit |
 | [OPERATIONS_AND_HOSTING.md](OPERATIONS_AND_HOSTING.md) | Low-cost Hosting, Persistenz, Updates | Bei Hosting-, Deployment-, Migrations- und Abhängigkeitsarbeit |
-| [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md) | Verbindliche Modell- und Reasoningstrategie, bestätigte Provider-Allowlist, Fallback-Grenzen, Werkzeuge/Doku | Bei Delegation, Modellwahl, Tool- und Doku-Fragen |
-| [DECISIONS.md](DECISIONS.md) | Datiertes Beschlussprotokoll des Owners, offene Entscheidungen | Bei Auslegung von Owner-Entscheidungen und Widersprüchen |
-| [MIGRATION_MAP.md](MIGRATION_MAP.md) | Nachweis der Aufteilung aus der früheren AGENTS.md | Einmalige Migration/Nachprüfung |
-| [README.md](README.md) | Diese Übersicht und Pflichtlektüre | Beim Start |
+| [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md) | Aktuelle Modell- und Reviewpolitik, Provider-Allowlist, Fallback-Grenzen, Werkzeuge/Doku, Messregel, offene Punkte | Bei Delegation, Modellwahl, Review-, Tool- und Doku-Fragen |
+| [models.allowlist](models.allowlist) | Zulässige, verbotene und derzeit deaktivierte Modell-IDs | Bei Modellwahl und Prüfung der Modellkonfiguration |
+| [DECISIONS.md](DECISIONS.md) | Datiertes Beschlussprotokoll des Owners, zeitgebundene Ausnahmen, offene Entscheidungen | Bei Auslegung von Owner-Entscheidungen, Zeitbezügen und Widersprüchen |
+| [MIGRATION_MAP.md](MIGRATION_MAP.md) | Nachweis der früheren Aufteilung und der neuen Kernregel-IDs R1–R34 | Einmalige Migration/Nachprüfung |
+| [README.md](README.md) | Diese Übersicht, Pflichtlektüre und Durchsetzungsverweis | Beim Start |
+| docs/PERFORMANCE_GUIDELINES.md | Performance-Standards | Bei Code-, Performance- und Dashboard-Arbeit (zusätzlich zu den Agentenregeln) |
+| docs/LASTENHEFT.md, docs/PFLICHTENHEFT.md, docs/BUSINESS_RULES.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/DATA_MODEL.md, relevante ADRs, zugewiesenes Issue | Fachliche Quellen und Rangordnung gemäß R2 | Nur nach Aufgabenbezug/Quellenrangordnung und Ladetabelle, nicht mehr pauschale Basis-Pflichtlektüre |
 
+Durchsetzungsübersicht je Kernregel (heute erzwungen oder nur Prosa, plus Vorschläge): [Inventar und Durchsetzung](../audits/2026-12-20-agentenregeln-inventar.md#durchsetzung-der-kernregeln).
+
+<a id="R1"></a>
 ## Basis-Pflichtlektüre (alle Aufgabentypen)
 
-Read README.md, docs/PERFORMANCE_GUIDELINES.md, docs/CODE_QUALITY.md, docs/LOCAL_DEVELOPMENT.md, docs/LASTENHEFT.md, docs/PFLICHTENHEFT.md, docs/ROADMAP.md, docs/ARCHITECTURE.md, docs/DATA_MODEL.md, relevant ADRs and the assigned issue.
+Vor jeder Aufgabe lesen: `AGENTS.md` (Kernregeln), `docs/CODE_QUALITY.md`, `docs/LOCAL_DEVELOPMENT.md` und das aufgabentypbezogene Dokument gemäß der folgenden Tabelle. Weitere Fachquellen nur nach Ladetabelle bzw. Aufgabenbezug laden.
 
 ## Pflichtlektüre nach Aufgabentyp
 
@@ -31,4 +37,44 @@ Read README.md, docs/PERFORMANCE_GUIDELINES.md, docs/CODE_QUALITY.md, docs/LOCAL
 | CI/Security | docs/agents/CI_AND_TESTS.md, docs/SECURITY_CONCEPT.md, docs/TEST_CONCEPT.md, docs/RELEASE_GATES.md, docs/CI_SECURITY.md, docs/SECURITY_FINDINGS_REVIEW.md |
 | Docs-only | Die geänderten Dokumente, docs/ROADMAP.md (falls Roadmap berührt), docs/CODE_QUALITY.md, docs/LOCAL_DEVELOPMENT.md |
 | Deploy | docs/OPERATIONS.md, docs/agents/OPERATIONS_AND_HOSTING.md, docs/adr/0007-low-maintenance-updates.md, docs/RELEASE_GATES.md |
-| Delegation/Modellwahl/Werkzeuge | docs/agents/MODELS_AND_PROVIDERS.md |
+| Delegation/Modellwahl/Werkzeuge | docs/agents/MODELS_AND_PROVIDERS.md, docs/agents/models.allowlist |
+| Agentenregeln/Governance | docs/agents/DECISIONS.md, docs/agents/MIGRATION_MAP.md, docs/audits/2026-12-20-agentenregeln-inventar.md |
+
+<a id="R2"></a>
+## Quellenrangordnung und Eskalation
+
+Die verbindliche Rangordnung und Quellenzuordnung ist in `AGENTS.md` R2 zusammengefasst. Bei Widersprüchen oder fehlenden Entscheidungen wird gemäß R3/Kernregeln eskaliert; datierte Ausnahmen und Beschlüsse stehen in [DECISIONS.md](DECISIONS.md), nicht in den Dauerregeln.
+
+<a id="R4"></a>
+## Roadmap- und Dokumentkonsistenz
+
+Nach Änderungen am Roadmap-Graphen ist `python3 docs/tools/validate_roadmap.py --self-test` auszuführen. Regel-ID- und Dokumentkonsistenz wird lokal mit `python3 docs/tools/validate_agent_rules.py` geprüft; Modellregeln mit `python3 docs/tools/validate_agent_models.py` (siehe R33).
+
+<a id="R9"></a>
+## Ehrlichkeit und Nachweise
+
+Niemals Tests, Prüfungen, Prüfer, Unabhängigkeit, Screenshots oder Dokumentationsnachweise erfinden oder behaupten. Ausgeführte und nicht ausgeführte Prüfungen, unbekannte Messwerte und offene Nachweise werden ausdrücklich so benannt; Einzelheiten zu Delegation und Werkzeugen stehen in [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md).
+
+<a id="R10"></a>
+## Daten- und Geheimnisschutz
+
+Keine Secrets, Zugangsdaten, echten Mitglieds-, Zahlungs- oder Produktionsdaten in Logs, Quellcode, Fixtures oder Agentenaufträgen; nur freigegebene Quellcodes, Dokumentationen und synthetische Testdaten verwenden, keine unlizenzierten Website-Bilder oder personenbezogenen Daten übernehmen. Provider- und Datenumfangregeln stehen in [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md).
+
+<a id="R19"></a>
+## Sprache
+
+UI und fachliche Dokumente werden auf Deutsch geschrieben; Code, Bezeichner, Commands und Commit-Messages (Conventional Commits) bleiben Englisch.
+
+<a id="R20"></a>
+## Branch- und Issue-Workflow
+
+Ein Issue pro Branch `feature/<issue>-<slug>`, außer ausdrücklich owner-freigegebenen Integrationschargen mit getracktem Umfang. Vor Beginn Abhängigkeiten, Akzeptanzkriterien und Scope prüfen; Fremdes außerhalb des Scopes lassen. Zeitgebundene Branch-Ausnahmen stehen in [DECISIONS.md](DECISIONS.md).
+
+<a id="R23"></a>
+## Dokumentation und Architektur
+
+Änderungen werden mit Dokumentation und Migration Notes begleitet; Architekturentscheidungen werden in ADRs festgehalten. Architektur- und Fachregeln dürfen nicht eigenmächtig geändert werden.
+
+## Offene Punkte
+
+Unbelegtes automatisches Fallback- und Rückwechselverhalten (Rate-Limit/Rückwechsel), der reale Provider-Fallback-Test und der Stand globaler OpenCode-Agentendefinitionen gegenüber dieser Entwurfspolitik sind in [MODELS_AND_PROVIDERS.md](MODELS_AND_PROVIDERS.md#offene-punkte) und [DECISIONS.md](DECISIONS.md) als offen dokumentiert. Ebenso sind Branch-Protection und das GitHub-Label `needs-independent-review` nicht durch diesen Doku-Diff geprüft oder angelegt; Repository-Rechte wurden nicht geändert.
