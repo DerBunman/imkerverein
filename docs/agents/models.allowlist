@@ -1,0 +1,35 @@
+# Modell-Allowlist für dieses Projekt (Entwurf, wartet auf Owner-Freigabe; siehe DECISIONS.md)
+#
+# Format: Abschnitte [allowed], [forbidden], [disabled]; eine Modell-ID pro Zeile.
+# Ein optionales "#variant" wird bei der Prüfung abgetrennt. Wildcards mit * sind erlaubt.
+# Die Datei wird von docs/tools/validate_agent_models.py gelesen; globale Konfigurationen
+# werden nur gelesen und berichtet, niemals geändert.
+
+[allowed]
+# Einziges aktives DeepSeek-Modell; Varianten: none, low, high, max.
+deepseek/deepseek-flash
+# OpenAI nur für kritische unabhängige Reviews und komplexe/schwierige Aufgaben; Varianten: high, xhigh, max.
+openai/gpt-6.2-sol
+
+[forbidden]
+# DeepSeek V4 Pro und andere DeepSeek-Modelle außer deepseek/deepseek-flash sind hart verboten.
+deepseek/deepseek-v4-pro
+deepseek/deepseek-v4
+deepseek/deepseek-v4.1-pro
+deepseek/deepseek-pro
+# Nicht zugelassene OpenAI-Modelle für die aktuelle Politik (Terra nicht für Normalentwicklung; Luna nicht vorgesehen).
+openai/gpt-6.1-terra
+openai/gpt-6-luna
+# Nicht zugelassene Provider/Familien.
+anthropic/*
+google/*
+gemini/*
+opencode/*
+meta/*
+mistral/*
+qwen/*
+claude*
+
+[disabled]
+# Lokale Agenten und lokales Qwen sind derzeit deaktiviert; bei Reaktivierung nur nach Owner-Entscheid.
+local-4090/qwen3-coder-local
