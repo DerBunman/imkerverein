@@ -1,0 +1,6 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Export nicht möglich{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1>Export nicht möglich</h1></div></header>
+<section class="card" role="alert"><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=message only %}</p><p><a class="button secondary" href="{{ back_url }}">Zurück zur Auswertung</a></p></section>
+{% endblock %}

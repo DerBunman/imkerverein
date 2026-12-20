@@ -1,0 +1,19 @@
+<div data-order-preview-fragment>
+  {% if preview.variable_pending %}<p class="muted" data-order-preview-note>Unverbindliche Reservierung: Der endgültige Staffelpreis wird nach Bestellschluss über die Gesamtmenge der Kampagne pro Produkt festgelegt. Vorher entsteht keine Forderung.</p>
+  {% elif preview.all_priced %}<p class="muted" data-order-preview-note>Serverberechnete Vorschau aus den eingegebenen Mengen. Verbindlich ist die Prüfung beim Abschluss.</p>{% endif %}
+  {% if preview.errors %}<div role="alert" data-order-preview-errors><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label="Bitte Mengen prüfen" only %}</p><ul>{% for message in preview.errors %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endif %}
+  {% if preview.rows %}
+  <div class="portal-table-wrap" tabindex="0">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Produkt</th><th scope="col">Menge</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
+      <tbody>{% for row in preview.rows %}<tr>
+        <th scope="row">{{ row.product.name }}<small>{{ row.product.supplier.name }} · {{ row.product.unit.name }}</small></th>
+        <td>{{ row.quantity|default_if_none:"—" }}</td>
+        <td class="portal-amount">{{ row.unit_price_label }}</td>
+        <td class="portal-amount">{{ row.line_total_label }}{% if row.error %}<small role="alert">{{ row.error }}</small>{% endif %}</td>
+      </tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted" data-order-preview-empty>Noch keine Menge ausgewählt.</p>{% endif %}
+  <div class="portal-review-total"><span>Voraussichtliche Gesamtsumme</span><strong data-order-preview-total>{{ preview.total_label }}</strong></div>
+</div>

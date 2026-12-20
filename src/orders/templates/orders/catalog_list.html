@@ -1,0 +1,24 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ label }} – Sammelbestellungen{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellverwaltung</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Katalog</p><h1>{{ label }}</h1><p class="muted">Frei pflegbare Stammdaten für Sammelbestellungen. Einträge werden nicht gelöscht; Inaktivität erhält die Historie.</p></div><a class="button" href="{% url 'orders_admin:catalog_create' kind %}">+ {{ singular }} anlegen</a></header>
+<section class="card portal-list-controls"><form method="get" class="admin-form portal-list-search">
+  <label for="catalog-search">Bezeichnung suchen</label><input id="catalog-search" type="search" name="q" value="{{ search }}" maxlength="120">
+  <label class="form-choice"><input type="checkbox" name="inactive" value="1"{% if include_inactive %} checked{% endif %}> Inaktive anzeigen</label>
+  <button type="submit">Suchen</button><a class="button secondary" href="{% url 'orders_admin:catalog_list' kind %}">Zurücksetzen</a>
+</form></section>
+<section class="card portal-table-card">
+  <h2>{{ label }} ({{ page.paginator.count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="{{ label }}">
+    <table class="portal-table"><thead><tr><th scope="col">Bezeichnung</th>{% if kind == "product" %}<th scope="col">Kategorie</th><th scope="col">Lieferant</th><th scope="col">Einheit</th>{% elif kind == "unit" %}<th scope="col">Kürzel</th>{% endif %}<th scope="col">Aktiv</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for row in page %}<tr>
+      <th scope="row">{{ row.name }}{% if kind == "category" or kind == "product" %}{% if row.description %}<small>{{ row.description }}</small>{% endif %}{% elif kind == "supplier" %}{% if row.note %}<small>{{ row.note }}</small>{% endif %}{% endif %}</th>
+      {% if kind == "product" %}<td>{{ row.category.name }}</td><td>{{ row.supplier.name }}</td><td>{{ row.unit.name }}</td>{% elif kind == "unit" %}<td>{{ row.abbreviation|default:"—" }}</td>{% endif %}
+      <td>{% if row.is_active %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label="Aktiv" only %}{% else %}{% include "website/components/status_inline.html" with icon="ban" tone="neutral" label="Inaktiv" only %}{% endif %}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'orders_admin:catalog_edit' kind row.pk %}">Bearbeiten</a></td>
+    </tr>{% empty %}<tr><td colspan="{% if kind == 'product' %}6{% elif kind == 'unit' %}4{% else %}3{% endif %}">{% include "website/components/empty_state.html" with icon="tag" title="Keine Einträge im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label=label only %}
+</section>
+{% endblock %}

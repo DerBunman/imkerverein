@@ -16,7 +16,7 @@ from django.db.models.functions import Cast, Concat
 from .models import Revision
 
 # Bump whenever the read-time CMS/news validation contract changes.
-VALIDATION_VERSION = "v2:"
+VALIDATION_VERSION = "v3:"
 
 
 def fingerprint(field):

@@ -1,0 +1,14 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestellkampagne{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% if campaign %}{% url 'orders_admin:campaign_detail' campaign.pk %}{% else %}{% url 'orders_admin:campaign_list' %}{% endif %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1>{% if create %}Kampagne anlegen{% else %}Kampagne bearbeiten{% endif %}</h1><p class="muted">Entwürfe können vollständig bearbeitet werden; nach Veröffentlichung sind Preise, Fenster und Produkte unveränderlich. Zeiten in Ortszeit Berlin.</p></div></header>
+<form class="card admin-form" method="post">{% csrf_token %}
+  {{ form.non_field_errors }}
+  {% if form.expected %}{{ form.expected }}{{ form.expected.errors }}{% endif %}
+  <div class="portal-form-fields">
+  {% for field in form.visible_fields %}{% if field.name != "expected" %}{% include "website/components/form_field.html" with field=field only %}{% endif %}{% endfor %}
+  </div>
+  <div class="admin-actions"><button type="submit">Speichern</button><a class="button secondary" href="{% if campaign %}{% url 'orders_admin:campaign_detail' campaign.pk %}{% else %}{% url 'orders_admin:campaign_list' %}{% endif %}">Abbrechen</a></div>
+</form>
+{% endblock %}

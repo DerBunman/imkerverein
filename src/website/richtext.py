@@ -8,6 +8,7 @@ from django.utils.html import conditional_escape, format_html, format_html_join
 from django.utils.safestring import SafeString
 
 from events import links as event_links
+from orders import links as order_links
 
 from . import media
 
@@ -56,7 +57,8 @@ def valid_target(value):
     return isinstance(value, str) and (value in TARGETS or value == EQUIPMENT_TARGET
                                        or NEWS_TARGET.fullmatch(value) is not None
                                        or CUSTOM_PAGE_TARGET.fullmatch(value) is not None
-                                       or EVENT_TARGET.fullmatch(value) is not None)
+                                       or EVENT_TARGET.fullmatch(value) is not None
+                                       or order_links.CAMPAIGN_TARGET.fullmatch(value) is not None)
 
 
 def external_url(value):
@@ -302,7 +304,25 @@ def _equipment_url(request, source_audience):
     return reverse("equipment:catalog") if access.current_member(request) else None
 
 
-def target_url(target, *, request=None, source_audience="public"):
+def _campaign_url(key, request, source_audience, campaign_resolver=None):
+    if request is None or source_audience not in {"internal", "board"}:
+        return None
+    if campaign_resolver is not None:
+        return campaign_resolver.url(key)
+    return order_links.member_campaign_url(key, request)
+
+
+def _typed_target_url(target, key, request, source_audience, campaign_resolver=None):
+    if target.startswith("news:"):
+        return _news_url(key, request, source_audience)
+    if target.startswith("event:"):
+        return event_links.public_event_url(key)
+    if target.startswith("campaign:"):
+        return _campaign_url(key, request, source_audience, campaign_resolver)
+    return _page_url(key, request)
+
+
+def _resolve_target_url(target, *, request, source_audience, campaign_resolver=None):
     # Resolving a reference never grants access. Private targets are only
     # resolved for a suitably protected source and an authorized reader.
     if isinstance(target, str) and target in ACTION_TARGETS:
@@ -311,12 +331,13 @@ def target_url(target, *, request=None, source_audience="public"):
         return None
     if target == EQUIPMENT_TARGET:
         return _equipment_url(request, source_audience)
-    key = target.split(":", 1)[1]
-    if target.startswith("news:"):
-        return _news_url(key, request, source_audience)
-    if target.startswith("event:"):
-        return event_links.public_event_url(key)
-    return _page_url(key, request)
+    return _typed_target_url(
+        target, target.split(":", 1)[1], request, source_audience, campaign_resolver,
+    )
+
+
+def target_url(target, *, request=None, source_audience="public"):
+    return _resolve_target_url(target, request=request, source_audience=source_audience)
 
 
 def link_warnings(value, *, request=None, source_audience="public"):
@@ -345,12 +366,19 @@ def link_warnings(value, *, request=None, source_audience="public"):
 
 def target_resolver(*, request=None, source_audience="public"):
     cache = {}
+    campaign_resolver = (
+        order_links.campaign_url_resolver(request)
+        if request is not None and source_audience in {"internal", "board"} else None
+    )
 
     def resolve(target):
         if target not in cache:
             if len(cache) >= MAX_CLUB_LINKS:
                 return None
-            cache[target] = target_url(target, request=request, source_audience=source_audience)
+            cache[target] = _resolve_target_url(
+                target, request=request, source_audience=source_audience,
+                campaign_resolver=campaign_resolver,
+            )
         return cache[target]
 
     return resolve

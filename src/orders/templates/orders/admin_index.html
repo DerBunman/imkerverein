@@ -1,0 +1,35 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestellverwaltung{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Bestellverwaltung</h1><p class="muted">Sammelbestellungen, Kampagnen, Katalog und Mengenauswertung im eigenen Berechtigungs-Scope. Zahlungen laufen ausschließlich manuell über das gemeinsame Finanzledger.</p></div>
+  <div class="admin-actions">
+    {% if can_global %}<a class="button" href="{% url 'orders_admin:campaign_create' %}">+ Kampagne anlegen</a>{% endif %}
+    <a class="button secondary" href="{% url 'orders_admin:campaign_list' %}">Kampagnen</a>
+    {% if has_member_scope %}<a class="button secondary" href="{% url 'orders_admin:order_list' %}">Bestellungen</a><a class="button secondary" href="{% url 'orders_admin:order_create' %}">Offline erfassen</a>{% endif %}
+    <a class="button secondary" href="{% url 'orders_admin:aggregation' %}">Mengenauswertung</a>
+  </div>
+</header>
+<div class="portal-metrics" aria-label="Kennzahlen der Bestellverwaltung">
+  {% include "website/components/metric.html" with subheading=True icon="tag" label="Kampagnen im Scope" value=counts.total hint="Sichtbarer Berechtigungsumfang" tone="primary" only %}
+  {% include "website/components/metric.html" with subheading=True icon="edit" label="Entwürfe" value=counts.draft hint="Noch nicht veröffentlicht" only %}
+  {% include "website/components/metric.html" with subheading=True icon="check-circle" label="Bestellbar" value=counts.open hint="Status offen" only %}
+  {% include "website/components/metric.html" with subheading=True icon="clock" label="Handlungsbedarf" value=pending hint="Bestellschluss oder Preisfeststellung ausstehend" only %}
+</div>
+{% if can_global %}<section class="card"><h2>Katalog</h2><p>Frei pflegbare Kategorien, Einheiten, Lieferanten und Produkte ohne Codeänderung.</p><div class="admin-actions"><a class="button secondary" href="{% url 'orders_admin:catalog_list' 'category' %}">Kategorien</a><a class="button secondary" href="{% url 'orders_admin:catalog_list' 'unit' %}">Einheiten</a><a class="button secondary" href="{% url 'orders_admin:catalog_list' 'supplier' %}">Lieferanten</a><a class="button secondary" href="{% url 'orders_admin:catalog_list' 'product' %}">Produkte</a></div></section>{% endif %}
+{% if not has_member_scope %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Mitglieder-Scope fehlt" only %} Bestellungen, Offline-Erfassung und Mitgliederdaten erfordern zusätzlich einen frischen Mitglieder-Lese- oder -Verwaltungsumfang.</p></section>{% endif %}
+<section class="card portal-table-card">
+  <h2>Kampagnen mit Handlungsbedarf ({{ action_campaigns|length }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kampagnen mit Handlungsbedarf">
+    <table class="portal-table"><thead><tr><th scope="col">Kampagne</th><th scope="col">Status</th><th scope="col">Bestellschluss</th><th scope="col">Hinweis</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for campaign in action_campaigns %}<tr>
+      <th scope="row">{{ campaign.title }}</th>
+      <td>{% include "orders/_campaign_status.html" with campaign=campaign only %}</td>
+      <td>{{ campaign.order_closes_at|date:"d.m.Y H:i" }} Uhr</td>
+      <td>{% if campaign.status == "open" %}Bestellschluss setzen{% else %}Endpreise feststellen{% endif %}</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'orders_admin:campaign_detail' campaign.pk %}">Bearbeiten</a></td>
+    </tr>{% empty %}<tr><td colspan="5">{% include "website/components/empty_state.html" with icon="check-circle" title="Kein Kampagnen-Handlungsbedarf." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% if pending > action_campaigns|length %}<p><a class="button secondary" href="{% url 'orders_admin:campaign_list' %}?action=1">Alle {{ pending }} Kampagnen mit Handlungsbedarf anzeigen</a></p>{% endif %}
+</section>
+{% endblock %}

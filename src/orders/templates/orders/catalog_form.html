@@ -1,0 +1,13 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{% if create %}{{ singular }} anlegen{% else %}{{ singular }} bearbeiten{% endif %}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:catalog_list' kind %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} {{ singular }}-Liste</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Katalog</p><h1>{% if create %}{{ singular }} anlegen{% else %}{{ singular }} bearbeiten{% endif %}</h1></div></header>
+<form class="card admin-form" method="post">{% csrf_token %}
+  {% include "website/components/form_fields.html" with form=form only %}
+  <div class="admin-actions"><button type="submit">Speichern</button><a class="button secondary" href="{% url 'orders_admin:catalog_list' kind %}">Abbrechen</a></div>
+</form>
+{% if not create %}
+<section class="card" id="catalog-audit"><h2>Änderungsprotokoll</h2>{% include "website/components/audit_entries.html" with entries=audit only %}{% include "website/components/portal_pagination.html" with page=audit_page page_param="audit_page" label="Änderungen" fragment="#catalog-audit" only %}</section>
+{% endif %}
+{% endblock %}

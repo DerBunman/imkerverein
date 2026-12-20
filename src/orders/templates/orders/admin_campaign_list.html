@@ -1,0 +1,26 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Bestellkampagnen{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Sammelbestellungen</p><h1>Bestellkampagnen</h1><p class="muted">Kampagnen im eigenen Berechtigungs-Scope. Veröffentlichen, Schließen, Preisfeststellung und Abwicklung erfolgen direkt in der Oberfläche.</p></div>{% if can_create %}<a class="button" href="{% url 'orders_admin:campaign_create' %}">+ Kampagne anlegen</a>{% endif %}</header>
+<form method="get" class="admin-form card" aria-label="Kampagnen filtern">
+  <label for="campaign-search">Titel oder Beschreibung</label><input id="campaign-search" type="search" name="q" value="{{ search }}" maxlength="120">
+  <label for="campaign-status">Status</label><select id="campaign-status" name="status"><option value="">Alle</option>{% for value, label in status_choices %}<option value="{{ value }}"{% if status == value %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+  <label class="form-choice"><input type="checkbox" name="action" value="1"{% if action_only %} checked{% endif %}> Nur Handlungsbedarf</label>
+  <button type="submit">Filtern</button><a href="{% url 'orders_admin:campaign_list' %}">Zurücksetzen</a>
+</form>
+<section class="card portal-table-card">
+  <h2>Kampagnen ({{ page.paginator.count }}){% if action_only %} · Handlungsbedarf{% endif %}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Bestellkampagnen">
+    <table class="portal-table"><thead><tr><th scope="col">Kampagne</th><th scope="col">Status</th><th scope="col">Sichtbarkeit</th><th scope="col">Preismodell</th><th scope="col">Bestellfenster</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+    <tbody>{% for campaign in page %}<tr>
+      <th scope="row">{{ campaign.title }}</th>
+      <td>{% include "orders/_campaign_status.html" with campaign=campaign only %}</td>
+      <td>{{ campaign.get_visibility_display }}</td>
+      <td>{{ campaign.get_price_mode_display }}</td>
+      <td>{{ campaign.order_opens_at|date:"d.m.Y H:i" }} – {{ campaign.order_closes_at|date:"d.m.Y H:i" }} Uhr</td>
+      <td class="table-action"><a class="button secondary" href="{% url 'orders_admin:campaign_detail' campaign.pk %}">Ansehen</a></td>
+    </tr>{% empty %}<tr><td colspan="6">{% include "website/components/empty_state.html" with icon="tag" title="Keine Kampagnen im aktuellen Filter." only %}</td></tr>{% endfor %}</tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query_params label="Kampagnen" only %}
+</section>
+{% endblock %}
