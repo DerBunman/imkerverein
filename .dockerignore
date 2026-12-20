@@ -7,6 +7,9 @@
 !tests/**
 !devtools/
 !devtools/**
+!AGENTS.md
+!docs/
+!docs/**
 !frontend/
 !frontend/package.json
 !frontend/package-lock.json

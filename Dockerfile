@@ -43,6 +43,8 @@ ENV UV_CACHE_DIR=/tmp/uv-cache \
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
 COPY --chown=10001:10001 devtools/ devtools/
+COPY --chown=10001:10001 AGENTS.md AGENTS.md
+COPY --chown=10001:10001 docs/ docs/
 USER 10001:10001
 CMD ["python", "src/manage.py", "runserver", "0.0.0.0:8000"]
 
