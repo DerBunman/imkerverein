@@ -484,7 +484,7 @@ def _navigation_context(request):
     for adapter in NAVIGATION.values():
         # Technical role administration is independent of membership, and still
         # requires its own existing explicit authority and MFA checks.
-        if restricted and adapter.key not in {"profile", "security", "roles"}:
+        if restricted and adapter.key not in {"profile", "security", "notifications", "roles"}:
             continue
         if adapter.key in {"member-admin", "colony-admin"}:
             allowed = any(value is None or bool(value) for value in member_render_scopes(request).values())
@@ -750,6 +750,11 @@ register_navigation(NavigationAdapter(
     "security", "account", "accounts:security", "Passwort und Sicherheit",
     authenticated, route_matches("accounts", "security", prefix="mfa_"),
     icon="lock",
+))
+register_navigation(NavigationAdapter(
+    "notifications", "account", "accounts:notifications", "Benachrichtigungen",
+    authenticated, route_matches("accounts", "notifications"),
+    icon="mail",
 ))
 register_navigation(NavigationAdapter(
     "equipment", "member", "equipment:catalog", "Geräte",

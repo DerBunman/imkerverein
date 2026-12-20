@@ -1,0 +1,9 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Export nicht möglich{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Export nicht möglich</h1></div></header>
+<section class="card" role="alert">
+  <p>{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label=message only %}</p>
+  <p><a class="button secondary" href="{{ back_url }}">Zur Geräteübersicht</a></p>
+</section>
+{% endblock %}

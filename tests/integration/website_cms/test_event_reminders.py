@@ -27,13 +27,20 @@ from events.models import (
 )
 from members.models import MembershipType
 from notifications import outbox
-from notifications.models import OutboxMessage, RestoreQuarantine
+from notifications.models import NotificationPreference, OutboxMessage, RestoreQuarantine
 
 from .helpers import account
 from .test_event_services import request_for, verify_email
 from .test_own_profile import create_profile
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
+
+
+def enable_events(user):
+    preference, _ = NotificationPreference.objects.get_or_create(user=user)
+    preference.events_enabled = True
+    preference.save(update_fields=["events_enabled", "updated_at"])
+    return user
 
 
 def reminder_event(request, *, lead_hours=24, starts_in=timedelta(hours=1), capacity=2, audience="public"):
@@ -62,6 +69,8 @@ def test_reminder_due_and_not_due_and_only_confirmed(local_cms):
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1), capacity=1)
     confirmed, confirmed_member, confirmed_client = create_profile("reminder-due-confirmed")
     waiting, waiting_member, waiting_client = create_profile("reminder-due-waiting")
+    enable_events(confirmed)
+    enable_events(waiting)
     verify_email(confirmed)
     verify_email(waiting)
     confirmed_reg = services.register_self(request_for(confirmed, confirmed_client), event.pk)
@@ -89,6 +98,7 @@ def test_reminder_not_scheduled_before_lead_or_after_start(local_cms):
     # Lead 24h but event is 25h away: not yet due.
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=25))
     user, member, member_client = create_profile("reminder-window-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 0
@@ -107,6 +117,7 @@ def test_reminder_started_or_cancelled_event_is_not_deliverable(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-guard-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
@@ -134,6 +145,7 @@ def test_reminder_requires_current_notification_grant(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, audience="member")
     user, member, member_client = create_profile("reminder-grant-member")
+    enable_events(user)
     verify_email(user)
     grant = DirectPermissionGrant.objects.create(
         user=user, permission=PermissionCode.EVENTS_READ_MEMBER,
@@ -155,6 +167,7 @@ def test_reminder_manual_fallback_without_safe_recipient(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-manual-member")
+    enable_events(user)
     # No verified email: the reminder becomes a visible manual task.
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
@@ -169,6 +182,7 @@ def test_reminder_revision_change_invalidates_and_reschedules(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-revision-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
@@ -353,6 +367,7 @@ def test_reminder_hours_change_reschedules_without_stale_dedup(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=48, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-hours-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
@@ -384,6 +399,7 @@ def test_reminder_hours_toggle_no_duplicate_or_loss(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=48, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-toggle-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1  # version 0 (48h)
@@ -408,6 +424,7 @@ def test_reminder_dedup_survives_repeat_worker_pass(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-dedup-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
@@ -437,6 +454,7 @@ def test_reminder_scheduler_skips_empty_earlier_events(local_cms):
     )
     services.publish_event(request, event.pk)
     user, member, member_client = create_profile("reminder-starve-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
@@ -458,6 +476,8 @@ def test_reminder_scheduler_skips_already_scheduled_events(local_cms):
         for i, start in enumerate(starts)
     ])
     members = [create_profile(f"reminder-done-{i}")[1] for i in range(reminders.MAX_EVENTS)]
+    for member in members:
+        enable_events(member.user)
     Registration.objects.bulk_create([
         Registration(event=event, member=member, state="confirmed")
         for event, member in zip(events, members, strict=True)
@@ -473,6 +493,7 @@ def test_reminder_scheduler_skips_already_scheduled_events(local_cms):
     )
     services.publish_event(request, event.pk)
     user, member, member_client = create_profile("reminder-done-target")
+    enable_events(user)
     services.register_self(request_for(user, member_client), event.pk)
     assert reminders.schedule_due() == 1
     assert EventReminder.objects.filter(event=event).count() == 1
@@ -483,6 +504,7 @@ def test_restore_quarantine_blocks_reminder_scheduling(local_cms):
     request = request_for(manager, client)
     event = reminder_event(request, lead_hours=24, starts_in=timedelta(hours=1))
     user, member, member_client = create_profile("reminder-restore-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     outbox.quarantine_restored()
@@ -497,6 +519,7 @@ def test_due_filter_before_limit_and_same_row_version_match(local_cms):
     manager, client = account("due-filter", PermissionCode.EVENTS_MANAGE)
     request = request_for(manager, client)
     user, member, member_client = create_profile("due-confirmed")
+    enable_events(user)
     verify_email(user)
     start = timezone.now() + timedelta(hours=2)
     early = Event.objects.bulk_create([
@@ -524,6 +547,7 @@ def test_invalid_mail_origin_creates_one_manual_reminder(local_cms, settings):
     manager, client = account("broken-origin", PermissionCode.EVENTS_MANAGE)
     event = reminder_event(request_for(manager, client))
     user, _, member_client = create_profile("broken-origin-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     settings.NOTIFICATION_ORIGIN = "https://foreign.invalid"
@@ -542,6 +566,7 @@ def test_full_queue_preserves_reminder_eligibility(local_cms):
     manager, client = account("full-reminder", PermissionCode.EVENTS_MANAGE)
     event = reminder_event(request_for(manager, client))
     user, _, member_client = create_profile("full-reminder-member")
+    enable_events(user)
     verify_email(user)
     services.register_self(request_for(user, member_client), event.pk)
     with patch.object(outbox, "MAX_QUEUE", 0):
@@ -560,6 +585,7 @@ def test_restore_wins_before_reminder_write_and_blocks_manual_worker(local_cms, 
     request = request_for(actor, client)
     event = reminder_event(request)
     user, member, member_client = create_profile("restore-race-member")
+    enable_events(user)
     verify_email(user)
     registration = services.register_self(request_for(user, member_client), event.pk)
     reached = Signal()

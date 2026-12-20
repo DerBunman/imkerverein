@@ -44,6 +44,7 @@ SUBJECTS = {
     "loan_returned": "Deine Geräterückgabe wurde dokumentiert",
     "loan_extension_approved": "Deine Leihverlängerung wurde genehmigt",
     "loan_extension_rejected": "Deine Leihverlängerung wurde abgelehnt",
+    "loan_due_soon": "Erinnerung: Dein Vereinsgerät wird bald fällig",
     "loan_overdue": "Erinnerung: Dein Vereinsgerät ist überfällig",
 }
 

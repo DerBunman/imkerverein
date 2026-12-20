@@ -84,3 +84,45 @@ class OutboxMessage(models.Model):
             models.Index(fields=["state", "lease_until"], name="notifications_outbox_lease"),
             models.Index(fields=["expires_at"], name="notifications_outbox_expiry"),
         ]
+
+
+class NotificationPreference(models.Model):
+    """Per-account opt-in for optional communication categories.
+
+    Mandatory notices are never controlled by these flags; only optional
+    categories (events, news, circulars) check them. Defaults are deliberately
+    off (privacy/B08): no optional mail without an explicit opt-in.
+    """
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notification_preference",
+    )
+    events_enabled = models.BooleanField(default=False)
+    news_enabled = models.BooleanField(default=False)
+    circulars_enabled = models.BooleanField(default=False)
+    revision = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"Benachrichtigungen für Konto #{self.user_id}"
+
+
+class NotificationPreferenceEvent(models.Model):
+    """Append-only own-account audit of optional notification preferences."""
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notification_preference_events",
+    )
+    actor = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="+")
+    before = models.JSONField(default=dict)
+    after = models.JSONField(default=dict)
+    changed_fields = models.JSONField(default=list)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["user", "created_at"], name="notif_pref_event_user_created"),
+        ]
+
+    def __str__(self):
+        return f"Benachrichtigungsänderung Konto #{self.user_id}"

@@ -1,0 +1,30 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Erinnerungseinstellungen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Geräte</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="clock" only %} Erinnerungseinstellungen</h1>
+    <p class="muted">Globale Vorlauf- und Wiederholungszeiten für Rückgabeerinnerungen an aktive Ausleihen. Ohne verifizierte E-Mail oder ohne freigegebenen Mailkanal entsteht je Erinnerung genau eine manuelle Gerätewart-Aufgabe; es wird kein Versand automatisch freigegeben.</p></div>
+  <a class="button secondary" href="{% url 'equipment_admin:index' %}">Zur Geräteübersicht</a>
+</header>
+<section class="card">
+  <h2>Aktuelle Einstellung</h2>
+  <dl class="portal-fields">
+    <div><dt>Vorlauf vor Fälligkeit</dt><dd>{{ current.due_soon_hours }} Stunden</dd></div>
+    <div><dt>Wiederholung bei Überfälligkeit</dt><dd>alle {{ current.overdue_repeat_days }} Tage</dd></div>
+    <div><dt>Stand</dt><dd>{{ current.revision }}</dd></div>
+  </dl>
+  <p class="muted">Erlaubt sind {{ limits.due_min }}–{{ limits.due_max }} Stunden Vorlauf und {{ limits.repeat_min }}–{{ limits.repeat_max }} Tage Wiederholung. Eine Erinnerung wird einmalig im Vorlauf sowie ab Fälligkeit und danach je Intervall erzeugt; Verlängerungen setzen künftige Erinnerungen neu an und überholen offene, Rückgaben beenden sie. Wiederholte oder parallele Worker-Läufe erzeugen keine Duplikate.</p>
+  {% if form.errors %}<div role="alert">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label="Einstellungen nicht gespeichert. Bitte Angaben prüfen." only %}{{ form.non_field_errors }}</div>{% endif %}
+  <form method="post" class="admin-form">
+    {% csrf_token %}
+    {% include "website/components/form_fields.html" with form=form only %}
+    <button type="submit">Einstellungen speichern</button>
+  </form>
+</section>
+<section class="card portal-table-card" id="audit">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="clock" only %} Änderungsprotokoll</h2>
+  <div class="portal-table-wrap">
+    {% include "website/components/audit_entries.html" with entries=audit only %}
+  </div>
+</section>
+{% endblock %}

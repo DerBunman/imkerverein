@@ -1,0 +1,175 @@
+"""Optional notification categories, opt-in defaults and mandatory separation.
+
+Mandatory notices (account/security, payments/contributions, equipment/loan
+obligations and statutory/club obligations such as colony reporting) never
+consult these preferences. Optional categories (events, news, circulars) are
+off by default and only delivered to a currently verified, uniquely assigned
+account address of an active bound member.
+"""
+from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import transaction
+
+from accounts import mfa, role_admin
+
+from .models import NotificationPreference, NotificationPreferenceEvent
+
+CATEGORY_FIELDS = {
+    "events": "events_enabled",
+    "news": "news_enabled",
+    "circulars": "circulars_enabled",
+}
+CATEGORY_LABELS = {
+    "events": "Termine",
+    "news": "News",
+    "circulars": "Rundschreiben",
+}
+OPTIONAL_CATEGORIES = tuple(CATEGORY_FIELDS)
+# Optional mail kinds currently connected to a preference category. Future
+# news/circulars mail producers (#33/#48) must consult optional_delivery_allowed.
+OPTIONAL_MAIL_KIND_CATEGORIES = {
+    "event_reminder": "events",
+}
+MANDATORY_GROUPS = (
+    ("Konto und Sicherheit", "Anmeldung, Einladung, E-Mail-Änderung und Zugangsicherheit."),
+    ("Zahlung und Beiträge", "Abrechnungen, Korrekturen und Hinweise zu offenen Beiträgen."),
+    ("Leihpflichten und Gerätevertrag", "Ausgabe, Rückgabe, Reservierungsentscheidungen, Verlängerungen und Fälligkeits- oder Überfälligkeitserinnerungen."),
+    ("Gesetzliche und Vereinspflichten", "Insbesondere Völkermeldungen und Pflichtmitteilungen der Vereinsverwaltung."),
+    ("Transaktionale Terminantworten", "Bestätigung, Absage, Änderung oder Entfernung eines Termins, zu dem du angemeldet warst, sowie Nachrücken von der Warteliste."),
+)
+
+
+def field_values(events_enabled=False, news_enabled=False, circulars_enabled=False):
+    for value in (events_enabled, news_enabled, circulars_enabled):
+        if type(value) is not bool:
+            raise ValidationError("Ungültige Einstellung für optionale Mitteilungen.")
+    return {
+        "events": events_enabled,
+        "news": news_enabled,
+        "circulars": circulars_enabled,
+    }
+
+
+def snapshot(preference):
+    if preference is None:
+        return {"revision": 0, **{category: False for category in OPTIONAL_CATEGORIES}}
+    return {
+        "revision": preference.revision,
+        **{category: bool(getattr(preference, field)) for category, field in CATEGORY_FIELDS.items()},
+    }
+
+
+def current(user):
+    if user is None or not getattr(user, "pk", None):
+        return snapshot(None)
+    preference = NotificationPreference.objects.filter(user_id=user.pk).first()
+    return snapshot(preference)
+
+
+def history(user, limit=10):
+    if user is None or not getattr(user, "pk", None):
+        return []
+    rows = NotificationPreferenceEvent.objects.filter(user_id=user.pk).order_by("-created_at", "-pk")[:limit]
+    entries = []
+    for row in rows:
+        changes = []
+        before = row.before if isinstance(row.before, dict) else {}
+        after = row.after if isinstance(row.after, dict) else {}
+        for category in row.changed_fields if isinstance(row.changed_fields, list) else ():
+            label = CATEGORY_LABELS.get(category)
+            if label:
+                changes.append({
+                    "label": label,
+                    "before": "An" if before.get(category) else "Aus",
+                    "after": "An" if after.get(category) else "Aus",
+                })
+        entries.append({"created_at": row.created_at, "changes": changes})
+    return entries
+
+
+def editable_user(request, *, lock=False):
+    if not role_admin.local_enabled():
+        raise PermissionDenied
+    user = mfa.current_account(request, lock=lock)
+    if (
+        user is None
+        or not role_admin.eligible_account(user)
+        or (mfa.requires_mfa(user) and not mfa.verified_for(request, user))
+    ):
+        raise PermissionDenied
+    return user
+
+
+@transaction.atomic
+def save(request, *, expected, events_enabled, news_enabled, circulars_enabled):
+    """Persist own optional preferences atomically with revision and audit."""
+    role_admin.lock_control()
+    user = editable_user(request, lock=True)
+    values = field_values(events_enabled, news_enabled, circulars_enabled)
+    if type(expected) is not int or expected < 0:
+        raise ValidationError("Die Einstellungen wurden inzwischen geändert. Bitte neu laden.")
+    preference = (
+        NotificationPreference.objects.select_for_update().filter(user_id=user.pk).first()
+    )
+    before = snapshot(preference)
+    if before["revision"] != expected:
+        raise ValidationError("Die Einstellungen wurden inzwischen geändert. Bitte neu laden.")
+    changed = [category for category in OPTIONAL_CATEGORIES if before[category] != values[category]]
+    if not changed:
+        return preference
+    item = preference or NotificationPreference(user=user)
+    for category, field in CATEGORY_FIELDS.items():
+        setattr(item, field, values[category])
+    item.revision = before["revision"] + 1
+    item.save()
+    after = snapshot(item)
+    NotificationPreferenceEvent.objects.create(
+        user=user, actor=user, before=before, after=after, changed_fields=sorted(changed),
+    )
+    if values["events"] is False and before["events"] is True:
+        from events import reminders as event_reminders
+
+        event_reminders.cancel_optional_reminders_for_user(user)
+    return item
+
+
+def channel_available(user):
+    """Whether optional mail could use the account's current member address."""
+    if user is None or not getattr(user, "pk", None):
+        return False
+    from members import colony_reminders
+    from members.models import Member
+
+    member = Member.objects.select_related("user").filter(user_id=user.pk).first()
+    return bool(member and colony_reminders.recipient_allowed(member))
+
+
+def optional_category_enabled(member, category):
+    """Explicit opt-in on an active member account (no mail suitability check)."""
+    field = CATEGORY_FIELDS.get(category)
+    if field is None or member is None or not member.user_id:
+        return False
+    from django.utils import timezone
+
+    from members.selectors import active_member
+
+    if not active_member(member, timezone.localdate()):
+        return False
+    return NotificationPreference.objects.filter(
+        user_id=member.user_id, user__is_active=True, **{field: True},
+    ).exists()
+
+
+def optional_delivery_allowed(member, category):
+    """True only for an explicit opt-in on a verified unique active address."""
+    if not optional_category_enabled(member, category):
+        return False
+    from members import colony_reminders
+
+    return colony_reminders.recipient_allowed(member)
+
+
+def optional_kind_allowed(kind, member):
+    category = OPTIONAL_MAIL_KIND_CATEGORIES.get(kind)
+    if category is None:
+        return True
+    return optional_delivery_allowed(member, category)

@@ -37,6 +37,7 @@ LOAN_EVENT_LABELS = {
     "extension_rejected": "Verlängerung abgelehnt",
     "extension_superseded": "Verlängerung überholt",
     "returned": "Rückgabe dokumentiert",
+    "due_soon_reminder": "Fälligkeitserinnerung vorgemerkt",
     "overdue_reminder": "Überfälligkeitserinnerung vorgemerkt",
 }
 
@@ -331,8 +332,10 @@ def _decorate_loan_event(entry, action, details):
         _loan_event_returned_notes(entry, details)
     elif action.startswith("extension_"):
         _loan_event_extension_notes(entry, action, details)
-    elif action == "overdue_reminder":
+    elif action in ("due_soon_reminder", "overdue_reminder"):
         _note(entry, "Fälligkeit", _datetime(details.get("due_at")))
+        if details.get("scheduled_for"):
+            _note(entry, "Erinnerungszeitpunkt", _datetime(details.get("scheduled_for")))
         _note(entry, "Weg", "E-Mail vorgemerkt" if details.get("mail") else "Manuelle Aufgabe")
 
 

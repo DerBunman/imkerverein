@@ -21,6 +21,11 @@ def test_loan_endpoints_require_authentication_and_mfa(local_cms, settings):
         reverse("equipment_admin:loan_list"),
         reverse("equipment_admin:loan_create"),
         reverse("equipment_admin:loan_detail", args=[loan.pk]),
+        reverse("equipment_admin:reminder_settings"),
+    ]
+    export_paths = [
+        reverse("equipment_admin:inventory_export"),
+        reverse("equipment_admin:loan_export"),
     ]
     member_paths = [
         reverse("equipment:my_loans"),
@@ -29,7 +34,12 @@ def test_loan_endpoints_require_authentication_and_mfa(local_cms, settings):
     anonymous = Client()
     for path in admin_paths + member_paths:
         assert anonymous.get(path).status_code == HTTPStatus.FORBIDDEN
+    for path in export_paths:
+        assert anonymous.get(path).status_code == HTTPStatus.METHOD_NOT_ALLOWED
+        assert anonymous.post(path).status_code == HTTPStatus.FORBIDDEN
     password_only = Client()
     password_only.force_login(manager)
     for path in admin_paths:
         assert password_only.get(path).status_code == HTTPStatus.FORBIDDEN
+    for path in export_paths:
+        assert password_only.post(path).status_code == HTTPStatus.FORBIDDEN
