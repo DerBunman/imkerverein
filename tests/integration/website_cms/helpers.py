@@ -1,4 +1,6 @@
 import json
+from datetime import datetime
+from datetime import timezone as datetime_timezone
 from io import BytesIO
 
 import pyotp
@@ -19,6 +21,23 @@ EDIT_THEME = PermissionCode.WEBSITE_MANAGE_THEME
 PUBLISH_THEME = PermissionCode.WEBSITE_PUBLISH_THEME
 EDIT_CONTENT = PermissionCode.CONTENT_EDIT
 PUBLISH_CONTENT = PermissionCode.CONTENT_PUBLISH
+
+
+def freeze_business_clock(monkeypatch, day):
+    """Freeze business date and timestamps consistently for one test only."""
+    moment = datetime(day.year, day.month, day.day, 12, 0, tzinfo=datetime_timezone.utc)
+    real_localdate = timezone.localdate
+    real_localtime = timezone.localtime
+
+    def localdate(value=None, *args, **kwargs):
+        return real_localdate(moment if value is None else value, *args, **kwargs)
+
+    def localtime(value=None, *args, **kwargs):
+        return real_localtime(moment if value is None else value, *args, **kwargs)
+
+    monkeypatch.setattr(timezone, "now", lambda *args, **kwargs: moment)
+    monkeypatch.setattr(timezone, "localdate", localdate)
+    monkeypatch.setattr(timezone, "localtime", localtime)
 
 
 def path(action, key="theme", **kwargs):

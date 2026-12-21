@@ -5,7 +5,7 @@ Synthetischer Entwicklungsstand auf Grundlage der Owner-Freigaben vom 2026-12-20
 `docs/agents/DECISIONS.md` sowie der bestehenden Fachregeln in `BUSINESS_RULES.md`,
 `MEMBERSHIP_FEES.md`, `PAYMENT_FLOW.md`, `MODULE_CONTRACTS.md`, `PERMISSION_MODEL.md` und
 `UI_GUIDELINES.md`. Keine Produktiv-, Zahlungs-, Bank-, PayPal- oder Provider-Freigabe;
-B09/B03/B05 sowie G3/G4 bleiben fachlich offen. #182 bleibt separat und wird hier nicht vorweggenommen.
+B09/B03/B05 sowie G3/G4 bleiben fachlich offen. #182 bleibt separat und wird hier nicht vorweggenommen; die ergänzenden read-only Integritäts-, Sequenz-, Parallelitäts- und Jahresablauf-Nachweise stehen in [FINANCE_INTEGRITY_IMPLEMENTATION.md](FINANCE_INTEGRITY_IMPLEMENTATION.md) und schließen #182, G3/G4 oder #68 nicht.
 
 ## #96 — Verbandsabgaben Soll/Ist, Nachmeldepakete und Abweichungsprüfung
 

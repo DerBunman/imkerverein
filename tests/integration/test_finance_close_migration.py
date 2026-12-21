@@ -17,6 +17,7 @@ from fees.models import (
     FeeRate,
 )
 from members.models import ColonyReportingYear
+from payments import finance_integrity
 
 FEES_OLD = ("fees", "0025_association_report_evidence_keys")
 ANNUAL_OLD = ("annualcycle", None)
@@ -301,5 +302,51 @@ def test_annualcycle_migration_guard_preserves_version_and_audit():
         assert "annualcycle_annualcycleversion" not in tables()
         migrate(*latest)
         assert "annualcycle_annualcycleversion" in tables()
+    finally:
+        migrate(*latest)
+
+OLD_EVIDENCE_SNAPSHOT = {
+    "members": 1,
+    "colonies": 0,
+    "missing_counts": 0,
+    "groups": [{
+        "recipient": "Imkerverband Rheinland",
+        "cents": 100,
+        "total": "1,00 €",
+        "items": [{
+            "label": "IVR-Mitgliedsbeitrag",
+            "amount": 100,
+            "members": 1,
+            "colonies": 0,
+            "total": "1,00 €",
+        }],
+    }],
+}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_old_association_snapshot_without_item_key_survives_upgrade_and_scans_clean():
+    assert connection.vendor == "postgresql"
+    latest = latest_targets()
+    actor = get_user_model().objects.create_user("migration-old-snapshot@example.invalid")
+    campaign = ColonyReportingYear.objects.create(
+        year=2020, reference_date=date(2020, 1, 1), opens_on=date(2019, 12, 1),
+        closes_on=date(2020, 1, 15), recorded_by=actor,
+    )
+    try:
+        executor = migrate(FEES_OLD)
+        old_apps = executor.loader.project_state([FEES_OLD]).apps
+        old_evidence = old_apps.get_model("fees", "AssociationEvidence")
+        created = old_evidence.objects.create(
+            campaign_id=campaign.pk, kind="remittance", recipient="Imkerverband Rheinland",
+            reference="Alt-Snapshot-ohne-Key", occurred_on=date(2020, 1, 2),
+            amount_cents=100, actor_id=actor.pk, snapshot=OLD_EVIDENCE_SNAPSHOT,
+        )
+        assert "key" not in created.snapshot["groups"][0]["items"][0]
+        migrate(*latest)
+        evidence = AssociationEvidence.objects.get(pk=created.pk)
+        assert evidence.snapshot == OLD_EVIDENCE_SNAPSHOT
+        assert "key" not in evidence.snapshot["groups"][0]["items"][0]
+        assert finance_integrity.scan() == {}
     finally:
         migrate(*latest)
