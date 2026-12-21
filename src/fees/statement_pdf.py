@@ -90,6 +90,14 @@ def archive(assessment, correction=None):
     ).get()
     content = document(assessment, correction, statement_read.payment_instructions(snapshot))
     AssessmentDocument.objects.create(notice=notice, content=content, sha256=sha256(content).hexdigest())
+    from notifications import inbox
+
+    inbox.notify_member(
+        assessment.member,
+        "fee_correction_billed" if correction is not None else "fee_assessment_issued",
+        target_id=str(assessment.campaign_id),
+        event_key=f"fee-notice:{notice.pk}:{notice.revision}",
+    )
     return notice
 
 

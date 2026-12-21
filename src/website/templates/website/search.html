@@ -1,0 +1,52 @@
+{% extends "website/portal_base.html" %}
+{% load static %}
+{% block title %}Suche{% endblock %}
+{% block scripts %}{{ block.super }}<script src="{% static 'website/search.js' %}" defer></script>{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Portal</p>
+    <h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="search" only %} Portal durchsuchen</h1>
+    <p class="muted">Suche in den für dich sichtbaren Bereichen. Treffer und Vorschläge werden serverseitig nach deinen aktuellen Rechten gefiltert.</p>
+  </div>
+</header>
+<section class="card portal-search-card">
+  <form method="get" action="{% url 'accounts:search' %}" class="admin-form portal-search-form" data-search-form>
+    <div class="portal-filter-field">
+      {% include "website/components/portal_icon.html" with icon="search" only %}
+      <label for="portal-search-query">Suchbegriff</label>
+      <input type="search" id="portal-search-query" name="q" value="{{ query }}" minlength="{{ min_length }}" maxlength="{{ max_length }}" autocomplete="off" spellcheck="false" aria-describedby="portal-search-hint" role="combobox" aria-autocomplete="list" aria-haspopup="listbox" aria-expanded="false" aria-controls="portal-search-suggestions" data-search-input>
+    </div>
+    <div class="admin-actions">
+      <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="search" only %} Suchen</button>
+      {% if query %}<a class="button secondary icon-label" href="{% url 'accounts:search' %}">{% include "website/components/portal_icon.html" with icon="refresh" only %} Zurücksetzen</a>{% endif %}
+    </div>
+  </form>
+  <p id="portal-search-hint" class="muted">Mindestens {{ min_length }} und höchstens {{ max_length }} Zeichen. Der Suchbegriff wird nicht gespeichert und nicht protokolliert.</p>
+  <p class="portal-live-status muted" data-search-status role="status" aria-live="polite"></p>
+  <ul id="portal-search-suggestions" class="portal-search-suggestions" role="listbox" aria-label="Suchvorschläge" data-search-suggestions hidden></ul>
+</section>
+<section class="card portal-search-results" data-search-results aria-live="polite">
+  {% if too_short %}
+  <p role="status">{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Suchbegriff zu kurz" only %} Bitte mindestens {{ min_length }} Zeichen eingeben.</p>
+  {% elif not query %}
+  {% include "website/components/empty_state.html" with icon="search" title="Suche im Portal" description="Gib einen Begriff ein, um Mitglieder, Nachrichten, Seiten, Dokumente, Termine, Geräte, Bestellungen und weitere sichtbare Bereiche zu durchsuchen." only %}
+  {% elif hits %}
+  <p class="muted" role="status">{{ hits|length }} Treffer angezeigt{% if truncated %}, weitere Treffer sind nicht eingeblendet{% endif %}.</p>
+  <div class="portal-search-list">
+    {% for hit in hits %}
+    <article class="search-result">
+      <div class="search-result-copy">
+        <p class="eyebrow muted icon-label">{% include "website/components/portal_icon.html" with icon=hit.icon only %} {{ hit.module_label }}</p>
+        <h2>{{ hit.title }}</h2>
+        <p>{{ hit.snippet }}</p>
+      </div>
+      <a class="button secondary icon-label" href="{{ hit.url }}">{% include "website/components/portal_icon.html" with icon="arrow-right" only %} Öffnen</a>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  {% include "website/components/empty_state.html" with icon="search" title="Keine Treffer" description="In den für dich sichtbaren Bereichen wurden keine passenden Einträge gefunden." only %}
+  {% endif %}
+</section>
+{% endblock %}

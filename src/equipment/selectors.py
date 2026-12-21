@@ -985,6 +985,33 @@ def overview_occupancy_status(asset):
     return OVERVIEW_UNKNOWN_STATUS
 
 
+def annotate_search_assets(scopes, base_assets, *, member_view=False, now=None):
+    """Annotate search rows with scoped, anonymized occupancy flags.
+
+    Members with an active binding use the existing member catalog visibility
+    (all active loans and future confirmed reservations, no borrower identity).
+    Administrative rows reuse the steward overview's crossed-scope assessment:
+    missing loan or reservation scope never becomes "available".
+    """
+    now = now or timezone.now()
+    if not member_view:
+        return _overview_annotated_assets(scopes, base_assets, now)
+    active_loan = Loan.objects.filter(asset_id=OuterRef("pk"), status="active")
+    overdue_loan = Loan.objects.filter(
+        asset_id=OuterRef("pk"), status="active", due_at__lt=now,
+    )
+    future_reservation = Reservation.objects.filter(
+        asset_id=OuterRef("pk"), status="confirmed", ends_at__gt=now,
+    )
+    return base_assets.annotate(
+        has_active_loan=Exists(active_loan),
+        has_overdue_loan=Exists(overdue_loan),
+        has_future_reservation=Exists(future_reservation),
+        loan_assessable=Value(True, output_field=BooleanField()),
+        reservation_assessable=Value(True, output_field=BooleanField()),
+    )
+
+
 def admin_inventory_export_assets(request):
     """Inventory export rows using the same anonymized overview classification."""
     scopes = access.render_scopes(request)

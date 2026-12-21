@@ -31,11 +31,28 @@ def visible_audience_filter(scopes):
 
 
 def visible_event_scopes(request):
-    """Fresh event scope projection; shared only inside one HTTP render."""
-    return cached_projection(
-        request, "events-board-scopes",
-        lambda: policy.local_object_scopes_batch_request(
-            request, EVENT_SCOPE_CODES, resource="events",
+    """Fresh event scope projection; shared only inside one HTTP render.
+
+    GET/HEAD may use the explicit read-only local projection. POST actions
+    (for example notification mark-read) use the non-GET ``object_scopes_batch_request``
+    path so they evaluate exactly the same current event scopes without relying
+    on a GET-only shortcut.
+    """
+    if request.method in {"GET", "HEAD"}:
+        return cached_projection(
+            request, "events-board-scopes",
+            lambda: policy.local_object_scopes_batch_request(
+                request, EVENT_SCOPE_CODES, resource="events",
+            ),
+        )
+    actor = access.actor(request)
+    if actor is None:
+        return {code: frozenset() for code in EVENT_SCOPE_CODES}
+    return policy.object_scopes_batch_request(
+        request,
+        EVENT_SCOPE_CODES,
+        context=policy.AccessContext(
+            user_id=actor.pk, active_membership=True, resource="events", object_allowed=True,
         ),
     )
 

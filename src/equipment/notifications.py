@@ -316,6 +316,25 @@ def enqueue_loan_notice(notice):
     )
 
 
+RESERVATION_INBOX_KINDS = {
+    "reservation_confirmed": "equipment_reservation_confirmed",
+    "reservation_rejected": "equipment_reservation_rejected",
+    "reservation_cancelled": "equipment_reservation_cancelled",
+    "extension_approved": "equipment_extension_approved",
+    "extension_rejected": "equipment_extension_rejected",
+}
+LOAN_INBOX_KINDS = {
+    "loan_issued": "equipment_loan_issued",
+    "loan_returned": "equipment_loan_returned",
+    "loan_extension_approved": "equipment_loan_extension_approved",
+    "loan_extension_rejected": "equipment_loan_extension_rejected",
+}
+REMINDER_INBOX_KINDS = {
+    "loan_due_soon": "equipment_loan_due_soon",
+    "loan_overdue": "equipment_loan_overdue",
+}
+
+
 def notify_member(reservation, audit, kind, *, extension=None):
     """Create the delivery obligation; mail when possible, else a manual task.
 
@@ -328,6 +347,14 @@ def notify_member(reservation, audit, kind, *, extension=None):
         reservation=reservation, kind=NOTICE_KIND[kind], recipient_kind="member",
         mail_event=uuid4() if recipient_allowed(reservation.member) else None,
     )
+    in_app_kind = RESERVATION_INBOX_KINDS.get(kind)
+    if in_app_kind is not None:
+        from notifications import inbox
+
+        inbox.notify_member(
+            reservation.member, in_app_kind, target_id=str(reservation.pk),
+            event_key=f"equipment-reservation:{reservation.pk}:{audit.pk}:{in_app_kind}",
+        )
     if not notice.mail_event:
         return notice
     try:
@@ -348,6 +375,14 @@ def notify_loan_member(loan, audit, kind, *, extension=None):
         kind=LOAN_NOTICE_KIND[kind], recipient_kind="member",
         mail_event=uuid4() if recipient_allowed(loan.member) else None,
     )
+    in_app_kind = LOAN_INBOX_KINDS.get(kind)
+    if in_app_kind is not None:
+        from notifications import inbox
+
+        inbox.notify_member(
+            loan.member, in_app_kind, target_id=str(loan.pk),
+            event_key=f"equipment-loan:{loan.pk}:{audit.pk}:{in_app_kind}",
+        )
     if not notice.mail_event:
         return notice
     try:
@@ -371,6 +406,15 @@ def create_loan_reminder(loan, kind, *, scheduled_for):
     )
     notice.full_clean()
     notice.save()
+    from notifications import inbox
+
+    inbox.notify_member(
+        loan.member, REMINDER_INBOX_KINDS[kind], target_id=str(loan.pk),
+        event_key=(
+            f"equipment-loan-reminder:{loan.pk}:{kind}:"
+            f"{loan.due_at.isoformat()}:{scheduled_for.isoformat()}"
+        ),
+    )
     if notice.mail_event:
         try:
             enqueue_loan_notice(notice)

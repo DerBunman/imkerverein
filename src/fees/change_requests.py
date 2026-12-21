@@ -135,6 +135,14 @@ def decide(request, member, campaign, *, key, outcome, reason):
     item.decided_at = timezone.now()
     item.decision_reason = reason
     item.save(update_fields=["status", "decided_by", "decided_at", "decision_reason", "approved_revision"])
+    from notifications import inbox
+
+    inbox.notify_member(
+        member,
+        "fee_change_approved" if outcome == "approved" else "fee_change_rejected",
+        target_id=str(campaign.pk),
+        event_key=f"fee-change:{item.pk}:{outcome}",
+    )
     return item
 
 

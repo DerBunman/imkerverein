@@ -631,6 +631,12 @@ def cancel_own_reservation(request, reservation_id, *, expected):
     audit = _audit(actor, "reservation_cancelled", {
         "state": {"before": before, "after": "cancelled"}, "source": "member",
     }, target=reservation)
+    from notifications import inbox
+
+    inbox.notify_member(
+        member, "equipment_reservation_cancelled", target_id=str(reservation.pk),
+        event_key=f"equipment-reservation-cancelled:{audit.pk}",
+    )
     if before == "confirmed":
         notice = notifications.steward_cancellation_notice(reservation, audit)
         _audit(actor, "notice_created", {
@@ -679,6 +685,14 @@ def cancel_reservation(request, reservation_id, *, reason, expected):
             "notice_id": str(notice.pk), "recipient_kind": notice.recipient_kind,
             "mail": notice.mail_event is not None,
         }, target=reservation)
+    else:
+        from notifications import inbox
+
+        inbox.notify_member(
+            reservation.member, "equipment_reservation_cancelled",
+            target_id=str(reservation.pk),
+            event_key=f"equipment-reservation-cancelled:{audit.pk}",
+        )
     return reservation
 
 

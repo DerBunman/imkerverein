@@ -4,6 +4,7 @@ from django.urls import path
 from fees import account_views
 from members import colony_views, public_profile_views
 from notifications import views as notification_views
+from website import search_views
 
 from . import email_change_views, invitation_views, mfa_views, profile_views, role_admin_views
 from .views import (
@@ -31,6 +32,8 @@ urlpatterns = [
          name="profile_request_withdraw"),
     path("sicherheit/", home, {"section": "security"}, name="security"),
     path("benachrichtigungen/", notification_views.preferences_page, name="notifications"),
+    path("benachrichtigungen/zentrale/", notification_views.center_page, name="notification_center"),
+    path("suche/", search_views.search, name="search"),
     path("anmelden/", ClubLoginView.as_view(), name="login"),
     path("abmelden/", ClubLogoutView.as_view(), name="logout"),
     path("rollen/", role_admin_views.overview, name="role_admin"),

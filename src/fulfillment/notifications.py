@@ -128,6 +128,12 @@ def enqueue_notice(notice):
 
 def notify_pickup_ready(order, actor, audit):
     """Create the single ready notification obligation; never raises for mail limits."""
+    from notifications import inbox
+
+    inbox.notify_member(
+        order.member, "order_pickup_ready", target_id=str(order.pk),
+        event_key=f"order-pickup-ready:{order.pk}",
+    )
     existing = OrderNotice.objects.select_for_update().filter(
         order=order, kind="pickup_ready",
     ).first()

@@ -105,6 +105,7 @@ jobs:
         run: |
           docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy imkerverein-ci:caddy version
           docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy imkerverein-ci:caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          CADDY_TEST_IMAGE=imkerverein-ci:caddy python3 deploy/ci/test_caddy_logging.py
       - name: Validate production configuration and fail-closed guards
         shell: bash
         run: |

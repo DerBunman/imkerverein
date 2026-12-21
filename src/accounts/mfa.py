@@ -13,6 +13,7 @@ from django.db.models import Q
 from django.utils import timezone
 from django.utils.crypto import constant_time_compare, salted_hmac
 
+from . import read_snapshot
 from .models import DirectPermissionGrant, MFADevice, MFARecoveryCode, RoleAssignment, User
 from .permissions import CATALOG
 
@@ -47,6 +48,10 @@ def decrypt_seed(user, token, *, ttl=None):
 
 
 def current_account(request, *, lock=False):
+    if not lock:
+        cached_user = read_snapshot.current_user(request)
+        if cached_user is not None:
+            return cached_user
     if not request.user.is_authenticated:
         return None
     # Lock the account row without blocking foreign-key KEY SHARE inserts from
@@ -64,7 +69,9 @@ def current_account(request, *, lock=False):
 
 
 def has_device(user):
-    return MFADevice.objects.filter(user_id=user.pk).exists()
+    return read_snapshot.cached(
+        user, "has_device", lambda: MFADevice.objects.filter(user_id=user.pk).exists(),
+    )
 
 
 def requires_mfa(user):
@@ -72,20 +79,22 @@ def requires_mfa(user):
         return False
     if user.is_staff or user.is_superuser or has_device(user):
         return True
-    now = timezone.now()
-    active = (
-        Q(valid_from__lte=now, revoked_at__isnull=True)
-        & (Q(valid_until__isnull=True) | Q(valid_until__gt=now))
-    )
-    return (
-        RoleAssignment.objects.filter(
-            active, user_id=user.pk, role__is_active=True,
-            role__permissions__permission__in=PRIVILEGED,
-        ).exists()
-        or DirectPermissionGrant.objects.filter(
-            active, user_id=user.pk, permission__in=PRIVILEGED,
-        ).exists()
-    )
+    def load():
+        now = timezone.now()
+        active = (
+            Q(valid_from__lte=now, revoked_at__isnull=True)
+            & (Q(valid_until__isnull=True) | Q(valid_until__gt=now))
+        )
+        return (
+            RoleAssignment.objects.filter(
+                active, user_id=user.pk, role__is_active=True,
+                role__permissions__permission__in=PRIVILEGED,
+            ).exists()
+            or DirectPermissionGrant.objects.filter(
+                active, user_id=user.pk, permission__in=PRIVILEGED,
+            ).exists()
+        )
+    return read_snapshot.cached(user, "requires_mfa", load)
 
 
 def verification_marker(request):
@@ -95,17 +104,19 @@ def verification_marker(request):
 
 
 def verified_for(request, user, *, recent=False):
-    marker = verification_marker(request)
-    if (
-        marker is None
-        or marker.get("user") != user.pk
-        or marker.get("epoch") != user.mfa_epoch
-        or type(marker.get("at")) is not int
-        or not has_device(user)
-    ):
-        return False
-    age = int(timezone.now().timestamp()) - marker["at"]
-    return 0 <= age < (RECENT_SECONDS if recent else settings.SESSION_COOKIE_AGE)
+    def load():
+        marker = verification_marker(request)
+        if (
+            marker is None
+            or marker.get("user") != user.pk
+            or marker.get("epoch") != user.mfa_epoch
+            or type(marker.get("at")) is not int
+            or not has_device(user)
+        ):
+            return False
+        age = int(timezone.now().timestamp()) - marker["at"]
+        return 0 <= age < (RECENT_SECONDS if recent else settings.SESSION_COOKIE_AGE)
+    return read_snapshot.cached(user, ("verified_for", recent), load)
 
 
 def is_verified(request, *, recent=False):

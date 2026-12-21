@@ -212,6 +212,9 @@ def set_reminder(request, event_id, *, enabled, hours=None):
                      "version": {"before": event.reminder_version - 1, "after": event.reminder_version}},
     })
     _supersede_notices(event, actor, kind="reminder")
+    from notifications import inbox
+
+    inbox.remove_event_reminders(event.pk)
     return event
 
 
@@ -257,9 +260,16 @@ def register_self(request, event_id):
         registration = existing
     else:
         registration = Registration.objects.create(event=event, member=member, state=state)
-    _audit(event, actor, member, "registered", {
+    audit = _audit(event, actor, member, "registered", {
         "state": {"before": "cancelled" if existing else None, "after": state},
     })
+    from notifications import inbox
+
+    inbox.notify_member(
+        member,
+        "event_registration_confirmed" if state == "confirmed" else "event_registration_waiting",
+        target_id=str(event.pk), event_key=f"event-registration:{audit.pk}",
+    )
     return registration
 
 
@@ -308,6 +318,10 @@ def _cancel(event, actor, registration, *, notify=False):
         return registration
     before = registration.state
     _supersede_notices(event, actor, registration=registration)
+    from notifications import inbox
+
+    if registration.member.user_id:
+        inbox.remove_event_reminders(event.pk, user_id=registration.member.user_id)
     registration.state = "cancelled"
     registration.generation += 1
     registration.save(update_fields=["state", "generation"])
@@ -320,6 +334,11 @@ def _cancel(event, actor, registration, *, notify=False):
             _audit(event, actor, registration.member, "notice_created", {
                 "notice_id": notice.pk, "kind": notice.kind, "state": {"before": None, "after": "pending"},
             })
+    else:
+        inbox.notify_member(
+            registration.member, "event_registration_cancelled",
+            target_id=str(event.pk), event_key=f"event-registration-cancelled:{audit.pk}",
+        )
     if before == "confirmed":
         _promote(event, actor)
     return registration
@@ -438,6 +457,9 @@ def _cancel_event_core(request, actor, event):
         "cancelled": {"before": False, "after": True}, "recipient_count": total,
     })
     _supersede_notices(event, actor)
+    from notifications import inbox
+
+    inbox.remove_event_reminders(event.pk)
     return audit, members_qs, guests_qs, total
 
 

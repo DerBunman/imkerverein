@@ -729,12 +729,18 @@ def cancel_campaign(request, campaign_id, expected, reason):
         order.cancellation_reason = order_reason
         order.revision += 1
         order.save()
-        _audit(actor, "order_cancelled", {
+        audit = _audit(actor, "order_cancelled", {
             "order_number": order.order_number, "campaign_title": campaign.title,
             "previous_status": "reserved", "reason": order_reason,
             "source": "campaign_cancelled", **_member_details(order.member),
             "actor_is_member": _actor_member(actor, order.member),
         }, campaign=campaign, order=order)
+        from notifications import inbox
+
+        inbox.notify_member(
+            order.member, "order_cancelled", target_id=str(order.pk),
+            event_key=f"order-cancelled:{audit.pk}",
+        )
     campaign.status = "cancelled"
     campaign.cancellation_reason = reason
     campaign.revision += 1
@@ -994,7 +1000,14 @@ def _persist_order(draft, member, items, submission_key):
         "receivable_reference": order_number if fixed else None,
         **_member_details(member), "actor_is_member": _actor_member(draft.actor, member),
     }
-    _audit(draft.actor, "order_created", details, campaign=draft.campaign, order=order)
+    audit = _audit(draft.actor, "order_created", details, campaign=draft.campaign, order=order)
+    if fixed:
+        from notifications import inbox
+
+        inbox.notify_member(
+            member, "order_confirmed", target_id=str(order.pk),
+            event_key=f"order-confirmed:{audit.pk}",
+        )
     return order
 
 
@@ -1222,7 +1235,13 @@ def _confirm_locked(order, actor, expected, *, offline, reason=""):
         "receivable_reference": order.order_number,
         **_member_details(member), "actor_is_member": _actor_member(actor, member),
     }
-    _audit(actor, "order_confirmed", details, campaign=campaign, order=order)
+    audit = _audit(actor, "order_confirmed", details, campaign=campaign, order=order)
+    from notifications import inbox
+
+    inbox.notify_member(
+        member, "order_confirmed", target_id=str(order.pk),
+        event_key=f"order-confirmed:{audit.pk}",
+    )
     return order
 
 
@@ -1277,11 +1296,17 @@ def cancel_own_order(request, order_id, expected, reason=""):
     order.cancellation_reason = reason
     order.revision += 1
     order.save()
-    _audit(actor, "order_cancelled", {
+    audit = _audit(actor, "order_cancelled", {
         "order_number": order.order_number, "campaign_title": campaign.title,
         "previous_status": "reserved", "reason": reason, "source": "member",
         **_member_details(order.member), "actor_is_member": True,
     }, campaign=campaign, order=order)
+    from notifications import inbox
+
+    inbox.notify_member(
+        order.member, "order_cancelled", target_id=str(order.pk),
+        event_key=f"order-cancelled:{audit.pk}",
+    )
     return order
 
 
@@ -1334,7 +1359,7 @@ def cancel_offline_order(request, order_id, expected, reason):
     order.save()
     if previous == "confirmed":
         _close_fulfillment_notices(order, actor, "order_cancelled")
-    _audit(actor, "order_cancelled", {
+    audit = _audit(actor, "order_cancelled", {
         "order_number": order.order_number, "campaign_title": campaign.title,
         "previous_status": previous, "reason": reason, "source": "verwaltung",
         "adjustment_id": str(adjustment.pk) if adjustment else None,
@@ -1342,6 +1367,12 @@ def cancel_offline_order(request, order_id, expected, reason):
         "receivable_reference": order.order_number if adjustment else None,
         **_member_details(member), "actor_is_member": _actor_member(actor, member),
     }, campaign=campaign, order=order)
+    from notifications import inbox
+
+    inbox.notify_member(
+        member, "order_cancelled", target_id=str(order.pk),
+        event_key=f"order-cancelled:{audit.pk}",
+    )
     return order
 
 

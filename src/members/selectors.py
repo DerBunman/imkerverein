@@ -91,25 +91,29 @@ def bound_account_state(user, day):
     Unbound synthetic adapters remain allowed by the existing membership
     adapter and are reported separately as not bound to an active member.
     """
-    from .models import Member, Membership, MembershipStatusPeriod
+    from accounts import read_snapshot
 
-    effective = Q(valid_until__isnull=True) | Q(valid_until__gt=day)
-    row = Member.objects.filter(user_id=user.pk).values("archived_at").annotate(
-        has_membership=Exists(
-            Membership.objects.filter(
-                member_id=OuterRef("pk"), valid_from__lte=day,
-            ).filter(effective),
-        ),
-        has_active_status=Exists(
-            MembershipStatusPeriod.objects.filter(
-                member_id=OuterRef("pk"), status="active", valid_from__lte=day,
-            ).filter(effective),
-        ),
-    ).order_by().first()
-    if row is None:
-        return True, False
-    active = row["archived_at"] is None and row["has_membership"] and row["has_active_status"]
-    return active, active
+    def load():
+        from .models import Member, Membership, MembershipStatusPeriod
+
+        effective = Q(valid_until__isnull=True) | Q(valid_until__gt=day)
+        row = Member.objects.filter(user_id=user.pk).values("archived_at").annotate(
+            has_membership=Exists(
+                Membership.objects.filter(
+                    member_id=OuterRef("pk"), valid_from__lte=day,
+                ).filter(effective),
+            ),
+            has_active_status=Exists(
+                MembershipStatusPeriod.objects.filter(
+                    member_id=OuterRef("pk"), status="active", valid_from__lte=day,
+                ).filter(effective),
+            ),
+        ).order_by().first()
+        if row is None:
+            return True, False
+        active = row["archived_at"] is None and row["has_membership"] and row["has_active_status"]
+        return active, active
+    return read_snapshot.cached(user, ("bound_account_state", day), load)
 
 
 def bound_account_allows(user, day):
