@@ -227,9 +227,19 @@ def decide(request, key, data):
         member, representation = _approve_application(application, actor, data, decision_date, reference)
     elif outcome != "rejected":
         raise ValidationError("Ungültige Entscheidung.")
-    return ApplicationDecision.objects.create(application=application, member=member, actor=actor, outcome=outcome,
-                                              decision_date=decision_date, resolution_reference=reference,
-                                              representation_reference=representation)
+    decision = ApplicationDecision.objects.create(
+        application=application, member=member, actor=actor, outcome=outcome,
+        decision_date=decision_date, resolution_reference=reference,
+        representation_reference=representation,
+    )
+    from notifications import inbox
+
+    inbox.notify_member(
+        decision.member,
+        "application_approved" if decision.outcome == "approved" else "application_rejected",
+        event_key=f"application-decision:{decision.pk}:{decision.outcome}",
+    )
+    return decision
 
 
 

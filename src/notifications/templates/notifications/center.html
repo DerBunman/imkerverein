@@ -1,0 +1,73 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Benachrichtigungen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div>
+    <p class="eyebrow muted">Mein Konto</p>
+    <h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail-open" only %} Benachrichtigungen</h1>
+    <p class="muted">Zentrale Hinweise zu deinen Entscheidungen und Statusänderungen im Verein. Aufgaben bleiben getrennt im Bereich „Offene Aufgaben“.</p>
+  </div>
+  <div class="admin-actions">
+    <a class="button secondary icon-label" href="{% url 'accounts:notifications' %}">{% include "website/components/portal_icon.html" with icon="mail" only %} Einstellungen</a>
+    {% if unread_count %}
+    <form method="post" action="{% url 'accounts:notification_center' %}">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="mark_all_read">
+      <input type="hidden" name="status" value="{{ status }}">
+      <input type="hidden" name="page" value="{{ page_obj.number }}">
+      <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Alle als gelesen</button>
+    </form>
+    {% endif %}
+  </div>
+</header>
+<section class="card portal-list-controls">
+  <form method="get" class="admin-form portal-list-search" action="{% url 'accounts:notification_center' %}">
+    <label for="notification-status">Anzeige</label>
+    <select id="notification-status" name="status">
+      <option value=""{% if not status %} selected{% endif %}>Alle Benachrichtigungen</option>
+      <option value="unread"{% if status == "unread" %} selected{% endif %}>Nur ungelesene</option>
+    </select>
+    <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Anzeigen</button></div>
+  </form>
+  <p class="muted">{% if unread_count %}{{ unread_count }} ungelesen{% else %}Keine ungelesenen Benachrichtigungen{% endif %}</p>
+</section>
+{% if items %}
+<ul class="notification-list" id="notification-list">
+  {% for item in items %}
+  <li class="card notification-item{% if item.unread %} notification-unread{% endif %}">
+    <div class="notification-copy">
+      <p class="notification-meta">
+        {% if item.unread %}{% include "website/components/status_inline.html" with icon="mail" tone="warning" label="Ungelesen" only %}{% else %}{% include "website/components/status_inline.html" with icon="mail-open" tone="neutral" label="Gelesen" only %}{% endif %}
+        <time datetime="{{ item.created_at|date:'c' }}">{{ item.created_at|date:"d.m.Y H:i" }}</time>
+      </p>
+      <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon=item.icon only %} {{ item.title }}</h2>
+      <p>{{ item.description }}</p>
+    </div>
+    <div class="notification-actions">
+      {% if item.target_url %}<a class="button secondary icon-label" href="{{ item.target_url }}">{% include "website/components/portal_icon.html" with icon="arrow-right" only %} Öffnen</a>{% endif %}
+      {% if item.unread %}
+      <form method="post" action="{% url 'accounts:notification_center' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="mark_read">
+        <input type="hidden" name="notification_id" value="{{ item.pk }}">
+        <input type="hidden" name="status" value="{{ status }}">
+        <input type="hidden" name="page" value="{{ page_obj.number }}">
+        <button type="submit" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Als gelesen</button>
+      </form>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% include "website/components/portal_pagination.html" with page=page_obj page_param="page" query_params=query_params label="Benachrichtigungen" only %}
+{% else %}
+<section class="card">
+  {% if status == "unread" %}
+  {% include "website/components/empty_state.html" with icon="mail-open" title="Keine ungelesenen Benachrichtigungen." description="Du hast alle Benachrichtigungen gelesen. Ältere Hinweise bleiben in der vollständigen Liste sichtbar." only %}
+  <p><a class="button secondary icon-label" href="{% url 'accounts:notification_center' %}">{% include "website/components/portal_icon.html" with icon="list" only %} Alle Benachrichtigungen anzeigen</a></p>
+  {% else %}
+  {% include "website/components/empty_state.html" with icon="mail-open" title="Keine Benachrichtigungen vorhanden." description="Neue Hinweise zu deinen Anträgen, Terminen, Geräten, Bestellungen und Beiträgen erscheinen hier." only %}
+  {% endif %}
+</section>
+{% endif %}
+{% endblock %}

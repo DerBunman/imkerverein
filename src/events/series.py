@@ -224,6 +224,9 @@ def _apply_changes(actor, scope, anchor, planned):
             continue
         services._supersede_notices(event, actor, kind="change")
         services._supersede_notices(event, actor, kind="reminder")
+        from notifications import inbox
+
+        inbox.remove_event_reminders(event.pk)
         for field in changed:
             setattr(event, field, getattr(proposed, field))
         event.revision += 1

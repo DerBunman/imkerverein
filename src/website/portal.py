@@ -966,7 +966,7 @@ register_navigation(NavigationAdapter(
 ))
 register_navigation(NavigationAdapter(
     "notifications", "account", "accounts:notifications", "Benachrichtigungen",
-    authenticated, route_matches("accounts", "notifications"),
+    authenticated, route_matches("accounts", "notifications", "notification_center"),
     icon="mail",
 ))
 register_navigation(NavigationAdapter(

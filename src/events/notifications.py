@@ -96,6 +96,11 @@ def _member_delivery_allowed(kind, member, event):
     )
 
 
+def notice_allowed(kind, member, event):
+    """Current recipient, optional-category and audience gate for event notices."""
+    return _member_delivery_allowed(kind, member, event)
+
+
 @sensitive_variables()
 def _guest_delivery_allowed(payload):
     kind = payload["kind"]
@@ -211,18 +216,40 @@ def snapshot_batch(actor, *, occasion, anchor_event, members, guests):
     return batch
 
 
+EVENT_INBOX_KINDS = {
+    "event_promotion": "event_promoted",
+    "event_confirm": "event_confirmed",
+    "event_removed": "event_removed",
+    "event_cancel": "event_cancelled",
+    "event_change": "event_changed",
+}
+
+
+def _notify_in_app(registration, audit, kind):
+    in_app_kind = EVENT_INBOX_KINDS.get(kind)
+    if in_app_kind is None:
+        return
+    from notifications import inbox
+
+    inbox.notify_member(
+        registration.member, in_app_kind, target_id=str(registration.event_id),
+        event_key=f"event-notice:{registration.pk}:{audit.pk}:{in_app_kind}",
+    )
+
+
 def deliver_recipient(registration, audit, kind):
     """Enqueue the mail job or fall back to a manual notice; return (notice, outcome).
 
     Raises ``QueueFull`` only when the durable queue is at capacity, so batch
     callers can leave the snapshot item open instead of reporting it delivered.
     A configuration/recipient failure falls back to a manual task, never a
-    misleading retry.
+    misleading retry. In-app notices use the same current recipient/audience
+    gate and are written only after the gate succeeds and delivery remains
+    possible (including a transient queue-full retry path).
     """
     member = registration.member
     notice_kind = NOTICE_KIND[kind]
-    if (not colony_reminders.recipient_allowed(member)
-            or not access.notification_audience_allowed(member.user, registration.event)):
+    if not notice_allowed(kind, member, registration.event):
         return ManualNotice.objects.create(
             event=registration.event, registration=registration,
             kind=notice_kind,
@@ -230,12 +257,14 @@ def deliver_recipient(registration, audit, kind):
     try:
         job = enqueue_notice(registration, audit, kind)
     except QueueFull:
+        _notify_in_app(registration, audit, kind)
         raise
     except ValidationError:
         return ManualNotice.objects.create(
             event=registration.event, registration=registration,
             kind=notice_kind,
         ), "manual"
+    _notify_in_app(registration, audit, kind)
     return ManualNotice.objects.create(
         event=registration.event, registration=registration,
         kind=notice_kind,

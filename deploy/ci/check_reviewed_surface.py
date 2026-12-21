@@ -8,6 +8,25 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CADDYFILE = """{
     admin off
+    log {
+        format filter {
+            fields {
+                request>uri regexp "\\?.*$" "?[redacted]"
+                request>uri regexp "(/konto/einladung/link/)[^/?#]+" "${1}[redacted]"
+                request>uri regexp "(/konto/email-aendern/link/)[^/?#]+" "${1}[redacted]"
+                request>uri regexp "(/konto/passwort-zuruecksetzen/)[^/?#]+/[^/?#]+" "${1}[redacted]"
+                request>uri regexp "(/mitglied-werden/link/)[^/?#]+" "${1}[redacted]"
+                request>uri regexp "(/termine/abo/)[^/?#]+" "${1}[redacted]"
+                request>headers>Referer regexp "\\?.*$" "?[redacted]"
+                request>headers>Referer regexp "(/konto/einladung/link/)[^/?#]+" "${1}[redacted]"
+                request>headers>Referer regexp "(/konto/email-aendern/link/)[^/?#]+" "${1}[redacted]"
+                request>headers>Referer regexp "(/konto/passwort-zuruecksetzen/)[^/?#]+/[^/?#]+" "${1}[redacted]"
+                request>headers>Referer regexp "(/mitglied-werden/link/)[^/?#]+" "${1}[redacted]"
+                request>headers>Referer regexp "(/termine/abo/)[^/?#]+" "${1}[redacted]"
+            }
+            wrap json
+        }
+    }
 }
 
 {$DOMAIN} {

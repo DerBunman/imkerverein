@@ -258,5 +258,8 @@ def confirm_and_send(request, circular_id, *, expected, preview_token):
         "roles": dispatch.roles_snapshot,
         "revision": circular.revision,
     })
+    from notifications import inbox
+
+    inbox.notify_circular_dispatch(dispatch)
     circular_notifications.materialize_due(dispatch_id=dispatch.pk)
     return dispatch

@@ -15,13 +15,12 @@ from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
 from accounts import role_admin
-from members import colony_reminders
 from notifications import mail
 from notifications import preferences as notification_preferences
 from notifications.models import OutboxMessage
 from notifications.outbox import PREFERENCE_REVOKED, QueueFull, restore_quarantine_active
 
-from . import access, notifications
+from . import notifications
 from .models import Event, EventReminder, ManualNotice, Registration
 
 MAX_REMINDERS_PER_RUN = 50
@@ -79,14 +78,21 @@ def schedule_one(event_id, registration_id):
         event=event, registration=registration, kind="reminder",
         mail_event=record.mail_event, occasion_at=due_at,
     )
+    if job is not None:
+        from notifications import inbox
+
+        inbox.notify_member(
+            registration.member, "event_reminder", target_id=str(event.pk),
+            event_key=(
+                f"event-reminder:{event.pk}:{registration.pk}:{registration.generation}:"
+                f"{event.revision}:{event.reminder_version}"
+            ),
+        )
     return True
 
 
 def _enqueue_reminder(registration, record):
-    member = registration.member
-    if (not colony_reminders.recipient_allowed(member)
-            or not notification_preferences.optional_delivery_allowed(member, "events")
-            or not access.notification_audience_allowed(member.user, registration.event)):
+    if not notifications.notice_allowed("event_reminder", registration.member, registration.event):
         return None
     try:
         return notifications.enqueue_notice(registration, record, "event_reminder")
@@ -178,6 +184,9 @@ def cancel_optional_reminders_for_user(user):
     ManualNotice.objects.filter(
         registration__member__user_id=user.pk, kind="reminder", state="pending",
     ).update(state="superseded")
+    from notifications import inbox
+
+    inbox.remove_optional_reminders_for_user(user)
 
 
 def supersede_manual_for_job(job_id):

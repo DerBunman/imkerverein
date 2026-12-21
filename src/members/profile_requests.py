@@ -122,6 +122,13 @@ def decide(request, key, *, outcome, reason):
         member=member, actor=actor, action="profile_request_" + outcome,
         details={"request": proposal.pk, "fields": [proposal.field], "changes": changes, "reason": reason},
     )
+    if member.user_id == proposal.requester_id:
+        from notifications import inbox
+
+        inbox.notify_member(
+            member, "profile_request_" + outcome,
+            event_key=f"profile-request:{proposal.pk}:{outcome}",
+        )
     return proposal
 
 

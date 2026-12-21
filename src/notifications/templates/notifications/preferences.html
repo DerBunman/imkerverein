@@ -7,6 +7,7 @@
     <h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Benachrichtigungen</h1>
     <p class="muted">Wähle, welche optionalen Mitteilungen du per E-Mail erhalten möchtest. Pflichtmitteilungen bleiben immer aktiv.</p>
   </div>
+  <div class="admin-actions"><a class="button secondary icon-label" href="{% url 'accounts:notification_center' %}">{% include "website/components/portal_icon.html" with icon="mail-open" only %} Zur Benachrichtigungszentrale</a></div>
 </header>
 <section class="card">
   <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Pflichtmitteilungen</h2>

@@ -593,6 +593,26 @@ def _apply_transition(member, actor, reference, data, control):
     return event
 
 
+def _notify_lifecycle(member, event):
+    if event is None:
+        return
+    if event.kind == "type_change":
+        kind = "membership_type_changed"
+    elif event.kind == "rejoin":
+        kind = "membership_rejoined"
+    elif event.kind == "resign":
+        kind = "membership_ended"
+    elif event.kind in CORRECTION_KINDS:
+        kind = "membership_corrected"
+    else:
+        return
+    from notifications import inbox
+
+    inbox.notify_member(
+        member, kind, event_key=f"lifecycle:{event.pk}:{event.kind}",
+    )
+
+
 def _validated_reference(member, data):
     if data.get("expected") != revision(member):
         raise ValidationError("Mitgliedschaft wurde inzwischen geändert. Bitte neu laden.")
@@ -618,12 +638,15 @@ def apply(request, key, data):
     if disabling and member.user_id and protected_account(member.user):
         raise ValidationError("Technisches Verwaltungskonto zuerst separat klären.")
     if kind == "death_correct":
-        return correct_death(request, member, actor, reference, data, control)
-    if kind == "resign_correct":
-        return correct_resignation(member, actor, reference)
-    if kind == "event_correct":
-        return correct_event(request, member, actor, reference, data, control)
-    return _apply_transition(member, actor, reference, data, control)
+        event = correct_death(request, member, actor, reference, data, control)
+    elif kind == "resign_correct":
+        event = correct_resignation(member, actor, reference)
+    elif kind == "event_correct":
+        event = correct_event(request, member, actor, reference, data, control)
+    else:
+        event = _apply_transition(member, actor, reference, data, control)
+    _notify_lifecycle(member, event)
+    return event
 
 
 def process_due():

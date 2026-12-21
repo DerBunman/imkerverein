@@ -7,6 +7,10 @@
   <aside class="portal-nav dark">
     <a class="portal-brand" href="{% url 'accounts:home' %}"><span class="mark" aria-hidden="true">IV</span><span>{{ site_name }}<small>Vereinsportal</small></span></a>
     {% include "website/components/account_identity.html" with account=request.user identity_label="Angemeldet als" only %}
+    <form class="portal-global-search" method="get" action="{% url 'accounts:search' %}" role="search">
+      <input type="search" id="portal-global-search" name="q" minlength="2" maxlength="120" value="{% if request.resolver_match.url_name == 'search' %}{{ query|default:'' }}{% endif %}" placeholder="Suche im Portal" aria-label="Portal durchsuchen" autocomplete="off">
+      <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="search" only %}<span>Suchen</span></button>
+    </form>
     <details class="portal-menu">
       <summary>{% include "website/components/portal_icon.html" with icon="menu" only %}<span>Menü</span>{% include "website/components/task_count.html" with count=portal_task_total only %}</summary>
       <nav class="nav" aria-label="Kontonavigation">
