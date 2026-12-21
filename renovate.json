@@ -9,18 +9,22 @@
   "schedule": [
     "* 0-3 * * *"
   ],
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "automerge": false,
   "prConcurrentLimit": 2,
   "vulnerabilityAlerts": {
     "enabled": true,
     "automerge": false,
     "schedule": [],
-    "groupName": null,
+    "groupName": "Security updates",
     "dependencyDashboardApproval": false,
     "addLabels": [
       "security"
-    ]
+    ],
+    "groupSlug": "security-updates",
+    "separateMajorMinor": false
   },
   "lockFileMaintenance": {
     "enabled": true,
@@ -41,11 +45,39 @@
       "groupSlug": "routine-updates"
     },
     {
-      "description": "Keep breaking updates separate and manually review",
+      "description": "Hold Python runtime-line upgrades for a separate LTS review",
+      "matchPackageNames": [
+        "python"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "groupName": "Python runtime line",
+      "groupSlug": "python-runtime-line",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Hold uv toolchain line upgrades until the CI action supports their checksums",
+      "matchPackageNames": [
+        "ghcr.io/astral-sh/uv",
+        "astral-sh/uv"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "groupName": "uv toolchain",
+      "groupSlug": "uv-toolchain",
+      "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Group major updates into one manually approved PR",
       "matchUpdateTypes": [
         "major"
       ],
-      "groupName": null,
+      "groupName": "Major dependency updates",
+      "groupSlug": "major-updates",
       "dependencyDashboardApproval": true
     },
     {
@@ -61,7 +93,8 @@
       "matchUpdateTypes": [
         "major"
       ],
-      "groupName": null,
+      "groupName": "PostgreSQL major upgrade",
+      "groupSlug": "postgres-major",
       "dependencyDashboardApproval": true,
       "addLabels": [
         "database-migration"

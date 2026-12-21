@@ -132,9 +132,9 @@ jobs:
       - name: Validate Renovate configuration
         if: ${{ !cancelled() && steps.scope.outputs.mode == 'full' }}
         run: |
-          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:1ee424e0ed4d8e64e5bb2d442d6bc72b3809bb9d0cf804f4b7180caa47d6002a --strict /tmp/renovate.json
+          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:fa31fbeacf826308933f68530dbac64c0a5a794be7a749e5d7e0a827bbe05249 --strict /tmp/renovate.json
       - if: ${{ steps.scope.outputs.mode != 'docs' }}
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.9"
           require-checksums: true
@@ -176,7 +176,7 @@ jobs:
             --env POSTGRES_PASSWORD="$TEST_POSTGRES_PASSWORD" \
             --health-cmd 'pg_isready -h 127.0.0.1 -U imkerverein_ci -d imkerverein_ci' \
             --health-interval 5s --health-timeout 5s --health-retries 10 \
-            postgres:17-trixie@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9
+            postgres:17-trixie@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
           for attempt in $(seq 1 60); do
             health="$(docker inspect --format '{{.State.Health.Status}}' imkerverein-ci-postgres)"
             case "$health" in
