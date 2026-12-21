@@ -665,13 +665,15 @@ OLD_COUNT_KEYS = ("requests", "extensions", "notices", "inventory")
 LOAN_COUNT_KEYS = ("loan_overdue", "loan_extensions", "loan_notices")
 
 
-def _pending_equipment_counts(request, *, include_loans, known_grant=False, member_scopes=None):
+def _pending_equipment_counts(
+        request, *, include_loans, known_grant=False, member_scopes=None, scopes=None):
     counts = {key: 0 for key in OLD_COUNT_KEYS}
     if include_loans:
         counts.update({key: 0 for key in LOAN_COUNT_KEYS})
     if not known_grant and not access.has_any_grant(request, *access.EQUIPMENT_CODES):
         return counts
-    scopes = access.render_scopes(request)
+    if scopes is None:
+        scopes = access.render_scopes(request)
     inventory_scope = scopes[access.INVENTORY_MANAGE]
     if inventory_scope is None or bool(inventory_scope):
         counts["inventory"] = _pending_inventory_queryset(inventory_scope).count()
@@ -730,10 +732,11 @@ def pending_counts(request):
     return _pending_equipment_counts(request, include_loans=False)
 
 
-def equipment_pending_counts(request, *, known_grant=False, member_scopes=None):
+def equipment_pending_counts(request, *, known_grant=False, member_scopes=None, scopes=None):
     """All fresh equipment action counts including #87 loans."""
     return _pending_equipment_counts(
         request, include_loans=True, known_grant=known_grant, member_scopes=member_scopes,
+        scopes=scopes,
     )
 
 
@@ -993,6 +996,43 @@ def admin_inventory_export_assets(request):
     return _overview_annotated_assets(scopes, base_assets, timezone.now()), scopes
 
 
+def _overview_base_assets(scope):
+    base_assets = EquipmentAsset.objects.select_related("equipment_type")
+    if scope is not None:
+        base_assets = base_assets.filter(asset_scope_filter(scope))
+    return base_assets
+
+
+def _overview_metric_counts(annotated):
+    metric_counts = {key: 0 for key in OVERVIEW_FILTER_STATUSES}
+    for row in annotated.values("overview_status").annotate(total=Count("pk")):
+        if row["overview_status"] in metric_counts:
+            metric_counts[row["overview_status"]] = row["total"]
+    return metric_counts
+
+
+def overview_status_counts(scopes, *, now=None):
+    """Scope-filtered status metrics using the Gerätewart overview classification."""
+    can_inventory = scope_available(scopes[access.INVENTORY_MANAGE])
+    can_reservations = scope_available(scopes[access.RESERVATION_MANAGE])
+    can_issue = scope_available(scopes[access.LOAN_ISSUE])
+    can_return = scope_available(scopes[access.LOAN_RETURN])
+    if not (can_inventory or can_reservations or can_issue or can_return):
+        raise PermissionDenied
+    now = now or timezone.now()
+    asset_scope = _union_asset_scope(scopes)
+    annotated = _overview_annotated_assets(
+        scopes, _overview_base_assets(asset_scope), now,
+    )
+    return _overview_metric_counts(annotated), {
+        "can_inventory": can_inventory,
+        "can_reservations": can_reservations,
+        "can_issue": can_issue,
+        "can_return": can_return,
+        "can_loans": can_issue or can_return,
+    }
+
+
 def admin_overview(request, *, search="", status=""):
     """Bounded, scope-filtered Gerätewart overview for /verwaltung/geraete/.
 
@@ -1022,14 +1062,10 @@ def admin_overview(request, *, search="", status=""):
     member_scope_available = member_global or bool(member_keys)
     now = timezone.now()
     asset_scope = _union_asset_scope(scopes)
-    base_assets = EquipmentAsset.objects.select_related("equipment_type")
-    if asset_scope is not None:
-        base_assets = base_assets.filter(asset_scope_filter(asset_scope))
-    annotated = _overview_annotated_assets(scopes, base_assets, now)
-    metric_counts = {key: 0 for key in OVERVIEW_FILTER_STATUSES}
-    for row in annotated.values("overview_status").annotate(total=Count("pk")):
-        if row["overview_status"] in metric_counts:
-            metric_counts[row["overview_status"]] = row["total"]
+    annotated = _overview_annotated_assets(
+        scopes, _overview_base_assets(asset_scope), now,
+    )
+    metric_counts = _overview_metric_counts(annotated)
     filtered = annotated
     if status in OVERVIEW_FILTER_STATUSES:
         filtered = filtered.filter(overview_status=status)

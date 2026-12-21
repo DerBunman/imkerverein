@@ -4,7 +4,6 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, replace
-from datetime import date
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db.models import Sum
@@ -18,14 +17,17 @@ from accounts.request_cache import read_cached
 from annualcycle import projections as annualcycle_projections
 from circulars import access as circulars_access
 from equipment import access as equipment_access
+from equipment import dashboard as equipment_dashboard
 from equipment import selectors as equipment_selectors
 from events import access as event_access
 from events import batches as event_batches
+from events import dashboard as event_dashboard
 from events import manual_delivery as event_delivery
 from fees import access as fee_access
 from fees import account_views as fee_account
 from fees import batch as fee_batch
 from fees import change_requests as fee_changes
+from fees import dashboard as fee_dashboard
 from fees import manual_delivery as fee_delivery
 from fees import reminders as fee_reminders
 from members import (
@@ -40,13 +42,24 @@ from members import (
     reporting_clock,
     type_admin,
 )
+from members import dashboard as members_dashboard
 from members.selectors import bound_account_allows, club_membership_summary
 from notifications import contact_settings
 from orders import access as order_access
+from orders import dashboard as order_dashboard
 from orders import selectors as order_selectors
 from payments import access as payment_access
+from payments import dashboard as payment_dashboard
 
 from . import cms, news
+from .dashboard import (
+    DashboardItem,
+    DashboardSection,
+    board_member,
+    cached_projection,
+    policy_projection_scope,
+    seed_projection,
+)
 
 GROUPS = (
     ("member", "Mitgliederbereich"),
@@ -67,31 +80,6 @@ class NavigationAdapter:
     matches: Callable[[ResolverMatch], bool]
     kwargs: tuple[tuple[str, str], ...] = ()
     icon: str = "file"
-
-
-@dataclass(frozen=True)
-class DashboardItem:
-    title: str
-    url: str = ""
-    description: str = ""
-    detail: str = ""
-    published_at: date | None = None
-    due_at: date | None = None
-    status: str = ""
-    priority: int = 100
-    task_count: int = 0
-
-
-@dataclass(frozen=True)
-class DashboardSection:
-    title: str
-    items: tuple[DashboardItem, ...]
-    empty_message: str
-    archive_url: str = ""
-    archive_label: str = ""
-    priority: int = 100
-    colony_history: dict | None = None
-    membership_summary: dict | None = None
 
 
 @dataclass(frozen=True)
@@ -117,6 +105,9 @@ def register_task(key, source):
     TASKS[key] = source
 
 
+_BOARD_MEMBER_UNSET = object()
+
+
 @dataclass
 class _PortalReadState:
     request: HttpRequest
@@ -126,6 +117,8 @@ class _PortalReadState:
     tasks: tuple | None = None
     equipment_pending: dict | None = None
     orders_pending: dict | None = None
+    equipment_scopes: dict | None = None
+    bound_member: object = _BOARD_MEMBER_UNSET
 
 
 _READ_STATE: ContextVar[_PortalReadState | None] = ContextVar(
@@ -155,19 +148,23 @@ def read_projection(request):
     if current is not None:
         yield current
         return
-    token = _READ_STATE.set(_PortalReadState(request=request))
-    try:
-        yield _READ_STATE.get()
-    finally:
-        _READ_STATE.reset(token)
+    with policy_projection_scope(request):
+        token = _READ_STATE.set(_PortalReadState(request=request))
+        try:
+            yield _READ_STATE.get()
+        finally:
+            _READ_STATE.reset(token)
 
 
 def member_render_scopes(request):
     state = _active_state(request)
     if state is not None:
         if state.member_scopes is None:
-            state.member_scopes = member_admin.scopes_many(
-                request, member_admin.READ, member_admin.MANAGE,
+            state.member_scopes = cached_projection(
+                request, "member-board-scopes",
+                lambda: member_admin.scopes_many(
+                    request, member_admin.READ, member_admin.MANAGE,
+                ),
             )
         return state.member_scopes
     return member_admin.scopes_many(request, member_admin.READ, member_admin.MANAGE)
@@ -282,12 +279,25 @@ def can_manage_equipment(request):
     return equipment_access.can_manage_any(request)
 
 
+def _equipment_scopes(request):
+    state = _active_state(request)
+    if state is not None:
+        if state.equipment_scopes is None:
+            state.equipment_scopes = cached_projection(
+                request, "equipment-board-scopes",
+                lambda: equipment_access.render_scopes(request),
+            )
+        return state.equipment_scopes
+    return equipment_access.render_scopes(request)
+
+
 def _equipment_pending(request):
     state = _active_state(request)
     if state is not None:
         if state.equipment_pending is None:
             state.equipment_pending = equipment_selectors.equipment_pending_counts(
                 request, known_grant=True, member_scopes=member_render_scopes(request),
+                scopes=_equipment_scopes(request),
             )
         return state.equipment_pending
     return equipment_selectors.equipment_pending_counts(request)
@@ -351,7 +361,7 @@ def _orders_pending(request):
                 request.method in {"GET", "HEAD"}
                 and render_navigation_permissions(request).get("orders-admin")
             ):
-                scopes = order_access.scopes(request)
+                scopes = order_dashboard.board_scopes(request)
             state.orders_pending = {
                 "member": _order_member_count(request),
                 "admin": _order_admin_count(request, scopes=scopes),
@@ -404,6 +414,47 @@ def render_membership_allows(request):
             )
         return state.membership_allows
     return bound_account_allows(request.user, timezone.localdate())
+
+
+def _current_bound_member(request):
+    """Fresh verified bound active member; cached only per HTTP render scope."""
+    state = _active_state(request)
+    if state is not None and state.bound_member is not _BOARD_MEMBER_UNSET:
+        return state.bound_member
+    value = board_member(request) if request.user.is_authenticated else None
+    if state is not None:
+        state.bound_member = value
+    return value
+
+
+def board_finance_section(request):
+    if _current_bound_member(request) is None:
+        return None
+    return payment_dashboard.board_section(request)
+
+
+def board_fee_section(request):
+    if _current_bound_member(request) is None:
+        return None
+    return fee_dashboard.board_section(request)
+
+
+def board_equipment_section(request):
+    if _current_bound_member(request) is None:
+        return None
+    return equipment_dashboard.board_section(request)
+
+
+def board_order_section(request):
+    if _current_bound_member(request) is None:
+        return None
+    return order_dashboard.board_section(request)
+
+
+def board_event_section(request):
+    if _current_bound_member(request) is None:
+        return None
+    return event_dashboard.board_section(request)
 
 
 def _shows_dashboard_task_section(request):
@@ -649,13 +700,52 @@ def navigation_context(request):
         return _navigation_context(request)
 
 
+def _member_dashboard_sections(request, bound_member, today):
+    summary = club_membership_summary(today)
+    membership_section = DashboardSection(
+        "Mitglieder des Vereins", (), "", priority=9, membership_summary=summary,
+    )
+    history = colony_history.dashboard_history(bound_member, request.user, today)
+    colony_section = (
+        DashboardSection("Völkerbestand des Vereins", (), "", priority=10,
+                         colony_history=history)
+        if history is not None else None
+    )
+    scopes = member_render_scopes(request)
+    if members_dashboard.scope_state(scopes)[0] == "global":
+        membership_section = replace(
+            membership_section,
+            links=members_dashboard.membership_links(request),
+        )
+        if colony_section is not None:
+            colony_section = replace(
+                colony_section,
+                links=members_dashboard.colony_links(request),
+            )
+    sections = [membership_section]
+    if colony_section is not None:
+        sections.append(colony_section)
+    scoped_section = members_dashboard.board_section(
+        request, bound_member, today=today,
+    )
+    if scoped_section is not None:
+        sections.append(scoped_section)
+    return sections
+
+
 def _dashboard_sections(request, *, member=None):
     if not request.user.is_authenticated or not render_membership_allows(request):
         return []
+    today = timezone.localdate()
+    bound_member = board_member(request) if member is not None else None
+    state = _active_state(request)
+    if state is not None:
+        state.bound_member = bound_member
     # The same response renders navigation below. Prime its grouped content
     # scopes before news providers would separately resolve the principal.
     if request.method in {"GET", "HEAD"}:
-        render_navigation_permissions(request)
+        projected = render_navigation_permissions(request)
+        seed_projection(request, "board-navigation-flags", projected)
     sections = [section for provider in DASHBOARD.values() if (section := provider(request)) is not None]
     # The dashboard already resolved its own member; skip the extra profile
     # projection entirely for unbound accounts. The provider reauthorizes reads.
@@ -664,14 +754,8 @@ def _dashboard_sections(request, *, member=None):
             sections.append(section)
         if (section := annual_feedback_section(request)) is not None:
             sections.append(section)
-    if member is not None and member.user_id == request.user.pk:
-        today = timezone.localdate()
-        sections.append(DashboardSection("Mitglieder des Vereins", (), "", priority=9,
-                                         membership_summary=club_membership_summary(today)))
-        history = colony_history.dashboard_history(member, request.user, today)
-        if history is not None:
-            sections.append(DashboardSection("Völkerbestand des Vereins", (), "", priority=10,
-                                             colony_history=history))
+    if bound_member is not None:
+        sections.extend(_member_dashboard_sections(request, bound_member, today))
     # Stable ties preserve the provider's domain-specific ordering (e.g. news recency).
     return [
         replace(section, items=tuple(sorted(section.items, key=lambda item: item.priority)))
@@ -1008,3 +1092,8 @@ register_dashboard("tasks", task_section)
 register_dashboard("colony-information", colony_information_section)
 register_dashboard("internal-news", lambda request: news_section(request, internal=True))
 register_dashboard("public-news", lambda request: news_section(request, internal=False))
+register_dashboard("board-finances", board_finance_section)
+register_dashboard("board-fees", board_fee_section)
+register_dashboard("board-equipment", board_equipment_section)
+register_dashboard("board-orders", board_order_section)
+register_dashboard("board-events", board_event_section)

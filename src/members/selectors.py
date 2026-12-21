@@ -137,14 +137,17 @@ def account_login_allowed(user):
             or RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists())
 
 
-def club_membership_summary(day):
+def club_membership_summary(day, *, members=None):
     """Current active memberships by recorded type; no account or personal data."""
     active_status = effective_periods(
         MembershipStatusPeriod.objects.filter(member_id=OuterRef("member_id"), status="active"), day,
     )
-    counts = effective_periods(Membership.objects.filter(
-        membership_type_id=OuterRef("pk"), member__archived_at__isnull=True,
-    ), day).filter(Exists(active_status)).order_by().values("membership_type_id").annotate(
+    filters = {"membership_type_id": OuterRef("pk"), "member__archived_at__isnull": True}
+    if members is not None:
+        filters["member_id__in"] = members.order_by().values("pk")
+    counts = effective_periods(Membership.objects.filter(**filters), day).filter(
+        Exists(active_status),
+    ).order_by().values("membership_type_id").annotate(
         total=Count("pk"),
     ).values("total")
     types = MembershipType.objects.annotate(

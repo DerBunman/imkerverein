@@ -44,6 +44,11 @@ def _has_any_events_grant(request):
     ).exists()
 
 
+def has_any_events_grant(request):
+    """Cheap existence check used only to skip full projections; never auth."""
+    return _has_any_events_grant(request)
+
+
 def _scope_set(request):
     codes = SCOPE_CODES
     if request.method not in {"GET", "HEAD"}:

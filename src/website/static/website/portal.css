@@ -44,6 +44,19 @@
 .dashboard-sections { display:grid; gap:1rem; margin-top:1rem; }
 .dashboard-panel .admin-row h3 { margin:0; }
 .dashboard-panel .admin-row p { margin-top:.25rem; }
+.dashboard-board-head { padding:1rem 1.2rem 0; }
+.dashboard-board-head .section-heading { margin-bottom:.35rem; }
+.dashboard-board-section > .portal-metrics { margin:0; padding:.85rem 1.2rem 0; }
+.dashboard-board-section > .portal-table-wrap { border-top:1px solid var(--line); margin-top:.85rem; }
+.dashboard-board-empty { padding:.85rem 1.2rem 0; }
+.dashboard-board-links { margin:0; padding:.9rem 1.2rem 1rem; border-top:1px solid var(--line); }
+.member-colony-links { margin:0; padding:0; border:0; }
+@media(max-width:520px) {
+  .dashboard-board-head,
+  .dashboard-board-section > .portal-metrics,
+  .dashboard-board-empty,
+  .dashboard-board-links { padding-left:.85rem; padding-right:.85rem; }
+}
 @media(max-width:850px) {
   .portal { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
   .portal-nav { position:relative; height:auto; overflow:visible; padding:.75rem 1rem; }
