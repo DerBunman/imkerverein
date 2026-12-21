@@ -427,7 +427,14 @@ def member_order_projection(request, order_or_id):
     campaign = order.campaign
     now = timezone.now()
     can_edit = (
-        order.status == "reserved"
+        (
+            order.status == "reserved"
+            or (
+                order.status == "confirmed"
+                and campaign.price_mode == "fixed"
+                and order.pickup_status == "not_ready"
+            )
+        )
         and campaign_is_orderable(campaign, now)
         and member_orders_eligible(member, timezone.localdate())
     )
@@ -452,7 +459,12 @@ def member_order_projection(request, order_or_id):
 
 def member_order_edit_context(request, order_id):
     order = own_order(request, order_id)
-    if (order.status != "reserved" or not campaign_is_orderable(order.campaign)
+    editable_status = order.status == "reserved" or (
+        order.status == "confirmed"
+        and order.campaign.price_mode == "fixed"
+        and order.pickup_status == "not_ready"
+    )
+    if (not editable_status or not campaign_is_orderable(order.campaign)
             or not member_orders_eligible(order.member, timezone.localdate())):
         raise PermissionDenied
     products = decorate_campaign_products(order.campaign, list(campaign_products(order.campaign)))

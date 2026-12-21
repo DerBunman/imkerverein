@@ -251,7 +251,7 @@ def order_edit(request, order_id):
                 preview = selectors.preview_for_campaign(campaign, products, quantities)
                 status_code = 400
             else:
-                messages.success(request, "Reservierung geändert.")
+                messages.success(request, "Bestellung geändert.")
                 return redirect("orders:order_detail", order_id=order.pk)
     return render(request, "orders/order_edit.html", {
         "order": order, "campaign": campaign, "products": products, "form": form,
