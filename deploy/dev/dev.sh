@@ -181,7 +181,7 @@ local_security() {
     local_gitleaks
     docker_local run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \
         -v "$ROOT/frontend:/build:ro" -w /build \
-        node:24-trixie-slim@sha256:dba4ec110a0d6a2f5c030319586a231e634325e344b80577e25f9cbf303aa6f7 \
+        node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e \
         npm audit --package-lock-only --audit-level=high
 }
 local_images() (
