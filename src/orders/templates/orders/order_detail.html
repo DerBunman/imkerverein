@@ -4,7 +4,7 @@
 <p><a class="icon-label" href="{% url 'orders:my_orders' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Meine Bestellungen</a></p>
 <header class="admin-heading">
   <div><p class="eyebrow muted">Mitgliederbereich · Bestellung</p><h1>{{ order.order_number }}</h1><p class="muted">{% if campaign_visible %}{{ campaign.title }} · {% endif %}erfasst {{ order.created_at|date:"d.m.Y H:i" }} · {{ order.get_source_display }}</p></div>
-  {% if can_edit %}<a class="button secondary" href="{% url 'orders:order_edit' order.pk %}">Reservierung ändern</a>{% endif %}
+  {% if can_edit %}<a class="button secondary" href="{% url 'orders:order_edit' order.pk %}">{% if order.status == "confirmed" %}Bestellung ändern{% else %}Reservierung ändern{% endif %}</a>{% endif %}
 </header>
 {% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
 <div class="portal-detail-grid">
@@ -12,7 +12,7 @@
     <h2>Status</h2>
     <dl class="portal-fields">
       <div><dt>Bestellstatus</dt><dd>{% include "orders/_order_status.html" with order=order only %}</dd></div>
-      <div><dt>Abholung</dt><dd>{{ pickup.pickup_label }}{% if order.status != "reserved" and order.status != "cancelled" %}<small>Abgeholt {{ pickup.total_picked }} von {{ pickup.total_ordered }} · offen {{ pickup.total_open }}{% if pickup.total_over %} · über {{ pickup.total_over }}{% endif %}</small>{% endif %}{% if pickup.legacy_pickup %}<small>{{ pickup.legacy_pickup_note }}</small>{% endif %}</dd></div>
+      <div><dt>Abholung</dt><dd>{{ pickup.pickup_label }}{% if order.status != "reserved" and order.status != "cancelled" %}<br><small>Abgeholt {{ pickup.total_picked }} von {{ pickup.total_ordered }} · offen {{ pickup.total_open }}{% if pickup.total_over %} · über {{ pickup.total_over }}{% endif %}</small>{% endif %}{% if pickup.legacy_pickup %}<br><small>{{ pickup.legacy_pickup_note }}</small>{% endif %}</dd></div>
       <div><dt>Gesamtbetrag</dt><dd>{{ order.total_label }}</dd></div>
       <div><dt>Offener Betrag</dt><dd>{{ order.open_label }}</dd></div>
       <div><dt>Zahlungsfälligkeit</dt><dd>{{ order.due_on|date:"d.m.Y"|default:"Wird nach Bestätigung festgelegt" }}</dd></div>
@@ -32,7 +32,7 @@
   {% endif %}
 </div>
 <section class="card portal-table-card">
-  <h2>{% if order.confirmed_at %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% else %}Positionen (unverbindliche Reservierung){% endif %}</h2>
+  <h2>{% if order.confirmed_at %}{% if can_edit %}Positionen (Preis- und Mengenstand nach Bestätigung; bis Bestellschluss änderbar){% else %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% endif %}{% else %}Positionen (unverbindliche Reservierung){% endif %}</h2>
   <div class="portal-table-wrap" tabindex="0">
     <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt</th><th scope="col">Abgeholt</th><th scope="col">Offen</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
     <tbody>{% for item in items %}<tr>

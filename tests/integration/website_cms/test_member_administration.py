@@ -272,11 +272,37 @@ def test_manual_admission_without_email(local_cms):
     assert board.post(path, data).status_code == 302
     member = Member.objects.get()
     assert member.contact_email == "" and member.user_id is None and member.birth_date is None
+    assert member.member_number == "1"
     assert not MembershipApplication.objects.exists() and not ApplicationDecision.objects.exists()
     assert member.changes.get(action="manual_admission").details["paper_reference"] == "Papierantrag Test"
     assert board.post(path, data).status_code == 400
     assert Member.objects.count() == 1
 
+
+
+def test_generated_member_numbers_are_sequential_after_existing_numeric_numbers(local_cms):
+    create_member("41", "Bestand")
+    create_member("IV-legacy", "Altbestand")
+    _, board = account("number-board", PermissionCode.MEMBERS_MANAGE, PermissionCode.MEMBERS_APPLICATIONS)
+    path = reverse("member_admin:manual_admission")
+    base = {
+        "person_kind": "adult", "street": "Teststraße 1", "postal_code": "01234",
+        "locality": "Testort", "birth_date": "",
+        "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
+        "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+        "resolution_reference": "Vorstand Test", "confirm": "on",
+    }
+    assert board.post(path, {
+        **base, "given_names": "Erste", "family_name": "Neu", "paper_reference": "Antrag 1",
+    }).status_code == 302
+    assert board.post(path, {
+        **base, "given_names": "Zweite", "family_name": "Neu", "paper_reference": "Antrag 2",
+    }).status_code == 302
+    generated = set(Member.objects.filter(given_names__in=["Erste", "Zweite"]).values_list(
+        "member_number", flat=True,
+    ))
+    assert generated == {"42", "43"}
+    assert set(Member.objects.values_list("member_number", flat=True)) == {"41", "42", "43", "IV-legacy"}
 
 
 def test_member_detail_overview_keeps_intake_separate(local_cms):

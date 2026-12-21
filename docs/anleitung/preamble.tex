@@ -1,0 +1,58 @@
+% Präambel für die Mitgliederanleitung (LuaLaTeX, UTF-8)
+\usepackage[a4paper,left=2.0cm,right=2.0cm,top=2.3cm,bottom=2.1cm,headheight=15pt]{geometry}
+\usepackage{fontspec}
+\setmainfont{TeX Gyre Pagella}
+\setsansfont{TeX Gyre Heros}
+\setmonofont{DejaVu Sans Mono}[Scale=0.88]
+\usepackage[ngerman]{babel}
+\usepackage{microtype}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{fancyhdr}
+\usepackage{lastpage}
+\usepackage[hidelinks,unicode]{hyperref}
+
+\definecolor{primary}{HTML}{234D3C}
+\definecolor{accent}{HTML}{D99B2B}
+\definecolor{muted}{HTML}{5D6B64}
+\definecolor{light}{HTML}{F4F1E6}
+\definecolor{line}{HTML}{D8D3C3}
+\definecolor{warnbg}{HTML}{FFF6DE}
+\definecolor{tipbg}{HTML}{EAF3EC}
+
+\KOMAoptions{parskip=half}
+\setlength{\parskip}{0.42em}
+\setlength{\emergencystretch}{2em}
+\setlength{\intextsep}{5pt}
+\setlength{\textfloatsep}{7pt}
+\setlist[itemize]{leftmargin=1.4em,itemsep=0.25em,topsep=0.3em}
+\setlist[enumerate]{leftmargin=1.6em,itemsep=0.25em,topsep=0.3em}
+
+\addtokomafont{disposition}{\sffamily\bfseries\color{primary}}
+\addtokomafont{caption}{\small}
+\captionsetup{font=small,labelfont={bf,color=primary},justification=centering,skip=2pt}
+
+\pagestyle{fancy}
+\fancyhf{}
+\fancyhead[L]{\small\sffamily\color{primary}Imkerverein Brohltal}
+\fancyhead[R]{\small\sffamily\color{muted}Benutzeranleitung – Pilotfassung}
+\fancyfoot[C]{\small\sffamily\color{muted}Seite \thepage\ von \pageref{LastPage}}
+\renewcommand{\headrulewidth}{0.4pt}
+\renewcommand{\headrule}{{\color{line}\hrule height 0.4pt}}
+\fancypagestyle{plain}{%
+  \fancyhf{}%
+  \fancyfoot[C]{\small\sffamily\color{muted}Seite \thepage\ von \pageref{LastPage}}%
+  \renewcommand{\headrulewidth}{0pt}%
+}
+
+\hypersetup{
+  pdftitle={Benutzeranleitung für Mitglieder – Imkerverein Brohltal (Pilotfassung)},
+  pdfauthor={Imkerverein Brohltal},
+  pdfsubject={Einladung, Anmeldung, Mein Konto, Geräteausleihe und Reservierung},
+  pdfkeywords={Imkerverein Brohltal, Mitgliederbereich, Anleitung, Pilotfassung}
+}

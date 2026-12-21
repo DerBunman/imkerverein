@@ -14,6 +14,7 @@ from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 
 from . import audit_history, import_csv, type_admin
+from .member_number import next_member_number
 from .models import (
     Member,
     MemberChange,
@@ -356,7 +357,7 @@ def _create_import_member(row, actor, source):
     values = {key: row.values[key] for key in FIELDS if key in row.values}
     identity = uuid4()
     member = Member.objects.create(
-        id=identity, member_number="IV-" + identity.hex,
+        id=identity, member_number=next_member_number(),
         legacy_source=source if row.values.get("legacy_reference") else "",
         legacy_reference=row.values.get("legacy_reference", ""),
         **values,

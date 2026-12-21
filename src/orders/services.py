@@ -37,6 +37,7 @@ from .models import (
     ProductCategory,
     Supplier,
     Unit,
+    allow_confirmed_amendment,
 )
 
 MAX_TEXT = 10000
@@ -1011,12 +1012,18 @@ def _persist_order(draft, member, items, submission_key):
     return order
 
 
-def _create_order(draft):
+def _create_order(draft, *, single_active=False):
     submission_key = _submission_key(draft.submission_id)
     existing = _replayed_order(submission_key, draft)
     if existing is not None:
         return existing
     member = _prepare_order_member(draft)
+    if single_active and Order.objects.filter(
+        campaign=draft.campaign, member=member,
+    ).exclude(status="cancelled").exists():
+        raise ValidationError(
+            "Für diese Kampagne besteht bereits eine Bestellung. Bitte ändere die bestehende Bestellung.",
+        )
     items = _normalize_items(draft.campaign, draft.quantities)
     return _persist_order(draft, member, items, submission_key)
 
@@ -1071,7 +1078,7 @@ def create_own_order(request, campaign_id, quantities, submission_id=None):
         raise PermissionDenied
     return _create_order(_OrderDraft(
         request, actor, member, campaign, quantities, "member", submission_id,
-    ))
+    ), single_active=True)
 
 
 def _offline_order_options(args, options):
@@ -1131,6 +1138,10 @@ def update_own_order(request, order_id, expected, quantities, reason=""):
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=False)
     if order.member_id != member_current.pk:
         raise PermissionDenied
+    if order.status == "confirmed":
+        return _update_confirmed_fixed_order(
+            actor, order, campaign, member, expected, quantities, reason,
+        )
     if order.status != "reserved":
         raise ValidationError("Nur unbestätigte Reservierungen können geändert werden.")
     if not member_orders_eligible(member, timezone.localdate()) or not selectors.campaign_is_orderable(campaign):
@@ -1141,6 +1152,68 @@ def update_own_order(request, order_id, expected, quantities, reason=""):
         actor, order, campaign, quantities,
         reason=_require_reason(reason, required=False, default="Durch Mitglied geändert"),
     )
+
+
+def _update_confirmed_fixed_order(
+    actor, order, campaign, member, expected, quantities, reason,
+):
+    if campaign.price_mode != "fixed":
+        raise ValidationError(
+            "Bestätigte Bestellungen mit variablem Preismodell können nicht geändert werden.",
+        )
+    if not member_orders_eligible(member, timezone.localdate()) or not selectors.campaign_is_orderable(campaign):
+        raise ValidationError("Die Bestellung kann derzeit nicht geändert werden.")
+    from fulfillment.models import OrderPickup
+
+    if order.pickup_status != "not_ready" or OrderPickup.objects.filter(order=order).exists():
+        raise ValidationError("Bestellung kann nach begonnener Abholung nicht mehr geändert werden.")
+    if type(expected) is not int or expected != order.revision:
+        raise ValidationError("Die Bestellung wurde inzwischen geändert. Bitte neu laden.")
+    if order.payment_receivable_id is None or order.total_cents is None:
+        raise ValidationError("Bestellung hat keine verknüpfte Forderung.")
+    reason = _require_reason(reason, required=False, default="Durch Mitglied geändert")
+    items = _normalize_items(campaign, quantities)
+    new_total = _fixed_prices(items)
+    old_total = order.total_cents
+    delta = new_total - old_total
+    adjustment = None
+    if delta:
+        try:
+            adjustment = ledger.adjust_receivable(
+                receivable=order.payment_receivable, source="orders:amend",
+                reference=f"{order.order_number}:{order.revision + 1}", delta_cents=delta,
+                reason=f"Änderung Bestellung {order.order_number}: {reason}"[:300],
+                actor=actor,
+            )
+        except ValidationError as error:
+            raise ValidationError(
+                "Änderung nicht möglich: Die Forderung ist bereits (teilweise) zugeordnet oder "
+                "anderweitig verwendet. Bitte Finanzzuordnungen prüfen; es erfolgt keine automatische "
+                "Erstattung. " + " ".join(error.messages),
+            ) from error
+    before = _items_details(order)
+    with allow_confirmed_amendment(order.pk):
+        for item in list(order.items.all()):
+            item.delete()
+        for product_row, quantity in items:
+            OrderItem.objects.create(
+                order=order,
+                **_item_values(product_row, quantity, product_row.fixed_unit_price_cents),
+            )
+        order.total_cents = new_total
+        order.revision += 1
+        order.save(update_fields=["total_cents", "revision", "updated_at"])
+    _audit(actor, "order_amended", {
+        "order_number": order.order_number, "campaign_title": campaign.title,
+        "before": before, "after": _items_details(order), "reason": reason,
+        "total_before": old_total, "total_after": new_total,
+        "adjustment_id": str(adjustment.pk) if adjustment else None,
+        "adjustment_cents": delta if adjustment else 0,
+        "receivable_reference": order.order_number if adjustment else None,
+        "source": "member",
+        **_member_details(order.member), "actor_is_member": _actor_member(actor, order.member),
+    }, campaign=campaign, order=order)
+    return order
 
 
 @transaction.atomic

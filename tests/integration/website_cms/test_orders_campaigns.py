@@ -143,6 +143,7 @@ def _place_boundary_order(campaign, row, user, member_client):
 
 def _assert_deadline_boundaries(campaign, row, user, member_client, window):
     opens, closes = window
+    second_user, _second_member, second_client = make_member("orders-boundary-member-2")
     with patch("orders.selectors.timezone.now", return_value=opens - timedelta(microseconds=1)), \
             pytest.raises(ValidationError, match="Bestellfrist"):
         _place_boundary_order(campaign, row, user, member_client)
@@ -151,14 +152,14 @@ def _assert_deadline_boundaries(campaign, row, user, member_client, window):
     with patch(
         "orders.selectors.timezone.now", return_value=closes - timedelta(microseconds=1),
     ):
-        _place_boundary_order(campaign, row, user, member_client)
+        _place_boundary_order(campaign, row, second_user, second_client)
     with patch("orders.selectors.timezone.now", return_value=closes), \
             pytest.raises(ValidationError, match="Bestellfrist"):
-        _place_boundary_order(campaign, row, user, member_client)
+        _place_boundary_order(campaign, row, second_user, second_client)
     with patch(
         "orders.selectors.timezone.now", return_value=closes + timedelta(microseconds=1),
     ), pytest.raises(ValidationError, match="Bestellfrist"):
-        _place_boundary_order(campaign, row, user, member_client)
+        _place_boundary_order(campaign, row, second_user, second_client)
     assert Order.objects.count() == BOUNDARY_ORDER_COUNT
     return first
 

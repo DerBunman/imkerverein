@@ -248,6 +248,35 @@ def campaign_is_orderable(campaign, now=None):
     )
 
 
+def member_order_editable(order, member, now=None, *, eligible=None):
+    """Whether the member may change this order in the open ordering phase."""
+    if member is None or order.member_id != member.pk:
+        return False
+    editable_status = order.status == "reserved" or (
+        order.status == "confirmed"
+        and order.campaign.price_mode == "fixed"
+        and order.pickup_status == "not_ready"
+    )
+    if not editable_status or not campaign_is_orderable(order.campaign, now or timezone.now()):
+        return False
+    if eligible is None:
+        eligible = member_orders_eligible(order.member, timezone.localdate())
+    return bool(eligible)
+
+
+def active_member_order(member, campaign):
+    """Latest non-cancelled order of a member for one campaign."""
+    if member is None or campaign is None:
+        return None
+    return (
+        Order.objects.filter(member=member, campaign=campaign)
+        .exclude(status="cancelled")
+        .select_related("campaign", "payment_receivable")
+        .order_by("-created_at", "-pk")
+        .first()
+    )
+
+
 def _preview_quantity(raw):
     if raw in (None, "", 0, "0"):
         return False, None
@@ -426,11 +455,7 @@ def member_order_projection(request, order_or_id):
         item.line_total_label = pricing.money(item.line_total_cents) if item.line_total_cents is not None else "Offen"
     campaign = order.campaign
     now = timezone.now()
-    can_edit = (
-        order.status == "reserved"
-        and campaign_is_orderable(campaign, now)
-        and member_orders_eligible(member, timezone.localdate())
-    )
+    can_edit = member_order_editable(order, member, now)
     can_cancel = order.status == "reserved" and campaign_is_orderable(campaign, now)
     can_confirm = (
         order.status == "reserved"
@@ -452,8 +477,7 @@ def member_order_projection(request, order_or_id):
 
 def member_order_edit_context(request, order_id):
     order = own_order(request, order_id)
-    if (order.status != "reserved" or not campaign_is_orderable(order.campaign)
-            or not member_orders_eligible(order.member, timezone.localdate())):
+    if not member_order_editable(order, order.member):
         raise PermissionDenied
     products = decorate_campaign_products(order.campaign, list(campaign_products(order.campaign)))
     quantities = {str(item.campaign_product_id): item.quantity for item in order.items.all()}

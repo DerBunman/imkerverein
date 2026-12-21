@@ -1,12 +1,14 @@
 """PostgreSQL integration tests for #54/#55 cart, snapshots, ledger and races."""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
+from http import HTTPStatus
 from threading import Barrier
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import close_old_connections, connections
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import DirectPermissionGrant
@@ -183,9 +185,11 @@ def test_fixed_multi_item_exact_cents_snapshot_ledger_and_idempotency(context):
             request_for(member_user, member_client), campaign.pk,
             {str(first.pk): 4}, submission_id=submission,
         )
-    # Second independent order gets a unique order number and its own receivable.
+    # A second member gets a unique order number and own receivable; the same member
+    # cannot place a second active self-service order for the same campaign.
+    second_user, _second_member, second_client = make_member("orders-checkout-second-member")
     second_order = services.create_own_order(
-        request_for(member_user, member_client), campaign.pk,
+        request_for(second_user, second_client), campaign.pk,
         {str(first.pk): 1}, submission_id=uuid4(),
     )
     assert second_order.order_number != order.order_number
@@ -195,11 +199,8 @@ def test_fixed_multi_item_exact_cents_snapshot_ledger_and_idempotency(context):
     original_name = product_a.name
     Product.objects.filter(pk=product_a.pk).update(name="Umbenannt")
     assert OrderItem.objects.get(order=order, campaign_product=first).product_name == original_name
-    # Confirmed orders are immutable for the member.
-    with pytest.raises(ValidationError):
-        services.update_own_order(
-            request_for(member_user, member_client), order.pk, 0, {str(first.pk): 1},
-        )
+    # Confirmed fixed orders may be amended within the open window (tested separately),
+    # while confirmed orders remain protected against member cancellation.
     with pytest.raises(ValidationError, match="unbestätigte Reservierungen"):
         services.cancel_own_order(request_for(member_user, member_client), order.pk, 0, reason="Test")
 
@@ -453,6 +454,204 @@ def test_variable_tiers_finalization_confirmation_and_snapshots(local_cms):
             "product": product, "fixed_unit_price_cents": None, "min_quantity": 1,
             "max_quantity": 20, "position": 0, "tiers": [(1, 1)],
         })
+
+
+def test_fixed_confirmed_member_edit_before_deadline_adjusts_receivable(context):
+    manager, client, admin_request, member_user, member, member_client = context
+    campaign, first, second, _, _ = multi_product_campaign(
+        manager, client, title="Fixpreis ändern", price_mode="fixed",
+    )
+    order = services.create_own_order(
+        request_for(member_user, member_client), campaign.pk,
+        {str(first.pk): "3", str(second.pk): "2"}, submission_id=uuid4(),
+    )
+    assert order.status == "confirmed" and order.total_cents == FIXED_ORDER_TOTAL_CENTS
+    receivable = order.payment_receivable
+    detail_url = reverse("orders:order_detail", kwargs={"order_id": order.pk})
+    edit_url = reverse("orders:order_edit", kwargs={"order_id": order.pk})
+    detail = member_client.get(detail_url)
+    assert detail.status_code == HTTPStatus.OK
+    assert "Bestellung ändern" in detail.content.decode()
+    editor = member_client.get(edit_url)
+    assert editor.status_code == HTTPStatus.OK
+    assert "Bestellung ändern" in editor.content.decode()
+    # Reducing quantities updates the immutable snapshot through the controlled amendment path
+    # and adjusts the linked receivable with a stable ledger source/reference.
+    reduced = member_client.post(edit_url, {
+        "expected": 0, f"qty_{first.pk.hex}": "1", f"qty_{second.pk.hex}": "1",
+        "reason": "Weniger bestellt",
+    })
+    assert reduced.status_code == HTTPStatus.FOUND and reduced.url == detail_url
+    order.refresh_from_db()
+    receivable.refresh_from_db()
+    new_total = 1250 + 333
+    assert order.status == "confirmed" and order.revision == 1
+    assert order.total_cents == new_total
+    assert order.payment_receivable_id == receivable.pk
+    assert balances.liability(receivable) == new_total
+    assert balances.outstanding(receivable) == new_total
+    adjustment = ReceivableAdjustment.objects.get(receivable=receivable)
+    assert (adjustment.source, adjustment.reference, adjustment.delta_cents) == (
+        "orders:amend", f"{order.order_number}:1", new_total - FIXED_ORDER_TOTAL_CENTS,
+    )
+    audit = OrderAudit.objects.get(order=order, action="order_amended")
+    assert audit.details["total_before"] == FIXED_ORDER_TOTAL_CENTS
+    assert audit.details["total_after"] == new_total
+    assert audit.details["adjustment_cents"] == new_total - FIXED_ORDER_TOTAL_CENTS
+    assert {(item.quantity, item.unit_price_cents) for item in order.items.all()} == {
+        (1, 1250), (1, 333),
+    }
+    assert OrderAudit.objects.filter(order=order, action="order_updated").count() == 0
+    # Normal model/queryset protection remains active outside the controlled amendment path.
+    with pytest.raises(ValueError, match="unveränderlich"):
+        order.total_cents = 1
+        order.save()
+    with pytest.raises(ValueError, match="unveränderlich"):
+        order.items.first().delete()
+    with pytest.raises(ValueError, match="unveränderlich"):
+        OrderItem.objects.filter(order=order).delete()
+    # Increasing quantities works as well and appends another adjustment.
+    increased = member_client.post(edit_url, {
+        "expected": 1, f"qty_{first.pk.hex}": "4", f"qty_{second.pk.hex}": "2",
+        "reason": "Mehr bestellt",
+    })
+    assert increased.status_code == HTTPStatus.FOUND
+    order.refresh_from_db()
+    larger_total = 4 * 1250 + 2 * 333
+    assert order.revision == 2 and order.total_cents == larger_total
+    adjustments = list(ReceivableAdjustment.objects.filter(receivable=receivable).order_by("pk"))
+    assert [(row.reference, row.delta_cents) for row in adjustments] == [
+        (f"{order.order_number}:1", new_total - FIXED_ORDER_TOTAL_CENTS),
+        (f"{order.order_number}:2", larger_total - new_total),
+    ]
+    assert balances.liability(receivable) == larger_total
+    # A partially assigned receivable blocks reductions without partial booking.
+    payment = ledger.record_manual_payment(
+        member=member, source="synthetic", reference="fixed-amend-payment",
+        amount_cents=2000, method="bank", reason="Synthetische Teilzahlung", actor=manager,
+    )
+    ledger.allocate(
+        payment=payment, receivable=receivable, source="synthetic", reference="fixed-amend-alloc",
+        amount_cents=2000, reason="Teilzahlung", actor=manager,
+    )
+    with pytest.raises(ValidationError, match="Änderung nicht möglich"):
+        services.update_own_order(
+            request_for(member_user, member_client), order.pk, 2,
+            {str(first.pk): 1, str(second.pk): 1}, reason="Zu klein nach Zahlung",
+        )
+    order.refresh_from_db()
+    receivable.refresh_from_db()
+    assert order.total_cents == larger_total and order.revision == 2
+    assert balances.liability(receivable) == larger_total
+    assert ReceivableAdjustment.objects.filter(receivable=receivable).count() == 2
+    # Deadline still closes member editing; admin cancellation remains available.
+    Campaign.objects.filter(pk=campaign.pk).update(order_closes_at=timezone.now() - timedelta(minutes=1))
+    with pytest.raises(ValidationError, match="derzeit nicht geändert"):
+        services.update_own_order(
+            request_for(member_user, member_client), order.pk, 2,
+            {str(first.pk): 3, str(second.pk): 2}, reason="Nach Frist",
+        )
+    assert member_client.get(edit_url).status_code == HTTPStatus.FORBIDDEN
+
+
+def test_fixed_confirmed_edit_blocked_after_pickup(local_cms):
+    manager, client, admin_request = setup_admin("orders-fixed-pickup-admin")
+    member_user, member, member_client = make_member("orders-fixed-pickup-member")
+    campaign, first, _, _, _ = multi_product_campaign(
+        manager, client, title="Fixpreis Abholung", price_mode="fixed",
+    )
+    order = services.create_own_order(
+        request_for(member_user, member_client), campaign.pk, {str(first.pk): "2"},
+        submission_id=uuid4(),
+    )
+    services.mark_pickup_ready(admin_request, order.pk, order.revision)
+    order.refresh_from_db()
+    assert order.pickup_status == "ready"
+    edit_url = reverse("orders:order_edit", kwargs={"order_id": order.pk})
+    assert member_client.get(edit_url).status_code == HTTPStatus.FORBIDDEN
+    with pytest.raises(ValidationError, match="Abholung"):
+        services.update_own_order(
+            request_for(member_user, member_client), order.pk, order.revision,
+            {str(first.pk): "1"}, reason="Nach Abholbereit",
+        )
+    order.refresh_from_db()
+    assert order.total_cents == 2 * 1250 and order.revision == 1
+
+
+def test_campaign_list_and_detail_offer_existing_order_edit_instead_of_duplicate(context):
+    manager, client, admin_request, member_user, member, member_client = context
+    campaign, first, second, _, _ = multi_product_campaign(
+        manager, client, title="Einmal bestellen", price_mode="fixed",
+    )
+    order = services.create_own_order(
+        request_for(member_user, member_client), campaign.pk,
+        {str(first.pk): "2", str(second.pk): "1"}, submission_id=uuid4(),
+    )
+    edit_url = reverse("orders:order_edit", kwargs={"order_id": order.pk})
+    campaign_url = reverse("orders:campaign_detail", kwargs={"campaign_id": campaign.pk})
+    listing = member_client.get(reverse("orders:index"))
+    assert listing.status_code == HTTPStatus.OK
+    listing_html = listing.content.decode()
+    assert "Bestellung ändern" in listing_html
+    assert edit_url in listing_html
+    assert "Ansehen und bestellen" not in listing_html
+    detail = member_client.get(campaign_url)
+    assert detail.status_code == HTTPStatus.OK
+    detail_html = detail.content.decode()
+    assert "Bestehende Bestellung" in detail_html
+    assert order.order_number in detail_html
+    assert edit_url in detail_html
+    assert 'data-order-preview-form' not in detail_html
+    assert "Bestellung verbindlich abschließen" not in detail_html
+    # Even a stale/manipulated new-order POST is redirected to the existing order, not duplicated.
+    submitted = member_client.post(campaign_url, {
+        "action": "order", "submission_id": str(uuid4()),
+        f"qty_{first.pk.hex}": "3", f"qty_{second.pk.hex}": "2",
+    })
+    assert submitted.status_code == HTTPStatus.FOUND
+    assert submitted.url == edit_url
+    assert Order.objects.count() == 1
+    assert OrderItem.objects.get(order=order, campaign_product=first).quantity == 2
+    assert ReceivableAdjustment.objects.count() == 0
+    with pytest.raises(ValidationError, match="besteht bereits eine Bestellung"):
+        services.create_own_order(
+            request_for(member_user, member_client), campaign.pk,
+            {str(first.pk): 1}, submission_id=uuid4(),
+        )
+    assert Order.objects.count() == 1
+    # Another eligible member without an own order can still open the normal cart form.
+    other_user, _other_member, other_client = make_member("orders-second-member")
+    other_detail = other_client.get(campaign_url)
+    assert other_detail.status_code == HTTPStatus.OK
+    assert 'data-order-preview-form' in other_detail.content.decode()
+    assert "Bestellung verbindlich abschließen" in other_detail.content.decode()
+    # A cancelled order no longer blocks a new self-service order.
+    services.cancel_offline_order(admin_request, order.pk, 0, "Doch nicht")
+    again = member_client.get(campaign_url)
+    assert again.status_code == HTTPStatus.OK
+    assert 'data-order-preview-form' in again.content.decode()
+    assert "Bestehende Bestellung" not in again.content.decode()
+    listing_again = member_client.get(reverse("orders:index"))
+    assert "Ansehen und bestellen" in listing_again.content.decode()
+    assert edit_url not in listing_again.content.decode()
+
+
+def test_campaign_list_offers_reservation_edit_for_variable_order(context):
+    manager, client, admin_request, member_user, member, member_client = context
+    campaign, first, _, _, _ = multi_product_campaign(
+        manager, client, title="Variable ändern", price_mode="variable", products=[(1, 1000)],
+    )
+    order = services.create_own_order(
+        request_for(member_user, member_client), campaign.pk, {str(first.pk): "2"},
+        submission_id=uuid4(),
+    )
+    assert order.status == "reserved"
+    edit_url = reverse("orders:order_edit", kwargs={"order_id": order.pk})
+    listing = member_client.get(reverse("orders:index"))
+    assert listing.status_code == HTTPStatus.OK
+    assert "Reservierung ändern" in listing.content.decode()
+    assert edit_url in listing.content.decode()
+    assert "Ansehen und bestellen" not in listing.content.decode()
 
 
 def test_variable_edit_cancel_admin_correction_and_scope(context):

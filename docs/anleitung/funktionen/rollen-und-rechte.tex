@@ -1,0 +1,48 @@
+\section{Rollen und Rechte}\label{sec:rollen-rechte}
+
+Diese Anleitung beschreibt die Verwaltung von Rollen und Rechten. Der Bereich ist nur für Verwaltungsadministration mit bestätigter Zwei-Faktor-Anmeldung zugänglich. Die technische Wiederherstellungsverwaltung ist getrennt und kann delegierte Verwaltungsrechte vergeben.
+
+\subsection{Überblick öffnen}
+
+Öffne \menue{Rollen und Berechtigungen}. Du siehst selbst angelegte Rollen und Rollenvorlagen, Personen mit ihren Rechten, die automatische Grundrolle, Verwaltungsdelegationen und das Änderungsprotokoll.
+
+\screenshot[0.78]{38-rollen-rechte.png}{Rollen und Berechtigungen mit Rollenvorlagen, Zuordnungen und Verwaltungsdelegation.}
+
+\subsection{Eine Rolle anlegen oder bearbeiten}
+
+\begin{enumerate}
+  \item Klicke auf \schaltflaeche{Rolle anlegen} oder bei einer vorhandenen Rolle auf \schaltflaeche{Bearbeiten}.
+  \item Trage einen aussagekräftigen \textbf{Namen}, eine \textbf{Beschreibung} und bei Bedarf einen \textbf{Funktionshinweis} ein (z. B. \glqq Kassenführung\grqq).
+  \item Wähle die benötigten Rechte aus dem Katalog aus. Wähle nur Rechte, die für die Aufgabe wirklich nötig sind.
+  \item Achte auf den Status \textbf{Aktiv}: Inaktive Rollen werden nicht neu zugewiesen.
+  \item Klicke auf \schaltflaeche{Speichern}. Bestehende Zuordnungen und das Änderungsprotokoll werden berücksichtigt; Rollen mit laufenden Zuordnungen lassen sich nicht einfach umbauen. Eine nicht mehr benötigte Rolle kann über \schaltflaeche{Archivieren} aus der laufenden Verwaltung genommen werden.
+\end{enumerate}
+
+\screenshot[0.78]{81-rolle-anlegen.png}{Formular zum Anlegen einer Rolle mit Name, Beschreibung, Funktionshinweis und Rechteauswahl.}
+
+\subsection{Rollen und Einzelrechte zuweisen}
+
+\begin{enumerate}
+  \item Klicke in der Übersicht auf \schaltflaeche{Rechte zuweisen}.
+  \item Wähle das Zielkonto aus. Bei einem mitgliedsgebundenen Konto ist zusätzlich die Berechtigung zur Mitgliederverwaltung nötig.
+  \item Wähle entweder eine \textbf{Rolle} oder einzelne \textbf{Rechte}. Optional trägst Du ein \textbf{Ablaufdatum} ein; ohne Ablaufdatum gilt die Zuordnung unbefristet.
+  \item Klicke auf \schaltflaeche{Speichern}. Die Zuordnung erscheint anschließend bei der Person und im Änderungsprotokoll.
+\end{enumerate}
+
+Zum Entziehen öffnest Du die Rechteübersicht des Kontos und klickst bei der gewünschten Zuordnung auf \schaltflaeche{Entziehen}. Die Zuordnung bleibt im Protokoll nachvollziehbar.
+
+\screenshot[0.78]{82-rechte-zuweisen.png}{Formular zum Zuweisen einer Rolle oder einzelner Rechte mit optionalem Ablaufdatum.}
+
+\screenshot[0.78]{85-konto-rechte.png}{Rechteübersicht eines Mitgliedskontos mit Zuordnungen und Widerruf.}
+
+\subsection{Automatische Grundrolle}
+
+Über \schaltflaeche{Grundrolle konfigurieren} legst Du fest, ob bei neuen bzw. wiederaufgenommenen Mitgliedern automatisch eine Grundrolle vergeben wird. Wähle eine aktive Rolle mit ausschließlich normalen Mitgliedsrechten; privilegierte Verwaltungsrechte sind nicht zulässig. Wenn Du bestehende Konten abgleichen möchtest, setze die entsprechende Option ausdrücklich. Klicke auf \schaltflaeche{Speichern}. Ein Wechsel oder eine Deaktivierung widerruft nur automatische Zuordnungen, keine manuellen Rollen oder Einzelrechte.
+
+\screenshot[0.78]{83-grundrolle.png}{Konfiguration der automatischen Grundrolle.}
+
+\subsection{Verwaltungsdelegation}
+
+Nur die technische Wiederherstellungsverwaltung kann weitere Konten für die Verwaltung von Rollen und Rechten freischalten. Öffne \schaltflaeche{Verwaltungsrechte festlegen}, wähle das Konto und lege fest, ob es Rollen verwalten, Rechte zuweisen oder beides darf. Lege den Umfang der delegierbaren Rechte fest und bestätige die Änderung. Für diese Änderung ist eine Bestätigung mit der Zwei-Faktor-Anmeldung innerhalb der letzten 30 Minuten erforderlich. Bestehende Delegationen kannst Du in der Übersicht mit \schaltflaeche{Entziehen} widerrufen.
+
+\screenshot[0.78]{84-verwaltungsdelegation.png}{Festlegen einer begrenzten Verwaltungsdelegation.}

@@ -1,0 +1,281 @@
+{
+  "chapters": [
+    {
+      "number": 1,
+      "title": "Einladung, Anmeldung und Passwort",
+      "file": "kapitel/01-einladung-login-passwort.tex",
+      "slug": "01-einladung-login-passwort"
+    },
+    {
+      "number": 2,
+      "title": "Dashboard und Mein Konto",
+      "file": "kapitel/02-dashboard-mein-konto.tex",
+      "slug": "02-dashboard-mein-konto"
+    },
+    {
+      "number": 3,
+      "title": "Gerät ausleihen und reservieren",
+      "file": "kapitel/03-geraete.tex",
+      "slug": "03-geraete"
+    },
+    {
+      "number": 4,
+      "title": "Sammelbestellungen",
+      "file": "kapitel/04-sammelbestellungen.tex",
+      "slug": "04-sammelbestellungen"
+    },
+    {
+      "number": 5,
+      "title": "Termine",
+      "file": "kapitel/05-termine.tex",
+      "slug": "05-termine"
+    },
+    {
+      "number": 6,
+      "title": "Völker und Jahresmeldungen",
+      "file": "kapitel/06-voelker-jahresmeldungen.tex",
+      "slug": "06-voelker-jahresmeldungen"
+    },
+    {
+      "number": 7,
+      "title": "Meine Beiträge",
+      "file": "kapitel/07-meine-beitraege.tex",
+      "slug": "07-meine-beitraege"
+    },
+    {
+      "number": 8,
+      "title": "Nachrichten",
+      "file": "kapitel/08-nachrichten.tex",
+      "slug": "08-nachrichten"
+    },
+    {
+      "number": 9,
+      "title": "Dokumente",
+      "file": "kapitel/09-dokumente.tex",
+      "slug": "09-dokumente"
+    },
+    {
+      "number": 10,
+      "title": "Suche und Benachrichtigungszentrale",
+      "file": "kapitel/10-suche-benachrichtigungen.tex",
+      "slug": "10-suche-benachrichtigungen"
+    },
+    {
+      "number": 1,
+      "title": "Geräteverwaltung",
+      "file": "funktionen/geraeteverwaltung.tex",
+      "standalone": false,
+      "slug": "funktion-geraeteverwaltung"
+    },
+    {
+      "number": 1,
+      "title": "Sammelbestellungen verwalten",
+      "file": "funktionen/sammelbestellungen.tex",
+      "standalone": false,
+      "slug": "funktion-sammelbestellungen"
+    },
+    {
+      "number": 1,
+      "title": "Redaktionssystem",
+      "file": "funktionen/redaktion.tex",
+      "standalone": false,
+      "slug": "funktion-redaktion"
+    },
+    {
+      "number": 1,
+      "title": "Termine verwalten",
+      "file": "funktionen/termine.tex",
+      "standalone": false,
+      "slug": "funktion-termine"
+    },
+    {
+      "number": 1,
+      "title": "Mitgliederverwaltung",
+      "file": "funktionen/mitgliederverwaltung.tex",
+      "standalone": false,
+      "slug": "funktion-mitgliederverwaltung"
+    },
+    {
+      "number": 1,
+      "title": "Rollen und Rechte",
+      "file": "funktionen/rollen-und-rechte.tex",
+      "standalone": false,
+      "slug": "funktion-rollen-und-rechte"
+    },
+    {
+      "number": 1,
+      "title": "Finanzen",
+      "file": "funktionen/finanzen.tex",
+      "standalone": false,
+      "slug": "funktion-finanzen"
+    },
+    {
+      "number": 1,
+      "title": "Vereinsauftritt",
+      "file": "funktionen/vereinsauftritt.tex",
+      "standalone": false,
+      "slug": "funktion-vereinsauftritt"
+    },
+    {
+      "number": 1,
+      "title": "Dokumente verwalten",
+      "file": "funktionen/dokumente.tex",
+      "standalone": false,
+      "slug": "funktion-dokumente"
+    },
+    {
+      "number": 1,
+      "title": "Rundschreiben",
+      "file": "funktionen/rundschreiben.tex",
+      "standalone": false,
+      "slug": "funktion-rundschreiben"
+    },
+    {
+      "number": 1,
+      "title": "Jahresablauf und Völkermeldungen",
+      "file": "funktionen/jahresablauf.tex",
+      "standalone": false,
+      "slug": "funktion-jahresablauf"
+    },
+    {
+      "number": 1,
+      "title": "Offene Vorstandsentscheidungen",
+      "file": "entscheidungen/vorstand.tex",
+      "standalone": false,
+      "slug": "entscheidung-vorstand"
+    }
+  ],
+  "documents": [
+    {
+      "output": "mitglied",
+      "title": "Mitgliederbereich",
+      "subtitle": "Benutzeranleitung für Mitglieder",
+      "main": true,
+      "numbering": true,
+      "chapters": [
+        "01-einladung-login-passwort",
+        "02-dashboard-mein-konto",
+        "03-geraete",
+        "04-sammelbestellungen",
+        "05-termine",
+        "06-voelker-jahresmeldungen",
+        "07-meine-beitraege",
+        "08-nachrichten",
+        "09-dokumente",
+        "10-suche-benachrichtigungen"
+      ],
+      "slug": "mitglied"
+    },
+    {
+      "output": "funktionen/geraeteverwaltung",
+      "title": "Geräteverwaltung",
+      "numbering": false,
+      "chapters": [
+        "funktion-geraeteverwaltung"
+      ],
+      "slug": "geraeteverwaltung"
+    },
+    {
+      "output": "funktionen/sammelbestellungen",
+      "title": "Sammelbestellungen verwalten",
+      "numbering": false,
+      "chapters": [
+        "funktion-sammelbestellungen"
+      ],
+      "slug": "sammelbestellungen"
+    },
+    {
+      "output": "funktionen/redaktion",
+      "title": "Redaktionssystem",
+      "numbering": false,
+      "chapters": [
+        "funktion-redaktion"
+      ],
+      "slug": "redaktion"
+    },
+    {
+      "output": "funktionen/termine",
+      "title": "Termine verwalten",
+      "numbering": false,
+      "chapters": [
+        "funktion-termine"
+      ],
+      "slug": "termine"
+    },
+    {
+      "output": "funktionen/mitgliederverwaltung",
+      "title": "Mitgliederverwaltung",
+      "numbering": false,
+      "chapters": [
+        "funktion-mitgliederverwaltung"
+      ],
+      "slug": "mitgliederverwaltung"
+    },
+    {
+      "output": "funktionen/rollen-und-rechte",
+      "title": "Rollen und Rechte",
+      "numbering": false,
+      "chapters": [
+        "funktion-rollen-und-rechte"
+      ],
+      "slug": "rollen-und-rechte"
+    },
+    {
+      "output": "funktionen/finanzen",
+      "title": "Finanzen",
+      "numbering": false,
+      "chapters": [
+        "funktion-finanzen"
+      ],
+      "slug": "finanzen"
+    },
+    {
+      "output": "funktionen/vereinsauftritt",
+      "title": "Vereinsauftritt",
+      "numbering": false,
+      "chapters": [
+        "funktion-vereinsauftritt"
+      ],
+      "slug": "vereinsauftritt"
+    },
+    {
+      "output": "funktionen/dokumente",
+      "title": "Dokumente verwalten",
+      "numbering": false,
+      "chapters": [
+        "funktion-dokumente"
+      ],
+      "slug": "dokumente"
+    },
+    {
+      "output": "funktionen/rundschreiben",
+      "title": "Rundschreiben",
+      "numbering": false,
+      "chapters": [
+        "funktion-rundschreiben"
+      ],
+      "slug": "rundschreiben"
+    },
+    {
+      "output": "funktionen/jahresablauf",
+      "title": "Jahresablauf und Völkermeldungen",
+      "numbering": false,
+      "chapters": [
+        "funktion-jahresablauf"
+      ],
+      "slug": "jahresablauf"
+    },
+    {
+      "output": "vorstandsentscheidungen",
+      "title": "Offene Vorstandsentscheidungen",
+      "subtitle": "Entscheidungsvorlage für Vorstand und Mitgliederversammlung",
+      "kicker": "Entscheidungsvorlage",
+      "footer": "Stand: Dezember 2026 · Offene Entscheidungen für Vorstand und Mitgliederversammlung",
+      "numbering": false,
+      "chapters": [
+        "entscheidung-vorstand"
+      ],
+      "slug": "vorstandsentscheidungen"
+    }
+  ]
+}

@@ -1,0 +1,510 @@
+schema: 1
+project: Imkerverein Brohltal – Benutzeranleitung
+generated_on: 2026-12-21
+git_sha: df5610929a757fd0e827184fa9d44f3ccecfe802
+git_dirty: true
+capture:
+  base_url: "http://localhost:8000"
+  browser: "Chromium (headless, CDP), deviceScaleFactor 1"
+  desktop_viewport: "1280x800"
+  mobile_viewport: "360x800"
+  language: "deutsch (Seitensprache); native Datumsfelder folgen der Browser-Locale"
+  environment: "lokaler Entwicklungsstack; synthetische Daten; DEV_ANNUAL_DATE=2027-01-02"
+  screenshot_preparation: "Lokale Hinweisbalken (section[aria-label='Lokaler Testmodus'], .preview-panel) werden ausschließlich für die Aufnahme per CSS ausgeblendet; die Anwendung bleibt unverändert."
+  secrets_policy: "Keine Passwörter, TOTP-Codes, QR-Codes, Einladungstokens oder Wiederherstellungscodes abgebildet."
+screenshots:
+  - file: bilder/01-startseite.png
+    route: /
+    role: gast
+    state: "Öffentliche Startseite mit Logo, Titelbild und Zugang zum Mitgliederbereich"
+    viewport: 1280x800
+  - file: bilder/02-anmeldung.png
+    route: /konto/anmelden/
+    role: gast
+    state: "Anmeldeformular, leer"
+    viewport: 1280x800
+  - file: bilder/03-passwort-vergessen.png
+    route: /konto/passwort-vergessen/
+    role: gast
+    state: "Formular zum Anfordern eines Passwort-Links, leer"
+    viewport: 1280x800
+  - file: bilder/04-einladung.png
+    route: /konto/einladung/annehmen/
+    role: gast
+    state: "Einladungsseite nach Öffnen des Einladungslinks für Beatrix Sommer; Formular leer, Link nicht abgeschickt"
+    viewport: 1280x800
+  - file: bilder/05-mfa.png
+    route: /konto/mfa/pruefen/
+    role: mitglied
+    state: "Zwei-Faktor-Anmeldung für Maja Sonnenschein nach Passwortprüfung; Codefeld leer"
+    viewport: 1280x800
+  - file: bilder/06-dashboard.png
+    route: /konto/
+    role: mitglied
+    state: "Dashboard nach erfolgreicher MFA-Anmeldung als Maja Sonnenschein"
+    viewport: 1280x800
+  - file: bilder/07-mein-profil.png
+    route: /konto/profil/
+    role: mitglied
+    state: "Persönliche Daten mit Mitgliedschaft, Stammdaten und bearbeitbaren Kontaktdaten"
+    viewport: 1280x800
+  - file: bilder/08-sicherheit.png
+    route: /konto/sicherheit/
+    role: mitglied
+    state: "Passwort und Sicherheit; MFA aktiviert, E-Mail-Änderung und Sitzungsabmeldung"
+    viewport: 1280x800
+  - file: bilder/09-oeffentliches-profil.png
+    route: /konto/profil/oeffentlich/
+    role: mitglied
+    state: "Öffentliches Profil von Maja Sonnenschein mit aktivierter Freigabe, Profilbild und Vorschau"
+    viewport: 1280x800
+  - file: bilder/10-geraetekatalog.png
+    route: /konto/geraete/
+    role: mitglied
+    state: "Gerätekatalog mit verfügbaren und in Wartung befindlichen Vereinsgeräten"
+    viewport: 1280x800
+  - file: bilder/11-geraetedetail.png
+    route: /konto/geraete/3507ea9c-484f-4f85-ad9c-ba5f7270a4ef/
+    role: mitglied
+    state: "Detailseite Honigschleuder HS-2024-01 mit Belegungsübersicht und leerem Reservierungsformular"
+    viewport: 1280x800
+  - file: bilder/12-meine-reservierungen.png
+    route: /konto/geraete/reservierungen/
+    role: mitglied
+    state: "Eigene Reservierungen mit bestätigter Reservierung für das Entdeckelungsgeschirr"
+    viewport: 1280x800
+  - file: bilder/13-reservierungsdetail.png
+    route: /konto/geraete/reservierung/8a8fcc64-1a5f-456e-a2f2-3e7c0f45dd2d/
+    role: mitglied
+    state: "Bestätigte Reservierung mit Stornierungs- und Verlängerungsbereich"
+    viewport: 1280x800
+  - file: bilder/14-meine-ausleihen.png
+    route: /konto/geraete/ausleihen/
+    role: mitglied
+    state: "Eigene Ausleihen mit aktiver Ausleihe des Refraktometers RF-2025-01"
+    viewport: 1280x800
+  - file: bilder/15-ausleihdetail.png
+    route: /konto/geraete/ausleihen/8c5c2e30-b46f-4d63-8b1d-5884eb4110a8/
+    role: mitglied
+    state: "Aktive Ausleihe mit Fälligkeit, Zustand, Zubehör und Verlängerungsformular"
+    viewport: 1280x800
+  - file: bilder/16-mobil-geraetekatalog.png
+    route: /konto/geraete/
+    role: mitglied
+    state: "Mobile Ansicht des Gerätekatalogs mit eingeklappter Navigation"
+    viewport: 360x800
+  - file: bilder/17-sammelbestellungen.png
+    route: /konto/bestellungen/
+    role: mitglied
+    state: "Sammelbestellungen mit offener Kampagne Winterbehandlung 2026/2027 – Ameisensäure"
+    viewport: 1280x800
+  - file: bilder/18-sammelbestellung-detail.png
+    route: /konto/bestellungen/kampagne/4b700124-6c0b-487a-8e97-ac76e56e6b2c/
+    role: mitglied
+    state: "Kampagnendetail mit Bestellfenster, bestehender Bestellung und Produktübersicht"
+    viewport: 1280x800
+  - file: bilder/19-meine-bestellungen.png
+    route: /konto/bestellungen/meine/
+    role: mitglied
+    state: "Meine Bestellungen mit einer verbindlichen Beispielbestellung und Fälligkeit"
+    viewport: 1280x800
+  - file: bilder/20-bestelldetail.png
+    route: /konto/bestellungen/bestellung/f6c320f8-0af0-4c10-8aba-408f908c3204/
+    role: mitglied
+    state: "Bestelldetail mit Status, Abholung, Betrag, Fälligkeit, Positionen und Verlauf"
+    viewport: 1280x800
+  - file: bilder/21-termine.png
+    route: /verwaltung/termine/
+    role: mitglied
+    state: "Terminübersicht im Mitgliederbereich mit veröffentlichten Terminen"
+    viewport: 1280x800
+  - file: bilder/22-termindetail.png
+    route: /verwaltung/termine/a83406e1-d309-4b4b-8324-8ba97db77f7c/
+    role: mitglied
+    state: "Termindetail mit „Meine Teilnahme“ und bestätigten Teilnehmenden"
+    viewport: 1280x800
+  - file: bilder/23-meine-jahresmeldungen.png
+    route: /konto/voelker/
+    role: mitglied
+    state: "Jahresmeldungen mit Meldejahr, Stichtag und gemeldeter Völkerzahl"
+    viewport: 1280x800
+  - file: bilder/24-meine-beitraege.png
+    route: /konto/beitraege/
+    role: mitglied
+    state: "Meine Beiträge mit Kennzahlen und Forderungsübersicht"
+    viewport: 1280x800
+  - file: bilder/25-nachrichten.png
+    route: /interne-nachrichten/
+    role: mitglied
+    state: "Interne Nachrichten des Vereins im Mitgliederbereich"
+    viewport: 1280x800
+  - file: bilder/26-meine-dokumente.png
+    route: /konto/dokumente/meine/
+    role: mitglied
+    state: "Meine Dokumente mit persönlichem PDF-Dokument und Download"
+    viewport: 1280x800
+  - file: bilder/27-vereinsdokumente.png
+    route: /konto/dokumente/verein/
+    role: mitglied
+    state: "Vereinsdokumente mit freigegebenem PDF-Dokument"
+    viewport: 1280x800
+  - file: bilder/28-geraeteverwaltung.png
+    route: /verwaltung/geraete/
+    role: geraetewart
+    state: "Geräteverwaltung mit Übersicht, Reservierungen und Ausleihen"
+    viewport: 1280x800
+  - file: bilder/46-geraetetypen.png
+    route: /verwaltung/geraete/typen/
+    role: geraetewart
+    state: "Liste der Gerätetypen mit Anlage- und Bearbeitungszugang"
+    viewport: 1280x800
+  - file: bilder/47-geraetetyp-anlegen.png
+    route: /verwaltung/geraete/typen/anlegen/
+    role: geraetewart
+    state: "Formular zum Anlegen eines Gerätetyps"
+    viewport: 1280x800
+  - file: bilder/48-geraete-liste.png
+    route: /verwaltung/geraete/geraete/
+    role: geraetewart
+    state: "Liste der einzelnen Geräte mit Status und Bearbeitungszugang"
+    viewport: 1280x800
+  - file: bilder/49-geraet-anlegen.png
+    route: /verwaltung/geraete/geraete/anlegen/
+    role: geraetewart
+    state: "Formular zum Anlegen eines Geräts"
+    viewport: 1280x800
+  - file: bilder/50-geraetedetail-verwaltung.png
+    route: /verwaltung/geraete/geraete/3507ea9c-484f-4f85-ad9c-ba5f7270a4ef/
+    role: geraetewart
+    state: "Gerätedetail mit Status, Stammdaten und Änderungsprotokoll"
+    viewport: 1280x800
+  - file: bilder/51-reservierungsliste.png
+    route: /verwaltung/geraete/reservierungen/
+    role: geraetewart
+    state: "Reservierungsliste mit offenen Anfragen und Entscheidungszugängen"
+    viewport: 1280x800
+  - file: bilder/52-reservierungsdetail-verwaltung.png
+    route: /verwaltung/geraete/reservierung/8a8fcc64-1a5f-456e-a2f2-3e7c0f45dd2d/
+    role: geraetewart
+    state: "Reservierungsdetail mit Bestätigungs- und Stornierungsaktionen"
+    viewport: 1280x800
+  - file: bilder/53-ausleihliste.png
+    route: /verwaltung/geraete/ausleihen/
+    role: geraetewart
+    state: "Ausleihliste mit aktiven und überfälligen Ausleihen"
+    viewport: 1280x800
+  - file: bilder/54-geraet-ausgeben.png
+    route: /verwaltung/geraete/ausleihen/ausgeben/
+    role: geraetewart
+    state: "Formular „Gerät ausgeben“ mit Mitgliedssuche und Ausgabedaten"
+    viewport: 1280x800
+  - file: bilder/55-ausleihdetail-verwaltung.png
+    route: /verwaltung/geraete/ausleihen/8c5c2e30-b46f-4d63-8b1d-5884eb4110a8/
+    role: geraetewart
+    state: "Ausleihdetail mit Rückgabe- und Verlängerungsaktionen"
+    viewport: 1280x800
+  - file: bilder/56-erinnerungseinstellungen.png
+    route: /verwaltung/geraete/einstellungen/
+    role: geraetewart
+    state: "Erinnerungseinstellungen für Geräteausleihen"
+    viewport: 1280x800
+  - file: bilder/29-sammelbestellungen-verwaltung.png
+    route: /verwaltung/bestellungen/
+    role: bestellverwaltung
+    state: "Bestellverwaltung mit Katalog, Kampagnen und Handlungsbedarf"
+    viewport: 1280x800
+  - file: bilder/30-sammelbestellung-kampagne.png
+    route: /verwaltung/bestellungen/kampagnen/4b700124-6c0b-487a-8e97-ac76e56e6b2c/
+    role: bestellverwaltung
+    state: "Kampagnendetail mit Status, Aktionen und Produkten"
+    viewport: 1280x800
+  - file: bilder/57-katalog-produkte.png
+    route: /verwaltung/bestellungen/katalog/product/
+    role: bestellverwaltung
+    state: "Produktliste im Katalog der Sammelbestellungen"
+    viewport: 1280x800
+  - file: bilder/58-katalog-produkt-anlegen.png
+    route: /verwaltung/bestellungen/katalog/product/anlegen/
+    role: bestellverwaltung
+    state: "Formular zum Anlegen eines Katalogprodukts"
+    viewport: 1280x800
+  - file: bilder/59-kampagnen-liste.png
+    route: /verwaltung/bestellungen/kampagnen/
+    role: bestellverwaltung
+    state: "Liste der Bestellkampagnen mit Anlage- und Filterzugang"
+    viewport: 1280x800
+  - file: bilder/60-kampagne-anlegen.png
+    route: /verwaltung/bestellungen/kampagnen/anlegen/
+    role: bestellverwaltung
+    state: "Formular zum Anlegen einer Bestellkampagne"
+    viewport: 1280x800
+  - file: bilder/61-kampagnenprodukt-anlegen.png
+    route: /verwaltung/bestellungen/kampagnen/…/produkte/anlegen/
+    role: bestellverwaltung
+    state: "Formular zum Hinzufügen eines Produkts mit Preis und Mengen zur Kampagne"
+    viewport: 1280x800
+  - file: bilder/62-bestellungen-liste.png
+    route: /verwaltung/bestellungen/bestellungen/
+    role: bestellverwaltung
+    state: "Bestellliste mit Filtern und Bestellstatus"
+    viewport: 1280x800
+  - file: bilder/63-bestellung-detail-admin.png
+    route: /verwaltung/bestellungen/bestellung/f6c320f8-0af0-4c10-8aba-408f908c3204/
+    role: bestellverwaltung
+    state: "Bestelldetail in der Verwaltung mit Positionen, Status und Aktionen"
+    viewport: 1280x800
+  - file: bilder/64-offline-bestellung.png
+    route: /verwaltung/bestellungen/bestellungen/erfassen/
+    role: bestellverwaltung
+    state: "Offline-Bestellung für ein Mitglied erfassen"
+    viewport: 1280x800
+  - file: bilder/65-mengenauswertung.png
+    route: /verwaltung/bestellungen/auswertung/
+    role: bestellverwaltung
+    state: "Mengenauswertung über Bestellungen mit CSV-Export"
+    viewport: 1280x800
+  - file: bilder/66-bestellabwicklung.png
+    route: /verwaltung/bestellungen/abwicklung/
+    role: bestellverwaltung
+    state: "Bestellabwicklung mit Lieferantenbestellungen und Abholmitteilungen"
+    viewport: 1280x800
+  - file: bilder/31-redaktion-seiten.png
+    route: /verwaltung/webseite/
+    role: redaktion
+    state: "Seiteninhalte mit Seitenliste und Bearbeitungszugängen"
+    viewport: 1280x800
+  - file: bilder/32-wysiwyg-editor.png
+    route: /verwaltung/webseite/about/
+    role: redaktion
+    state: "WYSIWYG-Editor mit Formatierungsleiste, Schreibfläche und Einfügewerkzeugen"
+    viewport: 1280x800
+  - file: bilder/67-veroeffentlichungsstatus.png
+    route: /verwaltung/webseite/about/
+    role: redaktion
+    state: "Veröffentlichungsstatus, Vorschau und Veröffentlichungsaktionen einer Seite"
+    viewport: 1280x800
+  - file: bilder/33-redaktion-nachrichten.png
+    route: /verwaltung/nachrichten/
+    role: redaktion
+    state: "Nachrichtenverwaltung mit Suche, Liste und Anlage neuer Nachrichten"
+    viewport: 1280x800
+  - file: bilder/68-nachricht-editor.png
+    route: /verwaltung/webseite/…/
+    role: redaktion
+    state: "WYSIWYG-Editor für eine Nachricht mit Zielgruppe und Sichtbarkeit"
+    viewport: 1280x800
+  - file: bilder/34-terminverwaltung.png
+    route: /verwaltung/termine/
+    role: terminverwaltung
+    state: "Terminverwaltung mit Übersicht und Anlage von Terminen"
+    viewport: 1280x800
+  - file: bilder/35-termin-anlegen.png
+    route: /verwaltung/termine/anlegen/
+    role: terminverwaltung
+    state: "Formular zum Anlegen eines Termins"
+    viewport: 1280x800
+  - file: bilder/69-termindetail-verwaltung.png
+    route: /verwaltung/termine/a83406e1-d309-4b4b-8324-8ba97db77f7c/
+    role: terminverwaltung
+    state: "Termindetail in der Verwaltung mit Veröffentlichung, Erinnerung und Teilnahmeplätzen"
+    viewport: 1280x800
+  - file: bilder/100-termin-anmeldungen.png
+    route: /verwaltung/termine/a83406e1-d309-4b4b-8324-8ba97db77f7c/
+    role: terminverwaltung
+    state: "Anmeldungen und Gäste im Termindetail verwalten"
+    viewport: 1280x800
+  - file: bilder/70-terminserie-anlegen.png
+    route: /verwaltung/termine/anlegen/serie/
+    role: terminverwaltung
+    state: "Formular zum Anlegen einer Terminserie"
+    viewport: 1280x800
+  - file: bilder/71-termin-zustellung.png
+    route: /verwaltung/termine/zustellung/
+    role: terminverwaltung
+    state: "Manuelle Terminbenachrichtigungen und Zustellnachweise"
+    viewport: 1280x800
+  - file: bilder/36-mitgliederverwaltung.png
+    route: /verwaltung/mitglieder/
+    role: mitgliederverwaltung
+    state: "Mitgliederliste mit Suche und Filtern"
+    viewport: 1280x800
+  - file: bilder/37-mitglied-detail.png
+    route: /verwaltung/mitglieder/71f3c1d8-d26f-4f97-827c-be602bb83679/
+    role: mitgliederverwaltung
+    state: "Mitgliedsdetail mit Mitgliedschaft, Konto und Aktionen"
+    viewport: 1280x800
+  - file: bilder/72-mitglied-aufnehmen.png
+    route: /verwaltung/mitglieder/aufnehmen/
+    role: mitgliederverwaltung
+    state: "Formular für die dokumentierte manuelle Mitgliedsaufnahme"
+    viewport: 1280x800
+  - file: bilder/73-mitgliedsantraege.png
+    route: /verwaltung/mitgliedsantraege/
+    role: mitgliederverwaltung
+    state: "Übersicht der Mitgliedsanträge mit Entscheidungszugang"
+    viewport: 1280x800
+  - file: bilder/74-aenderungswuensche.png
+    route: /verwaltung/mitglieder/aenderungswuensche/
+    role: mitgliederverwaltung
+    state: "Übersicht der Änderungswünsche zu Mitgliedsdaten"
+    viewport: 1280x800
+  - file: bilder/75-mitgliedschaftstypen.png
+    route: /verwaltung/mitgliedschaftstypen/
+    role: mitgliederverwaltung
+    state: "Übersicht der Mitgliedschaftstypen mit Regeln und Status"
+    viewport: 1280x800
+  - file: bilder/76-mitgliedschaftstyp-detail.png
+    route: /verwaltung/mitgliedschaftstypen/ORDINARY/
+    role: mitgliederverwaltung
+    state: "Mitgliedschaftstyp mit Stammdaten, Regeln und Gültigkeitsverlauf"
+    viewport: 1280x800
+  - file: bilder/77-mitglied-import.png
+    route: /verwaltung/mitglieder/import/
+    role: mitgliederverwaltung
+    state: "CSV-Import mit Vorschau und Bestätigung"
+    viewport: 1280x800
+  - file: bilder/78-mitglied-export.png
+    route: /verwaltung/mitglieder/export/
+    role: mitgliederverwaltung
+    state: "Mitgliederexport mit Spalten- und Filterauswahl"
+    viewport: 1280x800
+  - file: bilder/79-lebenszyklus.png
+    route: /verwaltung/mitglieder/…/lebenszyklus/
+    role: mitgliederverwaltung
+    state: "Mitgliedschaftslebenszyklus mit dokumentierten Vorgängen"
+    viewport: 1280x800
+  - file: bilder/38-rollen-rechte.png
+    route: /konto/rollen/
+    role: recovery-administration
+    state: "Rollen und Berechtigungen mit Rollenvorlagen, Zuordnungen und Delegation"
+    viewport: 1280x800
+  - file: bilder/81-rolle-anlegen.png
+    route: /konto/rollen/neu/
+    role: recovery-administration
+    state: "Formular zum Anlegen oder Bearbeiten einer Rolle"
+    viewport: 1280x800
+  - file: bilder/82-rechte-zuweisen.png
+    route: /konto/rollen/zuweisen/
+    role: recovery-administration
+    state: "Rollen oder Einzelrechte einem Konto zuweisen"
+    viewport: 1280x800
+  - file: bilder/83-grundrolle.png
+    route: /konto/rollen/grundrolle/
+    role: recovery-administration
+    state: "Automatische Grundrolle konfigurieren"
+    viewport: 1280x800
+  - file: bilder/84-verwaltungsdelegation.png
+    route: /konto/rollen/delegieren/
+    role: recovery-administration
+    state: "Verwaltungsdelegation für ein Konto festlegen"
+    viewport: 1280x800
+  - file: bilder/85-konto-rechte.png
+    route: /konto/rollen/konto/5/
+    role: recovery-administration
+    state: "Rechteübersicht eines Mitgliedskontos mit Zuordnungen und Widerruf"
+    viewport: 1280x800
+  - file: bilder/39-finanzen.png
+    route: /verwaltung/finanzen/
+    role: finanzverwaltung
+    state: "Finanzübersicht mit Zahlungserfassung, Kasse, Prüfung und Export"
+    viewport: 1280x800
+  - file: bilder/40-beitraege.png
+    route: /verwaltung/beitraege/
+    role: finanzverwaltung
+    state: "Beitragsverwaltung mit Jahrestarifen und Beitragskatalog"
+    viewport: 1280x800
+  - file: bilder/86-jahrestarif.png
+    route: /verwaltung/beitraege/1/
+    role: finanzverwaltung
+    state: "Jahrestarif mit Tarifpositionen, Matrix und Freigabe"
+    viewport: 1280x800
+  - file: bilder/87-beitragskatalog.png
+    route: /verwaltung/beitraege/katalog/item/
+    role: finanzverwaltung
+    state: "Beitragskatalog mit Beitragsarten und Pflege"
+    viewport: 1280x800
+  - file: bilder/88-zahlung-erfassen.png
+    route: /verwaltung/finanzen/erfassen/
+    role: finanzverwaltung
+    state: "Auswahl für die Erfassung einer Zahlung oder Spende"
+    viewport: 1280x800
+  - file: bilder/89-kasse.png
+    route: /verwaltung/finanzen/kasse/
+    role: finanzverwaltung
+    state: "Kasse und Kassenbuch mit Kassenkonten und Belegen"
+    viewport: 1280x800
+  - file: bilder/90-kassenpruefung.png
+    route: /verwaltung/finanzen/pruefung/
+    role: finanzverwaltung
+    state: "Kassenprüfung mit schreibgeschütztem Überblick"
+    viewport: 1280x800
+  - file: bilder/91-zahlungserinnerungen.png
+    route: /verwaltung/finanzen/zahlungserinnerungen/
+    role: finanzverwaltung
+    state: "Zahlungserinnerungen und offene Forderungen"
+    viewport: 1280x800
+  - file: bilder/92-beitragszahlungen.png
+    route: /verwaltung/finanzen/beitragszahlungen/
+    role: finanzverwaltung
+    state: "Beitragszahlungen und Zahlungsregeln"
+    viewport: 1280x800
+  - file: bilder/93-verbandsabgaben.png
+    route: /verwaltung/finanzen/verbandsabgaben/
+    role: finanzverwaltung
+    state: "Verbandsabgaben und Meldungen je Jahr"
+    viewport: 1280x800
+  - file: bilder/41-vereinsidentitaet.png
+    route: /verwaltung/webseite/vereinsidentitaet/
+    role: vereinsauftritt
+    state: "Vereinsidentität mit Name, Untertitel, Bildplätzen und Bildbibliothek"
+    viewport: 1280x800
+  - file: bilder/94-design-theme.png
+    route: /verwaltung/webseite/theme/
+    role: vereinsauftritt
+    state: "Designvorlage mit Farben, Schriften, Startseitenreihenfolge und Navigation"
+    viewport: 1280x800
+  - file: bilder/95-kontakteinstellungen.png
+    route: /verwaltung/webseite/kontakteinstellungen/
+    role: vereinsauftritt
+    state: "Kontakteinstellungen für das öffentliche Kontaktformular"
+    viewport: 1280x800
+  - file: bilder/42-dokumente-verwaltung.png
+    route: /konto/dokumente/verwaltung/
+    role: dokumentverwaltung
+    state: "Dokumentverwaltung mit Suche, Zuordnung und Freigabestatus"
+    viewport: 1280x800
+  - file: bilder/96-dokument-anlegen.png
+    route: /konto/dokumente/verwaltung/anlegen/
+    role: dokumentverwaltung
+    state: "Formular zum Anlegen eines Vereinsdokuments"
+    viewport: 1280x800
+  - file: bilder/97-dokument-detail.png
+    route: /konto/dokumente/verwaltung/c8754e16-5fe8-42d8-a51e-8a4c50ddae5a/
+    role: dokumentverwaltung
+    state: "Dokumentdetail mit Versionen, Freigabe, Widerruf und Verlauf"
+    viewport: 1280x800
+  - file: bilder/43-rundschreiben.png
+    route: /verwaltung/rundschreiben/
+    role: rundschreiben
+    state: "Rundschreiben-Verwaltung mit Übersicht und Anlage"
+    viewport: 1280x800
+  - file: bilder/98-rundschreiben-neu.png
+    route: /verwaltung/rundschreiben/neu/
+    role: rundschreiben
+    state: "Formular für ein neues Rundschreiben mit Betreff und Inhalt"
+    viewport: 1280x800
+  - file: bilder/44-jahresablauf.png
+    route: /verwaltung/jahresablauf/
+    role: jahresablauf
+    state: "Jahresablauf mit Jahresvorlagen, Versionen und Prozessen"
+    viewport: 1280x800
+  - file: bilder/99-jahresvorlage-neu.png
+    route: /verwaltung/jahresablauf/neu/
+    role: jahresablauf
+    state: "Formular zum Anlegen einer neuen Jahresvorlage"
+    viewport: 1280x800
+  - file: bilder/45-voelkermeldungen.png
+    route: /verwaltung/mitglieder/voelker/
+    role: jahresablauf
+    state: "Völkermeldungen mit Meldejahr, Kennzahlen und Filterung"
+    viewport: 1280x800

@@ -23,6 +23,7 @@ ACTION_LABELS = {
     "campaign_cancelled": "Kampagne storniert",
     "order_created": "Bestellung erfasst",
     "order_updated": "Reservierung geändert",
+    "order_amended": "Bestellung geändert",
     "order_confirmed": "Bestellung bestätigt",
     "order_cancelled": "Bestellung storniert",
     "order_pickup_ready": "Abholung als bereit markiert",
@@ -169,10 +170,16 @@ def _order_notes(entry, action, details, *, member_view=False):
         _note(entry, "Zahlungsfälligkeit", details.get("due_on"))
         if details.get("reason"):
             _note(entry, "Grund", details.get("reason"))
-    elif action == "order_updated":
+    elif action in {"order_updated", "order_amended"}:
         _note(entry, "Bestellnummer", details.get("order_number"))
         _note(entry, "Bisher", _items_summary({"items": details.get("before")}))
         _note(entry, "Neu", _items_summary({"items": details.get("after")}))
+        if action == "order_amended":
+            _note(entry, "Bisheriger Betrag", _money(details.get("total_before")))
+            _note(entry, "Neuer Betrag", _money(details.get("total_after")))
+            if details.get("adjustment_cents"):
+                _note(entry, "Forderungskorrektur", _money(details.get("adjustment_cents")))
+                _note(entry, "Forderungsreferenz", details.get("receivable_reference"))
         _note(entry, "Grund", details.get("reason"))
     elif action == "order_confirmed":
         _note(entry, "Bestellnummer", details.get("order_number"))

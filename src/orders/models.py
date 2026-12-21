@@ -4,6 +4,8 @@ Deny-by-default authorization and transactional rules live in ``orders.access``
 and ``orders.services``. The database enforces unique identities, status
 pairings and immutable snapshot fields; confirmed order items are never edited.
 """
+from contextlib import contextmanager
+from contextvars import ContextVar
 from typing import ClassVar
 from uuid import uuid4
 
@@ -14,6 +16,30 @@ from django.db.models.functions import Lower
 
 MAX_CENTS = 10**12
 MAX_QUANTITY = 1_000_000
+
+_AMENDMENT_ORDER_ID: ContextVar[str | None] = ContextVar(
+    "orders_confirmed_amendment_order_id", default=None,
+)
+
+
+@contextmanager
+def allow_confirmed_amendment(order_id):
+    """Allow the controlled fixed-price amendment service to replace its own items.
+
+    This is intentionally narrow: only the explicitly wrapped order (and its
+    order items) may be changed by the service while the normal model and
+    queryset protections remain active for every other code path.
+    """
+    token = _AMENDMENT_ORDER_ID.set(str(order_id))
+    try:
+        yield
+    finally:
+        _AMENDMENT_ORDER_ID.reset(token)
+
+
+def _amendment_unlocked(order_id):
+    active = _AMENDMENT_ORDER_ID.get()
+    return active is not None and order_id is not None and str(order_id) == active
 
 ORDER_SNAPSHOT_FIELDS = (
     "order_number", "member_id", "campaign_id", "source", "submission_id",
@@ -496,8 +522,9 @@ class Order(models.Model):
                     if getattr(self, field) != original[field]:
                         raise ValueError("Vorgangsbindung ist unveränderlich.")
                 if _order_row_locked(original):
+                    allowed = {"total_cents"} if _amendment_unlocked(self.pk) else set()
                     for field in ORDER_SNAPSHOT_FIELDS:
-                        if getattr(self, field) != original[field]:
+                        if field not in allowed and getattr(self, field) != original[field]:
                             raise ValueError("Bestätigte Bestell-Snapshots sind unveränderlich.")
         return super().save(*args, **kwargs)
 
@@ -554,14 +581,14 @@ class OrderItem(models.Model):
             self.order_id is not None
             and Order.objects.filter(pk=self.order_id).filter(_order_locked_q()).exists()
         )
-        if existing_locked or target_locked:
+        if (existing_locked or target_locked) and not _amendment_unlocked(self.order_id):
             raise ValueError("Bestätigte Bestellpositionen sind unveränderlich.")
         return super().save(*args, **kwargs)
 
     def delete(self, *args, **kwargs):
         if not self._state.adding and self.pk is not None and type(self).objects.filter(
             pk=self.pk,
-        ).filter(_order_locked_q(prefix="order__")).exists():
+        ).filter(_order_locked_q(prefix="order__")).exists() and not _amendment_unlocked(self.order_id):
             raise ValueError("Bestätigte Bestellpositionen sind unveränderlich.")
         return super().delete(*args, **kwargs)
 

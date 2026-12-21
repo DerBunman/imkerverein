@@ -1,0 +1,108 @@
+\section{Sammelbestellungen verwalten}\label{sec:sammelbestellungen-verwaltung}
+
+Diese Anleitung führt Dich Schritt für Schritt durch Katalog, Kampagnen, Bestellungen und Abwicklung der Sammelbestellungen. Du benötigst die Berechtigung für die Bestellverwaltung. Die Mitgliedersicht (Bestellung aufgeben und eigene Bestellungen) steht im Mitglieder-PDF.
+
+\subsection{Einstieg in die Bestellverwaltung}
+
+Öffne \menue{Bestellverwaltung}. Oben findest Du Schaltflächen zu \schaltflaeche{Kampagnen}, \schaltflaeche{Bestellungen}, \schaltflaeche{Offline erfassen}, \schaltflaeche{Mengenauswertung} und \schaltflaeche{Bestellabwicklung}. Darunter liegt der Katalog mit Kategorien, Einheiten, Lieferanten und Produkten sowie die Übersicht der Kampagnen mit Handlungsbedarf.
+
+\screenshot[0.78]{29-sammelbestellungen-verwaltung.png}{Bestellverwaltung mit Katalog, Kampagnen und Kampagnen mit Handlungsbedarf.}
+
+\subsection{Katalog pflegen: Kategorien, Einheiten und Lieferanten}
+
+Bevor Du Produkte anlegen kannst, müssen die passenden Grunddaten vorhanden sein.
+
+\begin{enumerate}
+  \item Klicke im Katalog auf \schaltflaeche{Kategorien} und dann auf \schaltflaeche{Anlegen}. Gib eine \textbf{Bezeichnung} und optional eine \textbf{Beschreibung} ein. Bestätige mit \schaltflaeche{Speichern}.
+  \item Klicke auf \schaltflaeche{Einheiten} und lege die Einheit an, zum Beispiel \glqq Flasche\grqq{} mit dem Kürzel \glqq Fl.\grqq.
+  \item Klicke auf \schaltflaeche{Lieferanten} und lege den Lieferanten mit \textbf{Bezeichnung} und optionalem \textbf{Hinweis} an.
+  \item Änderungen an vorhandenen Einträgen nimmst Du jeweils über \schaltflaeche{Bearbeiten} vor. Mit \textbf{Aktiv} steuerst Du, ob ein Eintrag weiter auswählbar ist; historische Bestellungen bleiben erhalten.
+\end{enumerate}
+
+\subsection{Produkte anlegen und pflegen}
+
+\begin{enumerate}
+  \item Klicke im Katalog auf \schaltflaeche{Produkte}.
+  \item Klicke auf \schaltflaeche{Produkt anlegen}.
+  \item Trage \textbf{Bezeichnung} und \textbf{Beschreibung} ein. Wähle \textbf{Kategorie}, \textbf{Einheit} und \textbf{Lieferant} aus den zuvor angelegten Einträgen.
+  \item Lass \textbf{Aktiv} angehakt, damit das Produkt in neuen Kampagnen ausgewählt werden kann, und klicke auf \schaltflaeche{Speichern}.
+  \item Über \schaltflaeche{Bearbeiten} in der Produktliste änderst Du die Angaben bei Bedarf. Ein inaktives Produkt wird nicht mehr neu angeboten, bleibt aber in bestehenden Bestellungen sichtbar.
+\end{enumerate}
+
+\screenshot[0.78]{57-katalog-produkte.png}{Produktliste im Katalog mit vorhandenen Produkten und der Schaltfläche zum Anlegen.}
+
+\screenshot[0.78]{58-katalog-produkt-anlegen.png}{Formular für ein neues Katalogprodukt mit Bezeichnung, Beschreibung, Kategorie, Einheit und Lieferant.}
+
+\subsection{Eine Kampagne anlegen}
+
+\begin{enumerate}
+  \item Klicke in der Bestellverwaltung auf \schaltflaeche{+ Kampagne anlegen} oder öffne die Kampagnenliste und klicke dort auf \schaltflaeche{+ Kampagne anlegen}.
+  \item Trage \textbf{Titel} und \textbf{Beschreibung} ein. Wähle die \textbf{Sichtbarkeit} (teilnahmeberechtigte Mitglieder oder nur Verwaltung) und das \textbf{Preismodell}:
+  \begin{itemize}
+    \item \emph{Fixpreis:} Der Preis steht sofort fest und wird mit der Bestellung verbindlich.
+    \item \emph{Variables Preismodell:} Die Preise werden über Staffeln nach Gesamtmenge ermittelt; Mitglieder reservieren zunächst unverbindlich.
+  \end{itemize}
+  \item Lege \textbf{Bestellbeginn} und \textbf{Bestellschluss} mit Datum, Uhrzeit und Angabe zur doppelten Uhrzeit fest.
+  \item Wähle die \textbf{Zahlungsfälligkeit}: ein festes Fälligkeitsdatum oder eine Zahlungsfrist in Tagen nach Bestätigung.
+  \item Klicke auf \schaltflaeche{Speichern}. Die Kampagne wird zunächst als Entwurf angelegt.
+\end{enumerate}
+
+\screenshot[0.78]{59-kampagnen-liste.png}{Kampagnenliste mit Filter und Schaltfläche zum Anlegen einer neuen Kampagne.}
+
+\screenshot[0.78]{60-kampagne-anlegen.png}{Formular für Titel, Beschreibung, Sichtbarkeit, Preismodell, Bestellfenster und Zahlungsfälligkeit.}
+
+\subsection{Produkte zur Kampagne hinzufügen}
+
+Solange sich die Kampagne im Entwurf befindet, fügst Du Produkte hinzu.
+
+\begin{enumerate}
+  \item Öffne die Kampagne über \schaltflaeche{Ansehen}.
+  \item Klicke im Abschnitt \menue{Produkte} auf \schaltflaeche{Produkt hinzufügen}.
+  \item Wähle das \textbf{Produkt} aus dem Katalog. Lege \textbf{Mindestmenge je Bestellung}, optional die \textbf{Höchstmenge} und die \textbf{Sortierposition} fest.
+  \item Bei einem \textbf{Fixpreis} trage den \textbf{Fixpreis pro Einheit in Euro} ein. Bei einem \textbf{variablen Preismodell} trage die \textbf{Staffelpreise} ein, zum Beispiel \glqq 1; 12,50\grqq{} für die erste Staffel und weitere Zeilen für größere Mengen. Die erste Staffel muss bei Menge 1 beginnen.
+  \item Speichere das Produkt. Über \schaltflaeche{Bearbeiten} kannst Du es im Entwurf ändern; \schaltflaeche{Entfernen} nimmt es wieder aus der Kampagne.
+\end{enumerate}
+
+\screenshot[0.78]{61-kampagnenprodukt-anlegen.png}{Formular zum Hinzufügen eines Produkts mit Preis, Mindest-/Höchstmenge und Sortierung.}
+
+\subsection{Kampagne veröffentlichen und steuern}
+
+Auf der Kampagnendetailseite siehst Du Status, Bestellfenster, Preismodell, Zahlungsfälligkeit, Produkte und Änderungsprotokoll. Die Aktionen führst Du in dieser Reihenfolge aus:
+
+\begin{enumerate}
+  \item \textbf{Veröffentlichen:} erst wenn mindestens ein Produkt vollständig gepflegt ist. Die Kampagne wird für teilnahmeberechtigte Mitglieder bestellbar.
+  \item \textbf{Bestellschluss setzen:} beendet die Bestellphase.
+  \item \textbf{Endpreise feststellen:} nur beim variablen Preismodell nötig; die endgültigen Staffelpreise werden aus der Gesamtmenge berechnet.
+  \item \textbf{Abwicklung starten:} nach Bestellschluss und ggf. Preis feststellung.
+  \item \textbf{Kampagne abschließen:} wenn die Abwicklung beendet ist.
+  \item \textbf{Kampagne stornieren:} mit Begründung und ausdrücklicher Bestätigung, falls die Kampagne nicht stattfindet.
+\end{enumerate}
+
+\screenshot[0.78]{30-sammelbestellung-kampagne.png}{Kampagnendetail mit Status, Aktionen und Produktliste.}
+
+\subsection{Bestellungen ansehen und Offline-Bestellungen erfassen}
+
+\begin{enumerate}
+  \item Öffne \schaltflaeche{Bestellungen}. In der Liste filterst Du nach Kampagne und Status.
+  \item Klicke bei einer Bestellung auf \schaltflaeche{Ansehen}, um Positionen, Zahlungsstatus, Fälligkeit, Abholung und Verlauf zu prüfen.
+  \item Für eine Bestellung, die nicht im Mitgliederbereich abgegeben wurde, klicke auf \schaltflaeche{Offline erfassen}. Wähle die Kampagne und das Mitglied, trage die Mengen ein und bestätige die Bestellung.
+  \item Bestehende Bestellungen kannst Du im zulässigen Zeitraum über \schaltflaeche{Bearbeiten} ändern. Verbindliche Bestellungen und Forderungen werden bei Bedarf mit Grund durch die Verwaltung geändert oder storniert.
+\end{enumerate}
+
+\screenshot[0.78]{62-bestellungen-liste.png}{Bestellliste mit Filtern nach Kampagne und Status.}
+
+\screenshot[0.78]{63-bestellung-detail-admin.png}{Bestelldetail in der Verwaltung mit Positionen, Zahlungsstatus und Verlauf.}
+
+\screenshot[0.78]{64-offline-bestellung.png}{Formular zum Erfassen einer Offline-Bestellung für ein Mitglied.}
+
+\subsection{Abwicklung, Auswertung und Export}
+
+\begin{itemize}
+  \item \textbf{Bestellabwicklung:} Unter \schaltflaeche{Bestellabwicklung} verwaltest Du Lieferantenbestellungen, den Wareneingang und Abholmitteilungen. Markiere Bestellungen als abholbereit und dokumentiere die Abholung.
+  \item \textbf{Mengenauswertung:} Unter \schaltflaeche{Mengenauswertung} siehst Du die zusammengefassten Mengen je Produkt. Mit \schaltflaeche{Mengen als CSV exportieren} lädst Du die Auswertung herunter.
+  \item \textbf{Änderungsprotokoll:} Jede Kampagnen- und Bestelländerung wird auf der jeweiligen Detailseite protokolliert.
+\end{itemize}
+
+\screenshot[0.78]{65-mengenauswertung.png}{Mengenauswertung mit Filter, Produktmengen und CSV-Export.}
+
+\screenshot[0.78]{66-bestellabwicklung.png}{Bestellabwicklung mit Lieferantenbestellungen und Abholmitteilungen.}

@@ -1,0 +1,54 @@
+\documentclass[11pt,a4paper]{scrartcl}
+\input{preamble}
+\input{makros}
+
+\begin{document}
+
+\begin{titlepage}
+  \thispagestyle{empty}
+  \centering
+  \vspace*{1.2cm}
+  \includegraphics[width=4.2cm]{bilder/logo-iv-brohltal.png}\\[0.9cm]
+  {\sffamily\bfseries\color{primary}\fontsize{29}{35}\selectfont Benutzeranleitung für Mitglieder\par}
+  \vspace{0.45cm}
+  {\sffamily\color{muted}\large Imkerverein Brohltal\par}
+  \vspace{0.3cm}
+  {\sffamily\color{accent}\large Bienen · Natur · Gemeinschaft im Brohltal\par}
+  \vspace{1.4cm}
+  \begin{tcolorbox}[width=0.84\linewidth,colback=light,colframe=line,boxrule=0.7pt,arc=3pt]
+    \centering
+    {\sffamily\bfseries\color{primary}\large Pilotfassung}\par\medskip
+    \begin{tabular}{c}
+      Kapitel 1--10 für den Mitgliederbereich:\\
+      Anmeldung, Konto, Nachrichten, Dokumente, Völker,\\
+      Beiträge, Termine, Geräte und Sammelbestellungen
+    \end{tabular}
+  \end{tcolorbox}
+  \vfill
+  {\sffamily\small\color{muted} Stand: Dezember 2026 · Diese Fassung umfasst die drei Pilotkapitel.\par}
+  \vspace{0.6cm}
+\end{titlepage}
+
+\tableofcontents
+
+\section*{Zur Pilotfassung}
+\addcontentsline{toc}{section}{Zur Pilotfassung}
+
+Diese Anleitung richtet sich an normale Mitglieder des Imkervereins Brohltal und beschreibt die wichtigsten Schritte im geschützten Mitgliederbereich in der Du-Form. Die Anleitung erklärt alle normalen Mitgliedsfunktionen: Anmeldung und Konto, Nachrichten und Dokumente, Völker und Jahresmeldungen, Beiträge, Termine, Geräte und Sammelbestellungen. Für die einzelnen Verwaltungsfunktionen gibt es zusätzlich eigene, in sich geschlossene Funktions-PDFs.
+
+Die Screenshots stammen aus einer lokalen Demo-Instanz mit synthetischen Daten. Namen und E-Mail-Adressen sind erfunden. In der lokalen Instanz erscheinen zusätzlich der Hinweis \glqq Lokaler Testmodus\grqq{} mit simuliertem Datum und auf der Startseite der Balken \glqq Designvorschau (lokal)\grqq; beide Hinweise sind nur in der Testumgebung sichtbar. Die Demo enthält bereits Nachrichten und Termine; weitere Bereiche werden in späteren Etappen beschrieben.
+
+\hinweis{Hinweis zur Demo-Instanz}{Test-E-Mails erscheinen ausschließlich im lokalen Mailpit-Postfach; es werden keine echten Nachrichten versendet. Diese Mitgliederausgabe enthält bewusst keine Verwaltungs- oder Rollenkapitel; die einzelnen Verwaltungsfunktionen stehen in eigenen Funktions-PDFs.}
+
+\input{kapitel/01-einladung-login-passwort}
+\input{kapitel/02-dashboard-mein-konto}
+\input{kapitel/03-geraete}
+\input{kapitel/04-sammelbestellungen}
+\input{kapitel/05-termine}
+\input{kapitel/06-voelker-jahresmeldungen}
+\input{kapitel/07-meine-beitraege}
+\input{kapitel/08-nachrichten}
+\input{kapitel/09-dokumente}
+\input{kapitel/10-suche-benachrichtigungen}
+
+\end{document}
