@@ -521,9 +521,10 @@ class Order(models.Model):
                 for field in ORDER_BINDING_FIELDS:
                     if getattr(self, field) != original[field]:
                         raise ValueError("Vorgangsbindung ist unveränderlich.")
-                if _order_row_locked(original) and not _amendment_unlocked(self.pk):
+                if _order_row_locked(original):
+                    allowed = {"total_cents"} if _amendment_unlocked(self.pk) else set()
                     for field in ORDER_SNAPSHOT_FIELDS:
-                        if getattr(self, field) != original[field]:
+                        if field not in allowed and getattr(self, field) != original[field]:
                             raise ValueError("Bestätigte Bestell-Snapshots sind unveränderlich.")
         return super().save(*args, **kwargs)
 

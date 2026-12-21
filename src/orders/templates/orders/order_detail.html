@@ -32,7 +32,7 @@
   {% endif %}
 </div>
 <section class="card portal-table-card">
-  <h2>{% if order.confirmed_at %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% else %}Positionen (unverbindliche Reservierung){% endif %}</h2>
+  <h2>{% if order.confirmed_at %}{% if can_edit %}Positionen (Preis- und Mengenstand nach Bestätigung; bis Bestellschluss änderbar){% else %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% endif %}{% else %}Positionen (unverbindliche Reservierung){% endif %}</h2>
   <div class="portal-table-wrap" tabindex="0">
     <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt</th><th scope="col">Abgeholt</th><th scope="col">Offen</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
     <tbody>{% for item in items %}<tr>

@@ -306,8 +306,9 @@ def test_admin_order_list_payment_filters(local_cms):
         due_on=timezone.localdate() + timedelta(days=5),
     )
     future_row = CampaignProduct.objects.get(campaign=future)
+    open_user, _open_member, open_client = make_member("orders-review-payment-filter-open")
     open_order = services.create_own_order(
-        request_for(user, member_client), future.pk, {str(future_row.pk): 1}, submission_id=uuid4(),
+        request_for(open_user, open_client), future.pk, {str(future_row.pk): 1}, submission_id=uuid4(),
     )
     partial_order = services.create_own_order(
         request_for(user, member_client), future.pk, {str(future_row.pk): 1}, submission_id=uuid4(),

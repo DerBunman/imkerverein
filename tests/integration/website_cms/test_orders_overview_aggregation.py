@@ -136,12 +136,14 @@ def _assert_order_detail_edit_and_cancel(member_client, user, campaign, row, ord
     stale = member_client.post(edit_url, {"expected": 0, f"qty_{row.pk.hex}": "9"})
     assert stale.status_code == HTTPStatus.BAD_REQUEST
     assert order.items.get().quantity == EDITED_QUANTITY
-    # Own unconfirmed reservation can be cancelled through the portal form.
+    # Own unconfirmed reservation can be cancelled through the portal form (another member,
+    # because one member cannot hold two active self-service orders for the same campaign).
+    second_user, _second_member, second_client = make_member("orders-http-second-member")
     second_reservation = services.create_own_order(
-        request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
+        request_for(second_user, second_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
     )
     second_url = reverse("orders:order_detail", kwargs={"order_id": second_reservation.pk})
-    cancelled = member_client.post(second_url, {
+    cancelled = second_client.post(second_url, {
         "action": "cancel", "expected": 0, "confirm": "on", "reason": "Doch nicht",
     })
     assert cancelled.status_code == HTTPStatus.FOUND
@@ -341,10 +343,11 @@ def _seed_variable_aggregation(ctx):
     to_confirm = services.create_own_order(
         request_for(user_b, client_b), variable.pk, {str(row_var.pk): 5}, submission_id=uuid4(),
     )
+    user_c, _member_c, client_c = make_member("orders-agg-c")
     to_cancel = services.create_own_order(
-        request_for(user_a, client_a), variable.pk, {str(row_var.pk): 3}, submission_id=uuid4(),
+        request_for(user_c, client_c), variable.pk, {str(row_var.pk): 3}, submission_id=uuid4(),
     )
-    services.cancel_own_order(request_for(user_a, client_a), to_cancel.pk, 0, reason="Storno")
+    services.cancel_own_order(request_for(user_c, client_c), to_cancel.pk, 0, reason="Storno")
     variable.refresh_from_db()
     services.close_campaign(admin_request, variable.pk, variable.revision)
     variable.refresh_from_db()
@@ -366,7 +369,7 @@ def _seed_fixed_aggregation(ctx):
     manager = ctx["manager"]
     client = ctx["client"]
     admin_request = ctx["admin_request"]
-    user_a, member_a, client_a = ctx["user_a"], ctx["member_a"], ctx["client_a"]
+    user_a, _member_a, client_a = ctx["user_a"], ctx["member_a"], ctx["client_a"]
     user_b, member_b, client_b = ctx["user_b"], ctx["member_b"], ctx["client_b"]
     # Fixed campaign: unpaid confirmed, paid confirmed, fulfilled paid, confirmed-cancelled.
     campaign_fixed = make_campaign(
@@ -388,22 +391,24 @@ def _seed_fixed_aggregation(ctx):
         payment=payment2, receivable=paid.payment_receivable, source="synthetic",
         reference="agg-alloc2", amount_cents=1400, reason="Test", actor=manager,
     )
+    user_c, member_c, client_c = make_member("orders-agg-fix-c")
     fulfilled = services.create_own_order(
-        request_for(user_a, client_a), campaign_fixed.pk, {str(row_fixed.pk): 1}, submission_id=uuid4(),
+        request_for(user_c, client_c), campaign_fixed.pk, {str(row_fixed.pk): 1}, submission_id=uuid4(),
     )
     services.mark_pickup_ready(admin_request, fulfilled.pk, 0)
     fulfilled.refresh_from_db()
     services.mark_collected(admin_request, fulfilled.pk, fulfilled.revision, note="Abgeholt")
     payment3 = ledger.record_manual_payment(
-        member=member_a, source="synthetic", reference="agg-pay3", amount_cents=700,
+        member=member_c, source="synthetic", reference="agg-pay3", amount_cents=700,
         method="bank", reason="Test", actor=manager,
     )
     ledger.allocate(
         payment=payment3, receivable=fulfilled.payment_receivable, source="synthetic",
         reference="agg-alloc3", amount_cents=700, reason="Test", actor=manager,
     )
+    user_d, _member_d, client_d = make_member("orders-agg-fix-d")
     cancelled_confirmed = services.create_own_order(
-        request_for(user_b, client_b), campaign_fixed.pk, {str(row_fixed.pk): 6}, submission_id=uuid4(),
+        request_for(user_d, client_d), campaign_fixed.pk, {str(row_fixed.pk): 6}, submission_id=uuid4(),
     )
     services.cancel_offline_order(admin_request, cancelled_confirmed.pk, 0, "Storno bestätigt")
     return campaign_fixed
@@ -632,9 +637,9 @@ def test_orders_route_query_growth_and_pagination(local_cms):
     )
     extra2_row = CampaignProduct.objects.get(campaign=extra2_campaign)
     for _index in range(PAGINATION_PAGE_SIZE):
-        services.create_own_order(
-            request_for(growth_user, growth_client), extra2_campaign.pk,
-            {str(extra2_row.pk): 1}, submission_id=uuid4(),
+        services.create_offline_order(
+            admin_request2, extra2_campaign.pk, growth_member.pk,
+            {str(extra2_row.pk): 1}, submission_id=uuid4(), reason="Wachstumstest",
         )
     large = counts()
     assert large == small, (small, large)
@@ -842,8 +847,9 @@ def test_admin_http_campaign_catalog_offline_and_order_actions(local_cms):
     product = _create_catalog_via_http(client)
     campaign, row, detail_url = _create_campaign_via_http(client, product)
     order = _create_offline_order_via_http(client, campaign, row, member)
+    second_user, _second_member, second_client = make_member("orders-admin-http-second")
     second_order = services.create_own_order(
-        request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
+        request_for(second_user, second_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
     )
     assert client.post(detail_url, {
         "action": "close", "expected": campaign.revision, "confirm": "on",

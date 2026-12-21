@@ -18,6 +18,17 @@
 {% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
 {% if not eligible %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Nicht teilnahmeberechtigt" only %} {{ eligibility_reason }}</p></section>{% endif %}
 {% if not orderable %}<section class="card" role="status"><p>{% include "website/components/status_inline.html" with icon="info" tone="neutral" label="Bestellung derzeit nicht möglich" only %} Die Bestellfrist ist nicht geöffnet oder die Kampagne ist abgeschlossen. Deine bestehenden Bestellungen findest du unter „Meine Bestellungen“.</p></section>{% endif %}
+{% if existing_order %}
+<section class="card">
+  <h2>Bestehende Bestellung</h2>
+  <p>Du hast für diese Kampagne bereits eine Bestellung: <strong>{{ existing_order.order_number }}</strong> · {{ existing_order.get_status_display }}.</p>
+  <p class="muted">{% if existing_order_editable %}Statt eine weitere Bestellung anzulegen, kannst du deine bestehende Bestellung bearbeiten, solange die Bestellfrist läuft und die Abholung noch nicht begonnen hat.{% else %}Eine weitere Bestellung ist nicht möglich. Die bestehende Bestellung kann derzeit nicht geändert werden; du kannst sie jederzeit ansehen.{% endif %}</p>
+  <div class="admin-actions">
+    {% if existing_order_editable %}<a class="button" href="{% url 'orders:order_edit' existing_order.pk %}">{% if existing_order.status == "confirmed" %}Bestellung ändern{% else %}Reservierung ändern{% endif %}</a>{% endif %}
+    <a class="button secondary" href="{% url 'orders:order_detail' existing_order.pk %}">Bestellung ansehen</a>
+  </div>
+</section>
+{% endif %}
 {% if can_order %}
 <form class="card admin-form" method="post" action="{% url 'orders:campaign_detail' campaign.pk %}" data-order-preview-form>
   {% csrf_token %}

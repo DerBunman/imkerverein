@@ -69,6 +69,22 @@ def campaign_list(request):
     reason = eligibility_reason(member, timezone.localdate())
     rows = selectors.open_member_campaigns() if not reason else Campaign.objects.none()
     page = Paginator(rows, PAGE_SIZE).get_page(request.GET.get("page"))
+    campaigns = list(page)
+    if campaigns:
+        active_orders = {
+            order.campaign_id: order
+            for order in Order.objects.filter(
+                member=member, campaign_id__in=[campaign.pk for campaign in campaigns],
+            ).exclude(status="cancelled").select_related("campaign").order_by("created_at", "pk")
+        }
+        now = timezone.now()
+        for campaign in campaigns:
+            order = active_orders.get(campaign.pk)
+            campaign.member_order = order
+            campaign.member_order_editable = bool(
+                order is not None
+                and selectors.member_order_editable(order, member, now, eligible=not reason)
+            )
     return render(request, "orders/campaign_list.html", {
         "page": page, "eligible": not reason, "eligibility_reason": reason,
     })
@@ -86,7 +102,20 @@ def campaign_detail(request, campaign_id):
         request, campaign_id,
     )
     selectors.decorate_campaign_products(campaign, products)
-    can_order = orderable and eligibility["eligible"]
+    existing_order = selectors.active_member_order(_member, campaign)
+    existing_order_editable = bool(
+        existing_order is not None
+        and selectors.member_order_editable(
+            existing_order, _member, eligible=eligibility["eligible"],
+        ),
+    )
+    if request.method == "POST" and existing_order is not None:
+        messages.info(request, "Für diese Kampagne besteht bereits eine Bestellung.")
+        return redirect(
+            "orders:order_edit" if existing_order_editable else "orders:order_detail",
+            order_id=existing_order.pk,
+        )
+    can_order = orderable and eligibility["eligible"] and existing_order is None
     form = OrderCreateForm(campaign, products, initial={"submission_id": uuid4()}, auto_id="order-form-%s")
     preview = selectors.preview_for_campaign(campaign, products, {})
     error_message = ""
@@ -128,6 +157,7 @@ def campaign_detail(request, campaign_id):
         "campaign": campaign, "products": products, "form": form, "preview": preview,
         "eligible": eligibility["eligible"], "eligibility_reason": eligibility["eligibility_reason"],
         "orderable": orderable, "can_order": can_order, "error_message": error_message,
+        "existing_order": existing_order, "existing_order_editable": existing_order_editable,
     }, status=status_code)
 
 

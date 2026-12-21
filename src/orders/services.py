@@ -1012,12 +1012,18 @@ def _persist_order(draft, member, items, submission_key):
     return order
 
 
-def _create_order(draft):
+def _create_order(draft, *, single_active=False):
     submission_key = _submission_key(draft.submission_id)
     existing = _replayed_order(submission_key, draft)
     if existing is not None:
         return existing
     member = _prepare_order_member(draft)
+    if single_active and Order.objects.filter(
+        campaign=draft.campaign, member=member,
+    ).exclude(status="cancelled").exists():
+        raise ValidationError(
+            "Für diese Kampagne besteht bereits eine Bestellung. Bitte ändere die bestehende Bestellung.",
+        )
     items = _normalize_items(draft.campaign, draft.quantities)
     return _persist_order(draft, member, items, submission_key)
 
@@ -1072,7 +1078,7 @@ def create_own_order(request, campaign_id, quantities, submission_id=None):
         raise PermissionDenied
     return _create_order(_OrderDraft(
         request, actor, member, campaign, quantities, "member", submission_id,
-    ))
+    ), single_active=True)
 
 
 def _offline_order_options(args, options):
