@@ -1,0 +1,28 @@
+% Eigene Makros für die Anleitung
+\newcommand{\screenshot}[3][0.72]{%
+  \begin{figure}[H]
+    \centering
+    \setlength{\fboxsep}{2pt}%
+    \fcolorbox{line}{white}{\includegraphics[width=#1\linewidth]{bilder/#2}}
+    \caption{#3}
+  \end{figure}
+}
+
+\newcommand{\hinweis}[2]{%
+  \begin{tcolorbox}[colback=warnbg,colframe=accent,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]
+    \small\textbf{#1}\par\smallskip
+    \small #2
+  \end{tcolorbox}
+}
+
+\newcommand{\tipp}[2]{%
+  \begin{tcolorbox}[colback=tipbg,colframe=primary,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt]
+    \small\textbf{#1}\par\smallskip
+    \small #2
+  \end{tcolorbox}
+}
+
+\newcommand{\menue}[1]{\textsf{\textbf{#1}}}
+\newcommand{\schaltflaeche}[1]{\textsf{\textbf{#1}}}
+\newcommand{\datei}[1]{\texttt{#1}}
+\newcommand{\demo}{\textsf{Demo}}

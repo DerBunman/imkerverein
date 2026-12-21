@@ -1,0 +1,1020 @@
+{
+  "branding": {
+    "name": "Imkerverein Brohltal",
+    "tagline": "Bienen · Natur · Gemeinschaft im Brohltal",
+    "logo_file": "assets/iv-brohltal-logo.png",
+    "logo_alt": "Wappen des Imkervereins Brohltal",
+    "preset": "a",
+    "hero_file": "assets/quelle-biene-krokus.jpg",
+    "hero_alt": "Honigbiene auf einer weißen Krokusblüte",
+    "hero_caption": "Honigbiene auf einer Frühlingsblüte"
+  },
+  "membership_rules": [
+    {
+      "type_key": "ORDINARY",
+      "local_fee_exempt": false,
+      "colony_reporting_required": true,
+      "voting_eligible": true,
+      "collective_orders_eligible": true,
+      "equipment_loans_eligible": true
+    },
+    {
+      "type_key": "PASSIVE",
+      "local_fee_exempt": false,
+      "colony_reporting_required": false,
+      "voting_eligible": false,
+      "collective_orders_eligible": true,
+      "equipment_loans_eligible": false
+    },
+    {
+      "type_key": "HONORARY",
+      "local_fee_exempt": true,
+      "colony_reporting_required": true,
+      "voting_eligible": true,
+      "collective_orders_eligible": true,
+      "equipment_loans_eligible": true
+    },
+    {
+      "type_key": "HONORARY_NO_BEES",
+      "local_fee_exempt": true,
+      "colony_reporting_required": false,
+      "voting_eligible": false,
+      "collective_orders_eligible": true,
+      "equipment_loans_eligible": false
+    }
+  ],
+  "roles": [
+    {
+      "key": "MEMBER",
+      "name": "Mitglied",
+      "office_hint": "",
+      "description": "Grundrolle für normale Mitglieder: eigene Profildaten, interne Nachrichten sowie eigene und gemeinschaftliche Dokumente.",
+      "codes": [
+        "profile.read_own",
+        "profile.edit_own",
+        "content.read_internal",
+        "events.read_member",
+        "documents.read_own",
+        "documents.read_shared"
+      ]
+    },
+    {
+      "key": "CHAIR",
+      "name": "Vorsitzender",
+      "office_hint": "Vorsitz",
+      "description": "Leitung des Vereins mit Mitglieder-, Inhalts-, Termin-, Bestell- und Dokumentenrechten.",
+      "codes": [
+        "members.read",
+        "members.manage",
+        "members.accounts.read",
+        "members.invitations.send",
+        "members.lifecycle.manage",
+        "members.applications",
+        "members.export",
+        "membership_types.manage",
+        "content.read_internal",
+        "content.read_board",
+        "content.edit",
+        "content.publish",
+        "members.circulars.send",
+        "events.manage",
+        "events.read_member",
+        "events.read_board",
+        "orders.manage",
+        "documents.manage",
+        "documents.approve",
+        "website.manage_contact",
+        "website.manage_theme",
+        "website.publish_theme"
+      ]
+    },
+    {
+      "key": "DEPUTY_CHAIR",
+      "name": "2. Vorsitzender",
+      "office_hint": "Stellvertretung",
+      "description": "Stellvertretung des Vorsitzes mit Mitglieder- und Terminrechten.",
+      "codes": [
+        "members.read",
+        "members.manage",
+        "members.applications",
+        "members.accounts.read",
+        "members.invitations.send",
+        "members.lifecycle.manage",
+        "events.manage",
+        "events.read_member",
+        "events.read_board"
+      ]
+    },
+    {
+      "key": "SECRETARY",
+      "name": "Schriftführer",
+      "office_hint": "Schriftführung",
+      "description": "Schriftführung, Termine und Außenkommunikation.",
+      "codes": [
+        "members.read",
+        "content.read_internal",
+        "content.read_board",
+        "content.edit",
+        "content.publish",
+        "members.circulars.send",
+        "events.manage",
+        "events.read_member",
+        "events.read_board"
+      ]
+    },
+    {
+      "key": "TREASURER",
+      "name": "Kassenwart",
+      "office_hint": "Kassenführung",
+      "description": "Kassenführung, Beiträge, Zahlungen und Finanzexport.",
+      "codes": [
+        "members.read",
+        "members.manage",
+        "members.export",
+        "payments.read",
+        "payments.manage",
+        "payments.export",
+        "fees.catalog.manage",
+        "fees.schedule.approve",
+        "fees.assessments.generate",
+        "fees.assessments.adjust"
+      ]
+    },
+    {
+      "key": "EQUIPMENT_STEWARD",
+      "name": "Gerätewart",
+      "office_hint": "Gerätewartung",
+      "description": "Gerätebestand, Reservierungen, Ausleihen und Rückgaben.",
+      "codes": [
+        "members.read",
+        "members.manage",
+        "equipment.inventory.manage",
+        "equipment.reservation.manage",
+        "equipment.loan.issue",
+        "equipment.loan.return"
+      ]
+    },
+    {
+      "key": "FINANCE_AUDITOR",
+      "name": "Kassenprüfer",
+      "office_hint": "Kassenprüfung",
+      "description": "Befristeter Nur-Lese-Zugriff auf die Kassenprüfung; Export bleibt separat.",
+      "codes": [
+        "payments.read"
+      ]
+    },
+    {
+      "key": "MEMBERS_ADMIN",
+      "name": "Mitgliederverwaltung",
+      "office_hint": "Mitgliederverwaltung",
+      "description": "Mitgliedsstammdaten, Anträge, Einladungen, Lebenszyklus und Typenpflege.",
+      "codes": [
+        "members.read",
+        "members.manage",
+        "members.accounts.read",
+        "members.accounts.manage",
+        "members.invitations.send",
+        "members.lifecycle.manage",
+        "members.applications",
+        "members.export",
+        "members.import",
+        "membership_types.manage"
+      ]
+    },
+    {
+      "key": "ORDERS_ADMIN",
+      "name": "Bestellverwaltung",
+      "office_hint": "Sammelbestellungen",
+      "description": "Katalog-, Kampagnen- und Bestellverwaltung für Sammelbestellungen.",
+      "codes": [
+        "orders.manage",
+        "members.read",
+        "members.manage"
+      ]
+    },
+    {
+      "key": "EDITOR",
+      "name": "Redaktion",
+      "office_hint": "Öffentlichkeitsarbeit",
+      "description": "Inhalte, Nachrichten und Rundschreiben pflegen und veröffentlichen.",
+      "codes": [
+        "content.read_internal",
+        "content.read_board",
+        "content.edit",
+        "content.publish",
+        "members.circulars.send"
+      ]
+    }
+  ],
+  "members": [
+    {
+      "key": "maja",
+      "given_names": "Maja",
+      "family_name": "Sonnenschein",
+      "person_kind": "adult",
+      "salutation": "Frau",
+      "email": "maja.sonnenschein@example.invalid",
+      "street": "Brohltalstraße 14",
+      "postal_code": "56656",
+      "locality": "Brohl-Lützing",
+      "phone": "02636 000114",
+      "mobile": "0170 0000114",
+      "birth_date": "1984-05-12",
+      "first_entry_date": "2014-03-01",
+      "decision_date": "2014-03-01",
+      "resolution_reference": "Vorstandsbeschluss 2014-03",
+      "paper_reference": "Papierantrag 2014/04",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 12,
+      "account": true,
+      "roles": [
+        "MEMBER"
+      ],
+      "mfa": true,
+      "situation": "langjährig, Beiträge bezahlt, Gerät ausgeliehen und Reservierung bestätigt"
+    },
+    {
+      "key": "willi",
+      "given_names": "Willi",
+      "family_name": "Fleißig",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "willi.fleissig@example.invalid",
+      "street": "Am Bienenstand 3",
+      "postal_code": "53489",
+      "locality": "Sinzig",
+      "phone": "02642 000203",
+      "mobile": "0170 0000203",
+      "birth_date": "1991-09-08",
+      "first_entry_date": "2026-11-15",
+      "decision_date": "2026-11-10",
+      "resolution_reference": "Vorstandsbeschluss 2026-11",
+      "paper_reference": "Aufnahmeantrag 2026/11",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 3,
+      "account": true,
+      "roles": [
+        "MEMBER"
+      ],
+      "mfa": true,
+      "situation": "neu aufgenommen, Beitrag offen, Reservierungsanfrage offen"
+    },
+    {
+      "key": "flip",
+      "given_names": "Flip",
+      "family_name": "Flink",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "flip.flink@example.invalid",
+      "street": "Lindenweg 7",
+      "postal_code": "56659",
+      "locality": "Burgbrohl",
+      "phone": "02636 000307",
+      "mobile": "0170 0000307",
+      "birth_date": "1968-02-20",
+      "first_entry_date": "2009-05-10",
+      "decision_date": "2009-05-10",
+      "resolution_reference": "Vorstandsbeschluss 2009-05",
+      "paper_reference": "Papierantrag 2009/12",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 18,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "CHAIR"
+      ],
+      "mfa": true,
+      "situation": "langjährig, Vorsitzender"
+    },
+    {
+      "key": "thekla",
+      "given_names": "Thekla",
+      "family_name": "Klug",
+      "person_kind": "adult",
+      "salutation": "Frau",
+      "email": "thekla.klug@example.invalid",
+      "street": "Hauptstraße 22",
+      "postal_code": "56659",
+      "locality": "Burgbrohl",
+      "phone": "02636 000411",
+      "mobile": "0170 0000411",
+      "birth_date": "1975-11-03",
+      "first_entry_date": "2012-06-01",
+      "decision_date": "2012-06-01",
+      "resolution_reference": "Vorstandsbeschluss 2012-06",
+      "paper_reference": "Papierantrag 2012/09",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 8,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "SECRETARY"
+      ],
+      "mfa": true,
+      "situation": "langjährig, Schriftführerin"
+    },
+    {
+      "key": "puck",
+      "given_names": "Puck",
+      "family_name": "Munter",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "puck.munter@example.invalid",
+      "street": "Rheinstraße 18",
+      "postal_code": "53498",
+      "locality": "Bad Breisig",
+      "phone": "02633 000512",
+      "mobile": "0170 0000512",
+      "birth_date": "1970-07-14",
+      "first_entry_date": "2010-04-01",
+      "decision_date": "2010-04-01",
+      "resolution_reference": "Vorstandsbeschluss 2010-04",
+      "paper_reference": "Papierantrag 2010/06",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 15,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "TREASURER"
+      ],
+      "mfa": true,
+      "situation": "langjährig, Kassenwart"
+    },
+    {
+      "key": "alexander",
+      "given_names": "Alexander",
+      "family_name": "Weise",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "alexander.weise@example.invalid",
+      "street": "Schulstraße 5",
+      "postal_code": "56656",
+      "locality": "Brohl-Lützing",
+      "phone": "02636 000614",
+      "mobile": "0170 0000614",
+      "birth_date": "1980-01-26",
+      "first_entry_date": "2016-02-01",
+      "decision_date": "2016-02-01",
+      "resolution_reference": "Vorstandsbeschluss 2016-02",
+      "paper_reference": "Papierantrag 2016/03",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 10,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "EQUIPMENT_STEWARD"
+      ],
+      "mfa": true,
+      "situation": "langjährig, Gerätewart"
+    },
+    {
+      "key": "beatrice",
+      "given_names": "Beatrice",
+      "family_name": "Linde",
+      "person_kind": "adult",
+      "salutation": "Frau",
+      "email": "beatrice.linde@example.invalid",
+      "street": "Gartenstraße 9",
+      "postal_code": "56659",
+      "locality": "Burgbrohl",
+      "phone": "02636 000715",
+      "mobile": "0170 0000715",
+      "birth_date": "1978-04-17",
+      "first_entry_date": "2018-03-01",
+      "decision_date": "2018-03-01",
+      "resolution_reference": "Vorstandsbeschluss 2018-03",
+      "paper_reference": "Papierantrag 2018/05",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 7,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "DEPUTY_CHAIR",
+        "MEMBERS_ADMIN"
+      ],
+      "mfa": true,
+      "situation": "2. Vorsitzende und Mitgliederverwaltung"
+    },
+    {
+      "key": "ben",
+      "given_names": "Ben",
+      "family_name": "Sonnenblume",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "ben.sonnenblume@example.invalid",
+      "street": "Feldstraße 11",
+      "postal_code": "53501",
+      "locality": "Grafschaft",
+      "phone": "02641 000816",
+      "mobile": "0170 0000816",
+      "birth_date": "1986-10-02",
+      "first_entry_date": "2019-04-15",
+      "decision_date": "2019-04-15",
+      "resolution_reference": "Vorstandsbeschluss 2019-04",
+      "paper_reference": "Papierantrag 2019/07",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 9,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "ORDERS_ADMIN"
+      ],
+      "mfa": true,
+      "situation": "Bestellverwaltung"
+    },
+    {
+      "key": "fred",
+      "given_names": "Fred",
+      "family_name": "Wiesenblume",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "fred.wiesenblume@example.invalid",
+      "street": "Waldweg 2",
+      "postal_code": "56653",
+      "locality": "Wehr",
+      "phone": "02636 000917",
+      "mobile": "0170 0000917",
+      "birth_date": "1979-12-09",
+      "first_entry_date": "2015-05-01",
+      "decision_date": "2015-05-01",
+      "resolution_reference": "Vorstandsbeschluss 2015-05",
+      "paper_reference": "Papierantrag 2015/08",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 6,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "EDITOR"
+      ],
+      "mfa": true,
+      "situation": "Redaktion"
+    },
+    {
+      "key": "hans",
+      "given_names": "Hans",
+      "family_name": "Blumenfeld",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "hans.blumenfeld@example.invalid",
+      "street": "Johannesstraße 16",
+      "postal_code": "53424",
+      "locality": "Remagen",
+      "phone": "02642 001018",
+      "mobile": "0170 0010118",
+      "birth_date": "1962-08-21",
+      "first_entry_date": "2011-06-01",
+      "decision_date": "2011-06-01",
+      "resolution_reference": "Vorstandsbeschluss 2011-06",
+      "paper_reference": "Papierantrag 2011/10",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 5,
+      "account": true,
+      "roles": [
+        "MEMBER",
+        "FINANCE_AUDITOR"
+      ],
+      "mfa": true,
+      "situation": "Kassenprüfer mit befristeter Rollenzuweisung",
+      "role_valid_until": {
+        "FINANCE_AUDITOR": "2027-12-31T23:59:00+01:00"
+      }
+    },
+    {
+      "key": "lutz",
+      "given_names": "Lutz",
+      "family_name": "Blumenfeld",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "lutz.blumenfeld@example.invalid",
+      "street": "Jahnstraße 4",
+      "postal_code": "56659",
+      "locality": "Burgbrohl",
+      "phone": "02636 001120",
+      "birth_date": "1965-03-18",
+      "first_entry_date": "2020-04-01",
+      "decision_date": "2020-04-01",
+      "resolution_reference": "Vorstandsbeschluss 2020-04",
+      "paper_reference": "Papierantrag 2020/05",
+      "membership_type": "PASSIVE",
+      "beekeeping": "supporting",
+      "colony_count": null,
+      "account": false,
+      "roles": [],
+      "mfa": false,
+      "situation": "Offline-Mitglied ohne Konto, passiv"
+    },
+    {
+      "key": "beatrix",
+      "given_names": "Beatrix",
+      "family_name": "Sommer",
+      "person_kind": "adult",
+      "salutation": "Frau",
+      "email": "beatrix.sommer@example.invalid",
+      "street": "Sonnenweg 6",
+      "postal_code": "56653",
+      "locality": "Wehr",
+      "phone": "02636 001219",
+      "mobile": "0170 0010219",
+      "birth_date": "1988-06-30",
+      "first_entry_date": "2026-12-10",
+      "decision_date": "2026-12-08",
+      "resolution_reference": "Vorstandsbeschluss 2026-12",
+      "paper_reference": "Aufnahmeantrag 2026/12",
+      "membership_type": "ORDINARY",
+      "beekeeping": "planning",
+      "colony_count": 0,
+      "account": false,
+      "pending_invitation": true,
+      "roles": [],
+      "mfa": false,
+      "situation": "neu aufgenommen, Einladung über Mailpit ausstehend"
+    },
+    {
+      "key": "bea",
+      "given_names": "Bea",
+      "family_name": "Blumenwiese",
+      "person_kind": "adult",
+      "salutation": "Frau",
+      "email": "bea.blumenwiese@example.invalid",
+      "street": "Ringstraße 12",
+      "postal_code": "53489",
+      "locality": "Sinzig",
+      "phone": "02642 001321",
+      "birth_date": "1958-04-05",
+      "first_entry_date": "2001-05-01",
+      "decision_date": "2001-05-01",
+      "resolution_reference": "Vorstandsbeschluss 2001-05",
+      "paper_reference": "Papierantrag 2001/07",
+      "membership_type": "ORDINARY",
+      "beekeeping": "keeping",
+      "colony_count": 4,
+      "account": false,
+      "roles": [],
+      "mfa": false,
+      "situation": "langjähriges Mitglied, Offline-Mitglied ohne Konto"
+    },
+    {
+      "key": "kurt",
+      "given_names": "Kurt",
+      "family_name": "Kleeblatt",
+      "person_kind": "adult",
+      "salutation": "Herr",
+      "email": "kurt.kleeblatt@example.invalid",
+      "street": "Bachstraße 8",
+      "postal_code": "56656",
+      "locality": "Brohl-Lützing",
+      "phone": "02636 001422",
+      "birth_date": "1954-09-12",
+      "first_entry_date": "2004-06-01",
+      "decision_date": "2004-06-01",
+      "resolution_reference": "Vorstandsbeschluss 2004-06",
+      "paper_reference": "Papierantrag 2004/08",
+      "membership_type": "PASSIVE",
+      "beekeeping": "supporting",
+      "colony_count": null,
+      "account": false,
+      "roles": [],
+      "mfa": false,
+      "situation": "Offline-Mitglied ohne Konto, passiv"
+    }
+  ],
+  "equipment_types": [
+    {
+      "key": "centrifuge",
+      "name": "Honigschleuder",
+      "description": "Vier-Waben-Schleuder für den Vereinsgebrauch, inklusive Motor und Deckel.",
+      "max_loan_days": 14
+    },
+    {
+      "key": "uncapping",
+      "name": "Entdeckelungsgeschirr",
+      "description": "Entdeckelungsgabeln, Messer, Wanne und Abtropfgestell für die Honigernte.",
+      "max_loan_days": 14
+    },
+    {
+      "key": "refractometer",
+      "name": "Refraktometer",
+      "description": "Digitales Refraktometer zur Bestimmung des Wassergehalts im Honig.",
+      "max_loan_days": 7
+    },
+    {
+      "key": "waxmelter",
+      "name": "Wachsschmelzer",
+      "description": "Elektrischer Wachsschmelzer für Mittelwände und Wachsverarbeitung.",
+      "max_loan_days": 21
+    },
+    {
+      "key": "bottler",
+      "name": "Abfüll- und Rührgerät",
+      "description": "Rührwerk und Abfüllhilfe für Honiggläser.",
+      "max_loan_days": 14
+    }
+  ],
+  "equipment_assets": [
+    {
+      "key": "centrifuge_1",
+      "type_key": "centrifuge",
+      "inventory_number": "HS-2024-01",
+      "description": "Honigschleuder 4-Waben aus Edelstahl",
+      "condition": "Gut, vollständig gereinigt",
+      "accessories": "Motor, Deckel, Schleuderkorb",
+      "storage_location": "Vereinsraum Burgbrohl, Regal A",
+      "max_loan_days": 14,
+      "status": "available"
+    },
+    {
+      "key": "centrifuge_2",
+      "type_key": "centrifuge",
+      "inventory_number": "HS-2021-02",
+      "description": "Honigschleuder 6-Waben, älteres Modell",
+      "condition": "Sehr gut",
+      "accessories": "Handantrieb, Deckel",
+      "storage_location": "Vereinsraum Burgbrohl, Regal B",
+      "max_loan_days": 14,
+      "status": "available"
+    },
+    {
+      "key": "uncapping_1",
+      "type_key": "uncapping",
+      "inventory_number": "EG-2023-02",
+      "description": "Entdeckelungsgeschirr komplett",
+      "condition": "Gut",
+      "accessories": "Gabeln, Messer, Wanne, Gestell",
+      "storage_location": "Vereinsraum Burgbrohl, Schrank 2",
+      "max_loan_days": 14,
+      "status": "available"
+    },
+    {
+      "key": "refractometer_1",
+      "type_key": "refractometer",
+      "inventory_number": "RF-2025-01",
+      "description": "Digitales Refraktometer mit Kalibrierlösung",
+      "condition": "Sehr gut",
+      "accessories": "Kalibrierlösung, Etui",
+      "storage_location": "Vereinsraum Burgbrohl, Schrank 1",
+      "max_loan_days": 7,
+      "status": "available"
+    },
+    {
+      "key": "waxmelter_1",
+      "type_key": "waxmelter",
+      "inventory_number": "WS-2022-01",
+      "description": "Wachsschmelzer 30 kg",
+      "condition": "In Wartung",
+      "accessories": "Deckel, Auffangbehälter",
+      "storage_location": "Vereinsraum Burgbrohl, Regal C",
+      "max_loan_days": 21,
+      "status": "maintenance",
+      "status_reason": "Heizung wird geprüft"
+    },
+    {
+      "key": "bottler_1",
+      "type_key": "bottler",
+      "inventory_number": "AR-2024-01",
+      "description": "Abfüll- und Rührgerät für Honiggläser",
+      "condition": "Gut",
+      "accessories": "Rührflügel, Abfüllrohr, Netzteil",
+      "storage_location": "Vereinsraum Burgbrohl, Regal A",
+      "max_loan_days": 14,
+      "status": "available"
+    }
+  ],
+  "equipment_reservations": [
+    {
+      "member": "maja",
+      "asset": "uncapping_1",
+      "start_offset_days": 7,
+      "end_offset_days": 9,
+      "start_time": "09:00",
+      "end_time": "17:00",
+      "status": "confirmed"
+    },
+    {
+      "member": "willi",
+      "asset": "centrifuge_1",
+      "start_offset_days": 10,
+      "end_offset_days": 12,
+      "start_time": "10:00",
+      "end_time": "16:00",
+      "status": "requested"
+    }
+  ],
+  "equipment_loans": [
+    {
+      "member": "maja",
+      "asset": "refractometer_1",
+      "issued_offset_days": -2,
+      "due_offset_days": 4,
+      "condition": "Sehr gut",
+      "accessories": "Kalibrierlösung, Etui",
+      "note": "Ausgabe für Honigernte 2026"
+    }
+  ],
+  "news": [
+    {
+      "title": "Frühjahrsversammlung des Imkervereins Brohltal",
+      "description": "Rückblick auf die Frühjahrsversammlung mit Neuwahl der Schriftführung und fachlichem Austausch.",
+      "body": "Am 22. März 2026 fand die diesjährige Frühjahrsversammlung des Imkervereins Brohltal statt. Neben Informationen aus dem Imkerverband Rheinland und dem Fachzentrum Bienen und Imkerei standen der Erfahrungsaustausch zur Völkerentwicklung und die Wahl der Schriftführung auf der Tagesordnung. Thekla Klug wurde zur Schriftführerin gewählt. Der Vorstand bedankt sich bei allen Mitgliedern für die rege Teilnahme.",
+      "audience": "public",
+      "cover_file": "assets/quelle-biene-krokus.jpg",
+      "cover_alt": "Honigbiene auf einer weißen Krokusblüte",
+      "cover_caption": ""
+    },
+    {
+      "title": "Neue Geräte für die Vereinsimkerei",
+      "description": "Honigschleuder, Refraktometer und Entdeckelungsgeschirr stehen den Mitgliedern zur Ausleihe bereit.",
+      "body": "Der Gerätebestand des Vereins wurde für die kommende Saison ergänzt und geprüft. Mitglieder können Honigschleuder, Entdeckelungsgeschirr, Refraktometer, Wachsschmelzer und Abfüllgerät über den Mitgliederbereich reservieren. Bitte beachtet die angegebenen Ausleihfristen und tragt bei der Reservierung den gewünschten Zeitraum ein.",
+      "audience": "public",
+      "cover_file": "assets/news-geraete.png",
+      "cover_alt": "Illustration mit Honigschleuder, Refraktometer und Imkereigeräten",
+      "cover_caption": ""
+    },
+    {
+      "title": "Winterfutter-Aktion 2026/2027",
+      "description": "Gemeinsame Bestellung von Winterfutter und Imkereibedarf für den Jahreswechsel.",
+      "body": "Für die Einwinterung der Bienenvölker plant der Verein auch in diesem Jahr eine gemeinsame Bestellung von Winterfutter und weiterem Imkereibedarf. Die Bestellfrist und die verfügbaren Produkte werden im Mitgliederbereich unter „Sammelbestellungen“ bekanntgegeben. Bei Fragen zur Bestellung hilft die Bestellverwaltung gerne weiter.",
+      "audience": "public",
+      "cover_file": "assets/news-winterfutter.png",
+      "cover_alt": "Illustration einer winterlichen Bienenbeute mit Futtertrog",
+      "cover_caption": ""
+    },
+    {
+      "title": "130 Jahre Imkerverein Brohltal",
+      "description": "Ein Blick auf die Geschichte des Vereins, der seit 1894 in Burgbrohl beheimatet ist.",
+      "body": "Der Imkerverein Brohltal wurde 1894 in Burgbrohl gegründet und begeht damit sein 130-jähriges Bestehen. Über viele Generationen hinweg haben sich Imkerinnen und Imker für die Bienenhaltung und den Naturschutz im Brohltal engagiert.\n\nNeben der Pflege imkerlicher Traditionen stehen heute die Unterstützung neuer Imkerinnen und Imker, der Erfahrungsaustausch und die Öffentlichkeitsarbeit im Mittelpunkt. Der Verein bedankt sich bei allen, die das Vereinsleben mitgestaltet haben.\n\nMehr zur Geschichte und zu den Zielen findest du auf den Seiten „Unser Verein“, „Geschichte“ und „Ziele und Aufgaben“.",
+      "audience": "public",
+      "cover_file": "assets/news-jubilaeum.png",
+      "cover_alt": "Illustration zum Jubiläum des Imkervereins Brohltal mit der Jahreszahl 1894",
+      "cover_caption": ""
+    },
+    {
+      "title": "Varroa-Behandlung und Ameisensäure-Bestellung",
+      "description": "Praxishinweise zur Winterbehandlung und gemeinsame Bestellung von Ameisensäure.",
+      "body": "Für die Winterbehandlung gegen Varroa steht im Mitgliederbereich eine gemeinsame Bestellung von Ameisensäure 60 % ad us. vet. bereit. Das Produkt wird in zwei Flaschengrößen angeboten.\n\nBitte beachte vor der Anwendung die Packungsbeilage und die geltenden Vorgaben zum Einsatz von Tierarzneimitteln. Die Bestellung ist im Mitgliederbereich unter „Sammelbestellungen“ zu den dort angegebenen Fristen möglich.\n\nFür Fragen zur Anwendung und zur Bestellung stehen die Gerätewartung und die Bestellverwaltung zur Verfügung.",
+      "audience": "public",
+      "cover_file": "assets/news-ameisensaeure.png",
+      "cover_alt": "Illustration zur Varroa-Behandlung mit Biene, Honigwaben und Ameisensäure-Flasche",
+      "cover_caption": ""
+    },
+    {
+      "title": "Hinweis zur Winterbehandlung im Verein",
+      "description": "Interner Hinweis zur Vorbereitung der Winterbehandlung und zur Geräteausleihe.",
+      "body": "Liebe Mitglieder, für die Winterbehandlung stehen im Vereinsraum die Vereinsgeräte und die gemeinsame Ameisensäure-Bestellung zur Verfügung. Bitte reserviert Geräte rechtzeitig über den Mitgliederbereich und beachtet die Hinweise zur sicheren Anwendung. Bei Fragen wendet euch an den Gerätewart oder die Bestellverwaltung.",
+      "audience": "internal"
+    }
+  ],
+  "pages": [
+    {
+      "key": "home",
+      "title": "Gemeinsam für Bienen und Natur.",
+      "description": "Der Imkerverein Brohltal fördert die Bienenhaltung und den Naturschutz im Brohltal.",
+      "body": "Der Imkerverein Brohltal wurde 1894 in Burgbrohl gegründet und setzt sich für die Bienenhaltung, die Verbesserung der Lebensbedingungen der Honigbiene und ihrer wilden Verwandten sowie die Nachwuchsförderung im Brohltal ein. Über seine Mitgliedschaft im Imkerverband Rheinland e. V. ist der Verein auch Mitglied im Deutschen Imkerbund e. V.\n\nAuf dieser Seite informieren wir über das Vereinsleben, aktuelle Hinweise und Veranstaltungen. Mitglieder nutzen den geschützten Mitgliederbereich für Beiträge, Geräte, Termine, Dokumente und Sammelbestellungen."
+    },
+    {
+      "key": "about",
+      "title": "Unser Verein",
+      "description": "Geschichte, Ziele und Aufgaben des Imkervereins Brohltal.",
+      "body": "Der Imkerverein Brohltal wurde 1894 in Burgbrohl gegründet. Seine Mitglieder kommen aus zahlreichen Orten im Brohltal und in der Umgebung.\n\nUnsere Ziele sind die Förderung der Bienenhaltung und Imkerei, die Pflege imkerlicher Traditionen, der Erfahrungsaustausch, die Verbesserung der Betriebsweisen, die Zucht und Pflege sanftmütiger Bienen, die Vermehrung der Bienenweide sowie die Öffentlichkeitsarbeit zur Bedeutung der Honigbiene für Mensch und Natur.\n\nIm Mittelpunkt stehen die praktische Arbeit am Bienenstand, die Aus- und Fortbildung der Mitglieder und die Unterstützung neuer Imkerinnen und Imker.",
+      "cover_file": "assets/quelle-biene-krokus.jpg",
+      "cover_alt": "Honigbiene auf einer weißen Krokusblüte",
+      "cover_caption": ""
+    },
+    {
+      "key": "contact",
+      "title": "Kontakt",
+      "description": "Kontakt zum Imkerverein Brohltal.",
+      "body": "Du möchtest den Verein kennenlernen oder hast Fragen zur Imkerei? Nutze das Kontaktformular auf dieser Seite oder wende dich an den Vorstand.\n\nVereinsraum: Burgbrohl\nKontakt: kontakt@example.invalid"
+    },
+    {
+      "key": "history",
+      "title": "Geschichte des Imkervereins Brohltal",
+      "description": "Seit 1894 für Bienenhaltung und Naturschutz im Brohltal.",
+      "body": "Der Imkerverein Brohltal wurde 1894 in Burgbrohl gegründet. Im Laufe der Jahrzehnte hat sich der Verein zu einem lebendigen Treffpunkt für Imkerinnen und Imker aus dem Brohltal und der Umgebung entwickelt.\n\nSeit jeher stehen der Erfahrungsaustausch, die Förderung der Bienenhaltung, die Pflege der Bienenweide und die Nachwuchsarbeit im Mittelpunkt. Über die Mitgliedschaft im Imkerverband Rheinland e. V. ist der Verein auch Mitglied im Deutschen Imkerbund e. V.\n\nZum 130-jährigen Bestehen blickt der Verein auf eine lange Geschichte zurück und gestaltet gleichzeitig die moderne Imkerei im Brohltal mit.",
+      "cover_file": "assets/news-jubilaeum.png",
+      "cover_alt": "Illustration zum Vereinsjubiläum mit historischen Bienenbeuten und Honigwaben",
+      "cover_caption": ""
+    },
+    {
+      "key": "goals",
+      "title": "Ziele und Aufgaben",
+      "description": "Bienenhaltung, Bienenweide, Nachwuchs und Öffentlichkeitsarbeit im Brohltal.",
+      "body": "Unsere Ziele sind die Förderung der Bienenhaltung und Imkerei, die Verbesserung der Lebensbedingungen der Honigbiene und ihrer wilden Verwandten sowie die Vermehrung der Bienenweide.\n\nWir unterstützen neue Imkerinnen und Imker bei den ersten Schritten, pflegen den Erfahrungsaustausch und betreiben Öffentlichkeitsarbeit zur Bedeutung der Biene für Mensch und Natur.\n\nIm Mittelpunkt stehen die praktische Arbeit am Bienenstand, Aus- und Fortbildung sowie ein respektvoller Umgang mit Mensch, Tier und Umwelt.",
+      "cover_file": "assets/quelle-biene-krokus.jpg",
+      "cover_alt": "Honigbiene auf einer weißen Krokusblüte",
+      "cover_caption": ""
+    }
+  ],
+  "public_profiles": [
+    {
+      "member": "maja",
+      "fields": {
+        "name": "Maja Sonnenschein",
+        "locality": "Brohl-Lützing",
+        "function": "Hobbyimkerin mit eigenem Bienenstand",
+        "honey": "Honig aus dem Brohltal",
+        "description": "Ich halte seit vielen Jahren Bienen im Brohltal und gebe gerne meine Erfahrungen an Neueinsteiger weiter."
+      },
+      "image_file": "assets/profil-maja.png",
+      "image_alt": "Freundliches Bienenmaskottchen mit Strohhut"
+    },
+    {
+      "member": "flip",
+      "fields": {
+        "name": "Flip Flink",
+        "locality": "Burgbrohl",
+        "function": "Vorsitzender des Imkervereins Brohltal",
+        "honey": "Honig aus Vereinsimkerei und Mitgliedsbetrieben",
+        "description": "Gemeinsam für Bienen und Natur im Brohltal – ich freue mich über neue Mitglieder und den Austausch rund um die Imkerei."
+      },
+      "image_file": "assets/profil-flip.png",
+      "image_alt": "Freundliches Porträt eines Imkers mit Strohhut"
+    }
+  ],
+  "events": [
+    {
+      "title": "Monatsversammlung und Erfahrungsaustausch",
+      "starts_at": "2027-01-15T19:00:00+01:00",
+      "ends_at": "2027-01-15T21:00:00+01:00",
+      "audience": "member",
+      "capacity": 40,
+      "reminder_enabled": true,
+      "reminder_hours": 24,
+      "register_members": [
+        "maja"
+      ]
+    },
+    {
+      "title": "Varroa-Behandlung in der Praxis",
+      "starts_at": "2027-03-20T10:00:00+01:00",
+      "ends_at": "2027-03-20T15:00:00+01:00",
+      "audience": "public",
+      "capacity": 25,
+      "reminder_enabled": false,
+      "reminder_hours": null
+    },
+    {
+      "title": "Honigernte und Gerätekunde am Lehrbienenstand",
+      "starts_at": "2027-06-12T10:00:00+02:00",
+      "ends_at": "2027-06-12T14:00:00+02:00",
+      "audience": "public",
+      "capacity": 30,
+      "reminder_enabled": false,
+      "reminder_hours": null,
+      "register_members": [
+        "maja"
+      ]
+    }
+  ],
+  "orders_catalog": {
+    "categories": [
+      {
+        "key": "bee_health",
+        "name": "Bienengesundheit",
+        "description": "Produkte für die Varroa-Kontrolle und die Winterbehandlung."
+      }
+    ],
+    "units": [
+      {
+        "key": "bottle",
+        "name": "Flasche",
+        "abbreviation": "Fl."
+      }
+    ],
+    "suppliers": [
+      {
+        "key": "regional",
+        "name": "Imkereibedarf Brohltal",
+        "note": "Regionaler Lieferant für die Sammelbestellung."
+      }
+    ],
+    "products": [
+      {
+        "key": "formic_acid_500",
+        "name": "Ameisensäure 60 % ad us. vet., 500 ml",
+        "description": "Ameisensäure zur Varroa-Behandlung in der Imkerei. Anwendung ausschließlich nach Packungsbeilage und geltendem Tierarzneimittelrecht.",
+        "category": "bee_health",
+        "unit": "bottle",
+        "supplier": "regional"
+      },
+      {
+        "key": "formic_acid_1000",
+        "name": "Ameisensäure 60 % ad us. vet., 1 Liter",
+        "description": "Ameisensäure zur Varroa-Behandlung in der Imkerei. Anwendung ausschließlich nach Packungsbeilage und geltendem Tierarzneimittelrecht.",
+        "category": "bee_health",
+        "unit": "bottle",
+        "supplier": "regional"
+      },
+      {
+        "key": "winter_feed",
+        "name": "Winterfutterteig 2,5 kg",
+        "description": "Futtermittel für die Winterversorgung von Bienenvölkern. Anwendung nach Herstellerangaben.",
+        "category": "bee_health",
+        "unit": "bottle",
+        "supplier": "regional"
+      }
+    ]
+  },
+  "orders_campaigns": [
+    {
+      "key": "winterbehandlung",
+      "title": "Winterbehandlung 2026/2027 – Ameisensäure",
+      "description": "Gemeinsame Bestellung von Ameisensäure 60 % ad us. vet. für die Winterbehandlung der Bienenvölker. Die Bestellung richtet sich an teilnahmeberechtigte Mitglieder; Abholung und Zahlung werden nach dem Bestellschluss im Mitgliederbereich bekanntgegeben.",
+      "visibility": "members",
+      "price_mode": "fixed",
+      "opens_offset_days": -5,
+      "opens_time": "08:00",
+      "closes_offset_days": 20,
+      "closes_time": "18:00",
+      "payment_due_mode": "fixed_date",
+      "payment_due_offset_days": 35,
+      "products": [
+        {
+          "product": "formic_acid_500",
+          "fixed_unit_price_cents": 1290,
+          "min_quantity": 1,
+          "max_quantity": 10,
+          "position": 1
+        },
+        {
+          "product": "formic_acid_1000",
+          "fixed_unit_price_cents": 2150,
+          "min_quantity": 1,
+          "max_quantity": 6,
+          "position": 2
+        }
+      ],
+      "member_order": {
+        "member": "maja",
+        "quantities": {
+          "formic_acid_500": 1
+        }
+      }
+    },
+    {
+      "key": "winterfutter_2027",
+      "title": "Winterfutter-Aktion 2027",
+      "description": "Planung der gemeinsamen Winterfutter-Bestellung 2027. Die Kampagne ist noch ein Entwurf und wird nach Prüfung der Preise und Fristen veröffentlicht.",
+      "visibility": "members",
+      "price_mode": "fixed",
+      "opens_offset_days": 30,
+      "opens_time": "08:00",
+      "closes_offset_days": 60,
+      "closes_time": "18:00",
+      "payment_due_mode": "fixed_date",
+      "payment_due_offset_days": 75,
+      "publish": false,
+      "products": [
+        {
+          "product": "winter_feed",
+          "fixed_unit_price_cents": 1490,
+          "min_quantity": 1,
+          "max_quantity": 10,
+          "position": 1
+        }
+      ]
+    }
+  ],
+  "colony_years": [
+    {
+      "year": 2026,
+      "reference_date": "2026-12-15",
+      "opens_on": "2026-12-01",
+      "closes_on": "2027-01-31",
+      "reminder_days": 7,
+      "reports": [
+        {
+          "member": "maja",
+          "count": 12,
+          "reason": ""
+        },
+        {
+          "member": "willi",
+          "count": 3,
+          "reason": ""
+        }
+      ]
+    }
+  ],
+  "protected_documents": [
+    {
+      "key": "persoenlicher_bescheid",
+      "title": "Mitgliedsbescheinigung 2026",
+      "member": "maja"
+    },
+    {
+      "key": "vereinsprotokoll",
+      "title": "Protokoll der Vorstandssitzung (Auszug)",
+      "member": null
+    }
+  ]
+}
