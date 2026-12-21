@@ -9,13 +9,14 @@ from datetime import timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.db.models import Count, Sum
+from django.db.models import Count, Q, Sum
 from django.utils import timezone
 
 from cashbook import selectors as cashbook_selectors
 from cashbook.models import CashLedgerLink
 from fees.models import FeeSchedule
 from members.models import ColonyReportingYear
+from website.dashboard import BOARD_MEMBER_UNSET, cached_projection
 
 from . import balances
 from .models import CaptureReview, ManualBookingDecision, Payment, Refund
@@ -159,10 +160,12 @@ def _ledger_context():
     payments = Payment.objects.aggregate(
         count=Count("pk"), gross_cents=Sum("amount_cents"),
         donation_original_cents=Sum("donation_cents"),
+        manual_count=Count("pk", filter=Q(method__in=["bank", "cash"])),
+        manual_gross_cents=Sum("amount_cents", filter=Q(method__in=["bank", "cash"])),
     )
-    manual = Payment.objects.filter(method__in=["bank", "cash"]).aggregate(
-        count=Count("pk"), gross_cents=Sum("amount_cents"),
-    )
+    manual = {
+        "count": payments["manual_count"], "gross_cents": payments["manual_gross_cents"],
+    }
     refunds = Refund.objects.aggregate(
         count=Count("pk"), amount_cents=Sum("amount_cents"), donation_cents=Sum("donation_cents"),
     )
@@ -279,3 +282,167 @@ def build(year_value=""):
         **_liability_context(selected),
         **_cashbook_context(),
     }
+
+
+def board_permissions(request):
+    """Fresh global finance read/manage projection; shared only per HTTP render."""
+    flags = cached_projection(request, "board-navigation-flags", lambda: None)
+    if flags is not None:
+        return bool(flags.get("finances")), bool(flags.get("finances-manage"))
+
+    def load():
+        from . import access as payment_access
+
+        granted = payment_access.global_permissions(request)
+        return bool(granted), payment_access.MANAGE in granted
+
+    return cached_projection(request, "payments-board-permissions", load)
+
+
+def board_section(request, *, access_flags=None, bound_member=BOARD_MEMBER_UNSET):
+    """Aggregated finance board section; only global read/manage permissions."""
+    del access_flags, bound_member
+    from django.urls import reverse
+
+    from website.dashboard import (
+        DashboardCell,
+        DashboardColumn,
+        DashboardLink,
+        DashboardMetric,
+        DashboardRow,
+        DashboardSection,
+        board_member_allowed,
+    )
+
+    if not board_member_allowed(request):
+        return None
+    read, manage = board_permissions(request)
+    if not read:
+        return None
+
+    today = timezone.localdate()
+    selected = ColonyReportingYear.objects.order_by("-year").first()
+    receivable, receivable_error = _receivable_context(today)
+    credit, credit_error = _credit_context()
+    quarantine = _quarantine_context()
+    ledger = _ledger_context()
+    liability = _liability_context(selected)
+    cashbook = _cashbook_context()
+    date_label = today.strftime("%d.%m.%Y")
+    unknown = bool(
+        receivable_error or credit_error or liability["liabilities_error"]
+        or liability["liabilities"] is None or cashbook["accounts_overflow"]
+        or cashbook["cashbook_error"] or "unbekannt" in quarantine["quarantine_total"]
+        or "unbekannt" in liability["liability_open_total"]
+        or "unbekannt" in liability["liability_rebate_total"]
+        or "unbekannt" in receivable["open_receivables_total"]
+        or "unbekannt" in receivable["overdue_total"]
+        or "unbekannt" in receivable["due_soon_total"]
+        or "unbekannt" in credit["credit_total"]
+        or "unbekannt" in cashbook["cashbook_total"]
+    )
+    metrics = (
+        DashboardMetric(
+            "Offene Forderungen", receivable["open_receivables_total"],
+            f"{receivable['open_receivables_hint']} · Stichtag {date_label}",
+            "file", "primary",
+        ),
+        DashboardMetric(
+            "Überfällige Forderungen", receivable["overdue_total"],
+            f"{receivable['overdue_hint']} · Stichtag {date_label}",
+            "alert-circle",
+        ),
+        DashboardMetric(
+            "Fällig in 30 Tagen", receivable["due_soon_total"],
+            f"{receivable['due_soon_hint']} · Stichtag {date_label}",
+            "clock",
+        ),
+        DashboardMetric(
+            "Unzugeordnetes Guthaben", credit["credit_total"], credit["credit_hint"],
+            "tag",
+        ),
+        DashboardMetric(
+            "Quarantäne / Prüffälle", quarantine["quarantine_total"],
+            f"{quarantine['quarantine_count']} Fälle · Dublettenprüfungen: "
+            f"{quarantine['duplicate_count']}",
+            "shield",
+        ),
+        DashboardMetric(
+            "Offene Verbandsverbindlichkeiten",
+            liability["liability_open_total"],
+            (f"Beitragsjahr {selected.year}" if selected is not None
+             else "Kein Beitragsjahr eingerichtet – unbekannt"),
+            "link",
+        ),
+        DashboardMetric(
+            "Kassenbestand gesamt", cashbook["cashbook_total"],
+            cashbook["cashbook_total_hint"], "tag",
+        ),
+    )
+    ledger_hint = (
+        f"{ledger['payment_count']} Belege; manuell Überweisung/Bar: "
+        f"{ledger['manual_payment_count']} ({ledger['manual_payment_gross']}); "
+        "Gebühren und Netto unbekannt."
+    )
+    liability_hint = (
+        liability["liabilities_error"] if liability["liabilities_error"]
+        else ("Soll/Ist aus abgerechneten Positionen und dokumentierten Abführungen"
+              if selected is not None else "Kein Beitragsjahr eingerichtet – unbekannt")
+    )
+    rows = (
+        DashboardRow("Zahlungseingänge brutto (Ledger)", (
+            DashboardCell(ledger["payment_gross"], True),
+            DashboardCell(ledger_hint),
+        )),
+        DashboardRow("Spenden verbleibend", (
+            DashboardCell(ledger["donation_remaining"], True),
+            DashboardCell(ledger["donation_hint"]),
+        )),
+        DashboardRow("Rückbuchungen / Erstattungen", (
+            DashboardCell(ledger["refund_total"], True),
+            DashboardCell(ledger["refund_hint"]),
+        )),
+        DashboardRow("Freies Guthaben", (
+            DashboardCell(credit["credit_total"], True),
+            DashboardCell(credit["credit_hint"]),
+        )),
+        DashboardRow("Quarantäne / Prüffälle", (
+            DashboardCell(quarantine["quarantine_total"], True),
+            DashboardCell(f"{quarantine['quarantine_count']} Fälle · dokumentierte "
+                          f"Dublettenprüfungen: {quarantine['duplicate_count']}"),
+        )),
+        DashboardRow("Offene Verbandsverbindlichkeiten", (
+            DashboardCell(liability["liability_open_total"], True),
+            DashboardCell(liability_hint),
+        )),
+        DashboardRow("Enthaltene Kreisrückvergütung", (
+            DashboardCell(liability["liability_rebate_total"], True),
+            DashboardCell("Im Brutto enthalten, nicht zusätzlich erhoben"),
+        )),
+        DashboardRow("Kassenbestand gesamt", (
+            DashboardCell(cashbook["cashbook_total"], True),
+            DashboardCell(cashbook["cashbook_total_hint"]),
+        )),
+    )
+    links = [
+        DashboardLink("Kassierer-Dashboard öffnen", reverse("payments:cashier_dashboard"), "dashboard"),
+        DashboardLink("Kasse / Kassenbuch öffnen", reverse("cashbook:index"), "tag"),
+        DashboardLink("Zahlungen prüfen", reverse("payments:index"), "file"),
+        DashboardLink("Zahlungen mit Guthaben", reverse("payments:index") + "?status=credit", "link"),
+    ]
+    if manage:
+        links.append(DashboardLink("Zahlungserinnerungen öffnen", reverse("payments:fee_reminders"), "mail"))
+    return DashboardSection(
+        "Finanzen im Überblick",
+        (), "",
+        priority=21, metrics=metrics,
+        columns=(DashboardColumn("Wert", True), DashboardColumn("Hinweis")),
+        rows=rows, links=tuple(links), as_of=today,
+        note=("Aggregierte Kennzahlen ohne Einzelmitglieds-, Spender- oder Kontodaten. "
+              "Mitglieds-Ledger und Kassenbestände werden getrennt ausgewiesen und nicht addiert. "
+              "Unbekannt ist nicht 0."),
+        key="board-finances", icon="tag",
+        status_label=("Teilweise unbekannt – keine unvollständige Summe" if unknown else ""),
+        status_tone=("warning" if unknown else "neutral"),
+        status_icon=("alert-circle" if unknown else "info"),
+    )

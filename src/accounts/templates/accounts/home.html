@@ -5,9 +5,43 @@
 <div class="dashboard-sections">
   {% for section in dashboard_sections %}
   {% if section.membership_summary is not None %}
-    {% include "members/club_membership_card.html" with summary=section.membership_summary only %}
+    {% include "members/club_membership_card.html" with summary=section.membership_summary links=section.links only %}
   {% elif section.colony_history is not None %}
-    {% include "members/club_colony_card.html" with history=section.colony_history only %}
+    {% include "members/club_colony_card.html" with history=section.colony_history links=section.links only %}
+  {% elif section.metrics or section.rows or section.key %}
+  <section class="card portal-table-card dashboard-panel dashboard-board-section"{% if section.key %} id="{{ section.key }}" aria-labelledby="{{ section.key }}-heading"{% endif %}>
+    <div class="dashboard-board-head">
+      <header class="section-heading">
+        <h2{% if section.key %} id="{{ section.key }}-heading"{% endif %} class="icon-label">{% if section.icon %}{% include "website/components/portal_icon.html" with icon=section.icon only %}{% endif %} {{ section.title }}</h2>
+        {% if section.archive_url %}<a href="{{ section.archive_url }}">{{ section.archive_label }}</a>{% endif %}
+      </header>
+      {% if section.as_of %}<p class="muted">Stichtag {{ section.as_of|date:"d.m.Y" }}</p>{% endif %}
+      {% if section.status_label %}<p>{% include "website/components/status_inline.html" with icon=section.status_icon tone=section.status_tone label=section.status_label only %}</p>{% endif %}
+      {% if section.note %}<p class="muted">{{ section.note }}</p>{% endif %}
+    </div>
+    {% if section.metrics %}
+    <div class="portal-metrics" aria-label="Kennzahlen {{ section.title }}">
+      {% for metric in section.metrics %}
+        {% include "website/components/metric.html" with subheading=True icon=metric.icon label=metric.label value=metric.value hint=metric.hint tone=metric.tone only %}
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% if section.rows %}
+    <div class="portal-table-wrap" tabindex="0" role="region" aria-label="{{ section.title }}">
+      <table class="portal-table">
+        <thead><tr><th scope="col">Bezeichnung</th>{% for column in section.columns %}<th scope="col"{% if column.numeric %} class="portal-amount"{% endif %}>{{ column.label }}</th>{% endfor %}</tr></thead>
+        <tbody>{% for row in section.rows %}<tr><th scope="row">{{ row.label }}</th>{% for cell in row.cells %}<td{% if cell.numeric %} class="portal-amount"{% endif %}>{{ cell.value }}</td>{% endfor %}</tr>{% endfor %}</tbody>
+      </table>
+    </div>
+    {% elif section.empty_message %}
+    <div class="dashboard-board-empty">{% include "website/components/empty_state.html" with icon=section.icon|default:"info" title=section.empty_message only %}</div>
+    {% endif %}
+    {% if section.links %}
+    <div class="admin-actions dashboard-board-links">
+      {% for link in section.links %}<a class="button secondary icon-label" href="{{ link.url }}">{% include "website/components/portal_icon.html" with icon=link.icon|default:"arrow-right" only %} {{ link.label }}</a>{% endfor %}
+    </div>
+    {% endif %}
+  </section>
   {% else %}
   <section class="card dashboard-panel">
     <header class="section-heading"><h2>{{ section.title }}</h2>{% if section.archive_url %}<a href="{{ section.archive_url }}">{{ section.archive_label }}</a>{% endif %}</header>

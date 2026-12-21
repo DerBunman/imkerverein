@@ -7,12 +7,37 @@ from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from members.models import Member
 from members.selectors import active_member
+from website.dashboard import cached_projection
 
 from . import access
 from .manual_delivery import _matches, historical_events
 from .models import Event, EventAudit
 
 PAGE_LIMIT = 100
+EVENT_SCOPE_CODES = (
+    PermissionCode.EVENTS_MANAGE,
+    PermissionCode.EVENTS_READ_MEMBER,
+    PermissionCode.EVENTS_READ_BOARD,
+)
+
+
+def visible_audience_filter(scopes):
+    """Audience filter matching the current event read/manage scopes."""
+    members = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER], "pk")
+    boards = _matches(scopes[PermissionCode.EVENTS_READ_BOARD], "pk")
+    return Q(audience="public") | (Q(audience="member") & (members | boards)) | (
+        Q(audience="board") & boards
+    )
+
+
+def visible_event_scopes(request):
+    """Fresh event scope projection; shared only inside one HTTP render."""
+    return cached_projection(
+        request, "events-board-scopes",
+        lambda: policy.local_object_scopes_batch_request(
+            request, EVENT_SCOPE_CODES, resource="events",
+        ),
+    )
 
 
 def visible_events(request):
@@ -20,18 +45,21 @@ def visible_events(request):
     if actor is None:
         raise PermissionDenied
     member = access.current_member(actor)
-    codes = (PermissionCode.EVENTS_MANAGE, PermissionCode.EVENTS_READ_MEMBER, PermissionCode.EVENTS_READ_BOARD)
-    scopes = policy.local_object_scopes_batch_request(request, codes, resource="events")
+    scopes = visible_event_scopes(request)
     manage = _matches(scopes[PermissionCode.EVENTS_MANAGE], "pk")
-    members = _matches(scopes[PermissionCode.EVENTS_READ_MEMBER], "pk")
-    boards = _matches(scopes[PermissionCode.EVENTS_READ_BOARD], "pk")
-    audience = Q(audience="public") | (Q(audience="member") & (members | boards)) | (
-        Q(audience="board") & boards
-    )
-    base = Event.objects.filter(audience)
+    base = Event.objects.filter(visible_audience_filter(scopes))
     if member:
         return base.filter(Q(published=True) | manage).order_by("starts_at", "pk")
     return base.filter(manage).order_by("starts_at", "pk")
+
+
+def upcoming_published_events(request, *, now=None):
+    """Published, non-cancelled upcoming events in the visible audience scope."""
+    now = now or timezone.now()
+    scopes = visible_event_scopes(request)
+    return Event.objects.filter(
+        visible_audience_filter(scopes), published=True, cancelled=False, starts_at__gt=now,
+    ).order_by("starts_at", "pk")
 
 
 def event_detail(request, key):

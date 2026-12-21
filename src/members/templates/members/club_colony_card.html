@@ -18,5 +18,6 @@
       <tbody>{% for row in history.rows reversed %}<tr><th scope="row">{{ row.year|stringformat:"d" }}</th><td>{{ row.reference_date|date:"d.m.Y"|default:"—" }}</td><td>{{ row.count|default_if_none:"—" }}</td><td>{{ row.reporters|default_if_none:"—" }}</td></tr>{% endfor %}</tbody>
     </table></div>
   </details>
+  {% if links %}<div class="admin-actions member-colony-links">{% for link in links %}<a class="button secondary icon-label" href="{{ link.url }}">{% include "website/components/portal_icon.html" with icon=link.icon|default:"arrow-right" only %} {{ link.label }}</a>{% endfor %}</div>{% endif %}
 </section>
 {% endif %}

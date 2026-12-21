@@ -168,13 +168,19 @@ def catalog_queryset(kind, *, search="", include_inactive=False):
 # --- Member campaigns ---------------------------------------------------------
 
 
-def open_member_campaigns(now=None):
+def orderable_campaign_filter(now=None):
+    """Open campaign window with prices not yet finalized."""
     now = now or timezone.now()
+    return Q(
+        status="open", order_opens_at__lte=now,
+        order_closes_at__gt=now, prices_finalized_at__isnull=True,
+    )
+
+
+def open_member_campaigns(now=None):
     return Campaign.objects.filter(
-        visibility="members", status="open",
-        order_opens_at__lte=now, order_closes_at__gt=now,
-        prices_finalized_at__isnull=True,
-    ).order_by("order_closes_at", "title", "pk")
+        visibility="members",
+    ).filter(orderable_campaign_filter(now)).order_by("order_closes_at", "title", "pk")
 
 
 def member_campaign_access(request):
@@ -459,6 +465,14 @@ def member_order_edit_context(request, order_id):
 # --- Admin campaigns ----------------------------------------------------------
 
 
+def actionable_campaign_filter(now=None):
+    """Campaigns awaiting order close or final variable-price determination."""
+    now = now or timezone.now()
+    return Q(status="open", order_closes_at__lte=now) | Q(
+        status="closed", price_mode="variable", prices_finalized_at__isnull=True,
+    )
+
+
 def admin_campaigns(request, *, search="", status="", action_only=False):
     scope = access.scopes(request)
     if scope is not None and not scope:
@@ -467,11 +481,7 @@ def admin_campaigns(request, *, search="", status="", action_only=False):
     if status:
         rows = rows.filter(status=status)
     if action_only:
-        now = timezone.now()
-        rows = rows.filter(
-            Q(status="open", order_closes_at__lte=now)
-            | Q(status="closed", price_mode="variable", prices_finalized_at__isnull=True),
-        )
+        rows = rows.filter(actionable_campaign_filter())
     if search:
         rows = rows.filter(Q(title__icontains=search) | Q(description__icontains=search))
     return rows.order_by("-created_at", "-pk")
@@ -688,11 +698,8 @@ def admin_offline_campaigns(request):
     scope = access.object_scopes_for(request, actor)
     if scope is not None and not scope:
         raise PermissionDenied
-    now = timezone.now()
-    return Campaign.objects.filter(
-        access.scope_filter(scope), status="open",
-        order_opens_at__lte=now, order_closes_at__gt=now,
-        prices_finalized_at__isnull=True,
+    return Campaign.objects.filter(access.scope_filter(scope)).filter(
+        orderable_campaign_filter(),
     ).order_by("order_closes_at", "title", "pk")
 
 
@@ -881,8 +888,7 @@ def pending_admin_count(request, scopes=None):
     if scopes is not None and not scopes:
         return 0
     return Campaign.objects.filter(access.scope_filter(scopes)).filter(
-        Q(status="open", order_closes_at__lte=now)
-        | Q(status="closed", price_mode="variable", prices_finalized_at__isnull=True),
+        actionable_campaign_filter(now),
     ).count()
 
 
@@ -914,6 +920,5 @@ def action_campaigns(request, scopes=None):
     if scopes is not None and not scopes:
         return Campaign.objects.none()
     return Campaign.objects.filter(access.scope_filter(scopes)).filter(
-        Q(status="open", order_closes_at__lte=now)
-        | Q(status="closed", price_mode="variable", prices_finalized_at__isnull=True),
+        actionable_campaign_filter(now),
     ).order_by("order_closes_at", "title", "pk")
