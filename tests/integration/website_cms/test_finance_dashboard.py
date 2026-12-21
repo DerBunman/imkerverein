@@ -193,6 +193,7 @@ def test_cashier_dashboard_aggregates_permissions_and_no_pii(local_cms):
     assert rows["Imkerverband Rheinland"]["remitted_cents"] == IVR_REMITTED_CENTS
     assert rows["Imkerverband Rheinland"]["open_cents"] == IVR_OPEN_CENTS
     assert context["liability_open_total"] == "17,50 €"
+    assert context["liability_rebate_total"] == "unbekannt"
     assert context["cashbook_total"] == "120,00 €"
     assert context["discrepancies"][0].name == "Dashboard-Bank"
     assert context["discrepancies"][0].difference_cents == DIFFERENCE_CENTS
@@ -233,10 +234,12 @@ def test_cashier_dashboard_liabilities_fail_closed_on_invalid_snapshot(local_cms
     assert response.context["liabilities_error"]
     assert response.context["liability_rows"] == []
     assert response.context["liability_open_total"] == "unbekannt"
+    assert response.context["liability_rebate_total"] == "unbekannt"
     assert "unbekannt" in response.content.decode()
     invalid = client.get(reverse("payments:cashier_dashboard"), {"jahr": "9999"})
     assert invalid.status_code == HTTPStatus.BAD_REQUEST
     assert invalid.context["liability_open_total"] == "unbekannt"
+    assert invalid.context["liability_rebate_total"] == "unbekannt"
 
 
 def test_cashier_dashboard_queries_are_constant_with_growing_rows(local_cms):
@@ -390,6 +393,7 @@ def test_cashier_dashboard_groups_association_recipient_case_variants(local_cms)
     assert rows[0]["open_cents"] == 0
     assert rows[0]["overpaid_cents"] == 0
     assert response.context["liability_open_total"] == "0,00 €"
+    assert response.context["liability_rebate_total"] == "unbekannt"
     assert "Überzahlt" not in response.content.decode()
 
 

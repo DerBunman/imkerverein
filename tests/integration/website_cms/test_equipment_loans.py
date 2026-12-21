@@ -56,7 +56,9 @@ MAX_LOAN_QUERIES = 120
 MAIL_PAIR = 2
 REVISION_AFTER_APPROVAL = 2
 TWO_NOTICES = 2
-DASHBOARD_QUERY_BUDGET = 75
+# +1 bounded AnnualCycleVersion visibility query for non-finance responsible
+# roles on the dashboard task list (#124, documented in FINANCE_CLOSE_IMPLEMENTATION.md).
+DASHBOARD_QUERY_BUDGET = 76
 CONFLICT_COUNT = 30
 
 

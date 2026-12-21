@@ -23,7 +23,8 @@ AUDIT_FIELDS = {
     "reporting_date": "Stichtag", "due_date": "Fälligkeit", "late_report_deadline": "Nachmeldefrist",
     "source_note": "Quelle", "decision": "Beschluss", "item": "Beitragsart-ID",
     "membership_type": "Mitgliedschaftstyp-ID", "membership_type_name": "Mitgliedschaftstyp", "association_group": "Verbandsgruppen-ID",
-    "annual_cents": "Jahresbetrag", "per_colony_cents": "Betrag je Volk", "enabled": "Tarif aktiv",
+    "annual_cents": "Jahresbetrag", "per_colony_cents": "Betrag je Volk",
+    "includes_district_rebate_cents": "Enthaltene Kreisrückvergütung", "enabled": "Tarif aktiv",
     "label": "Tarifbezeichnung", "recipient_name": "Empfängername",
     "approved_at": "Freigegeben am", "approved_by": "Freigabekonto-ID", "generation": "Bearbeitungsstand",
 }
@@ -43,8 +44,12 @@ def rate_amount(rate, basis):
 
 
 def audit_values(snapshot):
-    return {key: money(value) if key in {"annual_cents", "per_colony_cents"} and value is not None else value
-            for key, value in snapshot.items()}
+    return {
+        key: money(value)
+        if key in {"annual_cents", "per_colony_cents", "includes_district_rebate_cents"} and value is not None
+        else value
+        for key, value in snapshot.items()
+    }
 
 
 def audit_rows(request, events, target):
@@ -114,7 +119,7 @@ def preview_rates(schedule, kind, group):
     scope = Q(membership_type=kind)
     if not schedule.matrix_mode:
         scope |= Q(association_group=group)
-    rates = list(schedule.rates.filter(scope).select_related("item__recipient").order_by("pk")[:1001])
+    rates = list(schedule.rates.filter(scope).select_related("item__recipient", "membership_type").order_by("pk")[:1001])
     if len(rates) > 1000:
         raise ValidationError("Zu viele Tarifpositionen.")
     return rates

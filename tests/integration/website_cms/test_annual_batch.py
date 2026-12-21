@@ -463,7 +463,8 @@ def test_association_evidence_records_only_verified_external_actions(annual_setu
     assert reader.get(url).status_code == 200
     data = {
         "kind": "report", "recipient": "IVR", "reference": "Meldung 2027",
-        "occurred_on": "2027-01-02", "amount": "", "confirm": "on",
+        "occurred_on": "2027-01-02", "amount": "", "reason": "Meldung fristgerecht übermittelt",
+        "confirm": "on",
     }
     assert reader.post(url, data).status_code == 403
     assert manager.post(url, data | {"amount": "12.34"}).status_code == 400

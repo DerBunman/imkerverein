@@ -1,0 +1,127 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Kassenprüfung {{ year }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Finanzen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Kassenprüfung</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Kassenprüfung {{ year }}</h1><p class="muted">Getrennte Nur-Lese-Sicht für Kassenprüferinnen und Kassenprüfer. Buchungen, Belege und Abschlüsse werden ausschließlich angezeigt; diese Seite verändert keine Daten und bestätigt keine Prüfung durch zwei Rechnungsprüfer.</p></div>
+  <div class="admin-actions">
+    <a class="button secondary" href="{% url 'cashbook:annual_report' %}?jahr={{ year }}">Jahresbericht Kasse</a>
+    <a class="button secondary" href="{% url 'payments:association' %}?jahr={{ year }}">Verbandsabgaben</a>
+    {% if can_export %}<a class="button" href="{% url 'payments:finance_export' %}?year={{ year }}">{% include "website/components/portal_icon.html" with icon="download" only %} Finanzexport</a>{% endif %}
+  </div>
+</header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="card portal-list-controls">
+  <form method="get" class="admin-form portal-list-search">
+    <label for="audit-year">Prüfungsjahr</label>
+    <input type="number" id="audit-year" name="jahr" min="1900" max="9999" value="{{ year }}">
+    <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Anzeigen</button>
+  </form>
+</section>
+<p class="muted">Export ist separat über das Recht „Finanzen exportieren“ geschützt. Ohne dieses Recht bleiben alle Ansichten rein lesend.</p>
+{% if cash %}
+  {% if cash.error %}<p role="alert">Kassenbestand nicht vollständig bestimmbar (unbekannt): {{ cash.error }}</p>{% endif %}
+  {% if cash.totals %}
+  <div class="portal-metrics" aria-label="Kassenprüfung {{ year }}">
+    {% include "website/components/metric.html" with subheading=True icon="tag" label="Kasse Anfangsbestände" value=cash.totals.opening_label only %}
+    {% include "website/components/metric.html" with subheading=True icon="arrow-right" label="Sonstige Einnahmen" value=cash.totals.income_label only %}
+    {% include "website/components/metric.html" with subheading=True icon="arrow-left" label="Sonstige Ausgaben" value=cash.totals.expense_label only %}
+    {% include "website/components/metric.html" with subheading=True icon="file" label="Kasse Endbestände" value=cash.totals.closing_label tone="primary" only %}
+  </div>
+  {% elif cash.error %}
+  <div class="portal-metrics" aria-label="Kassenprüfung {{ year }}">
+    {% include "website/components/metric.html" with subheading=True icon="tag" label="Kasse Anfangsbestände" value="unbekannt" only %}
+    {% include "website/components/metric.html" with subheading=True icon="arrow-right" label="Sonstige Einnahmen" value="unbekannt" only %}
+    {% include "website/components/metric.html" with subheading=True icon="arrow-left" label="Sonstige Ausgaben" value="unbekannt" only %}
+    {% include "website/components/metric.html" with subheading=True icon="file" label="Kasse Endbestände" value="unbekannt" tone="primary" only %}
+  </div>
+  {% endif %}
+  {% if cash.accounts or not cash.error %}
+  <section class="card portal-table-card">
+    <h2>Bank- und Barkassen {{ year }}</h2>
+    <div class="portal-table-wrap" tabindex="0" aria-label="Kassenkonten der Prüfung">
+      <table class="portal-table">
+        <thead><tr><th scope="col">Konto</th><th scope="col">Abschluss</th><th scope="col">Abgleich</th><th scope="col" class="portal-amount">Anfangsbestand</th><th scope="col" class="portal-amount">Eröffnung im Jahr</th><th scope="col" class="portal-amount">Einnahmen</th><th scope="col" class="portal-amount">Ausgaben</th><th scope="col" class="portal-amount">Transfers</th><th scope="col" class="portal-amount">Ledger-Zuordnung</th><th scope="col" class="portal-amount">Endbestand</th></tr></thead>
+        <tbody>{% for account in cash.accounts %}<tr>
+          <th scope="row"><a href="{% url 'cashbook:account_detail' account.pk %}?jahr={{ year }}">{{ account.name }}</a><small>{{ account.get_kind_display }}</small></th>
+          <td>{% if account.summary.period_mismatch %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label="Abweichung" only %}{% elif account.summary.period_closed %}{% include "website/components/status_inline.html" with icon="lock" tone="warning" label="Abgeschlossen" only %}{% else %}{% include "website/components/status_inline.html" with icon="unlock" tone="neutral" label="Offen" only %}{% endif %}</td>
+          <td>{% if account.summary.reconciliation %}{{ account.summary.reconciliation.as_of_date|date:"d.m.Y" }}<small>Differenz {{ account.summary.reconciliation.difference_label }}</small>{% else %}<small class="muted">Nicht abgeglichen</small>{% endif %}</td>
+          <td class="portal-amount">{{ account.summary.opening_label }}</td>
+          <td class="portal-amount">{% if account.summary.opening_initial_cents %}{{ account.summary.opening_initial_label }}{% else %}—{% endif %}</td>
+          <td class="portal-amount">{{ account.summary.income_label }}</td>
+          <td class="portal-amount">{{ account.summary.expense_label }}</td>
+          <td class="portal-amount">{{ account.summary.transfer_in_label }} / {{ account.summary.transfer_out_label }}</td>
+          <td class="portal-amount">{{ account.summary.ledger_payment_label }} / {{ account.summary.ledger_refund_label }}</td>
+          <td class="portal-amount"><strong>{{ account.summary.closing_label }}</strong></td>
+        </tr>{% empty %}<tr><td colspan="10">{% include "website/components/empty_state.html" with icon="tag" title="Keine Kassenkonten für dieses Jahr." only %}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  {% endif %}
+{% endif %}
+<section class="card portal-table-card">
+  <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %} Mitglieds-Ledger und Verbandsverbindlichkeiten</h2>
+  {% if ledger and ledger.unknown %}<p role="alert">Ledger-Kennzahlen nicht bestimmbar (unbekannt): {{ ledger.error }}</p>{% endif %}
+  <div class="portal-metrics">
+    {% if ledger.unknown %}
+      {% include "website/components/metric.html" with subheading=True icon="file" label="Offene Forderungen" value="unbekannt" only %}
+      {% include "website/components/metric.html" with subheading=True icon="tag" label="Freies Guthaben" value="unbekannt" only %}
+    {% else %}
+      {% include "website/components/metric.html" with subheading=True icon="file" label="Offene Forderungen" value=ledger.open_label hint=ledger.as_of_label only %}
+      {% include "website/components/metric.html" with subheading=True icon="tag" label="Freies Guthaben" value=ledger.credit_label hint=ledger.as_of_label only %}
+      {% if ledger.as_of_label %}<p class="muted">Ledger-Stand zum {{ ledger.as_of_label }}.</p>{% endif %}
+    {% endif %}
+    {% include "website/components/metric.html" with subheading=True icon="alert-circle" label="Verbandsverbindlichkeiten offen" value=liability_open_label only %}
+    {% include "website/components/metric.html" with subheading=True icon="refresh" label="Verbandsüberzahlungen" value=liability_overpaid_label only %}
+  </div>
+  {% if ledger and ledger.period_label %}<p class="muted">Wirksamkeitsdatum: Forderungen nach Fälligkeit, Zahlungen nach Eingangsdatum (ersatzweise Erfassungsdatum); Erfassungs- und Zuordnungsstand jeweils zum Stichtag {{ ledger.as_of_label }} (Prüfungszeitraum {{ ledger.period_label }}). Verbandsdaten sind auf denselben Stichtag begrenzt.</p>{% endif %}
+  {% if association.error %}<p role="alert">Verbandsverbindlichkeiten nicht bestimmbar (unbekannt): {{ association.error }}</p>
+  {% elif association.rows %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Verbandsverbindlichkeiten der Prüfung">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Verbindlichkeitsempfänger (Soll)</th><th scope="col">Tatsächliche Zahlungswege</th><th scope="col" class="portal-amount">Soll</th><th scope="col" class="portal-amount">Ist</th><th scope="col" class="portal-amount">Offen</th><th scope="col" class="portal-amount">Überzahlt</th></tr></thead>
+      <tbody>{% for row in association.rows %}<tr><th scope="row">{{ row.recipient }}</th><td>{{ row.payment_paths_label }}</td><td class="portal-amount">{{ row.billed_label }}</td><td class="portal-amount">{{ row.remitted_label }}</td><td class="portal-amount"><strong>{{ row.open_label }}</strong></td><td class="portal-amount">{{ row.overpaid_label }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">Für {{ year }} liegen keine Verbandsverbindlichkeiten oder Beitragsjahresdaten vor.</p>{% endif %}
+</section>
+{% if cash and cash.events or cash and cash.events_truncated %}
+<section class="card portal-table-card">
+  <h2>Abschluss und Wiedereröffnung {{ year }}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Abschlussereignisse">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Konto</th><th scope="col">Vorgang</th><th scope="col" class="portal-amount">Endbestand</th><th scope="col">Akteur / Grund</th><th scope="col">Zeit</th></tr></thead>
+      <tbody>{% for event in cash.events %}<tr><th scope="row">{{ event.account.name }}</th><td>{{ event.get_kind_display }}{% if not event.consistent %}<small>{{ event.status_label }}: berechnet {{ event.recalculated_label }}</small>{% endif %}</td><td class="portal-amount">{{ event.balance_label }}</td><td>{{ event.actor }}{% if event.reason %}<small>{{ event.reason }}</small>{% endif %}</td><td>{{ event.created_at|date:"d.m.Y H:i" }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% if cash.events_truncated %}<p class="muted">Gekürzt: Es werden nur die neuesten 100 Abschluss- und Wiedereröffnungsereignisse angezeigt.</p>{% endif %}
+</section>
+{% endif %}
+{% if cash and cash.reconciliations or cash and cash.reconciliations_truncated %}
+<section class="card portal-table-card">
+  <h2>Kassenabgleiche {{ year }}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kassenabgleiche">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Konto</th><th scope="col">Stichtag</th><th scope="col" class="portal-amount">Soll</th><th scope="col" class="portal-amount">Ist</th><th scope="col" class="portal-amount">Differenz</th><th scope="col">Hinweis</th></tr></thead>
+      <tbody>{% for row in cash.reconciliations %}<tr><th scope="row">{{ row.account.name }}</th><td>{{ row.as_of_date|date:"d.m.Y" }}</td><td class="portal-amount">{{ row.book_label }}</td><td class="portal-amount">{{ row.actual_label }}</td><td class="portal-amount">{{ row.difference_label }}{% if row.outdated %}<small>Aktuell {{ row.current_book_label }}</small>{% endif %}</td><td>{{ row.note }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% if cash.reconciliations_truncated %}<p class="muted">Gekürzt: Es werden nur die neuesten 100 Kassenabgleiche angezeigt.</p>{% endif %}
+</section>
+{% endif %}
+<section class="card portal-table-card">
+  <h2>Letzte Kassenänderungen {{ year }}</h2>
+  {% if audits is None %}
+  <p role="alert">Letzte Kassenänderungen nicht bestimmbar (unbekannt): {{ audits_error }}</p>
+  {% elif audits %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Kassenänderungen">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Zeit</th><th scope="col">Vorgang</th><th scope="col">Akteur</th><th scope="col">Details</th></tr></thead>
+      <tbody>{% for entry in audits %}<tr><td>{{ entry.created_at|date:"d.m.Y H:i" }}</td><td>{{ entry.action_label }}{% if entry.reason %}<small>{{ entry.reason }}</small>{% endif %}</td><td>{{ entry.actor }}</td><td>{% for line in entry.detail_lines %}<small>{{ line }}</small>{% if not forloop.last %}<br>{% endif %}{% empty %}—{% endfor %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">Keine Kassenänderungen im Prüfungsjahr {{ year }} vorhanden.</p>{% endif %}
+  <p class="muted">Es werden höchstens die letzten 25 Kassenänderungen des Prüfungsjahres angezeigt.</p>
+</section>
+<section class="card"><p class="muted">Diese Sicht ist rein lesend. Kassenprüfer erhalten keine Schreib-, Korrektur- oder Stornorechte. Ein Ablauf der befristeten Rollenzuordnung, Widerruf oder fehlende MFA wirkt bei jedem Aufruf sofort. B09 und die tatsächliche Prüfungsabnahme durch zwei Rechnungsprüfer bleiben offen.</p></section>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Nachweis korrigieren{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:association' %}?jahr={{ campaign.pk }}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zu Verbandsabgaben {{ campaign.pk }}</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Verbandsabgaben · Unveränderlicher Nachweis</p><h1>Gegen-/Nachtrag dokumentieren</h1><p class="muted">Der ursprüngliche Nachweis bleibt unverändert. Eine Korrektur wird als zusätzlicher, unveränderlicher Nachtrag mit Datum, Beleg, Akteur und Grund erfasst; es entsteht keine Bank- oder Providerzahlung.</p></div></header>
+<section class="card">
+  <h2>Ursprünglicher Nachweis</h2>
+  <dl class="portal-fields">
+    <div><dt>Vorgang</dt><dd>{{ evidence.get_kind_display }}</dd></div>
+    <div><dt>Verbindlichkeitsempfänger</dt><dd>{{ evidence.liability_recipient|default:evidence.recipient }}</dd></div>
+    <div><dt>Tatsächlicher Zahlungsempfänger / Zahlungsweg</dt><dd>{{ evidence.recipient }}</dd></div>
+    <div><dt>Beleg</dt><dd>{{ evidence.reference }}</dd></div>
+    <div><dt>Datum</dt><dd>{{ evidence.occurred_on|date:"d.m.Y" }}</dd></div>
+    <div><dt>Betrag</dt><dd>{{ evidence.amount_label }}</dd></div>
+    <div><dt>Netto nach Korrekturen</dt><dd>{{ evidence.net_label }}</dd></div>
+    <div><dt>Erfasst von</dt><dd>{{ evidence.actor }} · {{ evidence.created_at|date:"d.m.Y H:i" }}</dd></div>
+  </dl>
+  <p class="muted">Ein positiver Betrag ergänzt eine fehlende Abführung (Nachtrag), ein negativer Betrag dokumentiert einen Gegenbetrag. Der Netto-Nachweis darf nicht negativ werden.</p>
+</section>
+{% if can_manage %}
+<form method="post" class="card admin-form">{% csrf_token %}
+  {% include "website/components/form_fields.html" with form=form only %}
+  <button type="submit">Korrektur unveränderlich dokumentieren</button>
+</form>
+{% else %}<p role="alert">Nur berechtigte Finanzverwaltung darf Korrekturen dokumentieren.</p>{% endif %}
+<section class="card portal-table-card">
+  <h2>Bisherige Korrekturen ({{ adjustment_count }})</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Bisherige Korrekturen">
+    <table class="portal-table"><thead><tr><th scope="col">Datum</th><th scope="col">Beleg / Grund</th><th scope="col" class="portal-amount">Differenz</th><th scope="col">Akteur</th></tr></thead><tbody>
+      {% for item in adjustments %}<tr><td>{{ item.occurred_on|date:"d.m.Y" }}</td><th scope="row">{{ item.reference }}<small>{{ item.reason }}</small></th><td class="portal-amount">{{ item.amount_label }}</td><td>{{ item.actor }} · {{ item.created_at|date:"d.m.Y H:i" }}</td></tr>
+      {% empty %}<tr><td colspan="4">Noch keine Korrekturen dokumentiert.</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+  {% include "website/components/portal_pagination.html" with page=adjustments page_param="page" label="Korrekturen" only %}
+</section>
+{% endblock %}

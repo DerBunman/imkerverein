@@ -30,8 +30,9 @@
       {% if can_manage and not schedule.approved_at and cell.available %}
         {% if cell.enabled_field %}<label class="fee-option">{{ cell.enabled_field }} Zulässig</label>{{ cell.enabled_field.errors }}{% endif %}
         {% for amount in cell.amounts %}<div class="fee-amount">{% if row.basis == "both" %}<label for="{{ amount.field.id_for_label }}">{{ amount.label }}</label>{% endif %}{{ amount.field }}{{ amount.field.errors }}</div>{% endfor %}
+        {% if cell.rebate %}<div class="fee-amount"><label for="{{ cell.rebate.field.id_for_label }}">{{ cell.rebate.label }}</label>{{ cell.rebate.field }}{{ cell.rebate.field.errors }}</div>{% endif %}
       {% elif schedule.approved_at or cell.available %}
-        {% if not cell.checked %}<small>Nicht zulässig</small>{% else %}{% for amount in cell.amounts %}<div class="fee-amount">{% if row.basis == "both" %}<small>{{ amount.label }}</small>{% endif %}{{ amount.display }}</div>{% endfor %}{% endif %}
+        {% if not cell.checked %}<small>Nicht zulässig</small>{% else %}{% for amount in cell.amounts %}<div class="fee-amount">{% if row.basis == "both" %}<small>{{ amount.label }}</small>{% endif %}{{ amount.display }}</div>{% endfor %}{% if cell.rebate %}<div class="fee-amount"><small>{{ cell.rebate.label }}: {{ cell.rebate.display }}</small></div>{% endif %}{% endif %}
       {% else %}<small>Nicht verfügbar</small>{% endif %}
     </td>{% endfor %}
   </tr>{% empty %}<tr><td colspan="{{ matrix.types|length|add:1 }}">Keine Beitragsarten vorhanden.</td></tr>{% endfor %}

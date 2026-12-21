@@ -1,0 +1,95 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Jahresablauf{% if year %} {{ year }}{% endif %}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Finanzen</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Jahresablauf</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="calendar" only %} Jahresablauf{% if year %} {{ year }}{% endif %}</h1><p class="muted">Konfigurierbare Fristen und ausdrückliche Verantwortliche für bestehende Jahresprozesse. Versioniert und auditierbar; keine automatische Freigabe, kein automatischer Versand und keine doppelte Aufgabenquelle.</p></div>
+  <div class="admin-actions">
+    {% if can_manage %}<a class="button icon-label" href="{% url 'annualcycle:create' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Neue Jahresvorlage</a>{% endif %}
+    {% if year and show_finance %}<a class="button secondary" href="{% url 'cashbook:annual_report' %}?jahr={{ year }}">Kassenbericht</a>{% endif %}
+  </div>
+</header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+<section class="card portal-list-controls">
+  <form method="get" class="admin-form portal-list-search">
+    <label for="cycle-year">Jahr</label>
+    <input type="number" id="cycle-year" name="jahr" min="1900" max="9999" value="{{ year }}">
+    <button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="filter" only %} Anzeigen</button>
+  </form>
+  {% if years %}<p class="muted">Vorhandene Jahre: {% for item in years %}<a href="?jahr={{ item }}">{{ item }}</a>{% if not forloop.last %} · {% endif %}{% endfor %}</p>{% endif %}
+</section>
+{% if version %}
+<div class="portal-metrics">
+  {% include "website/components/metric.html" with subheading=True icon="file" label="Aktuelle Version" value=version.version hint=version.get_state_display only %}
+  {% include "website/components/metric.html" with subheading=True icon="calendar" label="Geplanter Zeitraum" value=year only %}
+  {% include "website/components/metric.html" with subheading=True icon="shield" label="Status" value=version.get_state_display hint="Keine Freigabe durch den Jahresablauf" only %}
+</div>
+{% if version.state == "draft" and can_manage %}
+<section class="card">
+  <h2>Entwurf aktivieren</h2>
+  <p class="muted">Die Aktivierung macht ausschließlich diese Version zum sichtbaren Plan und legt einmalige In-App-Erinnerungsvormerkungen an. Fachprozesse, Tarife, Meldungen und Zahlungen werden nicht freigegeben oder verändert. Frühere aktive Versionen bleiben in der Historie.</p>
+  <div class="admin-actions">
+    <a class="button secondary icon-label" href="{% url 'annualcycle:edit' version.pk %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Entwurf bearbeiten</a>
+  </div>
+  <form method="post" action="{% url 'annualcycle:activate' version.pk %}" class="admin-form">{% csrf_token %}
+    {% if activation_form.non_field_errors %}<div role="alert">{{ activation_form.non_field_errors }}</div>{% endif %}
+    {{ activation_form.reason.label_tag }}{{ activation_form.reason }}{{ activation_form.reason.errors }}
+    <button type="submit" class="button icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Version {{ version.version }} aktivieren</button>
+  </form>
+</section>
+{% elif version.state == "active" and can_manage %}
+<div class="admin-actions"><a class="button secondary icon-label" href="{% url 'annualcycle:create' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Neue Version entwerfen</a></div>
+{% endif %}
+<section class="card portal-table-card">
+  <h2>Jahresprozesse {{ year }}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Jahresprozesse">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Prozess</th><th scope="col">Frist / Erinnerung</th><th scope="col">Verantwortlich</th><th scope="col">Status</th>{% if show_finance %}<th scope="col">Bestehender Prozess</th>{% endif %}</tr></thead>
+      <tbody>{% for row in steps %}<tr>
+        <th scope="row">{{ row.title }}<small>{{ row.label }}{% if row.opens_on %} · Beginn {{ row.opens_on|date:"d.m.Y" }}{% endif %}</small></th>
+        <td>{{ row.due_on|date:"d.m.Y" }}<small>{% if row.reminder_on %}Erinnerung {{ row.reminder_on|date:"d.m.Y" }}{% if row.reminder_saved %} (vorgemerkt){% endif %}{% else %}Keine Erinnerung{% endif %}</small></td>
+        <td>{{ row.responsible }}</td>
+        <td>{% if row.tone == "success" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=row.state_label only %}{% elif row.tone == "error" %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=row.state_label only %}{% elif row.tone == "warning" %}{% include "website/components/status_inline.html" with icon="clock" tone="warning" label=row.state_label only %}{% else %}{% include "website/components/status_inline.html" with icon="clock" tone="neutral" label=row.state_label only %}{% endif %}</td>
+        {% if show_finance %}<td>{{ row.existing_state }}<small>{{ row.existing_hint }}</small>{% if row.existing_url %}<br><a href="{{ row.existing_url }}">Fachprozess öffnen</a>{% endif %}</td>{% endif %}
+      </tr>{% empty %}<tr><td colspan="{% if show_finance %}5{% else %}4{% endif %}">{% include "website/components/empty_state.html" with icon="calendar" title="Noch keine Jahresvorlage." description="Lege eine Version mit Fristen und Verantwortlichen an; nichts wird automatisch freigegeben." only %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+{% else %}
+<section class="card">{% include "website/components/empty_state.html" with icon="calendar" title="Keine Jahresvorlage für dieses Jahr." description="Berechtigte Finanzverwaltung kann eine Vorlage aus dem Vorjahr als Entwurf erstellen und Fristen sowie Verantwortliche konfigurieren." only %}
+{% if can_manage %}<div class="admin-actions"><a class="button icon-label" href="{% url 'annualcycle:create' %}">{% include "website/components/portal_icon.html" with icon="edit" only %} Jahresvorlage anlegen</a></div>{% endif %}</section>
+{% endif %}
+{% if versions and show_finance %}
+<section class="card portal-table-card">
+  <h2>Versionen {{ year }}</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Versionen">
+    <table class="portal-table"><thead><tr><th scope="col">Version</th><th scope="col">Status</th><th scope="col">Erstellt</th><th scope="col">Aktiviert</th><th scope="col">Grund</th><th scope="col">Aktion</th></tr></thead><tbody>
+      {% for item in versions %}<tr><th scope="row">{{ item.version }}{% if version and item.pk == version.pk %} <small>(angezeigt)</small>{% endif %}</th><td>{{ item.get_state_display }}</td><td>{{ item.created_by }} · {{ item.created_at|date:"d.m.Y H:i" }}</td><td>{% if item.activated_at %}{{ item.activated_by }} · {{ item.activated_at|date:"d.m.Y H:i" }}{% else %}—{% endif %}</td><td>{{ item.reason|default:"—" }}</td>
+        <td>
+          <a href="?jahr={{ year }}&amp;version={{ item.pk }}">Anzeigen</a>
+          {% if item.state == "draft" and can_manage %}
+          <a href="{% url 'annualcycle:edit' item.pk %}">Bearbeiten</a>
+          <form method="post" action="{% url 'annualcycle:activate' item.pk %}" class="admin-form">{% csrf_token %}
+            <label for="activate-reason-{{ item.pk }}">Grund der Aktivierung</label>
+            <input type="text" id="activate-reason-{{ item.pk }}" name="reason" maxlength="300" required aria-label="Grund der Aktivierung Version {{ item.version }}">
+            <button type="submit" class="button secondary">Aktivieren</button>
+          </form>
+          {% endif %}
+        </td>
+      </tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+{% endif %}
+{% if audits %}
+<section class="card portal-table-card">
+  <h2>Änderungsprotokoll</h2>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Jahresablauf-Protokoll">
+    <table class="portal-table"><thead><tr><th scope="col">Zeit</th><th scope="col">Version</th><th scope="col">Vorgang</th><th scope="col">Akteur</th><th scope="col">Grund</th></tr></thead><tbody>
+      {% for event in audits %}<tr><td>{{ event.created_at|date:"d.m.Y H:i" }}</td><td>{{ event.version.version }}</td><td>{{ event.action_label }}</td><td>{{ event.actor }}</td><td>{{ event.reason|default:"—" }}</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+{% endif %}
+<section class="card"><p class="muted">Aufgaben und Erinnerungen bleiben im bestehenden Berechtigungs- und Objekt-Scope. Völkermeldung sowie Beitragstarif/Abrechnung werden nicht doppelt gezählt, weil dafür die bestehenden Aufgabenadapter gelten. Verantwortliche sind ausschließlich bestehende Rollen oder Rechte – keine erfundenen Konten. Fristablauf ist ein Hinweis und keine automatische Freigabe oder Sperre.</p></section>
+{% endblock %}

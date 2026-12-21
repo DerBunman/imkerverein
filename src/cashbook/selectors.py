@@ -284,10 +284,12 @@ def latest_reconciliations(account_ids, as_of=None):
     return result
 
 
-def latest_period_events(account_ids, year=None):
+def latest_period_events(account_ids, year=None, *, cutoff=None):
     rows = CashPeriodEvent.objects.filter(account_id__in=account_ids)
     if year is not None:
         rows = rows.filter(year=year)
+    if cutoff is not None:
+        rows = rows.filter(created_at__date__lte=cutoff)
     rows = rows.order_by("account_id", "-pk").distinct("account_id")
     return {row.account_id: row for row in rows}
 
@@ -330,7 +332,7 @@ def accounts_overview(limit=MAX_ACCOUNTS):
     return accounts, overflow
 
 
-def period_summary(year, account_ids=None):
+def period_summary(year, account_ids=None, *, cutoff=None):
     """Bounded per-account annual projection from the same immutable rows."""
     start = date(year, 1, 1)
     end = date(year, 12, 31)
@@ -360,7 +362,7 @@ def period_summary(year, account_ids=None):
         key = (row["category"], row["direction"], row["reversal_of__category"])
         groups[row["account_id"]][key] += row["amount"]
     reconciliations = latest_reconciliations(ids, as_of=end)
-    periods = latest_period_events(ids, year)
+    periods = latest_period_events(ids, year, cutoff=cutoff)
     result = []
     for account in accounts:
         values = groups.get(account.pk, {})
@@ -441,8 +443,10 @@ def period_summary(year, account_ids=None):
     return result
 
 
-def annual_report(year):
-    accounts = period_summary(year)
+def annual_report(year, *, cutoff=None):
+    if cutoff is None:
+        cutoff = min(date(year, 12, 31), timezone.localdate())
+    accounts = period_summary(year, cutoff=cutoff)
     totals = {
         "income_cents": sum(account.summary["income_cents"] for account in accounts),
         "expense_cents": sum(account.summary["expense_cents"] for account in accounts),
@@ -459,9 +463,11 @@ def annual_report(year):
     totals["transfer_balanced"] = totals["transfer_in_cents"] == totals["transfer_out_cents"]
     totals["transfer_hint"] = f"Abgänge {totals['transfer_out_label']}"
     totals["ledger_hint"] = f"Rückbuchungen {totals['ledger_refund_label']}"
-    events = annotate_period_events(CashPeriodEvent.objects.filter(year=year).select_related(
-        "account", "actor",
-    ).order_by("account__name", "pk")[:MAX_RECONCILIATIONS + 1])
+    events = annotate_period_events(CashPeriodEvent.objects.filter(
+        year=year, created_at__date__lte=cutoff,
+    ).select_related("account", "actor").order_by(
+        "-created_at", "-pk",
+    )[:MAX_RECONCILIATIONS + 1])
     reconciliations = annotate_reconciliation_status(
         annotate_reconciliation_current_book(CashReconciliation.objects.filter(
             as_of_date__gte=date(year, 1, 1), as_of_date__lte=date(year, 12, 31),
@@ -602,11 +608,20 @@ def _audit_lines(item):
     return lines
 
 
-def audit_entries(account=None, limit=25):
+def audit_entries(account=None, limit=25, *, account_ids=None, year=None):
     rows = CashAudit.objects.select_related("actor", "entry", "transfer")
     if account is not None:
         rows = rows.filter(account=account)
-    result = list(rows.order_by("-created_at", "-pk")[:limit])
+    if account_ids is not None:
+        rows = rows.filter(
+            Q(account_id__in=account_ids)
+            | Q(entry__account_id__in=account_ids)
+            | Q(transfer__from_account_id__in=account_ids)
+            | Q(transfer__to_account_id__in=account_ids),
+        )
+    if year is not None:
+        rows = rows.filter(created_at__year=year)
+    result = list(rows.distinct().order_by("-created_at", "-pk")[:limit])
     for row in result:
         row.action_label = AUDIT_ACTION_LABELS.get(row.action, "Änderung")
         row.detail_lines = _audit_lines(row)

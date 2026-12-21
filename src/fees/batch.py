@@ -65,7 +65,7 @@ def rate_map(schedule, kinds):
     if schedule is None:
         return result
     rows = list(FeeRate.objects.filter(schedule=schedule, membership_type_id__in=kinds)
-                .select_related("item__recipient").order_by("pk")[:MAX_RATES + 1])
+                .select_related("item__recipient", "membership_type").order_by("pk")[:MAX_RATES + 1])
     if len(rows) > MAX_RATES:
         raise ValidationError("Zu viele Tarifpositionen für eine Sammelabrechnung.")
     for rate in rows:

@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "orders",
     "fulfillment",
     "circulars",
+    "annualcycle",
 ]
 
 MIDDLEWARE = [

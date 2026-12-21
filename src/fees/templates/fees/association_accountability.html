@@ -1,0 +1,103 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Verbands-Soll/Ist {{ campaign.pk }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'payments:association' %}?jahr={{ campaign.pk }}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zu Verbandsabgaben {{ campaign.pk }}</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Verbandsabgaben {{ campaign.pk }}</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="shield" only %} Soll/Ist-Abgleich und Nachmeldepaket</h1><p class="muted">Bruttoverpflichtung, enthaltene Kreisrückvergütung, dokumentierte Abführungen, Verbandsrechnung und Offenstatus getrennt. Mitglieds- und Verbandszahlungen bleiben getrennt; keine automatische Meldung, Überweisung oder Zahlung.</p></div>
+  <div class="admin-actions">
+    <a class="button secondary" href="{% url 'payments:association' %}?jahr={{ campaign.pk }}">Verbandsabgaben</a>
+    <a class="button secondary" href="{% url 'payments:association_membership_report' campaign.pk %}">Personenbezogene Meldestände</a>
+  </div>
+</header>
+{% if error %}<p role="alert">{{ error }}</p>{% endif %}
+{% if data %}
+<div class="portal-metrics" aria-label="Verbands-Soll/Ist {{ campaign.pk }}">
+  {% include "website/components/metric.html" with subheading=True icon="file" label="Bruttoverpflichtung" value=data.totals.gross_label only %}
+  {% include "website/components/metric.html" with subheading=True icon="tag" label="Enthaltene Kreisrückvergütung" value=data.totals.rebate_label hint="Im Brutto enthalten, nicht zusätzlich erhoben" only %}
+  {% include "website/components/metric.html" with subheading=True icon="check-circle" label="Tatsächlich abgeführt" value=data.totals.remitted_label only %}
+  {% include "website/components/metric.html" with subheading=True icon="alert-circle" label="Offen" value=data.totals.open_label tone="primary" only %}
+  {% include "website/components/metric.html" with subheading=True icon="refresh" label="Überzahlungen" value=data.totals.overpaid_label only %}
+</div>
+<section class="card portal-table-card">
+  <h2>Empfänger und Zahlungsstatus</h2>
+  <p class="muted">Überzahlungen werden je Verbindlichkeitsempfänger (wirtschaftlicher Empfänger) getrennt ausgewiesen und nicht mit offenen Positionen anderer Empfänger verrechnet. Abführungen werden über den Verbindlichkeitsempfänger zugeordnet; der tatsächliche Zahlungsempfänger/Zahlungsweg bleibt separat sichtbar. Die Verbandsrechnung ist ein optional dokumentierter externer Beleg, keine automatische Übernahme.</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Verbandsempfänger">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Verbindlichkeitsempfänger (Soll)</th><th scope="col">Tatsächliche Zahlungswege</th><th scope="col" class="portal-amount">Brutto</th><th scope="col" class="portal-amount">Rückvergütung enthalten</th><th scope="col" class="portal-amount">Abgeführt</th><th scope="col" class="portal-amount">Offen</th><th scope="col" class="portal-amount">Überzahlt</th><th scope="col">Status / Rechnung</th></tr></thead>
+      <tbody>{% for row in data.rows %}<tr>
+        <th scope="row">{{ row.recipient }}</th>
+        <td>{{ row.payment_paths_label }}</td>
+        <td class="portal-amount">{{ row.billed_label }}</td>
+        <td class="portal-amount">{{ row.rebate_label }}</td>
+        <td class="portal-amount">{{ row.remitted_label }}</td>
+        <td class="portal-amount"><strong>{{ row.open_label }}</strong></td>
+        <td class="portal-amount">{{ row.overpaid_label }}</td>
+        <td>{{ row.status_label }}{% if row.invoice_documented %}<small>Rechnung {{ row.invoice_label }} · Abweichung {{ row.invoice_difference_label }}{% if row.invoice_paths_label != "—" %} · Zahlungsweg Rechnung: {{ row.invoice_paths_label }}{% endif %}</small>{% else %}<small class="muted">Keine Verbandsrechnung dokumentiert</small>{% endif %}</td>
+      </tr>{% empty %}<tr><td colspan="8">{% include "website/components/empty_state.html" with icon="file" title="Keine abgerechneten Verbandspositionen." description="Sobald Jahresabrechnungen vorliegen, erscheint hier die Auswertung je Empfänger." only %}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+<section class="card portal-table-card">
+  <h2>Auswertung je Beitragsgruppe, Art und Position</h2>
+  <p class="muted">Pflicht- und Zusatzbeiträge, Beitragsgruppen (Mitgliedschaftstypen), Völkerzahlen und Kreisrückvergütung werden aus den unveränderlichen Abrechnungssnapshots getrennt ausgewiesen. Fehlende Rückvergütungsangaben in Alt-Snapshots bleiben „unbekannt“ statt 0.</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Beitragsgruppen">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Empfänger</th><th scope="col">Beitragsgruppe</th><th scope="col">Art / Position</th><th scope="col" class="portal-amount">Positionen</th><th scope="col" class="portal-amount">Völker</th><th scope="col" class="portal-amount">Brutto</th><th scope="col" class="portal-amount">Rückvergütung enthalten</th></tr></thead>
+      <tbody>{% for row in data.breakdown %}<tr>
+        <th scope="row">{{ row.recipient }}</th>
+        <td>{{ row.group }}</td>
+        <td>{{ row.required_label }} · {{ row.item_label }}</td>
+        <td class="portal-amount">{{ row.members }}</td>
+        <td class="portal-amount">{{ row.colonies }}{% if row.colonies_unknown %}<small>{{ row.colonies_unknown }} unbekannt</small>{% endif %}</td>
+        <td class="portal-amount">{{ row.gross_label }}</td>
+        <td class="portal-amount">{{ row.rebate_label }}</td>
+      </tr>{% empty %}<tr><td colspan="7">Keine abrechnungsfähigen Positionen vorhanden.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+<section class="card portal-table-card">
+  <h2>Abweichungsprüfung</h2>
+  {% if data.deviations %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Abweichungen">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Empfänger</th><th scope="col" class="portal-amount">Soll</th><th scope="col" class="portal-amount">Ist</th><th scope="col" class="portal-amount">Offen</th><th scope="col" class="portal-amount">Überzahlt</th><th scope="col" class="portal-amount">Rechnungsabweichung</th></tr></thead>
+      <tbody>{% for row in data.deviations %}<tr><th scope="row">{{ row.recipient }}</th><td class="portal-amount">{{ row.billed_label }}</td><td class="portal-amount">{{ row.remitted_label }}</td><td class="portal-amount">{{ row.open_label }}</td><td class="portal-amount">{{ row.overpaid_label }}</td><td class="portal-amount">{{ row.invoice_difference_label }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">Keine Abweichungen zwischen abgerechnetem Soll, dokumentierter Abführung und dokumentierter Verbandsrechnung.</p>{% endif %}
+</section>
+{% if package %}
+<section class="card portal-table-card">
+  <h2>Nachmeldepaket seit {{ since|date:"d.m.Y" }}</h2>
+  <form method="get" class="admin-form portal-list-search"><label for="package-since">Nachmeldungen seit</label><input type="date" id="package-since" name="seit" value="{{ since|date:'Y-m-d' }}"><button type="submit">Anzeigen</button></form>
+  <p class="muted">Aggregierte finanziell gebuchte Neuzugänge und Korrekturen seit dem gewählten Datum, ohne personenbezogene Daten. Die personenbezogene Meldeliste bleibt unter „Personenbezogene Meldestände“; ein Paket wird nicht automatisch übermittelt.</p>
+  <div class="portal-metrics">{% include "website/components/metric.html" with label="Summe Nachmeldungen" value=package.total_delta_label icon="refresh" tone="primary" only %}</div>
+  {% if package.rows %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Nachmeldepaket">
+    <table class="portal-table">
+      <thead><tr><th scope="col">Empfänger</th><th scope="col">Beitragsgruppe</th><th scope="col">Art / Position</th><th scope="col" class="portal-amount">Neu / Korrektur</th><th scope="col" class="portal-amount">Völker-Delta</th><th scope="col" class="portal-amount">Rückvergütung enthalten</th><th scope="col" class="portal-amount">Betrag-Delta</th></tr></thead>
+      <tbody>{% for row in package.rows %}<tr><th scope="row">{{ row.recipient }}</th><td>{{ row.group }}</td><td>{{ row.required_label }} · {{ row.item_label }}</td><td class="portal-amount">{{ row.new_positions }} / {{ row.correction_positions }}</td><td class="portal-amount">{{ row.colony_label }}</td><td class="portal-amount">{{ row.rebate_label }}</td><td class="portal-amount"><strong>{{ row.delta_label }}</strong></td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="muted">Seit dem gewählten Datum liegen keine gebuchten Nachmeldungen vor.</p>{% endif %}
+  {% if can_export %}
+  <div class="admin-actions">
+    <form method="post" action="{% url 'payments:association_accountability_export' campaign.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="breakdown"><button type="submit" class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Soll/Ist-Auswertung als CSV exportieren</button></form>
+    <form method="post" action="{% url 'payments:association_accountability_export' campaign.pk %}">{% csrf_token %}<input type="hidden" name="kind" value="package"><input type="hidden" name="seit" value="{{ since|date:'Y-m-d' }}"><button type="submit" class="button icon-label">{% include "website/components/portal_icon.html" with icon="download" only %} Nachmeldepaket als CSV exportieren</button></form>
+  </div>
+  {% else %}<p class="muted">CSV-Export ist separat über das Recht „Finanzen exportieren“ geschützt.</p>{% endif %}
+</section>
+{% endif %}
+{% if exports %}
+<section class="card portal-table-card">
+  <h2>Historische Exporte</h2>
+  <p class="muted">Gespeichert werden nur minimierte Metadaten (Art, Datum, Zeilen, Filter), keine Dateiinhalte und keine personenbezogenen Daten.</p>
+  <div class="portal-table-wrap" tabindex="0" aria-label="Historische Exporte">
+    <table class="portal-table"><thead><tr><th scope="col">Zeit</th><th scope="col">Art</th><th scope="col">Stichtag / Filter</th><th scope="col" class="portal-amount">Zeilen</th><th scope="col">Akteur</th></tr></thead><tbody>
+      {% for run in exports %}<tr><td>{{ run.created_at|date:"d.m.Y H:i" }}</td><td>{{ run.get_kind_display }}</td><td>{% if run.as_of_date %}{{ run.as_of_date|date:"d.m.Y" }}{% else %}—{% endif %}</td><td class="portal-amount">{{ run.row_count }}</td><td>{{ run.actor }}</td></tr>{% endfor %}
+    </tbody></table>
+  </div>
+</section>
+{% endif %}
+{% endif %}
+{% endblock %}

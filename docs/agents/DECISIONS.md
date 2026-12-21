@@ -4,6 +4,14 @@ Datiertes Protokoll der Owner-Entscheidungen, die die Agentenregeln betreffen. J
 
 ## Owner decisions
 
+### 2026-12-20 — Owner-Freigaben #96/#127-core/#124/#182 und #123/#125
+
+- **#127-core Kassenprüfung:** Eigene editierbare Rolle „Kassenprüfer“ mit bestehenden Leserechten und befristeter Rollenzuweisung über die bestehende Rollenverwaltung; kein neuer Permission-Code. Export bleibt separat über `payments.export`; keine Schreib-/Korrekturrechte und keine Produktionsdaten.
+- **#96 Verbandsabgleich:** Bestehende `FeeRemittance`-/`AssociationEvidence`-Daten erweitern; historische Abrechnungs-/Verbandssnapshots bleiben Soll-Quelle, Ist-Abführungen werden als unveränderliche dokumentierte Nachweise mit Datum/Beleg/Akteur/Grund geführt. Kein zweiter Zahlungsledger, keine automatische externe Übermittlung/Zahlung; Mitglieds- und Verbandszahlungen getrennt.
+- **#124 Vereinsjahresablauf:** Jahresvorlagen mit konfigurierbaren Fristen und Verantwortlichen für bestehende Jahresprozesse (Völkermeldung, Beitragstarif/Abrechnung, Verbandsmeldung/Abführung, Kassenabschluss/Prüfung, Jahresbericht/Mitgliederversammlung); idempotente Aufgaben/Erinnerungen sichtbar im jeweiligen Scope, keine automatische Freigabe, kein automatischer Versand.
+- **#123 Vorstands-Dashboard:** In bestehendes Portal-Dashboard `/konto/` integrieren; berechtigungsgefilterte Sektionen ohne neuen Permission-Code, aggregierte Kennzahlen/Stichtage, keine fremden Einzeldaten, direkte Links in berechtigte Fachlisten.
+- **#125 Suche und Benachrichtigungen:** Zentraler In-App-Benachrichtigungsdienst für nutzerrelevante Entscheidungen/Statuswechsel der Kerndaten (Mitgliedschaft/Anträge, Beiträge, Termine, Geräte, Bestellungen/Abholung, Rundschreiben-Hinweis) mit Lesestatus und sicheren CTAs, paginiert/bounded, keine E-Mail-Duplizierung, Aufgaben bleiben separat; PostgreSQL-Suche mit ACL-Prüfung vor Treffern/Snippets/Autocomplete.
+
 ### 2026-12-20 — Entwurf Regelstraffung (Owner bestätigt im Gespräch)
 
 - **OpenAI für Entwicklung:** Owner bestätigt im Gespräch, 2026-12-20: OpenAI wird nur für kritische unabhängige Reviews und komplexe/schwierige Aufgaben (Sol) eingesetzt; normale Entwicklung und Orchestrierung laufen auf DeepSeek Flash.

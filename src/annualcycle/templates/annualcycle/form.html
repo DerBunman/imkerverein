@@ -1,0 +1,33 @@
+{% extends "website/portal_base.html" %}
+{% block title %}{{ heading }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{{ back_url }}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zurück zum Jahresablauf</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Vereinsverwaltung · Jahresablauf</p><h1>{{ heading }}</h1><p class="muted">{{ description }}</p></div></header>
+{% if mode == "create" %}
+<form method="post" class="card admin-form">{% csrf_token %}
+  {% include "website/components/form_fields.html" with form=form only %}
+  <button type="submit">Entwurf anlegen</button>
+</form>
+{% else %}
+<form method="post" class="card admin-form">{% csrf_token %}
+  {% if form.non_field_errors %}<div role="alert">{{ form.non_field_errors }}</div>{% endif %}
+  {% for hidden in form.hidden_fields %}{{ hidden }}{% endfor %}
+  <div class="portal-form-fields">{% include "website/components/form_field.html" with field=form.reason only %}</div>
+  {% for row in rows %}
+  <fieldset class="card">
+    <legend>{{ row.label }}</legend>
+    <div class="portal-form-fields">
+      {% include "website/components/form_field.html" with field=row.title only %}
+      {% include "website/components/form_field.html" with field=row.opens_on only %}
+      {% include "website/components/form_field.html" with field=row.due_on only %}
+      {% include "website/components/form_field.html" with field=row.reminder_on only %}
+      {% include "website/components/form_field.html" with field=row.responsible_role only %}
+      {% include "website/components/form_field.html" with field=row.responsible_code only %}
+      {% include "website/components/form_field.html" with field=row.notes only %}
+    </div>
+  </fieldset>
+  {% endfor %}
+  <button type="submit">Entwurf speichern</button>
+</form>
+{% endif %}
+{% endblock %}

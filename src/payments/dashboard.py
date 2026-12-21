@@ -60,6 +60,17 @@ def association_liabilities(year):
             "open_cents": row["open_cents"], "open_label": money(row["open_cents"]),
             "overpaid_cents": row["overpaid_cents"],
             "overpaid_label": money(row["overpaid_cents"]),
+            "rebate_cents": row.get("rebate_cents"),
+            "rebate_known": row.get("rebate_known", False),
+            "rebate_label": (money(row["rebate_cents"]) if row.get("rebate_known") else "unbekannt"),
+            "invoice_documented": row.get("invoice_documented", False),
+            "invoice_cents": row.get("invoice_cents"),
+            "invoice_label": (money(row["invoice_cents"])
+                              if row.get("invoice_documented") else "nicht dokumentiert"),
+            "invoice_difference_cents": row.get("invoice_difference_cents"),
+            "payment_paths_label": row.get("payment_paths_label", "—"),
+            "status": row.get("status", ""),
+            "status_label": row.get("status_label", ""),
         } for row in grouped]
     except ValidationError as error:
         return None, " ".join(error.messages), []
@@ -68,7 +79,10 @@ def association_liabilities(year):
          "billed_cents": row["billed_cents"], "billed_label": row["billed_label"],
          "remitted_cents": row["remitted_cents"], "remitted_label": row["remitted_label"],
          "open_cents": row["open_cents"], "open_label": row["open_label"],
-         "overpaid_cents": row["overpaid_cents"], "overpaid_label": row["overpaid_label"]}
+         "overpaid_cents": row["overpaid_cents"], "overpaid_label": row["overpaid_label"],
+         "rebate_label": row["rebate_label"],
+         "invoice_label": row["invoice_label"],
+         "payment_paths_label": row["payment_paths_label"]}
         for row in rows_out
     ]
     return rows_out, "", liability_rows
@@ -197,11 +211,20 @@ def _liability_context(selected):
     open_total = (
         "unbekannt" if unknown else money_zero(sum(row["open_cents"] for row in liability_rows))
     )
+    if unknown:
+        rebate_total = "unbekannt"
+    elif not liabilities:
+        rebate_total = money_zero(0)
+    elif all(row["rebate_known"] for row in liabilities):
+        rebate_total = money_zero(sum(row["rebate_cents"] or 0 for row in liabilities))
+    else:
+        rebate_total = "unbekannt"
     return {
         "liabilities": liabilities,
         "liabilities_error": liabilities_error,
         "liability_rows": liability_rows,
         "liability_open_total": open_total,
+        "liability_rebate_total": rebate_total,
         "schedule": schedule,
     }
 

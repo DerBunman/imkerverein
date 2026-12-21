@@ -15,6 +15,7 @@ from django.utils import timezone
 from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
+from annualcycle import projections as annualcycle_projections
 from circulars import access as circulars_access
 from equipment import access as equipment_access
 from equipment import selectors as equipment_selectors
@@ -101,6 +102,7 @@ class TaskSource:
     count: Callable[[HttpRequest], int]
     description: str = ""
     query: str = ""
+    query_for: Callable[[HttpRequest], str] | None = None
 
 
 NAVIGATION = {}
@@ -404,6 +406,11 @@ def render_membership_allows(request):
     return bound_account_allows(request.user, timezone.localdate())
 
 
+def _shows_dashboard_task_section(request):
+    match = getattr(request, "resolver_match", None)
+    return match is None or (match.namespace == "accounts" and match.url_name == "home")
+
+
 def _tasks_for_state(request, state):
     if state.tasks is not None:
         return state.tasks
@@ -422,6 +429,11 @@ def _tasks_for_state(request, state):
     orders_member_enabled = projected.get("orders", True) if is_read else True
     orders_admin_enabled = projected.get("orders-admin", True) if is_read else True
     fulfillment_admin_enabled = projected.get("fulfillment-admin", True) if is_read else True
+    annual_cycle_enabled = projected.get("annual-cycle", True) if is_read else True
+    if is_read and not annual_cycle_enabled and _shows_dashboard_task_section(request):
+        # Responsible non-finance roles get their own due plan tasks in the dashboard
+        # task list; on other pages the annual-cycle navigation entry is finance-scoped.
+        annual_cycle_enabled = annualcycle_projections.portal_visible(request, finance=False)
     if is_read and equipment_enabled:
         _equipment_pending(request)
     if is_read and (orders_member_enabled or orders_admin_enabled):
@@ -432,6 +444,7 @@ def _tasks_for_state(request, state):
         and not (is_read and key == "orders-member" and not orders_member_enabled)
         and not (is_read and key == "orders-admin" and not orders_admin_enabled)
         and not (is_read and key == "fulfillment-notices" and not fulfillment_admin_enabled)
+        and not (is_read and key == "annual-cycle" and not annual_cycle_enabled)
         and (count := source.count(request)) > 0
     )
     return state.tasks
@@ -449,10 +462,15 @@ def pending_tasks(request):
         return _tasks_for_state(request, state)
 
 
+def _task_url(request, source):
+    query = source.query_for(request) if source.query_for is not None else source.query
+    return reverse(source.route) + query
+
+
 def task_section(request):
     items = tuple(
         DashboardItem(
-            title=source.title, url=reverse(source.route) + source.query,
+            title=source.title, url=_task_url(request, source),
             description=source.description, task_count=count,
         )
         for _, source, count in pending_tasks(request)
@@ -550,6 +568,10 @@ def navigation_permissions(request):
     projected["annual-adjust"] = fee_batch.ADJUST in granted
     projected["finances"] = bool(granted.intersection(payment_access.READ_CODES))
     projected["finances-manage"] = payment_access.MANAGE in granted
+    projected["annual-cycle"] = projected["finances"]
+    if projected["finances"]:
+        # Prime the cached GET/HEAD projection for the finance-scoped task adapter.
+        annualcycle_projections.portal_visible(request, finance=True)
     projected["equipment"] = equipment_member
     projected["equipment-admin"] = bool(granted.intersection(set(equipment_access.EQUIPMENT_CODES)))
     projected["orders"] = equipment_member
@@ -816,6 +838,12 @@ register_navigation(NavigationAdapter(
     icon="tag",
 ))
 register_navigation(NavigationAdapter(
+    "annual-cycle", "club", "annualcycle:index", "Jahresablauf",
+    annualcycle_projections.navigation_allowed,
+    route_matches("annualcycle", prefix=""),
+    icon="calendar",
+))
+register_navigation(NavigationAdapter(
     "event-delivery", "club", "events:manual_notices", "Terminbenachrichtigungen",
     event_delivery.can_list, route_matches("events", "manual_notices"), icon="calendar",
 ))
@@ -957,6 +985,12 @@ register_task("annual-delivery", TaskSource(
 register_task("fee-reminders", TaskSource(
     "finances", "Offene Zahlungserinnerungen", "payments:fee_reminders",
     pending_fee_reminder_count, "Offene Beitragsforderungen vor oder nach Fälligkeit nachhalten.",
+))
+register_task("annual-cycle", TaskSource(
+    "annual-cycle", "Jahresablauf-Fristen", "annualcycle:index",
+    annualcycle_projections.task_count,
+    "Fällige Jahresprozesse im verantwortlichen Scope prüfen; bestehende Aufgaben bleiben getrennt.",
+    query_for=annualcycle_projections.task_query,
 ))
 register_task("event-delivery", TaskSource(
     "event-delivery", "Offene Terminbenachrichtigungen", "events:manual_notices",

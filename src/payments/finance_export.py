@@ -730,6 +730,7 @@ def _signed_case():
 
 
 def _add_fee_sections(add, bounds, cutoff):
+    fee_totals = {"rebate_known": True, "rebate_cents": 0}
     start_year, end_year = _year_bounds(bounds)
     campaigns = list(
         ColonyReportingYear.objects.filter(year__gte=start_year, year__lte=end_year)
@@ -755,14 +756,31 @@ def _add_fee_sections(add, bounds, cutoff):
                 status = "offen"
             else:
                 status = "ausgeglichen"
+            rebate = (
+                f"{row['rebate_cents']} Cent" if row.get("rebate_known")
+                else "unbekannt"
+            )
+            invoice = (
+                f"{row['invoice_cents']} Cent (Abweichung {row['invoice_difference_cents']} Cent)"
+                if row.get("invoice_documented") else "nicht dokumentiert"
+            )
+            if row.get("rebate_known"):
+                fee_totals["rebate_cents"] += row.get("rebate_cents") or 0
+            else:
+                fee_totals["rebate_known"] = False
             add(_row(
                 "Verband", Referenz=f"Verband:{campaign.year}:{row['identity']}",
                 Konto_Empfaenger=row["recipient"], Art="Verbandsposition",
                 Richtung_Status=status, Brutto_Cent=due, Waehrung="EUR",
                 Betrag_Cent=paid, Saldo_Cent=due - paid,
-                Zweck_Beschreibung=f"Beitragsjahr {campaign.year}",
+                Zweck_Beschreibung=(
+                    f"Beitragsjahr {campaign.year}; enthaltene Rückvergütung: {rebate}; "
+                    f"Verbandsrechnung: {invoice}; "
+                    f"tatsächliche Zahlungswege: {row.get('payment_paths_label', '—')}"
+                ),
                 Bezug=f"Jahr {campaign.year}",
             ))
+    return fee_totals
 
 
 def _sum_section(rows, section, column):
@@ -795,7 +813,7 @@ def _sum_negative_abs_section(rows, section, column):
     return total
 
 
-def _add_summary_sections(rows, add, accounts, cash_state):
+def _add_summary_sections(rows, add, accounts, cash_state, fee_totals=None):
     def metric(art, value, **extra):
         add(_row("Summenabgleich", Art=art, Betrag_Cent=value, **extra))
 
@@ -833,6 +851,15 @@ def _add_summary_sections(rows, add, accounts, cash_state):
     metric("Verband Offen gesamt", _sum_positive_section(rows, "Verband", "Saldo_Cent"))
     metric("Verband Überzahlung gesamt",
            _sum_negative_abs_section(rows, "Verband", "Saldo_Cent"))
+    if fee_totals is not None:
+        if fee_totals["rebate_known"]:
+            metric("Verband Rückvergütung enthalten", fee_totals["rebate_cents"])
+        else:
+            add(_row(
+                "Summenabgleich", Art="Verband Rückvergütung enthalten",
+                Richtung_Status="unbekannt",
+                Grund="Mindestens ein historischer Abrechnungssnapshot enthält keine Rückvergütungsangabe.",
+            ))
 
 
 def _csv_cell(value):
@@ -908,8 +935,8 @@ def build_export(actor, data):
 
         _add_ledger_sections(add, query_bounds, cutoff)
         accounts, cash_state = _add_cash_sections(rows, add, data, bounds, cutoff)
-        _add_fee_sections(add, query_bounds, cutoff)
-        _add_summary_sections(rows, add, accounts, cash_state)
+        fee_totals = _add_fee_sections(add, query_bounds, cutoff)
+        _add_summary_sections(rows, add, accounts, cash_state, fee_totals)
         if len(rows) > MAX_ROWS:
             raise ValidationError(
                 f"Der Finanzexport überschreitet {MAX_ROWS} Zeilen. Bitte Jahr oder Zeitraum eingrenzen.",
