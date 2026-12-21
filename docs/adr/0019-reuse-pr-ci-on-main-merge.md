@@ -28,3 +28,14 @@ Keep the required PR workflow and all of its checks. On a main `push`, an inexpe
 ## Validation requirements
 
 Unit tests must cover an exact eligible merge, direct/non-merge pushes, base/head/tree mismatches, wrong workflow/event, failed/pending/cancelled runs, missing PR/run association, duplicate PR associations and fail-closed API errors. Workflow checks continue to prove one full pytest invocation and existing fail-fast/security gates. Validate locally before requesting a PR; verify actual GitHub savings from completed run timings only after an eligible future merge. No extra scheduled CI or new CI dependency.
+
+## Addendum 2026-12-22: aggregate required check and branch protection
+
+The owner requested branch protection for `main` and an always-running aggregate gate, while keeping the requirement that the full test suite is not repeated on `main` after an exact successful PR CI proof. Branch protection is enabled for `main` with pull-request requirement, strict required status checks, no admin bypass, no force-pushes or deletion, and required conversation resolution.
+
+`.github/workflows/ci.yml` adds a lightweight `gate` job that runs no tests or builds. It runs with `always() && !cancelled()` after `main_ci_reuse`, `checks` and `infrastructure` and calls `deploy/ci/ci_gate.py`. It succeeds only when:
+
+- the event is a `push` to `refs/heads/main`, `main_ci_reuse` succeeded with output `true`, and both `checks` and `infrastructure` were legitimately skipped; or
+- `checks` succeeded and `infrastructure` succeeded for `full` mode or was skipped for `docs`/`fast`, with the preflight skipped on non-main events (or successful with `false` on a main push).
+
+Every missing, failed, cancelled, malformed or unexpected result fails closed. `gate` is intended to become the sole required branch-protection context. Rollout order is to merge this workflow first and then switch the required context from `checks` to `gate`; PR heads without the new workflow cannot produce `gate`. Requiring `checks` alone would not cover a later infrastructure failure, and requiring `infrastructure / compose` directly would block docs-only PRs. The exact reuse proof, its trust limitations, and the requirement for owner plus independent security review of workflow-control changes remain unchanged. No automerge, release or deployment is activated.
