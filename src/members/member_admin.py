@@ -10,6 +10,7 @@ from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 
 from . import applications, audit_history, import_csv, import_service, type_admin
+from .member_number import next_member_number
 from .models import (
     ApplicationDecision,
     Member,
@@ -183,7 +184,7 @@ def _approve_application(application, actor, data, decision_date, reference):
         raise ValidationError("Möglicher Bestandsdatensatz. Identität vor Aufnahme separat klären.")
     identity = uuid4()
     member = Member.objects.create(
-        id=identity, member_number="IV-" + identity.hex,
+        id=identity, member_number=next_member_number(),
         given_names=application.given_names, family_name=application.family_name,
         person_kind=person_kind, organization_name=organization,
         contact_email=application.email, street=application.street, postal_code=application.postal_code,
@@ -290,7 +291,7 @@ def admit_manually(request, data):
     _check_manual_admission_duplicate(person, organization, email, data)
     identity = uuid4()
     member = Member(
-        id=identity, member_number="IV-" + identity.hex,
+        id=identity, member_number=next_member_number(),
         given_names=data["given_names"], family_name=data["family_name"],
         person_kind=person, organization_name=organization, salutation=data.get("salutation", ""),
         birth_date=data.get("birth_date"), contact_email=email, street=data["street"],
