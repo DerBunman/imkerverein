@@ -49,7 +49,10 @@ def decrypt_seed(user, token, *, ttl=None):
 def current_account(request, *, lock=False):
     if not request.user.is_authenticated:
         return None
-    qs = User.objects.select_for_update() if lock else User.objects
+    # Lock the account row without blocking foreign-key KEY SHARE inserts from
+    # concurrent finance transactions that lock members before referencing the
+    # acting account. FOR NO KEY UPDATE still serializes password/MFA/grant changes.
+    qs = User.objects.select_for_update(no_key=True) if lock else User.objects
     user = qs.filter(pk=request.user.pk, is_active=True).first()
     if user is None or not constant_time_compare(
         request.session.get(HASH_SESSION_KEY, ""), user.get_session_auth_hash()

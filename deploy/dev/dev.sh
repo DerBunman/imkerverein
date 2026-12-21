@@ -312,6 +312,7 @@ case "$action" in
         trap 'tc down --volumes --remove-orphans' EXIT
         tc up -d --wait test-db
         tc run --rm -T -e IMKERVEREIN_BENCHMARK=1 test pytest -p no:cacheprovider -s tests/integration/website_cms/test_performance_baseline.py
+        tc run --rm -T -e IMKERVEREIN_BENCHMARK=1 test pytest -p no:cacheprovider -s tests/integration/website_cms/test_finance_integrity_benchmark.py
         ;;
     test|test-smoke)
         dc build app db
