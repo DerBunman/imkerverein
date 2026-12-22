@@ -63,9 +63,9 @@ def reminder_event(manager, client, *, starts_in=timedelta(hours=1)):
 def test_preferences_defaults_navigation_and_initial_render(local_cms):
     user, member, client = create_profile("notification-prefs")
     other, other_member, _ = create_profile("notification-prefs-other")
-    # Default: no rows, all optional categories off.
+    # Default: no rows, optional categories active unless explicitly opted out.
     assert preferences.current(user) == {
-        "revision": 0, "events": False, "news": False,
+        "revision": 0, "events": True, "news": True,
     }
     home = client.get(reverse("accounts:home"))
     assert home.status_code == HTTPStatus.OK
@@ -94,9 +94,10 @@ def test_preferences_defaults_navigation_and_initial_render(local_cms):
     ids = re.findall(r'\bid="([^"]+)"', content)
     assert len(ids) == len(set(ids))
     assert "Ein öffentlicher Abmeldelink ohne Anmeldung existiert nicht" in content
+    assert "standardmäßig eingeschaltet" in content
     form = page.context["form"]
     assert [form[name].value() for name in ("events_enabled", "news_enabled")] == [
-        False, False,
+        True, True,
     ]
     del member, other_member
 
@@ -110,40 +111,40 @@ def test_preferences_update_audit_stale_csrf_and_mfa(local_cms):
     assert not NotificationPreference.objects.exists()
 
     response = client.post(PREFERENCES_PATH, {
-        "expected": 0, "events_enabled": "on", "user": other.pk,
+        "expected": 0, "news_enabled": "on", "user": other.pk,
     })
     assert response.status_code == HTTPStatus.FOUND
     preference = NotificationPreference.objects.get(user=user)
-    assert (preference.events_enabled, preference.news_enabled) == (True, False)
+    assert (preference.events_enabled, preference.news_enabled) == (False, True)
     assert preference.revision == 1
     event = NotificationPreferenceEvent.objects.get(user=user)
     assert event.actor == user
     assert event.changed_fields == ["events"]
-    assert event.before["events"] is False and event.after["events"] is True
+    assert event.before["events"] is True and event.after["events"] is False
     assert not NotificationPreference.objects.filter(user=other).exists()
-    assert "Termine: Aus → An" in client.get(PREFERENCES_PATH).content.decode()
+    assert "Termine: An → Aus" in client.get(PREFERENCES_PATH).content.decode()
 
     stale = client.post(PREFERENCES_PATH, {
-        "expected": 0, "events_enabled": "", "news_enabled": "on",
+        "expected": 0, "events_enabled": "on", "news_enabled": "on",
     })
     assert stale.status_code == HTTPStatus.BAD_REQUEST
     preference.refresh_from_db()
-    assert preference.events_enabled is True and preference.news_enabled is False
+    assert preference.events_enabled is False and preference.news_enabled is True
     assert NotificationPreferenceEvent.objects.filter(user=user).count() == 1
 
     response = client.post(PREFERENCES_PATH, {
-        "expected": 1, "events_enabled": "", "news_enabled": "on",
+        "expected": 1, "events_enabled": "on", "news_enabled": "",
     })
     assert response.status_code == HTTPStatus.FOUND
     preference.refresh_from_db()
     assert preference.revision == PREFERENCE_REVISION_TWO
-    assert (preference.events_enabled, preference.news_enabled) == (False, True)
+    assert (preference.events_enabled, preference.news_enabled) == (True, False)
     events = list(NotificationPreferenceEvent.objects.filter(user=user).order_by("pk"))
     assert events[0].changed_fields == ["events"]
     assert events[1].changed_fields == ["events", "news"]
     # No duplicate event/revision when nothing changes.
     assert client.post(PREFERENCES_PATH, {
-        "expected": 2, "news_enabled": "on",
+        "expected": 2, "events_enabled": "on",
     }).status_code == HTTPStatus.FOUND
     assert NotificationPreference.objects.get(user=user).revision == PREFERENCE_REVISION_TWO
     assert NotificationPreferenceEvent.objects.filter(user=user).count() == TWO_EVENTS
@@ -173,21 +174,30 @@ def test_mandatory_mail_ignores_preferences_and_optional_helpers(local_cms):
     payload = outbox.decode(job)
     assert payload["recipients"] == [member.contact_email.strip().lower()]
     assert outbox.delivery_allowed(job, payload)
-    # All optional categories are off, yet the transactional confirmation is mandatory.
-    assert preferences.current(user)["events"] is False
+    # Default-active optional categories; transactional confirmations remain mandatory.
+    assert preferences.current(user) == {"revision": 0, "events": True, "news": True}
     assert preferences.optional_kind_allowed("event_confirm", member) is True
     assert preferences.optional_kind_allowed("colony_reminder", member) is True
     assert preferences.optional_kind_allowed("loan_overdue", member) is True
     assert preferences.optional_kind_allowed("fee_reminder", member) is True
-    assert preferences.optional_kind_allowed("event_reminder", member) is False
-    assert not preferences.optional_delivery_allowed(member, "news")
-    assert not preferences.optional_delivery_allowed(member, "circulars")
-
-    enable_preference(user, events_enabled=True, news_enabled=True)
+    assert preferences.optional_kind_allowed("event_reminder", member) is True
     assert preferences.optional_delivery_allowed(member, "events") is True
     assert preferences.optional_delivery_allowed(member, "news") is True
     # Removed #46 category: circulars are mandatory notices (#48), never optional.
     assert preferences.optional_delivery_allowed(member, "circulars") is False
+
+    # An explicit opt-out is stored and blocks optional delivery until re-enabled.
+    preferences.save(
+        request_for(user, member_client), expected=0,
+        events_enabled=False, news_enabled=False,
+    )
+    assert preferences.current(user)["events"] is False
+    assert preferences.optional_kind_allowed("event_reminder", member) is False
+    assert not preferences.optional_delivery_allowed(member, "events")
+    assert not preferences.optional_delivery_allowed(member, "news")
+    enable_preference(user, events_enabled=True, news_enabled=True)
+    assert preferences.optional_delivery_allowed(member, "events") is True
+    assert preferences.optional_delivery_allowed(member, "news") is True
     assert preferences.optional_kind_allowed("event_reminder", member) is True
 
     # Unverified, shared, or inactive addresses never receive optional mail.
@@ -217,7 +227,7 @@ def test_mandatory_mail_ignores_preferences_and_optional_helpers(local_cms):
     del registration, member_client, member
 
 
-def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallback(
+def test_optional_event_reminder_default_active_opt_out_revocation_and_manual_fallback(
     local_cms, mailoutbox,
 ):
     manager, client = account("prefs-reminder-manager", PermissionCode.EVENTS_MANAGE)
@@ -225,10 +235,6 @@ def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallba
     user, member, member_client = create_profile("prefs-reminder-member")
     verify_email(user)
     event_services.register_self(request_for(user, member_client), event.pk)
-    assert event_reminders.schedule_due() == 0
-    assert not OutboxMessage.objects.filter(kind="event_reminder").exists()
-
-    enable_preference(user, events_enabled=True)
     assert event_reminders.schedule_due() == 1
     job = OutboxMessage.objects.get(kind="event_reminder")
     payload = outbox.decode(job)
@@ -237,9 +243,8 @@ def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallba
     assert manual.state == "pending" and manual.mail_event == job.pk
     # Revoking via the service terminates the waiting job and manual notice
     # immediately; no later worker run or re-opt-in may revive or replace it.
-    preference = NotificationPreference.objects.get(user=user)
     preferences.save(
-        request_for(user, member_client), expected=preference.revision,
+        request_for(user, member_client), expected=0,
         events_enabled=False, news_enabled=False,
     )
     job.refresh_from_db()
@@ -255,7 +260,7 @@ def test_optional_event_reminder_default_off_opt_in_revocation_and_manual_fallba
     assert not manual_delivery.visible(manager_request).filter(pk=manual.pk).exists()
     assert outbox.run_batch() == {}
     # Re-opt-in does not revive the cancelled job or create a duplicate one.
-    preference.refresh_from_db()
+    preference = NotificationPreference.objects.get(user=user)
     preferences.save(
         request_for(user, member_client), expected=preference.revision,
         events_enabled=True, news_enabled=False,

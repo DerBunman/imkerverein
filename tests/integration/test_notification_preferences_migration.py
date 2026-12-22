@@ -118,3 +118,33 @@ def test_restore_generation_token_migration_upgrade_and_reverse():
         assert applied_contains(current)
     finally:
         migrate(*latest)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_notification_preference_default_active_migration_preserves_explicit_rows():
+    assert connection.vendor == "postgresql"
+    latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+    previous = ("notifications", "0009_inapp_notification")
+    current = ("notifications", "0010_notification_preference_defaults_active")
+    try:
+        migrate(previous)
+        old_apps = MigrationExecutor(connection).loader.project_state(previous).apps
+        OldPreference = old_apps.get_model("notifications", "NotificationPreference")
+        user = User.objects.create_user("default-active-migration@example.invalid")
+        preference = OldPreference.objects.create(
+            user_id=user.pk, events_enabled=False, news_enabled=True, revision=1,
+        )
+        migrate(current)
+        assert applied_contains(current)
+        kept = NotificationPreference.objects.get(pk=preference.pk)
+        assert kept.events_enabled is False and kept.news_enabled is True
+        fresh_user = User.objects.create_user("default-active-new@example.invalid")
+        fresh = NotificationPreference.objects.create(user=fresh_user)
+        assert fresh.events_enabled is True and fresh.news_enabled is True
+        migrate(previous)
+        assert not applied_contains(current)
+        NotificationPreference.objects.filter(user__in=[user, fresh_user]).delete()
+        migrate(current)
+        assert applied_contains(current)
+    finally:
+        migrate(*latest)
