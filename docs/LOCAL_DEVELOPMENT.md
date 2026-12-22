@@ -33,6 +33,20 @@ Backup/Restore ausschließlich für synthetische Daten. Restore ist bei gleicher
 
 Start, Wartung und Wiederanlauf ausschließlich mit den Make-Befehlen. Direkte Compose-Starts umgehen die Startprüfung für Worker und Mailpit.
 
+### Lokaler Backup-/Restore-Drill (#72)
+
+Der lokale Drill verwendet ausschließlich synthetische Daten und ersetzt weder die verschlüsselte Offsite-Sicherung noch den produktionsnahen Upgrade-/Restore-Nachweis aus #72/#73.
+
+1. Ausgangsstand sichern: `make backup`. Das Skript prüft die Medienkonsistenz, stoppt App/Worker, erzeugt `database.dump`, `media.tar` und `SHA256SUMS` unter `backups/local-...` und startet den Stack anschließend wieder.
+2. Nach dem Backup eine synthetische Änderung erzeugen, z. B. einen Testdatensatz und Markerdateien in `/app/media/public` und `/app/media/private`, damit der Restore nachweisbar auf den Sicherungsstand zurückführt.
+3. Restore ausführen: `make restore BACKUP=backups/local-... CONFIRM=local-dev`. Das Skript prüft Pfad, Dateien, Checksums und Medienarchiv, erzeugt eine Recovery-Sicherung, stellt DB/Medien wieder her, prüft `migrate --check` und `audit_cms_media --check` und aktiviert die Mail-Sperre. Nach Erfolg läuft nur die App; Worker und Mailpit bleiben bis zur dokumentierten Prüfung und Freigabe gestoppt.
+4. Nachkontrolle: Datenbestand und Medien-Hashes entsprechen dem Ausgangsstand, synthetische Marker sind entfernt, `make mail-status` zeigt die Sperre, `/healthz/` und `/readyz/` antworten ok.
+5. Nur im synthetischen Testbetrieb: Sperre mit dem Zeitstempel aus `make mail-status` über `mail_outbox --clear-restore-quarantine --confirm-reviewed '<Zeitstempel>'` aufheben und mit `make up` den Stack wieder vollständig starten. Bei produktivem Wiederanlauf ist zusätzlich die externe Reconciliation nach #73 erforderlich.
+
+Schlägt die Medienprüfung vor dem Dump fehl, bricht `make backup` vor der Sicherung ab; App/Worker bleiben bis zur Ursachenklärung gestoppt. Manipulierte Checksums, Symlinks oder Archive ohne erwartete Mail-Sperre werden vor jedem Restore-Schritt abgewiesen.
+
+**Letzter lokaler Nachweis (22.12.2026, Basis `596096e`):** `make backup` erfolgreich (4,5 MiB: DB 916 KiB, Medien 3,6 MiB; `audit_cms_media --check` ohne Befund). Danach wurden ein synthetischer Marker-Datensatz sowie je eine Markerdatei in `/app/media/public` und `/app/media/private` angelegt. `make restore ...` war erfolgreich in 27 s; die Recovery-Sicherung wurde automatisch erstellt. Wiederhergestellt: 14 Mitglieder, 10 Medienassets, 16 Dokumente, 12 Revisionen und 4 versendete Outbox-Einträge; das Medien-Hash-Inventar (28 Dateien) war identisch, der Marker-Datensatz und die Markerdateien waren entfernt. `audit_cms_media --check`, `migrate --check` und `manage.py check` waren ohne Befund; `/healthz/` und `/readyz/` waren ok. Eine manipulierte Sicherung wurde vor jedem Restore-Schritt abgewiesen. **Nicht produktiv gemessen:** RPO 24 h/RTO 4 h, verschlüsselte Offsite-Sicherung, Schlüsselverwaltung, getrennte Zielumgebung, Zahlungsabgleich sowie Lösch-/Widerrufs-Replay bleiben offen.
+
 ### Mail nach Restore oder Upgrade
 
 `make restore` akzeptiert ausschließlich synthetische, schemagleiche Archive mit der Versandsperre. Es übernimmt keinen archivierten Freigabestatus. Nach Erfolg startet nur die App. `make up`, `make update` und der Wiederanlauf nach `make backup` prüfen die Migrationen und die Sperre. Fehlt bei einem abgebrochenen Restore die Sperrzeile, bleibt der Start blockiert: Ursache und Sicherung prüfen, Restore kontrolliert abschließen. Keine Zeile von Hand erzeugen.

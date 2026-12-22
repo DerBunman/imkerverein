@@ -9,6 +9,7 @@ Sicherheits- und rechtebezogene Beobachtungen stehen ausschließlich in `local-d
 - **Beobachtung:** Vor dem frischen Aufsetzen der lokalen Instanz brach `make backup` ab, weil `audit_cms_media` im damaligen lokalen Bestand `invalid references: 1` meldete. Der Reset wurde anschließend nach ausdrücklicher lokaler Freigabe ausgeführt.
 - **Nachprüfung nach Reset/Seed:** `audit_cms_media --check` meldet `Assets: 10; missing: 0; size mismatch: 0; invalid references: 0; unused assets: 0; orphaned files/directories: 0`.
 - **Bewertung:** Der Altbestand ist durch den lokalen Reset nicht mehr reproduzierbar; die Ursache der damaligen ungültigen Referenz wurde nicht abschließend geklärt. Vor Etappe 2 sollte ein Backup/Restore-Test mit der frisch geseedeten Instanz eingeplant werden. Kein Fix in `src/`.
+- **Nachtrag 22.12.2026:** Der lokale synthetische Backup-/Restore-Drill auf der frisch geseedeten Instanz war erfolgreich (Details und Grenzen in [LOCAL_DEVELOPMENT.md](../LOCAL_DEVELOPMENT.md#lokaler-backup-restore-drill-72)). Marker-Daten und -Medien wurden entfernt, DB-/Medienbestand und Mail-Sperre korrekt wiederhergestellt; die damalige Altbestandsursache bleibt historisch offen.
 
 ## B2 – Ehrenmitgliedschaft ist im UI gesperrt (offene B01-Regel)
 
