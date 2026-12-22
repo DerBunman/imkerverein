@@ -22,13 +22,14 @@ sowie gescopte CSV-Exporte und Audit-Regressionen.
   Pflichtantworten auf die eigene Anmeldung.
 - **Optionale Kategorien** sind `Termine` und `News` (die frühere Kategorie
   `Rundschreiben` ist mit #48 als Pflichtmitteilung entfallen).
-  Sie sind standardmäßig **Opt-in = aus** (Datenschutz/B08). Die eigenen
-  Einstellungen werden ausschließlich im angemeldeten Bereich unter
-  `/konto/benachrichtigungen/` (Navigation „Mein Konto → Benachrichtigungen“)
-  mit CSRF-Schutz, Revisionsprüfung, Änderungsprotokoll und ohne öffentlichen
-  Abmeldelink verwaltet. Eine bestätigte Anmeldung löst **keine** optionale
-  Terminerinnerung aus; nur ausdrücklich aktivierte Konten erhalten optionale
-  `event_reminder`-Mitteilungen. Die Pflichtantworten (Bestätigung, Absage,
+  Sie sind standardmäßig **aktiv** (Owner-Entscheidung 2026-12-22) und im
+  eigenen Konto abbestellbar. Die eigenen Einstellungen werden ausschließlich
+  im angemeldeten Bereich unter `/konto/benachrichtigungen/` (Navigation
+  „Mein Konto → Benachrichtigungen“) mit CSRF-Schutz, Revisionsprüfung,
+  Änderungsprotokoll und ohne öffentlichen Abmeldelink verwaltet. Eine
+  bestätigte Anmeldung kann eine optionale Terminerinnerung auslösen, solange
+  die Kategorie nicht abbestellt ist; eine explizite Abbestellung wird
+  gespeichert und beachtet. Die Pflichtantworten (Bestätigung, Absage,
   Änderung, Entfernung, Nachrücken) bleiben davon getrennt und werden nicht
   als optionale Erinnerungen ausgegeben.
 - Optionale E-Mails gehen nur an eine aktuell verifizierte, eindeutig
@@ -325,11 +326,11 @@ Reservierungseintrag allein ist weiterhin keine Ausleihe.
   `tests/integration/website_cms/test_equipment_dashboard_reminders.py` und
   `tests/integration/test_equipment_reminders_migration.py`,
   `tests/integration/test_equipment_reminder_upgrade_delivery.py` hinzu (Präferenzen,
-  Pflicht-/Optional-Gating, Termin-Erinnerungs-Opt-in/Widerruf, Einstellungen,
+  Pflicht-/Optional-Gating, Termin-Erinnerungs-Abbestellung/Widerruf, Einstellungen,
   Fälligkeits-/Wiederholungsplanung, Parallelität, manueller Fallback ohne
   Transport, Verlängerung/Rückgabe, Übersicht/Kontaktschutz/CSV-Exporte/
   Audit-Scope, Migrationen). Die Regressionen decken zusätzlich Opt-out/
-  erneutes Opt-in/Worker/manuelle Abschlussprüfung, fremde Ausleihfälligkeit,
+  erneutes Aktivieren/Worker/manuelle Abschlussprüfung, fremde Ausleihfälligkeit,
   anonymisierte Belegung vs. „nicht sichtbar“, Suchfeldfreigabe,
   Vorlauf-Ablauf, historische Upgrade-Evidenz/Legacy-Auftrag,
   Exportfilter/POST-Exportformulare/GET-405/Audit/effektive Höchstleihdauer ab.

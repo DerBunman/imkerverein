@@ -1,10 +1,10 @@
-"""Optional notification categories, opt-in defaults and mandatory separation.
+"""Optional notification categories, default-active policy and mandatory separation.
 
 Mandatory notices (account/security, payments/contributions, equipment/loan
 obligations, statutory/club obligations such as colony reporting and circulars)
-never consult these preferences. Optional categories (events, news) are off by
-default and only delivered to a currently verified, uniquely assigned account
-address of an active bound member.
+never consult these preferences. Optional categories (events, news) are enabled
+by default when no explicit preference row exists and only delivered to a
+currently verified, uniquely assigned account address of an active bound member.
 """
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
@@ -21,6 +21,7 @@ CATEGORY_LABELS = {
     "events": "Termine",
     "news": "News",
 }
+DEFAULT_OPTIONAL_ENABLED = True
 OPTIONAL_CATEGORIES = tuple(CATEGORY_FIELDS)
 # Optional mail kinds currently connected to a preference category. Future
 # news producers (#33) must consult optional_delivery_allowed. Circulars (#48)
@@ -37,7 +38,7 @@ MANDATORY_GROUPS = (
 )
 
 
-def field_values(events_enabled=False, news_enabled=False):
+def field_values(events_enabled=DEFAULT_OPTIONAL_ENABLED, news_enabled=DEFAULT_OPTIONAL_ENABLED):
     for value in (events_enabled, news_enabled):
         if type(value) is not bool:
             raise ValidationError("Ungültige Einstellung für optionale Mitteilungen.")
@@ -49,7 +50,7 @@ def field_values(events_enabled=False, news_enabled=False):
 
 def snapshot(preference):
     if preference is None:
-        return {"revision": 0, **{category: False for category in OPTIONAL_CATEGORIES}}
+        return {"revision": 0, **{category: DEFAULT_OPTIONAL_ENABLED for category in OPTIONAL_CATEGORIES}}
     return {
         "revision": preference.revision,
         **{category: bool(getattr(preference, field)) for category, field in CATEGORY_FIELDS.items()},
@@ -146,23 +147,27 @@ def channel_available(user):
 
 
 def optional_category_enabled(member, category):
-    """Explicit opt-in on an active member account (no mail suitability check)."""
+    """Default-active category on an active account unless explicitly opted out."""
     field = CATEGORY_FIELDS.get(category)
     if field is None or member is None or not member.user_id:
         return False
     from django.utils import timezone
 
+    from accounts.models import User
     from members.selectors import active_member
 
     if not active_member(member, timezone.localdate()):
         return False
-    return NotificationPreference.objects.filter(
-        user_id=member.user_id, user__is_active=True, **{field: True},
-    ).exists()
+    if not User.objects.filter(pk=member.user_id, is_active=True).exists():
+        return False
+    preference = NotificationPreference.objects.filter(user_id=member.user_id).only(field).first()
+    if preference is None:
+        return DEFAULT_OPTIONAL_ENABLED
+    return bool(getattr(preference, field))
 
 
 def optional_delivery_allowed(member, category):
-    """True only for an explicit opt-in on a verified unique active address."""
+    """True for a default-active or explicitly enabled verified active address."""
     if not optional_category_enabled(member, category):
         return False
     from members import colony_reminders

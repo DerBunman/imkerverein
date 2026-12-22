@@ -218,6 +218,12 @@ Umfang/Betroffene Regel: Projektausrichtung, Lizenz-/Assets, CI-Ausführung, Bet
 
 Owner-Anweisung 2026-12-22: Die nächste Ausbaustufe ist eine zunächst lokale, produktionsnahe Pilotumgebung mit echten Daten, die später auf einen anderen Server übertragen werden kann. Sie darf auf dem Rechner des Owners laufen; Mailpit soll im Pilot aktiv sein. OpenAI-Kontingent wird in den nächsten Tagen nicht genutzt und bleibt für den unabhängigen Review nach R28 ausstehend; technische Vorbereitung läuft weiter, ohne den Review als erledigt zu behaupten. Umsetzung und Grenzen stehen in [PILOT_LOCAL.md](../PILOT_LOCAL.md) und [ADR-0023](../adr/0023-local-pilot-operations.md): expliziter Pilotmodus, einmaliger Erst-Admin-Bootstrap, lokaler Mailpit als reiner Testversand ohne externe Zustellung, portable Backups; G1–G5, #141, #182 und unabhängige Reviews bleiben offen. Keine öffentliche Produktion, kein externer SMTP-Versand und keine echten Zahlungen durch diese Anweisung.
 
+### 2026-12-22 — Optionale Mitteilungen standardmäßig aktiv
+
+Owner-Entscheidung 2026-12-22: Die optionalen Mitteilungskategorien `Termine` und `News` sind standardmäßig aktiv. Konten ohne explizite `NotificationPreference`-Zeile werden wie mit aktivierten optionalen Kategorien behandelt; eine ausdrückliche Abbestellung wird als Präferenzzeile gespeichert und respektiert. Pflichtmitteilungen und die übrigen Schutzregeln bleiben unverändert: keine öffentliche Abmeldung ohne Login, Zustellung nur an aktive gebundene Mitglieder mit verifizierter eindeutiger Adresse, weiterhin keine optionalen Mails an ungeeignete/geteilte/unklare Adressen. Die frühere Opt-in-Default-aus-Regel vom 2026-12-19 wird insoweit ersetzt. Migration `notifications.0010_notification_preference_defaults_active` ändert nur den Modell-Default; bestehende explizite Präferenzzeilen werden nicht überschrieben.
+
+Umfang/Betroffene Regel: Benachrichtigungseinstellungen #46; [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [PERMISSION_MODEL.md](../PERMISSION_MODEL.md), [DATA_MODEL.md](../DATA_MODEL.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):
