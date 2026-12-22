@@ -81,6 +81,73 @@ class CIGateTests(unittest.TestCase):
                         )
                     )
 
+    def test_manual_dispatch_accepts_valid_git_refnames(self):
+        for ref in (
+            "refs/heads/main",
+            "refs/heads/feature/x",
+            "refs/tags/v1.2.3",
+            "refs/tags/v1.2.3-rc.1",
+            "refs/heads/@",
+            "refs/heads/@@",
+            "refs/heads/a@b",
+            "refs/heads/über",
+            "refs/heads/foo./bar",
+            "refs/heads/foo.LOCK",
+            "refs/heads/foo.lock.bar",
+        ):
+            with self.subTest(manual_ref=ref):
+                self.assertTrue(
+                    result(
+                        event_name="workflow_dispatch",
+                        ref=ref,
+                        checks_mode="full",
+                        infrastructure_result="success",
+                    )
+                )
+
+    def test_manual_dispatch_rejects_invalid_git_refnames(self):
+        for ref in (
+            "refs/heads/foo..bar",
+            "refs/heads/foo//bar",
+            "refs/heads/foo/",
+            "refs/heads/.foo",
+            "refs/heads/foo/.bar",
+            "refs/heads/foo.lock",
+            "refs/heads/foo.lock/bar",
+            "refs/heads/foo/bar.lock",
+            "refs/heads/foo.",
+            "refs/heads/foo..",
+            "refs/heads/foo@{bar",
+            "refs/heads/foo~bar",
+            "refs/heads/foo^bar",
+            "refs/heads/foo:bar",
+            "refs/heads/foo?bar",
+            "refs/heads/foo*bar",
+            "refs/heads/foo[bar",
+            "refs/heads/foo\\bar",
+            "refs/heads/foo bar",
+            "refs/heads/foo\tbar",
+            "refs/heads/foo\nbar",
+            "refs/heads/foo\x7fbar",
+            "refs/heads/foo/./bar",
+            "refs/heads/foo/../bar",
+            "refs/heads/foo./",
+            "refs/remotes/main",
+            "refs/pull/1/merge",
+            "refs/heads/",
+            "refs/tags/",
+            "",
+        ):
+            with self.subTest(manual_ref=ref):
+                self.assertFalse(
+                    result(
+                        event_name="workflow_dispatch",
+                        ref=ref,
+                        checks_mode="full",
+                        infrastructure_result="success",
+                    )
+                )
+
     def test_unknown_or_malformed_event_ref_combinations_fail_closed(self):
         cases = (
             {"event_name": "", "ref": "refs/pull/1/merge"},

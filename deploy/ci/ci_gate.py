@@ -23,7 +23,30 @@ PR_REF = re.compile(r"refs/pull/[1-9][0-9]*/merge")
 RELEASE_TAG_REF = re.compile(
     r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?"
 )
-MANUAL_REF = re.compile(r"refs/(?:heads|tags)/[^\s]+")
+MANUAL_REF_PREFIXES = ("refs/heads/", "refs/tags/")
+_FORBIDDEN_REF_CHARS = frozenset(" ~^:?*[\\")
+
+
+def _is_valid_git_refname(ref: str) -> bool:
+    """Mirror the full-refname rules of git check-ref-format."""
+    if (
+        not ref
+        or "/" not in ref
+        or ref == "@"
+        or ref.endswith(("/", "."))
+        or ".." in ref
+        or "@{" in ref
+    ):
+        return False
+    if any(
+        ord(char) < 0x20 or ord(char) == 0x7F or char in _FORBIDDEN_REF_CHARS
+        for char in ref
+    ):
+        return False
+    for component in ref.split("/"):
+        if not component or component.startswith(".") or component.endswith(".lock"):
+            return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -71,11 +94,17 @@ def gate_passes(results: GateResults) -> bool:
                 and results.infrastructure_result == "skipped"
             )
         return _checks_pass(results, frozenset({"docs", "fast", "full"}))
-    if results.event_name == "push" and RELEASE_TAG_REF.fullmatch(results.ref):
+    if (
+        results.event_name == "push"
+        and RELEASE_TAG_REF.fullmatch(results.ref)
+        and _is_valid_git_refname(results.ref)
+    ):
         return _normal_skipped_preflight(results, frozenset({"full"}))
     if results.event_name == "workflow_dispatch":
-        return MANUAL_REF.fullmatch(results.ref) is not None and _normal_skipped_preflight(
-            results, frozenset({"full"})
+        return (
+            results.ref.startswith(MANUAL_REF_PREFIXES)
+            and _is_valid_git_refname(results.ref)
+            and _normal_skipped_preflight(results, frozenset({"full"}))
         )
     return False
 
