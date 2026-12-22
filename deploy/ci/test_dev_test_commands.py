@@ -15,7 +15,15 @@ SMOKE_FILES = (
 
 
 class DevTestCommands(unittest.TestCase):
-    def run_target(self, target, *, fail_test=False, worker_cap=None, mail_state=None):
+    def run_target(self, target, **options):
+        fail_test = options.pop("fail_test", False)
+        worker_cap = options.pop("worker_cap", None)
+        mail_state = options.pop("mail_state", None)
+        tamper_checksum = options.pop("tamper_checksum", False)
+        symlink_backup = options.pop("symlink_backup", False)
+        fail_audit = options.pop("fail_audit", False)
+        if options:
+            raise TypeError(f"Unexpected options: {sorted(options)}")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "deploy/dev").mkdir(parents=True)
@@ -38,6 +46,7 @@ class DevTestCommands(unittest.TestCase):
                 '  *" context inspect "*) echo unix:///var/run/docker.sock ;;\n'
                 '  *" volume inspect "*) exit 1 ;;\n'
                 '  *" mail_outbox --restore-state") cat "$HOME/mail-state" ;;\n'
+                '  *" audit_cms_media --check"*) test ! -f "$HOME/fail-audit" ;;\n'
                 '  *" db pg_restore --list") cat ;;\n'
                 '  *" db mktemp") echo "$HOME/list" ;;\n'
                 '  *" db sh -ec "*) cat > "$HOME/list" ;;\n'
@@ -49,6 +58,8 @@ class DevTestCommands(unittest.TestCase):
             docker.chmod(0o700)
             if fail_test:
                 (root / "fail-test").touch()
+            if fail_audit:
+                (root / "fail-audit").touch()
             if mail_state is not None:
                 (root / "mail-state").write_text(mail_state)
             env = {"HOME": directory, "PATH": f"{directory}:{os.environ['PATH']}"}
@@ -63,7 +74,13 @@ class DevTestCommands(unittest.TestCase):
                 (source / "SHA256SUMS").write_bytes(subprocess.check_output(
                     ["sha256sum", "database.dump", "media.tar"], cwd=source,
                 ))
-                env.update(CONFIRM="local-dev", BACKUP=str(source))
+                if tamper_checksum:
+                    (source / "database.dump").write_text(archive + "tampered\n")
+                backup_path = source
+                if symlink_backup:
+                    backup_path = root / "backups/local-link"
+                    backup_path.symlink_to(source)
+                env.update(CONFIRM="local-dev", BACKUP=str(backup_path))
             if worker_cap is not None:
                 env["PYTEST_XDIST_AUTO_NUM_WORKERS"] = str(worker_cap)
             result = subprocess.run(
@@ -93,6 +110,25 @@ class DevTestCommands(unittest.TestCase):
                 starts = [line for line in calls if " up -d --wait" in line]
                 self.assertFalse(any("worker" in line or "mailpit" in line for line in starts))
                 self.assertEqual(any("app" in line.split() for line in starts), state == "blocked")
+
+    def test_restore_rejects_tampered_and_symlinked_backups_before_mutation(self):
+        for options, message in (
+            ({"tamper_checksum": True}, "Backup checksum mismatch."),
+            ({"symlink_backup": True}, "Specify a local backup directory."),
+        ):
+            with self.subTest(options=options):
+                result, calls = self.run_target("restore", mail_state="blocked", **options)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+                self.assertFalse(any("pg_restore -U" in line for line in calls))
+                self.assertFalse(any("--quarantine-restored" in line for line in calls))
+
+    def test_backup_aborts_before_dump_when_media_audit_fails(self):
+        result, calls = self.run_target("backup", mail_state="open", fail_audit=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Local backup:", result.stdout)
+        self.assertTrue(any("stop worker app" in line for line in calls))
+        self.assertFalse(any("pg_dump" in line for line in calls))
 
     def test_default_target_runs_full_suite(self):
         result, calls = self.run_target("test")
