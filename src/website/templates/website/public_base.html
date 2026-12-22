@@ -19,5 +19,5 @@
   <div class="wrap">{% if draft_preview %}<p class="notice">Geschützte Entwurfsvorschau · Nicht veröffentlicht. <a href="{% url 'website:cms_edit' preview_revision.document_id %}">Zur Bearbeitung</a></p>{% include "website/components/link_warnings.html" %}{% endif %}{% include "website/components/preview.html" with preview_target="public" %}</div>
   {% block content %}{% endblock %}
 </main>
-<footer class="footer"><div class="wrap"><span>{{ site_name }} · Entwicklungsstand</span>{% content_edit_link "theme" "Erscheinungsbild bearbeiten" %}<span>Inhalte und Rechtstexte noch nicht freigegeben.</span></div></footer>
+<footer class="footer"><div class="wrap"><span>{{ site_name }} · Entwicklungsstand</span>{% content_edit_link "theme" "Erscheinungsbild bearbeiten" %}<span>Inhalte und Rechtstexte noch nicht freigegeben.</span>{% include "website/components/legal_footer.html" %}</div></footer>
 {% endblock %}

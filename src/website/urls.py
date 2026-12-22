@@ -7,6 +7,7 @@ from . import cms_views, contact, media_views, views
 app_name = "website"
 urlpatterns = [
     path("", views.home, name="home"),
+    path("lizenz/", views.license_page, name="license"),
     path("kontakt/", contact.contact_form, name="contact_form"),
     path("design/vorschau/", views.preview, name="preview"),
     path("favicon.svg", views.favicon, name="favicon"),

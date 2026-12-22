@@ -2,7 +2,7 @@
 
 Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
 
-Status: **Technische Entwicklung (EPIC-03 / Portal und CMS; EPIC-02 lokal abgeschlossen)**. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository ist öffentlich; eine Open-Source-Lizenz bedarf einer Entscheidung.
+Status: **Technische Entwicklung**. Die öffentliche Website, das Mitgliederportal und die wesentlichen Vereinsmodule (Mitglieder, Anträge, Rollen/Rechte, Geräte, Sammelbestellungen, Termine, Beiträge/Finanzen, Rundschreiben, Dokumente, Jahresablauf sowie Suche/Benachrichtigungen) sind lokal mit synthetischen Daten umgesetzt. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository ist öffentlich; der eigene Code steht unter **AGPL-3.0-or-later** (siehe [Lizenz](#lizenz)).
 
 ## Projektgrundlagen
 - [Lastenheft](docs/LASTENHEFT.md)
@@ -16,12 +16,13 @@ Status: **Technische Entwicklung (EPIC-03 / Portal und CMS; EPIC-02 lokal abgesc
 - [Datenschutz](docs/PRIVACY_CONCEPT.md)
 - [Betrieb](docs/OPERATIONS.md)
 - [Tests](docs/TEST_CONCEPT.md)
+- [Benutzeranleitung und Demo-Instanz](docs/anleitung/README-AGENTEN.md)
 - [Agentenregeln](AGENTS.md) · [Performance](docs/PERFORMANCE_GUIDELINES.md) · [Codequalität](docs/CODE_QUALITY.md) · [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md)
 - [Fachregeln](docs/BUSINESS_RULES.md) · [Berechtigungen](docs/PERMISSION_MODEL.md) · [UI](docs/UI_GUIDELINES.md)
 - [Modulverträge](docs/MODULE_CONTRACTS.md) · [Freigaben](docs/RELEASE_GATES.md) · [Anforderungsnachweis](docs/REQUIREMENTS_TRACEABILITY.md)
 
 ## Entwicklung
-Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch verwenden (genehmigte Integrationspakete ausgenommen). Erst die passenden lokalen Checks am exakten Kandidaten bestehen lassen; danach den vom Owner angeforderten PR erstellen. Dieser startet die normale CI. Keine zusätzliche manuelle CI vor dem PR, sofern der Owner sie nicht ausdrücklich anfordert. Ein Main-Push darf PR-CI nur bei exaktem, fail-closed Gleichheitsnachweis wiederverwenden; siehe ADR-0019. EPIC-01 und EPIC-02 sind im lokalen Entwicklungsumfang abgeschlossen; aktuelle Reihenfolge und Teilmeilensteine siehe Roadmap. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor expliziter Pilot-/Hostingfreigabe G5a.
+Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch verwenden (genehmigte Integrationspakete ausgenommen). Erst die passenden lokalen Checks am exakten Kandidaten bestehen lassen; danach den vom Owner angeforderten PR erstellen. Dieser startet die normale CI. Keine zusätzliche manuelle CI vor dem PR, sofern der Owner sie nicht ausdrücklich anfordert. Ein Main-Push darf PR-CI nur bei exaktem, fail-closed Gleichheitsnachweis wiederverwenden; siehe ADR-0019. Die Grundlagen (EPIC-01/02) sind im lokalen Entwicklungsumfang abgeschlossen; aktuelle Reihenfolge und Teilmeilensteine siehe Roadmap. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor expliziter Pilot-/Hostingfreigabe G5a.
 
 Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal
 
@@ -41,3 +42,11 @@ Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8
 
 ## CI und Security
 Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und main mit einer schlanken Entwicklungs-CI; Infrastrukturänderungen lösen die vollständigen Builds/Scans aus. Nur der separate Release-Workflow (manuell auf main oder Versionstag aus main) veröffentlicht vollständig geprüfte Images in GHCR. Manuelle CI-Ausführung prüft vollständig ohne Veröffentlichung. #141 qualifiziert die verschärfte CI vor G4. Automatische Produktivupdates sind ein späteres Ziel für vorab freigegebene Updateklassen; aktuell deaktiviert. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.
+
+## Lizenz
+
+Copyright (C) 2026 Lorenz Werner.
+
+Der eigene Quellcode dieses Projekts steht unter der [GNU Affero General Public License, Version 3 oder später](LICENSE) (**AGPL-3.0-or-later**). Der Quellcode ist öffentlich verfügbar unter https://github.com/DerBunman/imkerverein; die Weboberfläche verlinkt für Nutzer auf Quellcode und Lizenz.
+
+Fremdabhängigkeiten und gekennzeichnete Inhalte (z. B. Logo oder Biene-Foto) unterliegen ihren jeweiligen Lizenzen und Rechten; siehe `frontend/package-lock.json`, die Editor-Lizenzseite und die jeweiligen Quellen.

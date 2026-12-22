@@ -223,4 +223,6 @@ def test_latex_scope_function_pdfs_and_style_contract():
     build = (ROOT / "devtools" / "build_anleitung.py").read_text(encoding="utf-8")
     assert "funktionen.json" in build and "OUT_FUNCTIONS" in build and "legacy_roles" in build
     assert "main.pdf" in build and "ausgaben" in build
+    assert "chapter['key']" not in build and 'chapter["key"]' not in build
+    assert "document['key']" not in build and 'document["key"]' not in build
     assert "docs/anleitung" in (ROOT / "AGENTS.md").read_text(encoding="utf-8")

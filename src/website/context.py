@@ -8,6 +8,10 @@ from . import cms, contact, media, portal
 from .theme import LABELS, MENU_LABELS, PRESETS, resolve_theme
 
 PREVIEW_KEY = "local_design_preset"
+SOURCE_CODE_URL = "https://github.com/DerBunman/imkerverein"
+LICENSE_NAME = "AGPL-3.0-or-later"
+LICENSE_URL = f"{SOURCE_CODE_URL}/blob/main/LICENSE"
+COPYRIGHT_NOTICE = "© 2026 Lorenz Werner"
 
 
 def local_preview_enabled():
@@ -47,5 +51,9 @@ def design(request):
         "member_application_available": applications.available(),
         "temporary_preset": preset,
         "annual_simulation_date": reporting_clock.simulated_date(),
+        "copyright_notice": COPYRIGHT_NOTICE,
+        "source_code_url": SOURCE_CODE_URL,
+        "license_name": LICENSE_NAME,
+        "license_url": LICENSE_URL,
         **portal.navigation_context(request),
     }

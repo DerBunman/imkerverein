@@ -34,6 +34,12 @@ def home(request):
 
 @never_cache
 @require_safe
+def license_page(request):
+    return render(request, "website/license.html")
+
+
+@never_cache
+@require_safe
 def page(request, key):
     if not cms.is_page(key) or key == "home":
         raise Http404

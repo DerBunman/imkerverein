@@ -155,12 +155,12 @@ def main() -> int:
 \setcounter{{section}}{{{chapter['number'] - 1}}}
 \input{{{chapter['file']}}}
 """
-            path = BUILD / f"kapitel-{chapter['key']}.tex"
+            path = BUILD / f"kapitel-{chapter['slug']}.tex"
             path.write_text(wrapper(
                 f"Benutzeranleitung – Kapitel {chapter['number']}: {chapter['title']}",
                 body,
             ), encoding="utf-8")
-            run_latexmk(path, OUT_CHAPTERS / f"{chapter['key']}.pdf")
+            run_latexmk(path, OUT_CHAPTERS / f"{chapter['slug']}.pdf")
 
         # Closed function PDFs and the decision paper.
         for document in documents:
@@ -181,7 +181,7 @@ def main() -> int:
             body += "\\setcounter{section}{0}\n"
             for key in document["chapters"]:
                 body += f"\\input{{{by_key[key]['file']}}}\n"
-            path = BUILD / f"funktion-{document['key']}.tex"
+            path = BUILD / f"funktion-{document['slug']}.tex"
             label = "Entscheidungsvorlage" if document["slug"] == "vorstandsentscheidungen" else "Funktion"
             path.write_text(wrapper(
                 f"Benutzeranleitung – {label}: {document['title']}",
