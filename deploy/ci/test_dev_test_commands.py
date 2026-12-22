@@ -15,6 +15,62 @@ SMOKE_FILES = (
 
 
 class DevTestCommands(unittest.TestCase):
+    @staticmethod
+    def _write_workspace(root):
+        (root / "deploy/dev").mkdir(parents=True)
+        (root / "src/config").mkdir(parents=True)
+        shutil.copyfile(ROOT / "deploy/dev/dev.sh", root / "deploy/dev/dev.sh")
+        shutil.copyfile(ROOT / "src/config/report_keyring.py", root / "src/config/report_keyring.py")
+        shutil.copyfile(ROOT / "Makefile", root / "Makefile")
+        (root / ".env").write_text(
+            "POSTGRES_DB=imkerverein_dev\nPOSTGRES_USER=imkerverein_dev\n"
+            + f"DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=test-only:{'b' * 64}\n"
+            + "".join(f"{key}={'a' * 64}\n" for key in
+                      ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "TEST_POSTGRES_PASSWORD"))
+        )
+
+    @staticmethod
+    def _write_docker_stub(root):
+        docker = root / "docker"
+        docker.write_text(
+            "#!/bin/sh\n"
+            "printf '%s\\n' \"$*\" >> \"$HOME/docker.log\"\n"
+            'printf "worker-cap=%s\\n" "${PYTEST_XDIST_AUTO_NUM_WORKERS:-}" >> "$HOME/docker.log"\n'
+            'case "$*" in\n'
+            '  *" context inspect "*) echo unix:///var/run/docker.sock ;;\n'
+            '  *" volume inspect "*) exit 1 ;;\n'
+            '  *" mail_outbox --restore-state") cat "$HOME/mail-state" ;;\n'
+            '  *" audit_cms_media --check"*) test ! -f "$HOME/fail-audit" ;;\n'
+            '  *" db pg_restore --list") cat ;;\n'
+            '  *" db mktemp") echo "$HOME/list" ;;\n'
+            '  *" db sh -ec "*) cat > "$HOME/list" ;;\n'
+            '  *" db pg_restore -U "*) grep -q notifications_mail_fence "$HOME/list" && '
+            '! grep -q notifications_restorequarantine "$HOME/list" ;;\n'
+            '  *" run --rm -T test"*) test ! -f "$HOME/fail-test" ;;\n'
+            "esac\n"
+        )
+        docker.chmod(0o700)
+
+    @staticmethod
+    def _restore_env(root, mail_state, *, tamper_checksum, symlink_backup):
+        source = root / "backups/local-synthetic"
+        source.mkdir(parents=True)
+        archive = "1; 0 123 TABLE DATA public notifications_restorequarantine dev\n"
+        if mail_state != "legacy":
+            archive += "2; 0 234 TRIGGER public notifications_outboxmessage notifications_mail_fence dev\n"
+        (source / "database.dump").write_text(archive)
+        (source / "media.tar").touch()
+        (source / "SHA256SUMS").write_bytes(subprocess.check_output(
+            ["sha256sum", "database.dump", "media.tar"], cwd=source,
+        ))
+        if tamper_checksum:
+            (source / "database.dump").write_text(archive + "tampered\n")
+        backup_path = source
+        if symlink_backup:
+            backup_path = root / "backups/local-link"
+            backup_path.symlink_to(source)
+        return {"CONFIRM": "local-dev", "BACKUP": str(backup_path)}
+
     def run_target(self, target, **options):
         fail_test = options.pop("fail_test", False)
         worker_cap = options.pop("worker_cap", None)
@@ -29,36 +85,8 @@ class DevTestCommands(unittest.TestCase):
             raise TypeError(f"Unexpected options: {sorted(options)}")
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            (root / "deploy/dev").mkdir(parents=True)
-            (root / "src/config").mkdir(parents=True)
-            shutil.copyfile(ROOT / "deploy/dev/dev.sh", root / "deploy/dev/dev.sh")
-            shutil.copyfile(ROOT / "src/config/report_keyring.py", root / "src/config/report_keyring.py")
-            shutil.copyfile(ROOT / "Makefile", root / "Makefile")
-            (root / ".env").write_text(
-                "POSTGRES_DB=imkerverein_dev\nPOSTGRES_USER=imkerverein_dev\n"
-                + f"DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS=test-only:{'b' * 64}\n"
-                + "".join(f"{key}={'a' * 64}\n" for key in
-                          ("DJANGO_SECRET_KEY", "POSTGRES_PASSWORD", "TEST_POSTGRES_PASSWORD"))
-            )
-            docker = root / "docker"
-            docker.write_text(
-                "#!/bin/sh\n"
-                "printf '%s\\n' \"$*\" >> \"$HOME/docker.log\"\n"
-                'printf "worker-cap=%s\\n" "${PYTEST_XDIST_AUTO_NUM_WORKERS:-}" >> "$HOME/docker.log"\n'
-                'case "$*" in\n'
-                '  *" context inspect "*) echo unix:///var/run/docker.sock ;;\n'
-                '  *" volume inspect "*) exit 1 ;;\n'
-                '  *" mail_outbox --restore-state") cat "$HOME/mail-state" ;;\n'
-                '  *" audit_cms_media --check"*) test ! -f "$HOME/fail-audit" ;;\n'
-                '  *" db pg_restore --list") cat ;;\n'
-                '  *" db mktemp") echo "$HOME/list" ;;\n'
-                '  *" db sh -ec "*) cat > "$HOME/list" ;;\n'
-                '  *" db pg_restore -U "*) grep -q notifications_mail_fence "$HOME/list" && '
-                '! grep -q notifications_restorequarantine "$HOME/list" ;;\n'
-                '  *" run --rm -T test"*) test ! -f "$HOME/fail-test" ;;\n'
-                "esac\n"
-            )
-            docker.chmod(0o700)
+            self._write_workspace(root)
+            self._write_docker_stub(root)
             if fail_test:
                 (root / "fail-test").touch()
             if fail_audit:
@@ -67,23 +95,10 @@ class DevTestCommands(unittest.TestCase):
                 (root / "mail-state").write_text(mail_state)
             env = {"HOME": directory, "PATH": f"{directory}:{os.environ['PATH']}"}
             if target == "restore":
-                source = root / "backups/local-synthetic"
-                source.mkdir(parents=True)
-                archive = "1; 0 123 TABLE DATA public notifications_restorequarantine dev\n"
-                if mail_state != "legacy":
-                    archive += "2; 0 234 TRIGGER public notifications_outboxmessage notifications_mail_fence dev\n"
-                (source / "database.dump").write_text(archive)
-                (source / "media.tar").touch()
-                (source / "SHA256SUMS").write_bytes(subprocess.check_output(
-                    ["sha256sum", "database.dump", "media.tar"], cwd=source,
+                env.update(self._restore_env(
+                    root, mail_state, tamper_checksum=tamper_checksum,
+                    symlink_backup=symlink_backup,
                 ))
-                if tamper_checksum:
-                    (source / "database.dump").write_text(archive + "tampered\n")
-                backup_path = source
-                if symlink_backup:
-                    backup_path = root / "backups/local-link"
-                    backup_path.symlink_to(source)
-                env.update(CONFIRM="local-dev", BACKUP=str(backup_path))
             if worker_cap is not None:
                 env["PYTEST_XDIST_AUTO_NUM_WORKERS"] = str(worker_cap)
             if env_extra:
