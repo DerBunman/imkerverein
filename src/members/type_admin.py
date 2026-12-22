@@ -253,6 +253,11 @@ def replace_overlapping(kind, actor, version):
     previous = list(overlapping.select_for_update()[:2])
     if not previous:
         return
+    if version.valid_from < timezone.localdate():
+        raise ValidationError(
+            "Der rückwirkende Zeitraum überschneidet eine bestehende freigegebene Regel. "
+            "Bitte einen freien Zeitraum ohne Überschneidung wählen."
+        )
     old = previous[0]
     immediate = version.valid_from == timezone.localdate() and old.valid_from <= version.valid_from
     successor = old.valid_until is None and old.valid_from < version.valid_from
@@ -313,8 +318,8 @@ def save_rules(request, key, data):
     if any(type(data.get(field)) is not bool for field, _ in FLAGS):
         raise ValidationError("Für jede Regel Ja oder Nein auswählen.")
     start, end = data["valid_from"], data["valid_until"]
-    if not start or start < timezone.localdate():
-        raise ValidationError("Ein heutiges oder zukünftiges Gültigkeitsdatum ist erforderlich.")
+    if not start:
+        raise ValidationError("Ein Gültigkeitsdatum ist erforderlich.")
     if end and end <= start:
         raise ValidationError("Das Ende muss nach dem Beginn liegen.")
     previous = approved_type_version(kind, start)

@@ -123,7 +123,6 @@ def test_direct_save_versions_and_history(ordinary):
     tomorrow = today + timedelta(days=1)
     original_count = ordinary.versions.count()
     assert client.post(url, rule_data(ordinary, valid_from="")).status_code == HTTPStatus.BAD_REQUEST
-    assert client.post(url, rule_data(ordinary, valid_from=(today - timedelta(days=1)).isoformat())).status_code == HTTPStatus.BAD_REQUEST
     assert client.post(url, rule_data(ordinary, valid_until=today.isoformat())).status_code == HTTPStatus.BAD_REQUEST
     strict = Client(enforce_csrf_checks=True)
     strict.cookies = client.cookies
@@ -146,6 +145,99 @@ def test_direct_save_versions_and_history(ordinary):
     assert event.details["before"]["local_fee_exempt"] is True
     assert event.details["after"]["local_fee_exempt"] is False
 
+
+def test_retroactive_rule_requires_free_past_interval(ordinary):
+    actor, client = account("types-retroactive", MANAGE)
+    url = detail(ordinary)
+    today = timezone.localdate()
+    old_day = today - timedelta(days=10)
+    mid_day = today - timedelta(days=5)
+    earlier = today - timedelta(days=20)
+
+    # A historical rule may be entered for a free past interval.
+    response = client.post(url, rule_data(
+        ordinary, valid_from=old_day.isoformat(), valid_until=today.isoformat(),
+        voting_eligible="yes", local_fee_exempt="yes",
+    ))
+    assert response.status_code == HTTPStatus.FOUND
+    historical = ordinary.versions.order_by("-pk").first()
+    assert historical.created_by_id == actor.pk and historical.approved_by_id == actor.pk
+    assert historical.valid_from == old_day and historical.valid_until == today
+    assert approved_type_version(ordinary, mid_day) == historical
+    assert approved_type_version(ordinary, today) is None
+
+    # An earlier adjacent historical interval is also allowed.
+    response = client.post(url, rule_data(
+        ordinary, valid_from=earlier.isoformat(), valid_until=old_day.isoformat(),
+        voting_eligible="no",
+    ))
+    assert response.status_code == HTTPStatus.FOUND
+    earliest = ordinary.versions.order_by("-pk").first()
+    assert earliest.valid_from == earlier and earliest.valid_until == old_day
+    assert approved_type_version(ordinary, earlier) == earliest
+
+    # Today's open-ended rule follows the historical interval.
+    response = client.post(url, rule_data(ordinary, valid_from=today.isoformat(), voting_eligible="yes"))
+    assert response.status_code == HTTPStatus.FOUND
+    current = type_admin.current_version(ordinary)
+    assert current.valid_from == today
+    assert approved_type_version(ordinary, today) == current
+
+    # Overlapping past intervals are rejected without version or audit changes.
+    before = (ordinary.versions.count(), ordinary.audit_events.count())
+    assert client.post(url, rule_data(
+        ordinary, valid_from=mid_day.isoformat(), valid_until=(today - timedelta(days=1)).isoformat(),
+        voting_eligible="no",
+    )).status_code == HTTPStatus.BAD_REQUEST
+    assert client.post(url, rule_data(
+        ordinary, valid_from=(today - timedelta(days=1)).isoformat(), voting_eligible="no",
+    )).status_code == HTTPStatus.BAD_REQUEST
+    assert (ordinary.versions.count(), ordinary.audit_events.count()) == before
+
+def test_retroactive_rule_handles_open_ended_and_future_plan_conflicts(ordinary):
+    _, client = account("types-retroactive-edge", MANAGE)
+    url = detail(ordinary)
+    today = timezone.localdate()
+    tomorrow = today + timedelta(days=1)
+    old_day = today - timedelta(days=10)
+
+    # A free past interval may be opened-ended and then becomes current today.
+    response = client.post(url, rule_data(
+        ordinary, valid_from=old_day.isoformat(), voting_eligible="yes",
+    ))
+    assert response.status_code == HTTPStatus.FOUND
+    opened = type_admin.current_version(ordinary)
+    assert opened.valid_from == old_day and opened.valid_until is None
+    event = ordinary.audit_events.filter(action="save_rules").latest("pk")
+    assert event.details["after"]["valid_from"] == old_day.isoformat()
+    assert event.details["after"]["valid_until"] is None
+    assert not ordinary.audit_events.filter(action="close_interval").exists()
+
+    # A future plan is preserved; a past rule ending at its start is allowed.
+    response = client.post(url, rule_data(
+        ordinary, valid_from=tomorrow.isoformat(), voting_eligible="no",
+    ))
+    assert response.status_code == HTTPStatus.FOUND
+    future = type_admin.latest(ordinary)
+    opened.refresh_from_db()
+    assert opened.valid_until == tomorrow
+    # A retroactive rule overlapping the future plan is rejected atomically.
+    before = (ordinary.versions.count(), ordinary.audit_events.count())
+    assert client.post(url, rule_data(
+        ordinary, valid_from=old_day.isoformat(), valid_until=(tomorrow + timedelta(days=1)).isoformat(),
+        voting_eligible="yes",
+    )).status_code == HTTPStatus.BAD_REQUEST
+    assert (ordinary.versions.count(), ordinary.audit_events.count()) == before
+    future.refresh_from_db()
+    assert future.valid_until is None
+
+    # Another type can have a free open-ended retroactive rule without conflicts.
+    kind = MembershipType.objects.create(key="CUSTOM-RETRO-OPEN", name="Retro offen")
+    response = client.post(detail(kind), rule_data(
+        kind, valid_from=(today - timedelta(days=3)).isoformat(), voting_eligible="yes",
+    ))
+    assert response.status_code == HTTPStatus.FOUND
+    assert type_admin.current_version(kind).valid_from == today - timedelta(days=3)
 
 def test_binary_flags_and_existing_incomplete_draft(ordinary):
     _, client = account("types-binary", MANAGE)
