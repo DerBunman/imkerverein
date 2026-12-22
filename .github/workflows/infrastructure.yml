@@ -98,11 +98,12 @@ jobs:
             false) mode=development ;;
             *) echo "::error::Invalid release qualification flag"; exit 1 ;;
           esac
-          archive="$RUNNER_TEMP/scan/${IMAGE_ROLE}-${ARCH}.tar"
+          # The SBOM contract expects the scanned archive under the role name.
+          archive="$RUNNER_TEMP/scan/${IMAGE_ROLE}.tar"
           docker save "$IMAGE_TAG" -o "$archive"
-          trivy image --input "/scan/${IMAGE_ROLE}-${ARCH}.tar" --format cyclonedx --output "/reports/${IMAGE_ROLE}-${ARCH}.cdx.json"
+          trivy image --input "/scan/${IMAGE_ROLE}.tar" --format cyclonedx --output "/reports/${IMAGE_ROLE}-${ARCH}.cdx.json"
           python3 deploy/ci/validate_runtime_sbom.py "$IMAGE_ROLE" "reports/${IMAGE_ROLE}-${ARCH}.cdx.json"
-          if ! trivy image --input "/scan/${IMAGE_ROLE}-${ARCH}.tar" --scanners vuln --format json --output "/reports/${IMAGE_ROLE}-${ARCH}.vulnerabilities.json"; then
+          if ! trivy image --input "/scan/${IMAGE_ROLE}.tar" --scanners vuln --format json --output "/reports/${IMAGE_ROLE}-${ARCH}.vulnerabilities.json"; then
             echo "::error::Vulnerability scanner failed for $IMAGE_ROLE ($ARCH)"
             exit 1
           fi
