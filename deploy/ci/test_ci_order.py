@@ -65,6 +65,17 @@ class ChecksOrderTests(unittest.TestCase):
         self.assertIn("continue-on-error: true", upload_step)
         self.assertNotIn("continue-on-error", checks_steps)
 
+    def test_pip_audit_gate_is_fail_closed_and_wired(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        dev = (ROOT / "deploy/dev/dev.sh").read_text()
+        self.assertIn('--format json --output "$RUNNER_TEMP/pip-audit.json"', workflow)
+        self.assertIn("python3 deploy/ci/pip_audit_gate.py", workflow)
+        self.assertIn("--exceptions deploy/ci/pip_audit_exceptions.json", workflow)
+        self.assertIn('--audit-exit "$status"', workflow)
+        self.assertIn("pip_audit_gate.py:/tmp/pip_audit_gate.py:ro", dev)
+        self.assertIn("pip_audit_exceptions.json:/tmp/pip_audit_exceptions.json:ro", dev)
+        self.assertIn("python /tmp/pip_audit_gate.py", dev)
+
 
 if __name__ == "__main__":
     unittest.main()

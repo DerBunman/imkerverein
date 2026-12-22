@@ -173,10 +173,15 @@ PY
 )
 # Networked dependency scans run in disposable containers without application env/volumes.
 local_security() {
-    docker_local run --rm --entrypoint sh imkerverein-app:dev -ec '
+    docker_local run --rm \
+        -v "$ROOT/deploy/ci/pip_audit_gate.py:/tmp/pip_audit_gate.py:ro" \
+        -v "$ROOT/deploy/ci/pip_audit_exceptions.json:/tmp/pip_audit_exceptions.json:ro" \
+        --entrypoint sh imkerverein-app:dev -ec '
         bandit -r src
         uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file /tmp/requirements-audit.txt
-        pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip
+        status=0
+        pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip --format json --output /tmp/pip-audit.json || status=$?
+        python /tmp/pip_audit_gate.py --report /tmp/pip-audit.json --exceptions /tmp/pip_audit_exceptions.json --audit-exit "$status"
     '
     local_gitleaks
     docker_local run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \

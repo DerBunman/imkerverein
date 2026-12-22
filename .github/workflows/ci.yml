@@ -156,8 +156,11 @@ jobs:
       - name: Audit locked Python dependencies
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
         run: |
+          set -euo pipefail
           uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
-          uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip
+          status=0
+          uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip --format json --output "$RUNNER_TEMP/pip-audit.json" || status=$?
+          python3 deploy/ci/pip_audit_gate.py --report "$RUNNER_TEMP/pip-audit.json" --exceptions deploy/ci/pip_audit_exceptions.json --audit-exit "$status"
       - name: Install system PDF validator
         if: ${{ steps.scope.outputs.mode != 'docs' }}
         run: |
