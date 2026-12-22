@@ -69,12 +69,21 @@ class ChecksOrderTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         dev = (ROOT / "deploy/dev/dev.sh").read_text()
         self.assertIn('--format json --output "$RUNNER_TEMP/pip-audit.json"', workflow)
+        self.assertIn('head -c 1048576 >"$RUNNER_TEMP/pip-audit.log"', workflow)
+        self.assertIn('>"$RUNNER_TEMP/pip-audit.status"', workflow)
+        self.assertIn('status="$(cat "$RUNNER_TEMP/pip-audit.status")"', workflow)
         self.assertIn("python3 deploy/ci/pip_audit_gate.py", workflow)
         self.assertIn("--exceptions deploy/ci/pip_audit_exceptions.json", workflow)
+        self.assertIn('--scanner-log "$RUNNER_TEMP/pip-audit.log"', workflow)
         self.assertIn('--audit-exit "$status"', workflow)
         self.assertIn("pip_audit_gate.py:/tmp/pip_audit_gate.py:ro", dev)
         self.assertIn("pip_audit_exceptions.json:/tmp/pip_audit_exceptions.json:ro", dev)
+        self.assertIn('--format json --output /tmp/pip-audit.json', dev)
+        self.assertIn("head -c 1048576 >/tmp/pip-audit.log", dev)
+        self.assertIn('>/tmp/pip-audit.status', dev)
+        self.assertIn('status="$(cat /tmp/pip-audit.status)"', dev)
         self.assertIn("python /tmp/pip_audit_gate.py", dev)
+        self.assertIn("--scanner-log /tmp/pip-audit.log", dev)
 
 
 if __name__ == "__main__":
