@@ -28,3 +28,18 @@ Keep the required PR workflow and all of its checks. On a main `push`, an inexpe
 ## Validation requirements
 
 Unit tests must cover an exact eligible merge, direct/non-merge pushes, base/head/tree mismatches, wrong workflow/event, failed/pending/cancelled runs, missing PR/run association, duplicate PR associations and fail-closed API errors. Workflow checks continue to prove one full pytest invocation and existing fail-fast/security gates. Validate locally before requesting a PR; verify actual GitHub savings from completed run timings only after an eligible future merge. No extra scheduled CI or new CI dependency.
+
+## Addendum 2026-12-22: aggregate required check and branch protection
+
+The owner requested branch protection for `main` and an always-running aggregate gate, while keeping the requirement that the full test suite is not repeated on `main` after an exact successful PR CI proof. Branch protection is enabled for `main` with pull-request requirement, strict required status checks, no admin bypass, no force-pushes or deletion, and required conversation resolution.
+
+`.github/workflows/ci.yml` adds a lightweight `gate` job that runs no tests or builds. It runs with `if: always()` after `main_ci_reuse`, `checks` and `infrastructure` and calls `deploy/ci/ci_gate.py`. GitHub re-evaluates job/step conditions during cancellation; `always()` keeps this required job from being conditionally skipped, and its verification step also uses `always()` so a canceled checkout cannot turn the gate into a skipped success. The checkout itself is skipped on cancellation; the missing script then makes verification fail. It succeeds only when:
+
+- the event is a `pull_request` whose ref is `refs/pull/<positive-number>/merge`, the preflight was skipped, `checks` succeeded, and `infrastructure` succeeded for `full` or was skipped for `docs`/`fast`; or
+- the event is a `push` to `refs/heads/main`, `main_ci_reuse` succeeded with output `true`, and both `checks` and `infrastructure` were legitimately skipped; or
+- the event is a `push` to `refs/heads/main`, `main_ci_reuse` succeeded with output `false`, `checks` succeeded, and `infrastructure` followed the mode; or
+- the event is a `push` to a version tag matching the release-authorize pattern (`refs/tags/v<major>.<minor>.<patch>[-suffix]`) or `workflow_dispatch` on an actual `refs/heads/...`/`refs/tags/...` ref, with skipped preflight, successful `checks` and `infrastructure` in forced `full` mode.
+
+Missing, unknown, failed, cancelled, malformed or unexpected event/ref/result combinations fail closed. `gate` is the intended sole branch-protection context: `checks` alone cannot cover a later infrastructure failure, while a required nested context such as `infrastructure / compose` does not exist for docs-only PRs. Rollout order is to merge this workflow first and then change the required context from `checks` to `gate`, because PR heads without the new workflow cannot produce `gate`. Changes to the gate, the reuse proof, or the workflow controls require owner review and an independent security review.
+
+Every missing, failed, cancelled, malformed or unexpected result fails closed. `gate` is intended to become the sole required branch-protection context. Rollout order is to merge this workflow first and then switch the required context from `checks` to `gate`; PR heads without the new workflow cannot produce `gate`. Requiring `checks` alone would not cover a later infrastructure failure, and requiring `infrastructure / compose` directly would block docs-only PRs. The exact reuse proof, its trust limitations, and the requirement for owner plus independent security review of workflow-control changes remain unchanged. No automerge, release or deployment is activated.

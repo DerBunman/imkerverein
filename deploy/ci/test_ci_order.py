@@ -292,6 +292,32 @@ class ChecksOrderTests(unittest.TestCase):
                     )
                     self.assertEqual(list(run_root.glob("pip-audit.*")), [])
 
+    def test_required_aggregate_gate_runs_without_repeating_tests(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        gate = workflow.split("  gate:\n", 1)[1]
+        condition = gate.split("    runs-on:", 1)[0]
+        self.assertIn("needs: [main_ci_reuse, checks, infrastructure]", condition)
+        self.assertIn("if: ${{ always() }}", condition)
+        self.assertNotIn("!cancelled()", condition)
+        self.assertIn("deploy/ci/ci_gate.py", gate)
+        verify = gate.split("      - name: Verify aggregate CI results\n", 1)[1]
+        verify_condition = verify.split("        env:", 1)[0]
+        self.assertIn("if: ${{ always() }}", verify_condition)
+        self.assertIn("python3 deploy/ci/ci_gate.py", verify)
+        for binding in (
+            "CI_EVENT_NAME: ${{ github.event_name }}",
+            "CI_REF: ${{ github.ref }}",
+            "MAIN_CI_REUSE_RESULT: ${{ needs.main_ci_reuse.result }}",
+            "MAIN_CI_REUSE_OUTPUT: ${{ needs.main_ci_reuse.outputs.reuse }}",
+            "CHECKS_RESULT: ${{ needs.checks.result }}",
+            "CHECKS_MODE: ${{ needs.checks.outputs.mode }}",
+            "INFRASTRUCTURE_RESULT: ${{ needs.infrastructure.result }}",
+        ):
+            self.assertIn(binding, gate)
+        self.assertIn("python3 deploy/ci/ci_gate.py", gate)
+        for forbidden in ("pytest", "make test", "docker ", "uv run"):
+            self.assertNotIn(forbidden, gate)
+
 
 if __name__ == "__main__":
     unittest.main()
