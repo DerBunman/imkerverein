@@ -172,6 +172,10 @@ class ChecksOrderTests(unittest.TestCase):
         validate = tests_job.split("      - name: Validate application\n", 1)[1]
         conditional = validate.split("        run: |", 1)[0]
         self.assertNotIn("if:", conditional)
+
+    def test_pr_proof_steps_are_bound_to_scope_job(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        scope_job = workflow.split("  scope:\n", 1)[1].split("  checks:\n", 1)[0]
         proof_step = scope_job.split("      - name: Create PR CI identity proof\n", 1)[1]
         proof_step = proof_step.split("      - name: Upload PR CI identity proof\n", 1)[0]
         upload_step = scope_job.split("      - name: Upload PR CI identity proof\n", 1)[1]
