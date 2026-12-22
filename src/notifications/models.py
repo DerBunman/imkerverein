@@ -89,19 +89,20 @@ class OutboxMessage(models.Model):
 
 
 class NotificationPreference(models.Model):
-    """Per-account opt-in for optional communication categories.
+    """Per-account choice for optional communication categories.
 
     Mandatory notices are never controlled by these flags; only optional
-    categories (events, news) check them. Defaults are deliberately off
-    (privacy/B08): no optional mail without an explicit opt-in. Circulars are
-    mandatory club notices for active members (#48) and have no opt-in.
+    categories (events, news) check them. Optional categories are enabled by
+    default for accounts without an explicit preference row (owner decision
+    2026-12-22); an explicit account opt-out is stored here and preserved.
+    Circulars are mandatory club notices for active members (#48).
     """
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="notification_preference",
     )
-    events_enabled = models.BooleanField(default=False)
-    news_enabled = models.BooleanField(default=False)
+    events_enabled = models.BooleanField(default=True)
+    news_enabled = models.BooleanField(default=True)
     revision = models.PositiveIntegerField(default=0)
     updated_at = models.DateTimeField(auto_now=True)
 

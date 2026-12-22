@@ -18,7 +18,7 @@
 </section>
 <section class="card">
   <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} Optionale Mitteilungen</h2>
-  <p>Optionale Kategorien sind standardmäßig ausgeschaltet. E-Mails gehen nur an deine verifizierte, eindeutig zu deinem Konto gehörende Adresse und nur bei aktiver Mitgliedschaft. Ein öffentlicher Abmeldelink ohne Anmeldung existiert nicht; deine Einstellungen änderst du hier im geschützten Konto.</p>
+  <p>Optionale Kategorien sind standardmäßig eingeschaltet. Du kannst sie hier abbestellen. E-Mails gehen nur an deine verifizierte, eindeutig zu deinem Konto gehörende Adresse und nur bei aktiver Mitgliedschaft. Ein öffentlicher Abmeldelink ohne Anmeldung existiert nicht; deine Einstellungen änderst du hier im geschützten Konto.</p>
   {% if not channel_available %}<p role="status">{% include "website/components/status_inline.html" with tone="warning" icon="alert-circle" label="Optionale Zustellung derzeit nicht möglich" only %} Für dieses Konto ist derzeit keine verifizierte, eindeutige Mitgliedsadresse mit aktiver Mitgliedschaft hinterlegt.</p>{% endif %}
   {% if form.errors %}<div role="alert">{% include "website/components/status_inline.html" with tone="error" icon="alert-circle" label="Einstellungen nicht gespeichert. Bitte Angaben prüfen oder Seite neu laden." only %}{{ form.non_field_errors }}</div>{% endif %}
   <form method="post" class="admin-form">

@@ -17,7 +17,7 @@ from django.views.decorators.debug import sensitive_variables
 from accounts import role_admin
 from notifications import mail
 from notifications import preferences as notification_preferences
-from notifications.models import OutboxMessage
+from notifications.models import NotificationPreference, OutboxMessage
 from notifications.outbox import PREFERENCE_REVOKED, QueueFull, restore_quarantine_active
 
 from . import notifications
@@ -110,10 +110,12 @@ def _due_candidates(now):
         registration_id=OuterRef("pk"), generation=OuterRef("generation"),
         revision=OuterRef("event__revision"), reminder_version=OuterRef("event__reminder_version"),
     )
+    opted_out = NotificationPreference.objects.filter(
+        user_id=OuterRef("member__user_id"), events_enabled=False,
+    )
     return Registration.objects.filter(
-        ~Exists(recorded), state="confirmed", event__reminder_enabled=True,
+        ~Exists(recorded), ~Exists(opted_out), state="confirmed", event__reminder_enabled=True,
         event__published=True, event__cancelled=False, event__starts_at__gt=now,
-        member__user__notification_preference__events_enabled=True,
         member__user__is_active=True,
         event__starts_at__lte=now + timedelta(hours=MAX_LEAD_HOURS),
     ).filter(event__starts_at__lte=now + lead).order_by(
@@ -138,7 +140,7 @@ def cancel_optional_reminders_for_user(user):
     """Terminate pending optional event reminders after an opt-out.
 
     Caller holds ``RoleControl`` and the surrounding transaction. Pending mail
-    jobs become terminal cancelled (never revived by a later opt-in), pending
+    jobs become terminal cancelled (never revived by later re-enabling), pending
     manual reminder tasks become superseded so they neither appear as manual
     fallback nor remain completable.
     """

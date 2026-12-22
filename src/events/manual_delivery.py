@@ -9,7 +9,7 @@ from accounts.models import DirectPermissionGrant, RoleAssignment, User
 from accounts.permissions import PermissionCode
 from accounts.request_cache import read_cached
 from members.models import Membership, MembershipStatusPeriod
-from notifications.models import OutboxMessage
+from notifications.models import NotificationPreference, OutboxMessage
 
 from .models import Event, ManualNotice
 
@@ -123,7 +123,6 @@ def visible(request):
     reminder_ok = Q(
         kind="reminder", event__starts_at__gt=now,
         registration__member__archived_at__isnull=True,
-        registration__member__user__notification_preference__events_enabled=True,
         registration__member__user__is_active=True,
         reminder_membership=True,
         reminder_active_status=True,
@@ -131,11 +130,15 @@ def visible(request):
     other_ok = ~Q(kind="reminder") & (
         Q(kind__in=("cancellation", "change")) | Q(event__starts_at__gt=now)
     )
+    reminder_opted_out = Exists(NotificationPreference.objects.filter(
+        user_id=OuterRef("registration__member__user_id"), events_enabled=False,
+    ))
     return ManualNotice.objects.filter(state="pending").exclude(mail_state="sent").annotate(
         reminder_membership=has_membership,
         reminder_active_status=has_active_status,
+        reminder_opted_out=reminder_opted_out,
     ).filter(
-        reminder_ok | other_ok,
+        (reminder_ok & ~Q(reminder_opted_out=True)) | other_ok,
     ).filter(~Exists(active_job)).filter(
         event_id__in=historical_events(request).values("pk"),
     )
