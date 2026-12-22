@@ -19,7 +19,7 @@ Diese Datei ist der verbindliche Arbeitsvertrag für die Mitgliederanleitung und
   - `rundschreiben.pdf` – Entwurf, Empfänger, Vorschau, Versand, Nachweise
   - `jahresablauf.pdf` – Jahresvorlagen/Prozesse und Völkermeldungsverwaltung
 - **Keine Rollen-PDFs:** Die frühere Rollenmatrix ist durch die Funktionsbündel ersetzt. Ein Funktions-PDF enthält keine Einladungs-/Login-Erklärung; diese steht ausschließlich im Mitglieder-PDF. Mitgliederbezogene Teilsichten (z. B. eigene Bestellung oder Terminanmeldung) stehen im Mitglieder-PDF, die Verwaltungsfunktion im jeweiligen Funktions-PDF.
-- Keine Änderungen an `src/`, keine Produktion, keine echten Mitglieds-, Zahlungs- oder Zugangsdaten, keine echten E-Mails, kein Push/PR/Merge und keine CI-Änderungen.
+- Keine Änderungen an `src/`, keine Produktion, keine echten Mitglieds-, Zahlungs- oder Zugangsdaten, keine echten E-Mails, kein Push/PR/Merge und keine eigenmächtigen CI-Änderungen im Rahmen dieses Anleitungspakets; CI-Läufe zur Validierung sind ohne zusätzliche Freigabe zulässig.
 - Alle Demo-Daten sind synthetisch. Personen stammen ausschließlich aus dem Motivumfeld „Biene Maja“ mit neutralen Nachnamen und `@example.invalid`-Adressen. Passwörter und TOTP-Geheimnisse liegen ausschließlich in `local-data/` (gitignored) und niemals im Repository, im PDF oder in Screenshots.
 
 ## Aufbau
@@ -106,7 +106,7 @@ make -C docs/anleitung cleanall
 - `make pdf` baut `main.pdf`, `ausgaben/mitglied.pdf`, alle Einzelkapitel unter `ausgaben/kapitel/`, alle elf Funktions-PDFs unter `ausgaben/funktionen/` und die Entscheidungsvorlage `ausgaben/vorstandsentscheidungen.pdf`.
 - `make clean` entfernt LaTeX-Zwischendateien und `.build/`, behält die PDFs.
 - `make cleanall` entfernt zusätzlich `ausgaben/` und `main.pdf`.
-- Es gibt keine Änderungen an Root-Makefile, CI, Images oder Abhängigkeiten.
+- Das Anleitungspaket selbst ändert keine Root-Makefile, CI, Images oder Abhängigkeiten; CI-Läufe zur Validierung bleiben ohne zusätzliche Freigabe möglich.
 
 ## Pflege nach Website-Änderungen (Verbindliche Checkliste)
 
@@ -129,7 +129,7 @@ Die Regel ist in `AGENTS.md` (R23) und `docs/agents/README.md` verankert; `make 
 - **Sicherheits-/rechtebezogene Befunde:** ausschließlich `local-data/BEFUNDE-SICHERHEIT.md` (gitignored, nicht Teil des Repositories).
 - Nach Graphänderungen: `python3 docs/tools/validate_roadmap.py --self-test`.
 - Agentenregeln: `make check-agent-rules`.
-- Lokale Prüfungen zuerst; keine CI-Auslösung ohne Owner-Freigabe.
+- Lokale Prüfungen zuerst; CI-Läufe zur Validierung auf kostenlosen Standard-Runnern sind ohne zusätzliche Freigabe zulässig (Push/PR/Merge/Deployment bleiben freigabepflichtig).
 
 ## Datenschutz und Sicherheit
 

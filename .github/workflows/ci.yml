@@ -11,13 +11,6 @@ on:
         description: Prepare exact validated artifacts for the separate release workflow
         type: boolean
         default: false
-    secrets:
-      DOCKERHUB_USERNAME:
-        description: Docker Hub user for authenticated pulls (optional)
-        required: false
-      DOCKERHUB_TOKEN:
-        description: Read-only Docker Hub token for authenticated pulls (optional)
-        required: false
     outputs:
       release_ready:
         description: Result of the full runtime vulnerability gate
@@ -32,7 +25,7 @@ concurrency:
 jobs:
   main_ci_reuse:
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     outputs:
       reuse: ${{ steps.proof.outputs.reuse }}
@@ -51,174 +44,9 @@ jobs:
     if: >-
       ${{ always() && !cancelled() &&
           (needs.main_ci_reuse.result == 'skipped' || needs.main_ci_reuse.outputs.reuse != 'true') }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    outputs:
-      mode: ${{ steps.scope.outputs.mode }}
-    env:
-      DJANGO_SETTINGS_MODULE: config.settings_test
-      TEST_POSTGRES_DB: imkerverein_ci
-      TEST_POSTGRES_DATABASE_NAME: test_imkerverein_ci
-      TEST_POSTGRES_USER: imkerverein_ci
-      TEST_POSTGRES_PASSWORD: local-ci-only
-      TEST_POSTGRES_HOST: 127.0.0.1
-      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Create PR CI identity proof
-        id: pr_proof
-        if: ${{ github.event_name == 'pull_request' }}
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          rm -f -- "$RUNNER_TEMP/proof.json"
-          python3 deploy/ci/main_ci_reuse.py write-pr-proof
-      - name: Upload PR CI identity proof
-        if: ${{ github.event_name == 'pull_request' && steps.pr_proof.outcome == 'success' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: main-ci-proof-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/proof.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Log in to Docker Hub for authenticated pulls
-        shell: bash
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo "::notice::Docker Hub credentials unavailable (fork or Dependabot run); pulling anonymously."
-            exit 0
-          fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Classify exact candidate changes
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-          CANDIDATE_SHA: ${{ github.sha }}
-          FORCE_FULL: ${{ inputs.release == true || github.event_name == 'workflow_dispatch' }}
-        run: |
-          set -euo pipefail
-          mode="$(python3 deploy/ci/ci_scope.py)"
-          case "$mode" in docs|fast|full) ;; *) exit 1 ;; esac
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "CI scope: $mode"
-      - name: Test CI scope and vulnerability gate
-        run: |
-          python3 -m unittest discover -s deploy/ci -p 'test_*.py'
-      - name: Gitleaks history scan
-        if: ${{ !cancelled() }}
-        run: |
-          set -euo pipefail
-          report_dir="$(mktemp -d)"
-          trap 'rm -rf "$report_dir"' EXIT
-          status=0
-          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/out" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --report-format json --report-path /out/gitleaks.json || status=$?
-          if [ -s "$report_dir/gitleaks.json" ]; then
-            # Print only diagnostic metadata; never print Secret, Match or source lines.
-            jq -e 'type == "array"' "$report_dir/gitleaks.json" >/dev/null
-            jq -c '.[] | {RuleID,File,StartLine,EndLine,Commit,Fingerprint}' "$report_dir/gitleaks.json"
-          elif [ "$status" -ne 0 ]; then
-            echo "::error::Gitleaks failed without a diagnostic report"
-          fi
-          exit "$status"
-      - name: Validate Renovate configuration
-        if: ${{ !cancelled() && steps.scope.outputs.mode == 'full' }}
-        run: |
-          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:fa31fbeacf826308933f68530dbac64c0a5a794be7a749e5d7e0a827bbe05249 --strict /tmp/renovate.json
-      - if: ${{ steps.scope.outputs.mode != 'docs' }}
-        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-        with:
-          version: "0.13.9"
-          require-checksums: true
-          enable-cache: true
-          cache-dependency-glob: uv.lock
-      - name: Install locked application and security dependencies
-        id: install
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: |
-          uv python install 3.13
-          uv lock --check
-          uv sync --locked --group security
-      - name: Ruff lint
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: uv run --locked ruff check .
-      - name: Bandit static analysis
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: uv run --locked --group security bandit -r src
-      - name: Audit locked Python dependencies
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: |
-          set -euo pipefail
-          uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
-          audit_dir="$(mktemp -d "$RUNNER_TEMP/pip-audit.XXXXXX")"
-          trap 'rm -rf "$audit_dir"' EXIT
-          status=0
-          { code=0; uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip --format json --output "$audit_dir/pip-audit.json" 2>&1 || code=$?; printf '%s\n' "$code" >"$audit_dir/pip-audit.status"; } | { head -c 1048576; cat >/dev/null; } >"$audit_dir/pip-audit.log"
-          status="$(cat "$audit_dir/pip-audit.status")"
-          python3 deploy/ci/pip_audit_gate.py --report "$audit_dir/pip-audit.json" --exceptions deploy/ci/pip_audit_exceptions.json --scanner-log "$audit_dir/pip-audit.log" --audit-exit "$status"
-      - name: Install system PDF validator
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qpdf util-linux fonts-dejavu-core
-      - name: Start isolated PostgreSQL only for application checks
-        id: database
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker run --detach --name imkerverein-ci-postgres \
-            --publish 127.0.0.1::5432 \
-            --env POSTGRES_DB="$TEST_POSTGRES_DB" \
-            --env POSTGRES_USER="$TEST_POSTGRES_USER" \
-            --env POSTGRES_PASSWORD="$TEST_POSTGRES_PASSWORD" \
-            --health-cmd 'pg_isready -h 127.0.0.1 -U imkerverein_ci -d imkerverein_ci' \
-            --health-interval 5s --health-timeout 5s --health-retries 10 \
-            postgres:17-trixie@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
-          for attempt in $(seq 1 60); do
-            health="$(docker inspect --format '{{.State.Health.Status}}' imkerverein-ci-postgres)"
-            case "$health" in
-              healthy)
-                address="$(docker port imkerverein-ci-postgres 5432/tcp)"
-                [[ "$address" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
-                echo "TEST_POSTGRES_PORT=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
-                exit 0
-                ;;
-              unhealthy) exit 1 ;;
-            esac
-            sleep 1
-          done
-          echo "::error::PostgreSQL did not become healthy"
-          exit 1
-      - name: Check and apply migrations to disposable CI database
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: |
-          uv run --locked python src/manage.py makemigrations --check --dry-run
-          uv run --locked python src/manage.py migrate --noinput
-          uv run --locked python src/manage.py migrate --check
-      - name: Validate application
-        if: ${{ steps.scope.outputs.mode != 'docs' }}
-        run: |
-          uv run --locked python src/manage.py check
-          uv run --locked pytest -n auto --dist load
-      - name: Remove disposable PostgreSQL
-        if: ${{ always() && steps.database.outcome != 'skipped' && steps.database.outcome != '' }}
-        run: |
-          if docker container inspect imkerverein-ci-postgres >/dev/null 2>&1; then
-            docker rm --force --volumes imkerverein-ci-postgres
-          fi
-      - name: Remove Docker Hub credentials
-        if: ${{ always() }}
-        shell: bash
-        run: docker logout >/dev/null 2>&1 || true
+    uses: ./.github/workflows/checks.yml
+    with:
+      release: ${{ inputs.release == true }}
   infrastructure:
     needs: checks
     if: >-
@@ -227,14 +55,11 @@ jobs:
     uses: ./.github/workflows/infrastructure.yml
     with:
       prepare_artifacts: ${{ inputs.release == true }}
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
   gate:
     needs: [main_ci_reuse, checks, infrastructure]
     # Cancellation re-evaluates job/step conditions; never skip a required gate.
     if: ${{ always() }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

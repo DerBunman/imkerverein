@@ -1,5 +1,5 @@
 {% extends "website/public_base.html" %}
-{% load website_content %}
+{% load website_content club %}
 {% block title %}{% if home_page %}{{ home_page.title }} – {% endif %}{{ site_name }}{% endblock %}
 {% block metadata %}{% if home_page.description %}<meta name="description" content="{{ home_page.description }}">{% endif %}{% endblock %}
 {% block content %}
@@ -8,7 +8,7 @@
   <section class="hero" id="hero">
     <div class="wrap hero-grid{% if site_theme.hero_asset == 'none' and not theme_media.hero %} no-illustration{% endif %}">
       <div>
-        <p class="eyebrow">Imkern im Brohltal</p>
+        <p class="eyebrow">{% club_home_eyebrow %}</p>
         <div class="content-edit-heading"><h1>{% if home_page %}{{ home_page.title }}{% else %}Gemeinsam für Bienen und Natur.{% endif %}</h1>{% content_edit_link "home" "Startseite bearbeiten" %}</div>
         {% if home_page %}{% render_cover home_page "home" %}<div class="rich-content">{% render_content home_page "home" %}</div>{% else %}<p>Die neue Webseite entsteht. Hier findest du künftig Informationen rund um den Verein, Termine und die Imkerei in unserer Region.</p>{% endif %}
         <div class="actions">

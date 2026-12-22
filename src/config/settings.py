@@ -8,6 +8,28 @@ from .report_keyring import parse_report_hmac_keys
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
+CLUB_NAME_MAX_LENGTH = 100
+CLUB_TAGLINE_MAX_LENGTH = 140
+CLUB_HOME_EYEBROW_MAX_LENGTH = 120
+
+
+def _club_text_setting(variable, default, max_length):
+    value = os.environ.get(variable, default).strip()
+    if not value or len(value) > max_length or not value.isprintable():
+        raise ImproperlyConfigured(
+            f"{variable} must be a non-empty single-line value of at most {max_length} characters."
+        )
+    return value
+
+
+CLUB_NAME = _club_text_setting("CLUB_NAME", "Imkerverein Brohltal", CLUB_NAME_MAX_LENGTH)
+CLUB_TAGLINE = _club_text_setting(
+    "CLUB_TAGLINE", "Bienen · Natur · Gemeinschaft", CLUB_TAGLINE_MAX_LENGTH,
+)
+CLUB_HOME_EYEBROW = _club_text_setting(
+    "CLUB_HOME_EYEBROW", "Imkern im Brohltal", CLUB_HOME_EYEBROW_MAX_LENGTH,
+)
+
 SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY", "")
 SECRET_KEY_FALLBACKS = [
     key.strip() for key in os.environ.get("DJANGO_SECRET_KEY_FALLBACKS", "").split(",") if key.strip()

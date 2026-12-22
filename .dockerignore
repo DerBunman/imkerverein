@@ -8,6 +8,7 @@
 !devtools/
 !devtools/**
 !AGENTS.md
+!ASSET-LICENSES.md
 !docs/
 !docs/**
 !frontend/

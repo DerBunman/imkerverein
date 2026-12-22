@@ -3,5 +3,5 @@
 Bitte prüfe die Beitragspositionen, Fälligkeit und offenen Beträge im geschützten Mitgliederbereich:
 {{ url }}
 
-Imkerverein Brohltal
+{{ club_name }}
 {% endautoescape %}

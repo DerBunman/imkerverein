@@ -22,6 +22,9 @@ class DevTestCommands(unittest.TestCase):
         tamper_checksum = options.pop("tamper_checksum", False)
         symlink_backup = options.pop("symlink_backup", False)
         fail_audit = options.pop("fail_audit", False)
+        env_extra = options.pop("env_extra", None)
+        inspect = options.pop("inspect", None)
+        setup_root = options.pop("setup_root", None)
         if options:
             raise TypeError(f"Unexpected options: {sorted(options)}")
         with tempfile.TemporaryDirectory() as directory:
@@ -83,10 +86,17 @@ class DevTestCommands(unittest.TestCase):
                 env.update(CONFIRM="local-dev", BACKUP=str(backup_path))
             if worker_cap is not None:
                 env["PYTEST_XDIST_AUTO_NUM_WORKERS"] = str(worker_cap)
+            if env_extra:
+                env.update(env_extra)
+            if setup_root:
+                setup_root(root)
             result = subprocess.run(
                 ["make", target], cwd=root, env=env, capture_output=True, text=True, check=False,
             )
-            return result, (root / "docker.log").read_text().splitlines()
+            calls = (root / "docker.log").read_text().splitlines()
+            if inspect:
+                inspect(root, result, calls)
+            return result, calls
 
     def test_worker_start_requires_an_explicit_open_mail_gate(self):
         for action in ("up", "update", "backup"):
@@ -174,6 +184,69 @@ class DevTestCommands(unittest.TestCase):
         result, calls = self.run_target("test-smoke", fail_test=True)
         self.assertNotEqual(result.returncode, 0)
         self.assertTrue(any(call.endswith("down --volumes --remove-orphans") for call in calls))
+
+    @staticmethod
+    def add_local_backup(root, name, *, old=False):
+        directory = root / "backups" / name
+        directory.mkdir(parents=True, exist_ok=True)
+        stamp = 1_700_000_000 if old else 1_700_000_100
+        os.utime(directory, (stamp, stamp))
+        (directory / "marker").write_text(name, encoding="utf-8")
+        return directory
+
+    def test_backup_list_and_prune_require_confirmation_and_keep_newest(self):
+        def setup(root):
+            self.add_local_backup(root, "local-20260101T000000Z-old", old=True)
+            self.add_local_backup(root, "local-20260102T000000Z-new")
+
+        result, _ = self.run_target("backup-list", setup_root=setup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("local-20260101T000000Z-old", result.stdout)
+        self.assertIn("local-20260102T000000Z-new", result.stdout)
+
+        def inspect_prune(root, outcome, _calls):
+            if outcome.returncode == 0:
+                self.assertTrue((root / "backups/local-20260102T000000Z-new").is_dir())
+                self.assertFalse((root / "backups/local-20260101T000000Z-old").exists())
+
+        refused, _ = self.run_target("backup-prune", setup_root=setup,
+                                     env_extra={"KEEP": "1"}, inspect=inspect_prune)
+        self.assertNotEqual(refused.returncode, 0)
+        accepted, _ = self.run_target("backup-prune", setup_root=setup,
+                                      env_extra={"KEEP": "1", "CONFIRM": "local-dev"},
+                                      inspect=inspect_prune)
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertIn("Removed old local backup", accepted.stdout)
+
+    def test_backup_verify_checks_hashes_and_archives(self):
+        def setup(root):
+            directory = self.add_local_backup(root, "local-fixture")
+            (directory / "database.dump").write_text("PGDMP", encoding="utf-8")
+            (directory / "media.tar").write_bytes(b"synthetic-tar")
+            checksums = subprocess.check_output(
+                ["sha256sum", "database.dump", "media.tar"], cwd=directory,
+            )
+            (directory / "SHA256SUMS").write_bytes(checksums)
+
+        result, calls = self.run_target(
+            "backup-verify", setup_root=setup,
+            env_extra={"BACKUP": "backups/local-fixture"},
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Local backup verified", result.stdout)
+        self.assertTrue(any("--entrypoint pg_restore" in call for call in calls))
+        self.assertTrue(any("media_archive.py validate" in call for call in calls))
+
+    def test_status_reports_health_and_never_fails_without_running_stack(self):
+        def setup(root):
+            curl = root / "curl"
+            curl.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+            curl.chmod(0o700)
+
+        result, calls = self.run_target("status", setup_root=setup)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("healthz=unavailable readyz=unavailable", result.stdout)
+        self.assertTrue(any(" volume ls " in call for call in calls))
 
 
 if __name__ == "__main__":

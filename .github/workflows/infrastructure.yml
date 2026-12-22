@@ -5,42 +5,151 @@ on:
       prepare_artifacts:
         type: boolean
         default: false
-    secrets:
-      DOCKERHUB_USERNAME:
-        description: Docker Hub user for authenticated pulls (optional)
-        required: false
-      DOCKERHUB_TOKEN:
-        description: Read-only Docker Hub token for authenticated pulls (optional)
-        required: false
     outputs:
       release_ready:
-        description: Common contextual runtime gate result
-        value: ${{ jobs.compose.outputs.release_ready }}
+        description: Common contextual runtime gate result across all native architectures
+        value: ${{ jobs.summary.outputs.release_ready }}
 permissions:
   contents: read
 jobs:
-  compose:
-    outputs:
-      release_ready: ${{ steps.runtime_scan.outputs.release_ready }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  image:
+    name: Image ${{ matrix.image }} (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: app
+            arch: amd64
+            runner: ubuntu-24.04
+          - image: app
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: postgres
+            arch: amd64
+            runner: ubuntu-24.04
+          - image: postgres
+            arch: arm64
+            runner: ubuntu-24.04-arm
+          - image: caddy
+            arch: amd64
+            runner: ubuntu-24.04
+          - image: caddy
+            arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    env:
+      ARCH: ${{ matrix.arch }}
+      IMAGE_ROLE: ${{ matrix.image }}
+      IMAGE_TAG: imkerverein-ci:${{ matrix.image }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Log in to Docker Hub for authenticated pulls
-        shell: bash
-        env:
-          DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          fetch-depth: 1
+      - name: Verify native build runner architecture
         run: |
           set -euo pipefail
-          if [ -z "$DOCKERHUB_USERNAME" ] || [ -z "$DOCKERHUB_TOKEN" ]; then
-            echo "::notice::Docker Hub credentials unavailable (fork or Dependabot run); pulling anonymously."
-            exit 0
+          case "$ARCH" in
+            amd64) expected=x86_64 ;;
+            arm64) expected=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$expected"
+      - name: Build and inspect native ${{ matrix.image }} image
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$IMAGE_ROLE" in
+            app)
+              docker build --target production -t "$IMAGE_TAG" .
+              test "$(docker run --rm --entrypoint id "$IMAGE_TAG" -u)" = 10001
+              docker run --rm --entrypoint sh "$IMAGE_TAG" -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
+              test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.licenses" }}' "$IMAGE_TAG")" = "AGPL-3.0-or-later"
+              ;;
+            postgres)
+              docker build -f deploy/images/postgres.Dockerfile -t "$IMAGE_TAG" .
+              docker run --rm --entrypoint sh "$IMAGE_TAG" -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
+              ;;
+            caddy)
+              docker build --no-cache-filter caddy-runtime -f deploy/images/caddy.Dockerfile -t "$IMAGE_TAG" deploy/images
+              docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy "$IMAGE_TAG" version
+              docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy "$IMAGE_TAG" validate --config /etc/caddy/Caddyfile --adapter caddyfile
+              CADDY_TEST_IMAGE="$IMAGE_TAG" python3 deploy/ci/test_caddy_logging.py
+              ;;
+            *) echo "Unknown image role"; exit 1 ;;
+          esac
+          test "$(docker image inspect --format '{{.Architecture}}' "$IMAGE_TAG")" = "$ARCH"
+          test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "$IMAGE_TAG")" = "https://github.com/$GITHUB_REPOSITORY"
+      - name: Scan runtime image and generate CycloneDX SBOM
+        id: runtime_scan
+        shell: bash
+        env:
+          PREPARE_ARTIFACTS: ${{ inputs.prepare_artifacts }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy-cache" reports "$RUNNER_TEMP/images"
+          trivy() {
+            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/reports:/reports" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 "$@"
+          }
+          trivy version
+          case "$PREPARE_ARTIFACTS" in
+            true) mode=release ;;
+            false) mode=development ;;
+            *) echo "::error::Invalid release qualification flag"; exit 1 ;;
+          esac
+          archive="$RUNNER_TEMP/scan/${IMAGE_ROLE}-${ARCH}.tar"
+          docker save "$IMAGE_TAG" -o "$archive"
+          trivy image --input "/scan/${IMAGE_ROLE}-${ARCH}.tar" --format cyclonedx --output "/reports/${IMAGE_ROLE}-${ARCH}.cdx.json"
+          python3 deploy/ci/validate_runtime_sbom.py "$IMAGE_ROLE" "reports/${IMAGE_ROLE}-${ARCH}.cdx.json"
+          if ! trivy image --input "/scan/${IMAGE_ROLE}-${ARCH}.tar" --scanners vuln --format json --output "/reports/${IMAGE_ROLE}-${ARCH}.vulnerabilities.json"; then
+            echo "::error::Vulnerability scanner failed for $IMAGE_ROLE ($ARCH)"
+            exit 1
           fi
-          printf '%s' "$DOCKERHUB_TOKEN" | docker login --username "$DOCKERHUB_USERNAME" --password-stdin
-      - name: Clean-clone local Make workflow, persistence and recovery
+          python3 deploy/ci/runtime_gate.py "$mode" "$IMAGE_ROLE" "reports/${IMAGE_ROLE}-${ARCH}.vulnerabilities.json" "reports/${IMAGE_ROLE}-${ARCH}.context.json"
+          gzip -1 -c "$archive" > "$RUNNER_TEMP/images/${IMAGE_ROLE}-${ARCH}.tar.gz"
+          rm -f "$archive"
+      - name: Retain scan reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-reports-${{ matrix.arch }}-${{ matrix.image }}
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Cache validated runtime image for integration and release qualification
+        if: steps.runtime_scan.outcome == 'success'
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/${{ matrix.image }}-${{ matrix.arch }}.tar.gz
+          key: ci-image-${{ matrix.arch }}-${{ matrix.image }}-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+  workflow:
+    name: Local workflow and recovery (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify native workflow runner architecture
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            amd64) expected=x86_64 ;;
+            arm64) expected=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$expected"
+      - name: Clean-clone local Make workflow, persistence, recovery backup
         shell: bash
         env:
           PREPARE_ARTIFACTS: ${{ inputs.prepare_artifacts }}
@@ -57,7 +166,6 @@ jobs:
           dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; u=get_user_model().objects.get(email="demo.anna@example.invalid"); u.first_name="Changed"; u.save(); assert not u.has_usable_password(); get_user_model().objects.create_user("persist@example.invalid"); Path("/app/media/private/ci-fixture").write_text("persistent")'
           make seed
           make update
-          docker tag imkerverein-postgres:dev imkerverein-ci:postgres
           cmp .env "$RUNNER_TEMP/local-env-before"
           make down
           make up
@@ -65,7 +173,7 @@ jobs:
           dc exec -T app python src/manage.py shell -c 'from django.core.mail import send_mail; assert send_mail("Synthetic CI mail", "Local only", "dev@example.invalid", ["demo@example.invalid"]) == 1'
           curl -fsS http://127.0.0.1:8025/api/v1/messages | jq -e '.messages[] | select(.Subject == "Synthetic CI mail")'
           make payment-mock | grep '"provider": "mock"'
-          # The checks job already ran full pytest, Ruff and policy tests.
+          # The application checks job already ran full pytest, Ruff and policy tests.
           # Release qualification preserves the additional full image-based suite.
           case "$PREPARE_ARTIFACTS" in
             true) make test ;;
@@ -74,6 +182,24 @@ jobs:
           esac
           if make reset; then echo "Unconfirmed reset accepted"; exit 1; fi
           make backup
+          backup="$(find backups -maxdepth 1 -type d -name 'local-*' -print -quit)"
+          test -n "$backup"
+          rm -rf ci-backup ci-backup.tar
+          mkdir -p ci-backup
+          cp -a "$backup"/. ci-backup/
+          tar -C ci-backup -cf ci-backup.tar .
+      - name: Transfer synthetic backup for cross-architecture restore
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: workflow-backup-${{ matrix.arch }}
+          path: ci-backup.tar
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify same-architecture restore and guard refusals
+        shell: bash
+        run: |
+          set -euo pipefail
+          dc() { docker compose --project-name imkerverein-dev -f compose.yaml "$@"; }
           backup="$(find backups -maxdepth 1 -type d -name 'local-*' -print -quit)"
           test -n "$backup"
           dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; get_user_model().objects.filter(email="persist@example.invalid").delete(); Path("/app/media/private/ci-fixture").write_text("changed")'
@@ -87,25 +213,124 @@ jobs:
           dc exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; assert get_user_model().objects.filter(email="persist@example.invalid").exists()'
           make reset CONFIRM=local-dev
           test -z "$(docker volume ls -q --filter name=imkerverein-dev_pgdata)"
-      - name: Build production image and inspect user
+      - name: Cleanup disposable workflow stack
+        if: always()
         run: |
-          docker build --target production -t imkerverein-ci:local .
-          test "$(docker run --rm --entrypoint id imkerverein-ci:local -u)" = 10001
-          docker run --rm --entrypoint sh imkerverein-ci:local -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
-          docker run --rm --entrypoint sh imkerverein-ci:postgres -c 'cat /etc/os-release && gosu --version && postgres --version && pg_dump --version && pg_restore --version && ! command -v gpg && perl -v'
-          docker build --no-cache-filter caddy-runtime -f deploy/images/caddy.Dockerfile -t imkerverein-ci:caddy deploy/images
-      - name: Verify runtime image repository association
+          docker compose --project-name imkerverein-dev -f compose.yaml down --volumes --remove-orphans
+          if [ -f .env ]; then docker compose --project-name imkerverein-dev-test -f compose.test.yaml down --volumes --remove-orphans; fi
+  cross-arch-restore:
+    name: Cross-architecture restore (${{ matrix.source }} -> ${{ matrix.target }})
+    needs: workflow
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: amd64
+            source: arm64
+            runner: ubuntu-24.04
+          - target: arm64
+            source: amd64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify native restore runner architecture
+        run: |
+          set -euo pipefail
+          case "${{ matrix.target }}" in
+            amd64) expected=x86_64 ;;
+            arm64) expected=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$expected"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: workflow-backup-${{ matrix.source }}
+          path: ci-download
+      - name: Restore foreign-architecture synthetic backup
         shell: bash
         run: |
           set -euo pipefail
-          for name in local postgres caddy; do
-            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "imkerverein-ci:$name")" = "https://github.com/$GITHUB_REPOSITORY"
-          done
-      - name: Validate Caddy image and configuration as non-root
+          test -s ci-download/ci-backup.tar
+          make init
+          mkdir -p ci-backup backups/local-cross-arch
+          tar -C ci-backup -xf ci-download/ci-backup.tar
+          cp -a ci-backup/. backups/local-cross-arch/
+          make restore BACKUP=backups/local-cross-arch CONFIRM=local-dev
+          docker compose --project-name imkerverein-dev -f compose.yaml exec -T app python src/manage.py shell -c 'from django.contrib.auth import get_user_model; from pathlib import Path; assert get_user_model().objects.filter(email="persist@example.invalid").exists(); assert Path("/app/media/private/ci-fixture").read_text() == "persistent"'
+      - name: Cleanup cross-architecture restore stack
+        if: always()
         run: |
-          docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy imkerverein-ci:caddy version
-          docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy imkerverein-ci:caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
-          CADDY_TEST_IMAGE=imkerverein-ci:caddy python3 deploy/ci/test_caddy_logging.py
+          docker compose --project-name imkerverein-dev -f compose.yaml down --volumes --remove-orphans
+          if [ -f .env ]; then docker compose --project-name imkerverein-dev-test -f compose.test.yaml down --volumes --remove-orphans; fi
+  integration:
+    name: Runtime integration (${{ matrix.arch }})
+    needs: image
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify native integration runner architecture
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            amd64) expected=x86_64 ;;
+            arm64) expected=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$expected"
+      - name: Restore app image
+        id: cache-app
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/app-${{ matrix.arch }}.tar.gz
+          key: ci-image-${{ matrix.arch }}-app-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore PostgreSQL image
+        id: cache-postgres
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/postgres-${{ matrix.arch }}.tar.gz
+          key: ci-image-${{ matrix.arch }}-postgres-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore Caddy image
+        id: cache-caddy
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/caddy-${{ matrix.arch }}.tar.gz
+          key: ci-image-${{ matrix.arch }}-caddy-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Require all validated image caches
+        env:
+          APP_HIT: ${{ steps.cache-app.outputs.cache-hit }}
+          POSTGRES_HIT: ${{ steps.cache-postgres.outputs.cache-hit }}
+          CADDY_HIT: ${{ steps.cache-caddy.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          test "$APP_HIT" = true
+          test "$POSTGRES_HIT" = true
+          test "$CADDY_HIT" = true
+      - name: Load validated native images
+        run: |
+          set -euo pipefail
+          docker load -i "$RUNNER_TEMP/images/app-${{ matrix.arch }}.tar.gz"
+          docker load -i "$RUNNER_TEMP/images/postgres-${{ matrix.arch }}.tar.gz"
+          docker load -i "$RUNNER_TEMP/images/caddy-${{ matrix.arch }}.tar.gz"
+          docker tag "imkerverein-ci:app-${{ matrix.arch }}" imkerverein-ci:local
+          docker tag "imkerverein-ci:postgres-${{ matrix.arch }}" imkerverein-ci:postgres
+          docker tag "imkerverein-ci:caddy-${{ matrix.arch }}" imkerverein-ci:caddy
       - name: Validate production configuration and fail-closed guards
         shell: bash
         run: |
@@ -140,21 +365,20 @@ jobs:
           if docker run --rm -v "$PWD/deploy/production/state-guard.sh:/guard.sh:ro" -e IMKERVEREIN_INSTANCE_ID=ci-only --entrypoint /bin/sh imkerverein-ci:local /guard.sh /app/media/private -- true; then
             echo "Missing media identity accepted"; exit 1
           fi
-      - name: Cleanup disposable CI development stack
-        if: always()
-        run: |
-          docker compose --project-name imkerverein-dev -f compose.yaml down --volumes --remove-orphans
-          if [ -f .env ]; then docker compose --project-name imkerverein-dev-test -f compose.test.yaml down --volumes --remove-orphans; fi
-          docker volume rm imkerverein-ci-empty-pg 2>/dev/null || true
       - name: Test production image under provisional pico limits
         shell: bash
         run: |
           set -euo pipefail
+          export RESOURCE_APP_IMAGE=imkerverein-ci:local
+          export RESOURCE_POSTGRES_IMAGE=imkerverein-ci:postgres
+          export RESOURCE_CADDY_IMAGE=imkerverein-ci:caddy
           dc() { docker compose -f deploy/ci/compose.resource.yaml "$@"; }
           dc up -d --wait db
           dc run --rm app python src/manage.py migrate --noinput
           dc up -d --wait
-          for i in $(seq 1 20); do
+          attempt=0
+          while [ "$attempt" -lt 20 ]; do
+            attempt=$((attempt + 1))
             curl -fsS http://127.0.0.1:8080/healthz/ >/dev/null && curl -fsS http://127.0.0.1:8080/readyz/ >/dev/null
           done
           dc exec -T app test -f /app/staticfiles/admin/css/base.css
@@ -163,88 +387,50 @@ jobs:
           curl -fsS -D "$RUNNER_TEMP/static-headers" "http://127.0.0.1:8080$static_path" -o /dev/null
           grep -i '^content-type: text/css' "$RUNNER_TEMP/static-headers"
           grep -i '^cache-control:.*immutable' "$RUNNER_TEMP/static-headers"
-          docker stats --no-stream $(dc ps -q)
-          for id in $(dc ps -q); do
+          dc ps -q | xargs docker stats --no-stream
+          dc ps -q | while IFS= read -r id; do
             test "$(docker inspect --format '{{.State.OOMKilled}}' "$id")" = false
             test "$(docker inspect --format '{{.State.Running}}' "$id")" = true
           done
-      - name: Remove disposable resource test stack
-        if: always()
-        run: docker compose -f deploy/ci/compose.resource.yaml down --volumes --remove-orphans
-      - name: Audit locked editor dependencies without Docker build cache
+      - name: Validate Caddy image and configuration as non-root
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p reports
-          npm_locked() {
-            docker run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \
-              -v "$PWD/frontend:/work:ro" -w /work \
-              node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e npm "$@"
-          }
-          npm_locked audit --package-lock-only --audit-level=high --ignore-scripts --json > reports/frontend.audit.json
-          npm_locked sbom --package-lock-only --omit=dev --sbom-format=cyclonedx --ignore-scripts > reports/frontend.cdx.json
-          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0) and any(.components[]; .name == "@tiptap/core" or .name == "core" and .group == "@tiptap")' reports/frontend.cdx.json
-      - name: Scan runtime images and generate CycloneDX SBOMs
-        id: runtime_scan
-        shell: bash
+          docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy imkerverein-ci:caddy version
+          docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy imkerverein-ci:caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile
+          CADDY_TEST_IMAGE=imkerverein-ci:caddy python3 deploy/ci/test_caddy_logging.py
+      - name: Remove disposable integration stacks and volumes
+        if: always()
+        run: |
+          docker compose -f deploy/ci/compose.resource.yaml down --volumes --remove-orphans
+          docker volume rm imkerverein-ci-empty-pg 2>/dev/null || true
+  summary:
+    name: Infrastructure summary
+    needs: [image, workflow, cross-arch-restore, integration]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    outputs:
+      release_ready: ${{ steps.result.outputs.release_ready }}
+    steps:
+      - name: Determine release qualification result
+        id: result
         env:
           PREPARE_ARTIFACTS: ${{ inputs.prepare_artifacts }}
+          IMAGE_RESULT: ${{ needs.image.result }}
+          WORKFLOW_RESULT: ${{ needs.workflow.result }}
+          CROSS_ARCH_RESULT: ${{ needs.cross-arch-restore.result }}
+          INTEGRATION_RESULT: ${{ needs.integration.result }}
+        shell: bash
         run: |
           set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/scan" "$RUNNER_TEMP/trivy-cache" reports
-          trivy() {
-            docker run --rm -v "$RUNNER_TEMP/scan:/scan:ro" -v "$RUNNER_TEMP/trivy-cache:/root/.cache/trivy" -v "$PWD/reports:/reports" aquasec/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 "$@"
-          }
-          trivy version
-          failed=0
-          # A single runner's images cannot qualify the required two-architecture matrix.
-          release_ready=false
-          case "$PREPARE_ARTIFACTS" in
-            true) mode=release ;;
-            false) mode=development ;;
-            *) echo "::error::Invalid release qualification flag"; exit 1 ;;
-          esac
-          for entry in "app=imkerverein-ci:local" "postgres=imkerverein-ci:postgres" "caddy=imkerverein-ci:caddy"; do
-            name="${entry%%=*}"
-            image="${entry#*=}"
-            docker save "$image" -o "$RUNNER_TEMP/scan/$name.tar"
-            trivy image --input "/scan/$name.tar" --format cyclonedx --output "/reports/$name.cdx.json"
-            python3 deploy/ci/validate_runtime_sbom.py "$name" "reports/$name.cdx.json"
-            if ! trivy image --input "/scan/$name.tar" --scanners vuln --format json --output "/reports/$name.vulnerabilities.json"; then
-              echo "::error::Vulnerability scanner failed for $name"
-              failed=1
-            elif ! python3 deploy/ci/runtime_gate.py "$mode" "$name" "reports/$name.vulnerabilities.json" "reports/$name.context.json"; then
-              echo "::error::Runtime gate failed for $name (finding in release mode, invalid report or gate error)"
-              failed=1
+          echo "release_ready=false" >> "$GITHUB_OUTPUT"
+          for result in "$IMAGE_RESULT" "$WORKFLOW_RESULT" "$CROSS_ARCH_RESULT" "$INTEGRATION_RESULT"; do
+            if [ "$result" != "success" ]; then
+              echo "::error::Infrastructure qualification failed: image=$IMAGE_RESULT workflow=$WORKFLOW_RESULT cross_arch=$CROSS_ARCH_RESULT integration=$INTEGRATION_RESULT"
+              exit 1
             fi
-            rm "$RUNNER_TEMP/scan/$name.tar"
           done
-          echo "release_ready=$release_ready" >> "$GITHUB_OUTPUT"
-          if [ "$mode" = release ]; then
-            echo "::error::Release blocked: independent AMD64 and ARM64 evidence is missing for app, postgres and caddy"
-            failed=1
+          if [ "$PREPARE_ARTIFACTS" = "true" ]; then
+            echo "release_ready=true" >> "$GITHUB_OUTPUT"
           fi
-          exit "$failed"
-      - name: Retain scan reports
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: security-reports
-          path: reports/
-          if-no-files-found: warn
-          retention-days: 7
-      - name: Export validated runtime images
-        if: inputs.prepare_artifacts && steps.runtime_scan.outputs.release_ready == 'true'
-        run: docker save imkerverein-ci:local imkerverein-ci:postgres imkerverein-ci:caddy | gzip -1 > "$RUNNER_TEMP/runtime-images.tar.gz"
-      - name: Transfer validated images to publishing job
-        if: inputs.prepare_artifacts && steps.runtime_scan.outputs.release_ready == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: runtime-images
-          path: ${{ runner.temp }}/runtime-images.tar.gz
-          retention-days: 1
-          compression-level: 0
-      - name: Remove Docker Hub credentials
-        if: ${{ always() }}
-        shell: bash
-        run: docker logout >/dev/null 2>&1 || true

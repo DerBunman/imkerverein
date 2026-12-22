@@ -1,52 +1,85 @@
-# Imkerverein Brohltal 2.0
+# Imkerverein Brohltal 2.0 – Digitales Vereinsportal
 
-Digitale Vereinsplattform: öffentliche Website, Mitgliederportal und Vereinsverwaltung mit Sammelbestellungen, nachvollziehbaren Zahlungen, konfigurierbaren Vereinsrollen und Geräteverleih.
+Dieses Projekt ist ein digitales Vereinsportal, das speziell für die organisatorischen und fachlichen Anforderungen des **Imkervereins Brohltal** entwickelt wird. Es verbindet eine öffentliche Vereinswebsite mit einem geschützten Mitgliederportal und Funktionen zur digitalen Vereinsverwaltung. Die Software wird unter der **AGPL-3.0-or-later** als Open Source veröffentlicht und steht damit auch anderen Imkervereinen zur eigenständigen Nutzung und Weiterentwicklung zur Verfügung. Die aktuelle Entwicklung richtet sich weiterhin vollständig nach den Anforderungen des Imkervereins Brohltal; die Open-Source-Nachnutzung ist eine zusätzliche Möglichkeit und keine Verpflichtung zur generischen Erweiterung. Es besteht keine Absicht, eine mandantenfähige SaaS-Plattform oder ein generisches Vereinsmanagementsystem zu bauen.
 
-Status: **Technische Entwicklung**. Die öffentliche Website, das Mitgliederportal und die wesentlichen Vereinsmodule (Mitglieder, Anträge, Rollen/Rechte, Geräte, Sammelbestellungen, Termine, Beiträge/Finanzen, Rundschreiben, Dokumente, Jahresablauf sowie Suche/Benachrichtigungen) sind lokal mit synthetischen Daten umgesetzt. Kein produktiver Betrieb, keine echten Mitgliederdaten oder Zahlungen. Das Repository ist öffentlich; der eigene Code steht unter **AGPL-3.0-or-later** (siehe [Lizenz](#lizenz)).
+**Status:** Technische Entwicklung mit synthetischen Daten. Die Anwendung ist noch nicht für den produktiven Betrieb freigegeben; es gibt keine echten Mitgliedsdaten, Live-Zahlungen oder freigegebenen Produktionsdeployments. Verbindliche Reihenfolge und Abhängigkeiten stehen in der [Roadmap](docs/ROADMAP.md) und in [`docs/roadmap.json`](docs/roadmap.json).
 
-## Projektgrundlagen
-- [Lastenheft](docs/LASTENHEFT.md)
-- [Pflichtenheft](docs/PFLICHTENHEFT.md)
-- [Roadmap](docs/ROADMAP.md)
-- [Architektur](docs/ARCHITECTURE.md)
-- [Datenmodell](docs/DATA_MODEL.md)
-- [Zahlungsprozess](docs/PAYMENT_FLOW.md)
-- [Jahresbeiträge und Verbandsabgaben](docs/MEMBERSHIP_FEES.md)
-- [Sicherheit](docs/SECURITY_CONCEPT.md)
-- [Datenschutz](docs/PRIVACY_CONCEPT.md)
-- [Betrieb](docs/OPERATIONS.md)
-- [Tests](docs/TEST_CONCEPT.md)
-- [Benutzeranleitung und Demo-Instanz](docs/anleitung/README-AGENTEN.md)
-- [Agentenregeln](AGENTS.md) · [Performance](docs/PERFORMANCE_GUIDELINES.md) · [Codequalität](docs/CODE_QUALITY.md) · [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md)
-- [Fachregeln](docs/BUSINESS_RULES.md) · [Berechtigungen](docs/PERMISSION_MODEL.md) · [UI](docs/UI_GUIDELINES.md)
-- [Modulverträge](docs/MODULE_CONTRACTS.md) · [Freigaben](docs/RELEASE_GATES.md) · [Anforderungsnachweis](docs/REQUIREMENTS_TRACEABILITY.md)
+## Funktionsumfang
 
-## Entwicklung
-Arbeitspakete werden in GitHub Issues geführt. Jeweils einen Feature-Branch verwenden (genehmigte Integrationspakete ausgenommen). Erst die passenden lokalen Checks am exakten Kandidaten bestehen lassen; danach den vom Owner angeforderten PR erstellen. Dieser startet die normale CI. Keine zusätzliche manuelle CI vor dem PR, sofern der Owner sie nicht ausdrücklich anfordert. Ein Main-Push darf PR-CI nur bei exaktem, fail-closed Gleichheitsnachweis wiederverwenden; siehe ADR-0019. Die Grundlagen (EPIC-01/02) sind im lokalen Entwicklungsumfang abgeschlossen; aktuelle Reihenfolge und Teilmeilensteine siehe Roadmap. Keine produktiven Deployments vor menschlicher Freigabe; spätere automatische, kompatible Update-Releases nur nach separater Abnahme der Automatisierung. Live-Zahlungen bleiben separat freigabepflichtig. Lokale Entwicklung mit Docker Compose, Makefile, synthetischen Konten, Mailpit und Offline-Payment-Mock: `make init`, `make up`, `make test`. Produktionsziel netcup VPS pico (1 vCPU/1 GiB RAM), Server und Domain zusammen maximal 35 EUR/Jahr als Planungsbudget; zusätzliche Kosten separat genehmigen. Keine Serverbestellung vor expliziter Pilot-/Hostingfreigabe G5a.
+### Lokal implementiert und synthetisch prüfbar
 
-Bestehende Website: https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal
+Die folgenden Bereiche sind im aktuellen Entwicklungsstand als Django-Module vorhanden und werden mit synthetischen Daten getestet; eine endgültige produktive Abnahme der einzelnen Fachmodule und Freigaben G1–G5 bleibt offen:
 
-Fachsprache Deutsch; Code, technische Bezeichner und Commit-Messages Englisch.
+- Öffentliche Website mit redaktionell pflegbaren Seiten und Nachrichten, Medienverwaltung, konfigurierbarer Vereinsidentität und Erscheinungsbild, Kontaktformular und öffentlichem Mitgliedsantrag.
+- Geschütztes Mitgliederportal mit persönlichen Konten, Anmeldung, Passwortzurücksetzung, Zwei-Faktor-Authentifizierung, Einladungen, E-Mail-Änderung, Mitgliedsprofilen und Benachrichtigungszentrale.
+- Rollen- und Berechtigungsverwaltung mit wiederverwendbaren Rollen, Einzelrechten, Befristung, Delegation und Audit.
+- Mitgliederverwaltung mit Mitgliedschaftstypen, Import/Export, Aufnahme, Lebenszyklus, Völkermeldungen und geschützten Dokumenten.
+- Manuelle Finanzprozesse mit Beiträgen/Tarifen, Jahresabrechnungen, Zahlungen/Zuordnungen, Kassenbuch, Verbandsübersicht, Prüfzugriff und Export.
+- Vereinsfunktionen: Geräteverwaltung mit Reservierungen/Ausleihen, Termine mit Serien/Anmeldungen, Sammelbestellungen und Abwicklung, Rundschreiben sowie Jahresablauf.
+- Suche und In-App-Benachrichtigungen; lokale Mailwarteschlange mit Mailpit und ausdrücklich gesperrtem produktivem Versand.
 
-## Lokaler Quickstart
+Details zu den Modulen und offenen Abnahmen stehen in [`docs/MODULE_CONTRACTS.md`](docs/MODULE_CONTRACTS.md), [`docs/ROADMAP.md`](docs/ROADMAP.md) und in den jeweiligen Implementierungsdokumenten unter [`docs/`](docs/index.md).
 
-Git, Docker Engine/Compose v2 und Make (Linux, lokaler Docker-Socket) genügen.
+### Teilweise umgesetzt oder abnahmebedürftig
 
-```bash
+- Produktivbetrieb, Hosting-Freigabe, echte Datenübernahme und Live-Mailversand sind gemäß [`docs/RELEASE_GATES.md`](docs/RELEASE_GATES.md) gesperrt.
+- Zahlungen sind ausschließlich manuell über das gemeinsame Ledger beziehungsweise synthetisch per Offline-Mock abgebildet. Bankimport, PayPal und Provider-Abgleich sind bewusst nach dem Go-live eingeordnet.
+- Einige fachliche Vorstandsentscheidungen (B01–B09) und die formalen Gates G1–G5 sind noch offen. Die vorhandenen Mengen-, Rollen- und Finanzgrundlagen bleiben bis zur Entscheidung synthetisch.
+- Die vollständige Browser-, Last-, Restore- und Sicherheitsqualifikation auf der Zielumgebung vor G4/G5a bleibt offen.
+
+### Geplant, aber nicht Bestandteil des aktuellen Funktionsumfangs
+
+Die Roadmap führt spätere Erweiterungen wie Verzeichnis-/Vermittlungsfunktionen, PWA, Galerien, öffentlichen Newsletter, nativen XLSX-Import, Sitzungen/Beschlüsse, Helferplanung, Wissensdatenbank/Verbrauchsmaterial, SEPA sowie Verbandsschnittstellen. Diese Funktionen sind nicht als bereits verfügbar zu verstehen. Für andere Vereine nicht passende oder zusätzliche Funktionen werden nicht ohne konkreten Bedarf und Freigabe umgesetzt.
+
+## Technischer Überblick
+
+- **Anwendung:** Django 5.2 (Python 3.13), PostgreSQL 17, Gunicorn, Caddy, WhiteNoise, Server-gerendertes HTML mit schrittweiser JavaScript-Unterstützung; kein Redis, Celery, Kubernetes oder separates SPA.
+- **Betrieb:** Container mit Docker Compose; getrennte Entwicklungs-, Test- und Produktionskonfigurationen; nicht-root-Anwendungscontainer; lokale Demo mit Mailpit und Offline-Zahlungsmock. Die Produktionskonfiguration ist bis zur Freigabe ein geprüfter Scaffold.
+- **Architekturen:** Linux **AMD64** und **ARM64** werden unterstützt. Die CI baut und testet nativ auf `ubuntu-24.04` und `ubuntu-24.04-arm`; veröffentlichte Multi-Architektur-Images erhalten OCI-Manifeste für beide Architekturen. Die vorgesehene produktive Serverumgebung des Imkervereins Brohltal basiert auf ARM64; AMD64 bleibt für Entwicklung und alternative Betreiber unterstützt.
+- **Qualität und Sicherheit:** gesperrte Abhängigkeiten, SBOMs, Trivy-Scans je Architektur und Image, Bandit, pip-audit mit fail-closed Ausnahmen, Gitleaks, Ruff, Pytest mit PostgreSQL und `pytest-xdist`. Details: [`docs/CI_SECURITY.md`](docs/CI_SECURITY.md) und [`docs/TEST_CONCEPT.md`](docs/TEST_CONCEPT.md).
+- **Konfiguration:** Die Vereinsidentität (Name, Untertitel, Startseiten-Eyebrow) und das Erscheinungsbild sind ohne Quellcodeänderung konfigurierbar; siehe [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md) und die Konfigurationsreferenz.
+
+## Schnellstart (lokale Entwicklung)
+
+Voraussetzungen: Git, Make, Docker Engine mit Compose v2 und eine POSIX-Shell. Kein Python/uv auf dem Host erforderlich.
+
+```sh
 make init
 make up
 make test
 ```
 
-Django: http://127.0.0.1:8000/healthz/ und /readyz/. Mailpit: http://127.0.0.1:8025/. Hot Reload, private DB, separate flüchtige PostgreSQL-Testinstanz, lokale Demo-Konten. Login: http://127.0.0.1:8000/konto/anmelden/. Testpasswort interaktiv setzen (siehe lokale Entwicklung). Keine echten Mitgliedsdaten oder Live-Zahlungen; privilegierte lokale Verwaltungsfunktionen bleiben synthetisch und geschützt. `make help` listet die Befehle; Details und Schutzmechanismen: [Lokale Entwicklung](docs/LOCAL_DEVELOPMENT.md). Produktionsentwurf separat: [deploy/production/README.md](deploy/production/README.md).
+Django ist danach unter http://127.0.0.1:8000/ erreichbar (`/healthz/` und `/readyz/`), Mailpit unter http://127.0.0.1:8025/. Die lokale Umgebung verwendet ausschließlich synthetische Daten und Demo-Konten; Details und Schutzmechanismen stehen in [`docs/LOCAL_DEVELOPMENT.md`](docs/LOCAL_DEVELOPMENT.md).
 
-## CI und Security
-Siehe [docs/CI_SECURITY.md](docs/CI_SECURITY.md). GitHub Actions prüft Pull Requests und main mit einer schlanken Entwicklungs-CI; Infrastrukturänderungen lösen die vollständigen Builds/Scans aus. Nur der separate Release-Workflow (manuell auf main oder Versionstag aus main) veröffentlicht vollständig geprüfte Images in GHCR. Manuelle CI-Ausführung prüft vollständig ohne Veröffentlichung. #141 qualifiziert die verschärfte CI vor G4. Automatische Produktivupdates sind ein späteres Ziel für vorab freigegebene Updateklassen; aktuell deaktiviert. Die ersten produktionsnahen Ressourcentests laufen mit synthetischen Daten; reale Lastmessung bleibt vor Go-live erforderlich.
+## Installation und Betrieb
+
+- **Dokumentationsübersicht:** [`docs/index.md`](docs/index.md)
+- **Installation (lokale und isolierte produktionsnahe Installation):** [`docs/INSTALLATION.md`](docs/INSTALLATION.md)
+- **Konfigurationsreferenz:** [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md)
+- **Administration, Wartung, Updates und Rollback:** [`docs/ADMINISTRATION.md`](docs/ADMINISTRATION.md)
+- **Backup, Restore und Notfallwiederherstellung:** [`docs/BACKUP_RESTORE.md`](docs/BACKUP_RESTORE.md)
+- **Troubleshooting:** [`docs/TROUBLESHOOTING.md`](docs/TROUBLESHOOTING.md)
+- **Sicherer Betrieb, Datenschutz und Betriebsübergabe:** [`docs/SECURITY_OPERATIONS.md`](docs/SECURITY_OPERATIONS.md)
+- **Bestehende Betriebs- und Architekturgrundlagen:** [`docs/OPERATIONS.md`](docs/OPERATIONS.md), [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`deploy/production/README.md`](deploy/production/README.md)
+
+Andere Imkervereine können die Anwendung eigenständig installieren und die vorhandenen Konfigurationsmöglichkeiten nutzen. Die fachlichen Prozesse und Vereinsstrukturen wurden für den Imkerverein Brohltal entwickelt; weitergehende Anpassungen sind nicht automatisch Bestandteil des Projekts. Nicht vorhandene Anpassungsmöglichkeiten sind in der Dokumentation transparent beschrieben.
+
+## Entwicklung und Mitwirkung
+
+Beiträge sind willkommen, sofern sie zur fachlichen Ausrichtung, Architektur und Qualität des Projekts passen. Externe Mitwirkende benötigen weder OpenCode noch einen bestimmten KI-Provider. Bitte lies [`CONTRIBUTING.md`](CONTRIBUTING.md), [`AGENTS.md`](AGENTS.md) und die projektspezifischen Regeln unter [`docs/agents/README.md`](docs/agents/README.md). Arbeitspakete werden in GitHub Issues geführt; jeweils einen Feature-Branch von `main` verwenden, lokale Prüfungen ausführen und die normale PR-CI nutzen. Keine echten personenbezogenen Daten oder Secrets verwenden.
+
+Die frühere Website des Vereins ist unter https://sites.google.com/site/kreisimkerverbandahrweiler/imkerverein-brohltal erreichbar. Fachsprache ist Deutsch; Code, technische Bezeichner und Commit-Messages (Conventional Commits) sind Englisch.
+
+## Sicherheit
+
+Sicherheitsprobleme bitte vertraulich gemäß [`SECURITY.md`](SECURITY.md) melden und nicht öffentlich als Issue veröffentlichen. Keine Zugangsdaten oder personenbezogenen Daten in Meldungen, Logs oder Screenshots aufnehmen. Weitere Grundlagen: [`docs/SECURITY_CONCEPT.md`](docs/SECURITY_CONCEPT.md) und [`docs/PRIVACY_CONCEPT.md`](docs/PRIVACY_CONCEPT.md).
 
 ## Lizenz
 
 Copyright (C) 2026 Lorenz Werner.
 
-Der eigene Quellcode dieses Projekts steht unter der [GNU Affero General Public License, Version 3 oder später](LICENSE) (**AGPL-3.0-or-later**). Der Quellcode ist öffentlich verfügbar unter https://github.com/DerBunman/imkerverein; die Weboberfläche verlinkt für Nutzer auf Quellcode und Lizenz.
+Der Quellcode dieses Projekts steht unter der [GNU Affero General Public License, Version 3 oder später](LICENSE) (**AGPL-3.0-or-later**). Der Quellcode ist öffentlich verfügbar unter https://github.com/DerBunman/imkerverein; die Weboberfläche verlinkt für Nutzer auf Quellcode und Lizenz.
 
-Fremdabhängigkeiten und gekennzeichnete Inhalte (z. B. Logo oder Biene-Foto) unterliegen ihren jeweiligen Lizenzen und Rechten; siehe `frontend/package-lock.json`, die Editor-Lizenzseite und die jeweiligen Quellen.
+**Vereinsbezogene Inhalte und Kennzeichen:** Das Logo, die geschützten Kennzeichen sowie die ausdrücklich als vereinseigen gekennzeichneten Grafiken, Fotografien, Texte und sonstigen Inhalte des Imkervereins Brohltal sind nicht Bestandteil der AGPL-Lizenzierung des Softwarecodes, soweit diese Inhalte separat geschützt sind und nicht bereits wirksam unter einer entsprechenden freien Lizenz veröffentlicht wurden. Soweit die entsprechenden Rechte beim Imkerverein Brohltal liegen, bleiben diese Rechte vorbehalten. Eine darüber hinausgehende Nutzung, Vervielfältigung oder Weitergabe dieser Inhalte bedarf einer entsprechenden Berechtigung, sofern sie nicht bereits gesetzlich gestattet ist. Die Lizenzierung des Softwarecodes beinhaltet keine Erlaubnis zur Verwendung geschützter Vereinskennzeichen oder zur Darstellung einer nicht bestehenden organisatorischen Verbindung zum Imkerverein Brohltal. Inhalte Dritter unterliegen den jeweils angegebenen Lizenz- und Nutzungsbedingungen.
+
+Die vollständige Zuordnung von Vereinsinhalten, Drittmaterial und ungeklärten Rechteverhältnissen steht in [`ASSET-LICENSES.md`](ASSET-LICENSES.md). Fremdabhängigkeiten und gekennzeichnete Inhalte (z. B. Logo oder Biene-Foto) unterliegen ihren jeweiligen Lizenzen und Rechten; siehe `frontend/package-lock.json`, die Editor-Lizenzseite und die jeweiligen Quellen.

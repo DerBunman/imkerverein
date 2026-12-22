@@ -1,5 +1,6 @@
 {% extends "website/base.html" %}
-{% block title %}Konto – Imkerverein Brohltal{% endblock %}
+{% load club %}
+{% block title %}Konto – {% club_name %}{% endblock %}
 {% block layout %}
 <header class="site-header"><div class="wrap header-inner">{% include "website/components/brand.html" %}</div></header>
 <main class="account-wrap" id="main-content" tabindex="-1">

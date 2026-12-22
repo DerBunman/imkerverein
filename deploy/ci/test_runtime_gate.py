@@ -46,13 +46,30 @@ class RuntimePolicyTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[2]
         infrastructure = (root / ".github/workflows/infrastructure.yml").read_text()
         release = (root / ".github/workflows/release.yml").read_text()
-        scan = infrastructure.split("id: runtime_scan", 1)[1].split("- name: Retain scan reports", 1)[0]
-        self.assertIn("release_ready=false", scan)
-        self.assertNotIn("release_ready=true", scan)
-        self.assertIn('if [ "$mode" = release ]; then', scan)
-        self.assertIn("failed=1", scan.split('if [ "$mode" = release ]; then', 1)[1])
-        self.assertEqual(infrastructure.count("inputs.prepare_artifacts && steps.runtime_scan.outputs.release_ready == 'true'"), 2)
-        self.assertIn("if: needs.validate.outputs.release_ready == 'true'", release)
+        scan = infrastructure.split("      - name: Scan runtime image and generate CycloneDX SBOM\n", 1)[1]
+        scan = scan.split("      - name: Retain scan reports\n", 1)[0]
+        self.assertIn('true) mode=release ;;', scan)
+        self.assertIn('false) mode=development ;;', scan)
+        self.assertIn("runtime_gate.py \"$mode\" \"$IMAGE_ROLE\"", scan)
+        summary = infrastructure.split("  summary:\n", 1)[1]
+        self.assertIn('echo "release_ready=false" >> "$GITHUB_OUTPUT"', summary)
+        self.assertIn('if [ "$result" != "success" ]; then', summary)
+        self.assertIn("exit 1", summary)
+        self.assertLess(summary.index('if [ "$result" != "success" ]; then'), summary.index('echo "release_ready=true" >> "$GITHUB_OUTPUT"'))
+        self.assertEqual(infrastructure.count('echo "release_ready=true" >> "$GITHUB_OUTPUT"'), 1)
+        self.assertIn("if: steps.runtime_scan.outcome == 'success'", infrastructure)
+        self.assertIn("actions/cache/save@", infrastructure)
+        self.assertEqual(infrastructure.count("steps.runtime_scan.outcome == 'success'"), 1)
+        self.assertIn("needs.validate.result == 'success' && needs.validate.outputs.release_ready == 'true'", release)
+        self.assertIn("docker buildx imagetools create", release)
+        self.assertIn('["amd64","arm64"]', release)
+        self.assertEqual(release.count("actions/cache/restore@"), 6)
+        self.assertEqual(release.count('test "$hit" = true'), 1)
+        self.assertNotIn("actions/download-artifact", release)
+        self.assertIn("workflow-backup-${{ matrix.arch }}", infrastructure)
+        self.assertIn("name: workflow-backup-${{ matrix.source }}", infrastructure)
+        self.assertIn("Cross-architecture restore", infrastructure)
+        self.assertIn("ubuntu-24.04-arm", infrastructure)
 
     def test_real_gate_with_synthetic_reports(self):
         root = Path(__file__).resolve().parents[2]

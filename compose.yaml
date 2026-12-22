@@ -38,6 +38,9 @@ services:
       MEDIA_ROOT: /app/media/private
       PUBLIC_MEDIA_ROOT: /app/media/public
       CONTACT_RECIPIENT: ${CONTACT_RECIPIENT:-kontakt@example.invalid}
+      CLUB_NAME: "${CLUB_NAME:-Imkerverein Brohltal}"
+      CLUB_TAGLINE: "${CLUB_TAGLINE:-Bienen · Natur · Gemeinschaft}"
+      CLUB_HOME_EYEBROW: "${CLUB_HOME_EYEBROW:-Imkern im Brohltal}"
     ports:
       - "127.0.0.1:${DEV_PORT:-8000}:8000"
     volumes:

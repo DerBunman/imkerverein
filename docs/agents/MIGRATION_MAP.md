@@ -93,6 +93,9 @@ Die frühere Aufteilung oben bleibt als historischer Nachweis erhalten. Die Kern
 | R27 | OpenAI-Einsatz, Kontingentprobe, Messung | docs/agents/MODELS_AND_PROVIDERS.md |
 | R28 | Review kritisch/nichtkritisch, ohne OpenAI offen, Vorreview | docs/agents/MODELS_AND_PROVIDERS.md |
 | R29 | Verbotene Modelle, Eskalation/Fallback, Allowlist-Prüfung | docs/agents/MODELS_AND_PROVIDERS.md, docs/agents/models.allowlist |
+| R30 | Primäres Ziel Imkerverein Brohltal, sekundäre Open-Source-Nachnutzung, KISS/YAGNI, keine spekulative Generalisierung | docs/agents/PROJECT_ALIGNMENT.md |
+| R31 | AGPL-3.0-or-later, Asset-/Lizenzgrenzen, keine erfundenen Rechte, keine Secrets/personenbezogenen Daten in öffentlichen Artefakten | docs/agents/PROJECT_ALIGNMENT.md, ASSET-LICENSES.md |
+| R32 | Betriebs-/Konfigurationsdokumentation, Backup/Restore/Migrationsbewertung, sichere administrative Werkzeuge, kein Betriebswissen nur in KI-Sessions | docs/agents/OPERATIONS_AND_HOSTING.md |
 
 ### Zusammenführung der früheren Modell-/Reviewregeln
 

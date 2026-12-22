@@ -61,7 +61,7 @@ class Command(BaseCommand):
                 if restore_quarantine_active(lock=True):
                     raise CommandError("Mailversand gesperrt.")
                 delivered = send_mail(
-                    "Einladung – Imkerverein Brohltal",
+                    f"Einladung – {settings.CLUB_NAME}",
                     "Du kannst dein Testkonto mit diesem 48 Stunden gültigen Link anlegen:\n\n"
                     f"{link}\n\n"
                     "Falls du keine Einladung erwartet hast, ignoriere die Nachricht.",

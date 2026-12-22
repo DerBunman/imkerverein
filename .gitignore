@@ -15,6 +15,9 @@ dist/
 *.sqlite3
 media/
 backups/
+ci-backup/
+ci-backup.tar
+ci-download/
 local-data/
 
 !.env.production.example

@@ -3,6 +3,7 @@
 import io
 from hashlib import sha256
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from reportlab.lib.pagesizes import A4
@@ -67,7 +68,7 @@ def document(assessment, correction, instructions, *, reconstructed=False):
             pdf.setFont(export_pdf.BOLD, 18)
             pdf.drawString(export_pdf.MARGIN, top, f"Jahresabrechnung {assessment.campaign_id}")
             pdf.setFont(export_pdf.BODY, 10)
-            pdf.drawString(export_pdf.MARGIN, top - 20, "Imkerverein Brohltal")
+            pdf.drawString(export_pdf.MARGIN, top - 20, settings.CLUB_NAME)
             top -= 42
             for index, row in enumerate(page):
                 top = export_pdf._table_row(pdf, row, widths, top, stripe=index % 2 == 0)
