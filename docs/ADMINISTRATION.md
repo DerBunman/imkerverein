@@ -98,10 +98,10 @@ Wichtige Einschränkungen:
 ### Aktueller Stand
 
 - Anwendungsversion: `pyproject.toml` `version = "0.1.0"`; `frontend/package.json` `0.1.0`.
-- Git-Tags: **keine** (`git tag -l` leer). Kein veröffentlichter Release-Stand nachweisbar.
+- Git-Tags: **keine** (`git tag -l` leer). Kein Git-Release/Produktions-Release-Stand; technisch qualifizierte private GHCR-Images vom 22.12.2026 (Run 51185397579, `main` `fe510e2`, Tag `sha-fe510e2...`) sind in [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22) dokumentiert.
 - `CHANGELOG.md`: Abschnitt `## Unreleased` (u. a. Open-Source-Ausrichtung, `CLUB_*`-Variablen, Multi-Arch-CI/OCI-Manifeste, Betriebsdokumentation) sowie `## 0.1.0` (Initialspezifikationen).
-- Release-Workflow (`.github/workflows/release.yml`): manueller Dispatch auf `main` oder Version-Tag `vX.Y.Z(-pre)` aus `main`-Historie; ruft die vollständige CI mit `release: true` auf; `publish` lädt nur bei `release_ready == true` die validierten AMD64-/ARM64-Images, prüft Architektur und OCI-Source-Label, veröffentlicht private GHCR-Pakete mit Tag `sha-<Commit>` und erstellt Multi-Arch-Manifeste (kein `latest`).
-- **Blockade:** Release-Qualifikation und GHCR-Publikation bleiben bis erfolgreichem vollständigem Multi-Arch-CI-Lauf, unabhängiger AMD64-/ARM64-Evidenz für App/PostgreSQL/Caddy, Review und G4/#141/#96-Gates offen. Produktive Images sind derzeit nicht veröffentlicht und nicht freigegeben. Historische Workflow-Sperren und Owner-Freigaben gemäß [`RELEASE_GATES.md`](RELEASE_GATES.md) beachten.
+- Release-Workflow (`.github/workflows/release.yml`): manueller Dispatch auf `main` oder Version-Tag `vX.Y.Z(-pre)` aus `main`-Historie; ruft die vollständige CI mit `release: true` auf; `publish` lädt nur bei `release_ready == true` die validierten AMD64-/ARM64-Images, prüft Architektur und OCI-Source-Label, veröffentlicht private GHCR-Pakete mit Tag `sha-<Commit>` und erstellt Multi-Arch-Manifeste (kein `latest`); Push-/Manifest-Schritte haben eine begrenzte Fail-closed-Retry-Logik für intermittierende GHCR-`unknown blob`-Fehler.
+- **Blockade:** Die technische Release-Qualifikation und private GHCR-Publikation sind für `fe510e2` nachgewiesen; unabhängiger Review (R28), G4/#141/#96, #73-Runbook, Offsite-Backup, SMTP/Recht und G5a/G5b bleiben offen. Die veröffentlichten Images sind nicht produktions- oder pilotfreigegeben. Historische Workflow-Sperren und Owner-Freigaben gemäß [`RELEASE_GATES.md`](RELEASE_GATES.md) beachten.
 
 ### Lokales Update
 
