@@ -144,6 +144,27 @@ AUTH_LOCAL_RESET_ORIGIN = False
 AUTH_RESET_ORIGIN = os.environ.get("DJANGO_AUTH_RESET_ORIGIN", "")
 # Live SMTP/outbox and origin validation must be explicitly qualified in EPIC-06.
 AUTH_RESET_EMAIL_ENABLED = False
+PILOT_MAILPIT_ENABLED = (
+    os.environ.get("IMKERVEREIN_OPERATIONS_ENABLED") == "1"
+    and os.environ.get("IMKERVEREIN_MAILPIT") == "1"
+)
+DEFAULT_FROM_EMAIL = os.environ.get(
+    "DEFAULT_FROM_EMAIL", "pilot@example.invalid" if PILOT_MAILPIT_ENABLED else "webmaster@localhost",
+)
+if PILOT_MAILPIT_ENABLED:
+    if DEBUG:
+        raise ImproperlyConfigured("Pilot-Mailpit is not allowed with DEBUG enabled.")
+    if not AUTH_RESET_ORIGIN.startswith("https://"):
+        raise ImproperlyConfigured(
+            "Pilot-Mailpit requires DJANGO_AUTH_RESET_ORIGIN with an HTTPS origin."
+        )
+    EMAIL_BACKEND = "notifications.mail.GuardedMailpitBackend"
+    EMAIL_HOST = "mailpit"
+    EMAIL_PORT = 1025
+    EMAIL_USE_TLS = False
+    EMAIL_USE_SSL = False
+    EMAIL_TIMEOUT = 5
+    AUTH_RESET_EMAIL_ENABLED = True
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,

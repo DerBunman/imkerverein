@@ -1,14 +1,17 @@
-"""Local-only role administration with explicit, non-transitive delegation.
+"""Role administration with explicit, non-transitive delegation.
 
-Every mutation is serialized via RoleControl. Business membership/object
-authorization is not simulated in production: the HTTP entry point fails closed.
+Local development and explicitly enabled production-like operations use the same
+authorization model; unconfigured production settings fail closed.
 """
+from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.validators import validate_email
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
 from config.environment import isolated_local_development
+from config.environment import production_operations_enabled as _production_operations_enabled
 
 from . import mfa
 from .models import (
@@ -33,12 +36,28 @@ def local_enabled():
     return isolated_local_development()
 
 
+def production_operations_enabled():
+    return _production_operations_enabled()
+
+
+def operations_enabled():
+    return local_enabled() or production_operations_enabled()
+
+
 def eligible_account(user):
-    return (
-        user.is_active
-        and user.email.endswith("@example.invalid")
-        and user.has_usable_password()
-    )
+    if not (user.is_active and user.has_usable_password()):
+        return False
+    if local_enabled():
+        return user.email.endswith("@example.invalid")
+    return production_operations_enabled() and not user.email.endswith("@example.invalid")
+
+
+def accounts_queryset():
+    if local_enabled():
+        return User.objects.filter(is_active=True, email__endswith="@example.invalid")
+    if production_operations_enabled():
+        return User.objects.filter(is_active=True).exclude(email__endswith="@example.invalid")
+    return User.objects.none()
 
 
 class RecentMFARequired(PermissionDenied):
@@ -50,7 +69,7 @@ class RoleChangeDenied(PermissionDenied):
 
 
 def current_authority(request, *, write=False, capability=None, step_up=False):
-    if not local_enabled():
+    if not operations_enabled():
         raise PermissionDenied
     actor = mfa.current_account(request, lock=write)
     if (
@@ -166,11 +185,12 @@ def check_role_edit(authority, role):
             raise RoleChangeDenied("Diese Rolle ist einem Verwaltungsadministrator zugeordnet und darf nur durch Recovery-Administratoren geändert werden.")
     if assignments.exclude(scope_resource="", scope_id="").exists():
         raise RoleChangeDenied("Diese Rolle besitzt objektbezogene Zuordnungen und kann hier nicht geändert werden.")
-    # Until real membership binding exists, the local feature must never
-    # change rights of non-synthetic or inactive accounts indirectly.
-    if assignments.exclude(
-        user__is_active=True, user__email__endswith="@example.invalid",
-    ).exists():
+    # Never change rights of inactive accounts indirectly. Local synthetic mode
+    # additionally keeps the @example.invalid boundary.
+    invalid = assignments.exclude(user__is_active=True)
+    if local_enabled():
+        invalid = invalid.exclude(user__email__endswith="@example.invalid")
+    if invalid.exists():
         raise PermissionDenied
     return previous
 
@@ -191,6 +211,32 @@ def bootstrap_local(email):
     control.initialized = True
     control.save(update_fields=["initialized"])
     audit(user, "recovery.bootstrap", target=user, details={"local_only": True})
+
+
+@transaction.atomic
+def bootstrap_production(email, password):
+    """One-time creation of the first real recovery administrator."""
+    if not production_operations_enabled():
+        raise PermissionDenied
+    email = User.objects.normalize_email(email)
+    validate_email(email)
+    if email.endswith("@example.invalid"):
+        raise ValidationError("Für den Pilotbetrieb ist eine echte Administrator-Adresse erforderlich.")
+    control = lock_control()
+    if control.initialized or RoleAdministration.objects.exists():
+        raise PermissionDenied
+    if User.objects.filter(email__iexact=email).exists():
+        raise PermissionDenied
+    candidate = User(email=email)
+    validate_password(password, user=candidate)
+    user = User.objects.create_user(email, password=password)
+    RoleAdministration.objects.create(
+        user=user, recovery=True, can_manage=True, can_assign=True,
+    )
+    control.initialized = True
+    control.save(update_fields=["initialized"])
+    audit(user, "recovery.bootstrap", target=user, details={"mode": "production"})
+    return user
 
 
 @transaction.atomic
@@ -387,11 +433,11 @@ def revoke_authority(request, *, user_id):
     if target is None:
         raise PermissionDenied
     if target.recovery:
-        others = RoleAdministration.objects.filter(
-            recovery=True, revoked_at__isnull=True, user__is_active=True,
-            user__email__endswith="@example.invalid", user__mfa_device__isnull=False,
-        ).exclude(pk=target.pk).select_related("user")
-        if not any(eligible_account(item.user) for item in others):
+        others = accounts_queryset().filter(
+            role_administration__recovery=True, role_administration__revoked_at__isnull=True,
+            mfa_device__isnull=False,
+        ).exclude(pk=target.user_id)
+        if not any(eligible_account(item) for item in others):
             raise PermissionDenied
     before = authority_snapshot(target)
     target.revoked_at = timezone.now()

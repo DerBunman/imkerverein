@@ -65,7 +65,7 @@ def recovery_required(member, user):
 def check_target(request, member, user):
     if protected_target(request, user):
         raise ValidationError("Eigenes Konto und technische Verwaltungskonten sind hier geschützt.")
-    if not user.email.endswith("@example.invalid"):
+    if role_admin.local_enabled() and not user.email.endswith("@example.invalid"):
         raise ValidationError("Im lokalen Testbetrieb sind nur synthetische Konten zulässig.")
     if not user.is_active:
         status = membership_snapshot(member, timezone.localdate())["status"]

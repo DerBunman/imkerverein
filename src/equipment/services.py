@@ -50,7 +50,7 @@ def _validated_fields(fields, required, optional=()):
 
 
 def _actor(request):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     actor = mfa.current_account(request, lock=True)
     if actor is None or not role_admin.eligible_account(actor):

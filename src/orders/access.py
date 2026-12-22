@@ -24,7 +24,7 @@ MANAGE = PermissionCode.ORDERS_MANAGE
 
 
 def actor(request, *, lock=False):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return None
     user = mfa.current_account(request, lock=lock)
     if user is None or not role_admin.eligible_account(user):

@@ -1,0 +1,140 @@
+name: imkerverein-pilot
+services:
+  db:
+    image: imkerverein-postgres:pilot
+    build:
+      context: .
+      dockerfile: deploy/images/postgres.Dockerfile
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set pilot database}
+      POSTGRES_USER: ${POSTGRES_USER:?Set pilot database user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set pilot database password}
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=20", "-c", "max_locks_per_transaction=512", "-c", "work_mem=2MB", "-c", "maintenance_work_mem=32MB"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    mem_limit: 320m
+    restart: unless-stopped
+    networks: [backend]
+  app:
+    image: imkerverein-app:pilot
+    build:
+      context: .
+      target: production
+    environment: &pilot-environment
+      DJANGO_DEBUG: "0"
+      DJANGO_SETTINGS_MODULE: config.settings
+      DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set pilot secret}
+      DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS: ${DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS:?Set pilot report keyring}
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN:-localhost}
+      DJANGO_TRUST_PROXY: "1"
+      DJANGO_AUTH_RESET_ORIGIN: https://${DOMAIN:-localhost}
+      DJANGO_NOTIFICATION_ORIGIN: https://${DOMAIN:-localhost}
+      POSTGRES_HOST: db
+      POSTGRES_DB: ${POSTGRES_DB:?Set pilot database}
+      POSTGRES_USER: ${POSTGRES_USER:?Set pilot database user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set pilot database password}
+      MEDIA_ROOT: /app/media/private
+      PUBLIC_MEDIA_ROOT: /app/media/public
+      IMKERVEREIN_OPERATIONS_ENABLED: "1"
+      IMKERVEREIN_MAILPIT: "1"
+      DEFAULT_FROM_EMAIL: ${DEFAULT_FROM_EMAIL:-pilot@example.invalid}
+      CLUB_NAME: "${CLUB_NAME:-Imkerverein Brohltal}"
+      CLUB_TAGLINE: "${CLUB_TAGLINE:-Bienen · Natur · Gemeinschaft}"
+      CLUB_HOME_EYEBROW: "${CLUB_HOME_EYEBROW:-Imkern im Brohltal}"
+    command: ["gunicorn", "--chdir", "src", "--bind", "0.0.0.0:8000", "--workers", "1", "--timeout", "30", "--access-logfile", "-", "--access-logformat", "%(m)s %(s)s %(L)s", "--error-logfile", "-", "config.wsgi:application"]
+    user: "10001:10001"
+    volumes:
+      - media_public:/app/media/public
+      - media_private:/app/media/private
+    depends_on:
+      db:
+        condition: service_healthy
+      mailpit:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz/', timeout=5).close()"]
+      interval: 5s
+      timeout: 8s
+      retries: 12
+    mem_limit: 256m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [frontend, backend, mailnet]
+  worker:
+    image: imkerverein-app:pilot
+    command: ["/bin/sh", "src/notifications/worker.sh"]
+    environment: *pilot-environment
+    user: "10001:10001"
+    volumes:
+      - media_public:/app/media/public:ro
+      - media_private:/app/media/private:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+    init: true
+    stop_grace_period: 70s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [backend, mailnet]
+  mailpit:
+    image: axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
+    ports:
+      - "127.0.0.1:${MAILPIT_UI_PORT:-8026}:8025"
+    environment:
+      MP_MAX_MESSAGES: "1000"
+    mem_limit: 128m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    networks: [mailnet]
+  caddy:
+    image: imkerverein-caddy:pilot
+    build:
+      context: deploy/images
+      dockerfile: caddy.Dockerfile
+    user: "10001:10001"
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    command: ["caddy", "run", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+    ports:
+      - "127.0.0.1:80:80"
+      - "127.0.0.1:443:443"
+      - "127.0.0.1:443:443/udp"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+      - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    mem_limit: 128m
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"
+    networks: [frontend]
+networks:
+  frontend:
+  backend:
+    internal: true
+  mailnet:
+volumes:
+  pgdata:
+  media_public:
+  media_private:
+  caddy_data:
+  caddy_config:

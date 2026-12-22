@@ -22,7 +22,7 @@ SCHEDULE_FIELDS = ("reporting_date", "due_date", "late_report_deadline", "source
 
 
 def locked_actor(request, *, permission=PermissionCode.FEES_MANAGE):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     role_admin.lock_control()
     actor = mfa.current_account(request, lock=True)

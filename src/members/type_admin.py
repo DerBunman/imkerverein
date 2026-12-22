@@ -31,7 +31,7 @@ FLAGS = (
 
 
 def actor_for(request, *, lock=False):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return None
     actor = mfa.current_account(request, lock=lock)
     if actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):

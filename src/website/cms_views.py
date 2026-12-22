@@ -493,7 +493,7 @@ def preview(request, key, revision_id, layout="public"):
 @require_safe
 def editor_asset(request, licenses=False):
     actor = mfa.current_account(request)
-    if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
+    if not role_admin.operations_enabled() or actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):
         raise PermissionDenied
     if not (any(cms.authorized(request, key) for key in (*cms.PAGES, "news"))
             or cms.editor_documents(request).exists()

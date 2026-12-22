@@ -191,7 +191,7 @@ def local_object_scopes_batch_request(request, permissions, *, resource, require
 def _local_read_account(request):
     from . import role_admin
 
-    if request.method not in {"GET", "HEAD"} or not role_admin.local_enabled():
+    if request.method not in {"GET", "HEAD"} or not role_admin.operations_enabled():
         return None
     user = mfa.current_account(request)
     return user if user is not None and role_admin.eligible_account(user) else None

@@ -163,7 +163,7 @@ def referenced_asset(key, asset_id, payload, request=None, *, public=False):
 
 @require_safe
 def published(request, key, asset_id, internal=False):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise Http404
     if cms.is_news(key):
         entries = news.visible(request, internal=internal, key=key, limit=1)

@@ -19,7 +19,7 @@ SEND = PermissionCode.MEMBERS_CIRCULARS_SEND
 
 
 def actor(request, *, lock=False):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return None
     user = mfa.current_account(request, lock=lock)
     if (

@@ -65,7 +65,7 @@ def delivery_allowed(payload):
     member = Member.objects.filter(pk=payload["member_id"]).select_related("user").first()
     phase = payload["phase"]
     return bool(
-        role_admin.local_enabled() and year and member and phase in due_phases(year, timezone.localdate())
+        role_admin.operations_enabled() and year and member and phase in due_phases(year, timezone.localdate())
         and recipient_allowed(member) and missing(year, Member.objects.filter(pk=member.pk)).exists()
         and payload["recipients"] == [member.contact_email.strip().lower()]
         and payload["context"] == context_for(year, phase)
@@ -110,8 +110,11 @@ def eligible_candidates(today):
     )
     members = Member.objects.filter(
         user__isnull=False, user__is_active=True, archived_at__isnull=True,
-        contact_email__iendswith="@example.invalid",
     ).exclude(person_kind__in=("minor", "legal")).exclude(user__password__startswith=UNUSABLE_PASSWORD_PREFIX)
+    if role_admin.local_enabled():
+        members = members.filter(contact_email__iendswith="@example.invalid")
+    else:
+        members = members.exclude(contact_email="")
     return colonies._members_at(members, today).annotate(
         normalized_contact=Lower(Trim("contact_email")),
         latest_verified=Subquery(latest_change.values("new_email")[:1]),
@@ -123,7 +126,7 @@ def eligible_candidates(today):
 
 
 def schedule_due():
-    if not role_admin.local_enabled() or not mail.transport_ready():
+    if not role_admin.operations_enabled() or not mail.transport_ready():
         return 0
     today = timezone.localdate()
     queued = 0

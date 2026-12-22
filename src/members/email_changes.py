@@ -31,10 +31,10 @@ def address_digest(email):
 
 
 def eligible_member(user, *, lock=False):
-    if (not role_admin.local_enabled() or not mail.transport_ready() or not user.is_active
+    if (not role_admin.operations_enabled() or not mail.transport_ready() or not user.is_active
             or user.is_staff or user.is_superuser or not user.has_usable_password()
             or RoleAdministration.objects.filter(user=user, revoked_at__isnull=True).exists()
-            or not mail.synthetic_address(user.email) or not invitations.has_verified_email(user)):
+            or not mail.address_allowed(user.email) or not invitations.has_verified_email(user)):
         return None
     qs = Member.objects.select_for_update() if lock else Member.objects
     member = qs.filter(user_id=user.pk).first()
@@ -45,7 +45,7 @@ def eligible_member(user, *, lock=False):
 
 
 def address_available(member, email):
-    return bool(mail.synthetic_address(email) and email != member.contact_email
+    return bool(mail.address_allowed(email) and email != member.contact_email
                 and not User.objects.filter(email__iexact=email).exists()
                 and not Member.objects.exclude(pk=member.pk).filter(contact_email__iexact=email).exists()
                 and not invitations.open_invitations().filter(email__iexact=email, expires_at__gt=timezone.now()).exists()
@@ -138,7 +138,7 @@ def finish(request, digest, password):
 
 @sensitive_variables()
 def delivery_allowed(payload):
-    if not role_admin.local_enabled() or not mail.transport_ready():
+    if not role_admin.operations_enabled() or not mail.transport_ready():
         return False
     change = MemberEmailChange.objects.filter(pk=payload["change_id"]).select_related("user", "member").first()
     if change is None:
@@ -146,7 +146,7 @@ def delivery_allowed(payload):
     if payload["kind"] == "email_change_notice":
         recipients = payload["recipients"]
         return bool(change.completed_at and len(recipients) == 1
-                    and mail.synthetic_address(recipients[0])
+                    and mail.address_allowed(recipients[0])
                     and constant_time_compare(change.old_email_digest, address_digest(recipients[0]))
                     and not User.objects.filter(email__iexact=recipients[0]).exists()
                     and not Member.objects.exclude(pk=change.member_id).filter(contact_email__iexact=recipients[0]).exists())

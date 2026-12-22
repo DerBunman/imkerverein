@@ -80,7 +80,7 @@ def permission(key, *, publish=False):
 
 
 def authorized(request, key, *, publish=False, write=False):
-    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
+    if not role_admin.operations_enabled() or not (key == "news" or known_key(key)):
         return False
     if not has_permission(request, key, permission(key, publish=publish), write=write):
         return False
@@ -106,7 +106,7 @@ def permission_scopes(request, code):
 
 
 def permission_scopes_many(request, *codes):
-    if not role_admin.local_enabled() or request is None:
+    if not role_admin.operations_enabled() or request is None:
         return {code: frozenset() for code in codes}
     # Existing read-only list/navigation snapshot; never used by object authorization.
     cache = {}
@@ -179,7 +179,7 @@ def editor_documents(request):
 
 
 def has_permission(request, key, code, *, write=False):
-    if not role_admin.local_enabled() or not (key == "news" or known_key(key)):
+    if not role_admin.operations_enabled() or not (key == "news" or known_key(key)):
         return False
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor):
@@ -402,7 +402,7 @@ def _published_payload_for_doc(key, doc):
 
 def _published_payload(key):
     # Prevent any synthetic local publication from becoming production content.
-    if not role_admin.local_enabled() or key in RESTRICTED or (key not in KEYS and not is_custom_page(key)):
+    if not role_admin.operations_enabled() or key in RESTRICTED or (key not in KEYS and not is_custom_page(key)):
         return None
     docs = Document.objects.filter(pk=key).select_related("published")
     if key == "theme":
@@ -413,7 +413,7 @@ def _published_payload(key):
 def published_payloads(keys):
     """Batch public page projection for typed link rendering without request cache."""
     key_list = list(dict.fromkeys(key for key in keys if isinstance(key, str)))
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return {key: None for key in key_list}
     eligible = [
         key for key in key_list
@@ -436,7 +436,7 @@ def public_custom_pages(request=None):
 
 
 def _public_custom_pages():
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return []
     entries = []
     docs = Document.objects.filter(key__startswith="page-", published__isnull=False, archived_at__isnull=True).select_related("published").order_by("key")[:CUSTOM_PAGE_LIMIT]

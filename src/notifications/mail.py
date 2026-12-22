@@ -16,6 +16,7 @@ from accounts import role_admin
 from .quarantine import restore_quarantine_active
 
 MAX_RECIPIENTS = 10
+MAX_ADDRESS_LENGTH = 254
 SUBJECTS = {
     "contact": "Kontaktformular – Imkerverein",
     "application": "E-Mail-Adresse bestätigen – Imkerverein",
@@ -65,7 +66,24 @@ class GuardedMailpitBackend(EmailBackend):
 
 
 def synthetic_address(value):
-    if not isinstance(value, str) or len(value) > 254 or not value.lower().endswith("@example.invalid"):
+    if not isinstance(value, str) or len(value) > MAX_ADDRESS_LENGTH or not value.lower().endswith("@example.invalid"):
+        return False
+    try:
+        validate_email(value)
+    except ValidationError:
+        return False
+    return True
+
+
+def address_allowed(value):
+    """Allow synthetic addresses locally and real addresses only in pilot operations."""
+    if not isinstance(value, str) or len(value) > MAX_ADDRESS_LENGTH or not value:
+        return False
+    if role_admin.local_enabled():
+        return synthetic_address(value)
+    if synthetic_address(value):
+        return True
+    if not role_admin.production_operations_enabled():
         return False
     try:
         validate_email(value)
@@ -77,13 +95,13 @@ def synthetic_address(value):
 def valid_recipients(values):
     return (
         isinstance(values, list) and 1 <= len(values) <= MAX_RECIPIENTS
-        and all(synthetic_address(value) for value in values)
+        and all(address_allowed(value) for value in values)
         and len({value.casefold() for value in values}) == len(values)
     )
 
 
 def transport_ready():
-    if not synthetic_address(settings.DEFAULT_FROM_EMAIL):
+    if not address_allowed(settings.DEFAULT_FROM_EMAIL):
         return False
     if settings.CONTACT_FORM_TEST_MODE:
         db = settings.DATABASES["default"]
@@ -95,8 +113,12 @@ def transport_ready():
             and db["NAME"] == test_name
             and settings.EMAIL_BACKEND == "django.core.mail.backends.locmem.EmailBackend"
         )
+    pilot_mailpit = (
+        role_admin.production_operations_enabled()
+        and getattr(settings, "PILOT_MAILPIT_ENABLED", False)
+    )
     return (
-        role_admin.local_enabled()
+        (role_admin.local_enabled() or pilot_mailpit)
         and settings.EMAIL_BACKEND == "notifications.mail.GuardedMailpitBackend"
         and settings.EMAIL_HOST == "mailpit" and settings.EMAIL_PORT == 1025
         and not settings.EMAIL_USE_TLS and not settings.EMAIL_USE_SSL

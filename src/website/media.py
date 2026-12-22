@@ -510,7 +510,7 @@ def rich_image_info(key, document, *, audience, preview_id=None, internal=False)
 
 
 def theme_assets(payload, preview_id=None):
-    if not role_admin.local_enabled() or not payload.get("media"):
+    if not role_admin.operations_enabled() or not payload.get("media"):
         return {}
     assets = {str(asset.pk): asset for asset in MediaAsset.objects.filter(
         pk__in=payload["media"].values(), document_id="theme", audience="public", suffix__in=MIMES,
@@ -523,7 +523,7 @@ def theme_assets(payload, preview_id=None):
 
 def cover_asset(key, payload, *, preview_id=None, internal=False):
     asset_id = payload.get("cover_image")
-    if not asset_id or not role_admin.local_enabled():
+    if not asset_id or not role_admin.operations_enabled():
         return None
     asset = MediaAsset.objects.filter(pk=asset_id, document_id=key,
         audience=payload.get("audience", "public"), suffix__in=MIMES).first()

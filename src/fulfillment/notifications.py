@@ -47,7 +47,7 @@ def delivery_guard():
 
 @sensitive_variables()
 def delivery_allowed(payload):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return False
     try:
         if (

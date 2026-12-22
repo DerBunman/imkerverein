@@ -651,7 +651,7 @@ def apply(request, key, data):
 
 def process_due():
     """Bounded local scheduler; effective-date policy already denies access before cleanup."""
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return 0
     due = list(MemberLifecycleEvent.objects.filter(processed_at__isnull=True,
                                                    effective_date__lte=timezone.localdate())

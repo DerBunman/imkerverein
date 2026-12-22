@@ -146,7 +146,7 @@ def _process_open(*, batch=None, limit=MAX_ITEMS_PER_RUN, actor=None, automatic=
 @transaction.atomic
 def schedule_due():
     """Bounded local-worker pass; materializes the snapshot as explicit automation."""
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return {"processed": 0, "deferred": 0}
     role_admin.lock_control()
     if restore_quarantine_active(lock=True):

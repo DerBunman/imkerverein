@@ -53,8 +53,8 @@ class Command(BaseCommand):
             self.stdout.write("blocked" if outbox.restore_quarantine_active() else "open")
             return
         if options["quarantine_restored"]:
-            if not role_admin.local_enabled():
-                raise CommandError("Nur im isolierten lokalen Restore zulässig.")
+            if not role_admin.operations_enabled():
+                raise CommandError("Nur im aktivierten Betrieb zulässig.")
             mail_count = outbox.quarantine_restored()
             self.stdout.write(
                 "Wiederherstellung gesperrt: Mailaufträge zur Prüfung und automatische "

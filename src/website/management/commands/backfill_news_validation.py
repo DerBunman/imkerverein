@@ -13,7 +13,7 @@ class Command(BaseCommand):
 
     @transaction.atomic
     def handle(self, *args, **options):
-        if not role_admin.local_enabled():
+        if not role_admin.operations_enabled():
             raise CommandError("Only isolated local development is supported.")
         role_admin.lock_control()
         stamped = rejected = 0

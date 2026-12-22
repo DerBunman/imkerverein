@@ -16,7 +16,7 @@ def global_permissions(request, *, codes=READ_CODES):
             request, codes, resource="fees", require_mfa=True,
         )
         return frozenset(code for code in codes if scopes[code] is None)
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return frozenset()
     actor = mfa.current_account(request)
     if actor is None or not role_admin.eligible_account(actor) or not mfa.verified_for(request, actor):

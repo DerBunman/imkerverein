@@ -7,6 +7,7 @@
 - CI auf native AMD64- und ARM64-Runner mit parallelen Backend-, Frontend-, Security-, Build-, Scan- und Restore-Prüfungen umgestellt; einheitlicher Multi-Architektur-Release-Pfad mit OCI-Manifesten.
 - Lizenz- und Quellcodeverweise in OCI-Images ergänzt.
 - Betriebs-, Installations-, Backup-/Restore-, Update-, Troubleshooting- und Übergabedokumentation sowie administrative Werkzeuge ergänzt.
+- Lokale produktionsnahe Pilotinstanz (`compose.pilot.yaml`) mit echten Konten, einmaligem Recovery-Admin-Bootstrap, aktivem lokalem Mailpit, persistenten Volumes sowie portablem Backup-/Restore-Verfahren ergänzt.
 
 ## 0.1.0
 

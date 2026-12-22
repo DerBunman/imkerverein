@@ -53,7 +53,7 @@ def _scope_set(request):
     codes = SCOPE_CODES
     if request.method not in {"GET", "HEAD"}:
         actor = mfa.current_account(request)
-        if not role_admin.local_enabled() or actor is None or not role_admin.eligible_account(actor):
+        if not role_admin.operations_enabled() or actor is None or not role_admin.eligible_account(actor):
             return {code: frozenset() for code in codes}
         return {code: policy.object_scopes_request(request, code, context=policy.AccessContext(
             user_id=actor.pk, active_membership=True, resource="events", object_allowed=True,

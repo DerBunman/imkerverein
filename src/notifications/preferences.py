@@ -89,7 +89,7 @@ def history(user, limit=10):
 
 
 def editable_user(request, *, lock=False):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     user = mfa.current_account(request, lock=lock)
     if (

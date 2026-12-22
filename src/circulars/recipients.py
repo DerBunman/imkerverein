@@ -146,7 +146,7 @@ def member_reason(row):
     normalized = raw.lower()
     if _invalid_email(normalized):
         return "invalid_email"
-    if not mail.synthetic_address(normalized):
+    if not mail.address_allowed(normalized):
         return "unsupported_email"
     return ELIGIBLE
 

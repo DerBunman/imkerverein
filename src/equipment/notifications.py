@@ -146,7 +146,7 @@ def _loan_context_for(loan):
 
 @sensitive_variables()
 def _reservation_delivery_allowed(payload):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return False
     notice = current_notices().select_related(
         "reservation__member__user", "decision",
@@ -216,7 +216,7 @@ def _loan_notice_for_payload(payload):
 
 @sensitive_variables()
 def _loan_delivery_allowed(payload):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return False
     notice = _loan_notice_for_payload(payload)
     if notice is None:

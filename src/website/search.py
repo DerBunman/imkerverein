@@ -133,7 +133,7 @@ def _hit(module, title, snippet, url):
 
 def _principal(request, user=None):
     """Fresh account, session, MFA and membership facts for this search request."""
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return None, False
     if user is None:
         user = mfa.current_account(request)
@@ -145,7 +145,7 @@ def _principal(request, user=None):
 
 def _active_grants(user):
     """Cheap read-only grant presence for fail-closed module skipping only."""
-    if user is None or user.pk is None or not role_admin.local_enabled():
+    if user is None or user.pk is None or not role_admin.operations_enabled():
         return frozenset()
     now = timezone.now()
     active = Q(valid_from__lte=now, revoked_at__isnull=True) & (
@@ -759,7 +759,7 @@ def search(request, raw_query, *, autocomplete=False, user=None):
         return _empty_result(query, too_short=bool(query), autocomplete=autocomplete)
     if user is None:
         user = mfa.current_account(request)
-    if user is None or not role_admin.local_enabled():
+    if user is None or not role_admin.operations_enabled():
         return _empty_result(query, too_short=False, autocomplete=autocomplete)
     module_limit = AUTOCOMPLETE_MODULE_LIMIT if autocomplete else MODULE_LIMIT
     total_limit = AUTOCOMPLETE_TOTAL_LIMIT if autocomplete else TOTAL_LIMIT

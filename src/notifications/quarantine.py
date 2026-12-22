@@ -53,8 +53,8 @@ def _replayable():
 
 @transaction.atomic
 def quarantine_restored():
-    if not role_admin.local_enabled():
-        raise ValidationError("Nur im isolierten lokalen Restore zulässig.")
+    if not role_admin.operations_enabled():
+        raise ValidationError("Nur im aktivierten Betrieb zulässig.")
     # Fee retries and reissues already hold RoleControl when locking a job.
     # Drain them before taking the gate and retiring any replayable jobs.
     role_admin.lock_control()
@@ -91,8 +91,8 @@ def clear_restore_quarantine(*, reviewed_at=None):
     """Only a local operator can acknowledge this specific restore/upgrade."""
     from .mail import transport_ready
 
-    if not role_admin.local_enabled() or not transport_ready() or not fence_installed():
-        raise ValidationError("Nur mit isoliertem lokalem Testtransport zulässig.")
+    if not role_admin.operations_enabled() or not transport_ready() or not fence_installed():
+        raise ValidationError("Nur mit aktivem freigegebenem Mailtransport zulässig.")
     gate = RestoreQuarantine.objects.select_for_update().filter(pk=1, active=True).first()
     if not gate or not gate.set_at or reviewed_at != gate.set_at.isoformat():
         raise ValidationError("Aktuelle Restore-Sperre ausdrücklich bestätigen.")

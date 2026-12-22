@@ -267,7 +267,7 @@ def _action_url(target):
     elif guard == "events":
         from accounts import role_admin
 
-        if not role_admin.local_enabled():
+        if not role_admin.operations_enabled():
             return None
     elif guard != "always":
         return None

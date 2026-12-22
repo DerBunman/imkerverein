@@ -784,7 +784,7 @@ def test_decision_mail_cancelled_after_verified_account_replacement(annual_setup
 
 
 @pytest.mark.parametrize(("address", "user_id", "expected"), [
-    ("offline@example.org", None, "Versand blockiert: Testbetrieb erlaubt nur @example.invalid · Kein Onlinekonto"),
+    ("offline@example.org", None, "Versand blockiert: Ungültige E-Mail-Adresse · Kein Onlinekonto"),
     ("offline@example.invalid", None, "Versand blockiert: Kein Onlinekonto"),
     ("", None, "Versand blockiert: Keine E-Mail hinterlegt · Kein Onlinekonto"),
     ("ready@example.invalid", 1, "Noch nicht eingeplant"),
