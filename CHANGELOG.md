@@ -9,6 +9,7 @@
 - Betriebs-, Installations-, Backup-/Restore-, Update-, Troubleshooting- und Übergabedokumentation sowie administrative Werkzeuge ergänzt.
 - Lokale produktionsnahe Pilotinstanz (`compose.pilot.yaml`) mit echten Konten, einmaligem Recovery-Admin-Bootstrap, aktivem lokalem Mailpit, persistenten Volumes sowie portablem Backup-/Restore-Verfahren ergänzt.
 - Optionale Mitteilungskategorien (`Termine`, `News`) sind standardmäßig aktiv; ausdrückliche Abbestellungen bleiben erhalten.
+- Rückwirkende Gültigkeitsdaten für Mitgliedschaftstypregeln in freien historischen Zeiträumen ergänzt; Überschneidungen mit bestehenden freigegebenen Regeln werden abgelehnt.
 
 ## 0.1.0
 

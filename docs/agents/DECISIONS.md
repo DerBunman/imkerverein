@@ -242,6 +242,12 @@ Abweichend von der noch ausstehenden unabhängigen Review-Anforderung (R28/G4) e
 
 Umfang/Betroffene Regel: Release-/GHCR-Qualifikation #141/#73; [RELEASE_GATES.md](../RELEASE_GATES.md), [CI_SECURITY.md](../CI_SECURITY.md), [OPERATIONS.md](../OPERATIONS.md).
 
+### 2026-12-22 — Rückwirkende Gültigkeitsdaten für Mitgliedschaftstypregeln
+
+Owner-Entscheidung 2026-12-22: Berechtigte Verwaltung darf Vereinsregeln an Mitgliedschaftstypen auch mit einem vergangenen Gültigkeitsdatum speichern, um historische Zeiträume nachzutragen. Die bisherige Beschränkung auf heute oder zukünftige Daten aus der #89-Festlegung vom 16.12.2026 wird insoweit ersetzt. Rückwirkende Zeiträume müssen frei sein: Sie dürfen keine bestehende freigegebene Regel überschneiden; bestehende Intervalle werden nicht automatisch verkürzt oder überschrieben. Frühere Regelstände, Audit und unveränderliche Abrechnungs-/Bewertungssnapshots bleiben geschützt. Eine falsch erfasste historische Regel ist in diesem Stand nicht direkt editierbar oder über `cancel_scheduled` aufhebbar (nur heute/zukünftige Planungen); das ist eine bewusste Bestandsschutzgrenze und ein späterer auditierter Korrekturpfad bleibt offen. Die direkte Speicherung mit MFA, Scope, Revision und Audit bleibt unverändert.
+
+Umfang/Betroffene Regel: #89/#43 Mitgliedschaftstypregeln; [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [DATA_MODEL.md](../DATA_MODEL.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):
