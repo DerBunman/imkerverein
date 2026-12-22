@@ -1,0 +1,18 @@
+{% extends "website/public_base.html" %}
+{% block title %}Lizenz und Quellcode – {{ site_name }}{% endblock %}
+{% block content %}
+<section class="section">
+  <div class="wrap">
+    <p class="eyebrow">Rechtliches</p>
+    <h1>Lizenz und Quellcode</h1>
+    <div class="card">
+      <h2 id="quellcode">Quellcode</h2>
+      <p>Der Quellcode dieses Projekts ist öffentlich verfügbar: <a href="{{ source_code_url }}" rel="noopener">Quellcode auf GitHub</a>.</p>
+      <h2 id="lizenztext">Lizenz</h2>
+      <p>Copyright (C) 2026 Lorenz Werner.</p>
+      <p>Dieses Projekt ist freie Software unter der <a href="{{ license_url }}" rel="noopener">{{ license_name }}</a>. Die Lizenz gewährt Dir das Recht, das Programm zu nutzen, zu ändern und weiterzugeben; bei einer geänderten Netzwerkanwendung musst Du den Quellcode verfügbar machen. Es gibt keine Gewährleistung.</p>
+      <p>Fremdabhängigkeiten und gekennzeichnete Inhalte unterliegen ihren jeweiligen Lizenzen und Rechten.</p>
+    </div>
+  </div>
+</section>
+{% endblock %}

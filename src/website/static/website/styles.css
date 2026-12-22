@@ -46,7 +46,9 @@ button.danger,.button.danger { background:#8c1919; border-color:#8c1919; color:#
 .tag { display:inline-block; background:var(--accent); color:var(--on-accent); border-radius:5px; font-size:.85rem; font-weight:700; padding:.2rem .55rem; margin-bottom:.65rem; }
 .callout { background:var(--primary); color:var(--on-primary); padding:clamp(1rem,3vw,2rem); border-radius:var(--radius); }
 .footer { background:var(--surface); border-top:1px solid var(--line); color:var(--muted); padding-block:1.25rem; font-size:.9rem; }
-.footer .wrap { display:flex; flex-wrap:wrap; gap:.7rem 1.5rem; justify-content:space-between; }
+.footer .wrap { display:flex; flex-wrap:wrap; gap:.7rem 1.5rem; justify-content:space-between; align-items:center; }
+.legal-footer { display:inline-flex; flex-wrap:wrap; align-items:center; gap:.35rem 1rem; }
+.legal-footer a { display:inline-flex; min-height:44px; align-items:center; }
 .preview-panel { margin-block:1rem; padding:.8rem 1rem; border:1px solid var(--line); background:var(--surface); border-radius:var(--radius); }
 .preview-panel form { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; }
 .preview-panel select { width:auto; }

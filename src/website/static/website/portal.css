@@ -532,6 +532,7 @@
 [data-live-fallback][hidden] { display:none !important; }
 [data-live-form] .portal-filter-field.is-filtered { border-color:var(--primary); }
 
+.portal-legal-footer { margin-top:2.5rem; padding-top:1rem; border-top:1px solid var(--line); font-size:.9rem; }
 .portal-main .batch-select-form { max-width:none; }
 [data-batch-tools][hidden],[data-batch-row][hidden] { display:none !important; }
 [data-batch-tools] [role=status] { font-size:.85rem; color:var(--muted); }
