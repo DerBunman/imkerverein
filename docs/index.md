@@ -15,7 +15,7 @@ Dieses Portal ist das digitale Vereinsportal des **Imkervereins Brohltal**. Die 
 
 Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP.md`](ROADMAP.md). Der aktuelle Stand ist außerdem in [`../README.md`](../README.md), [`../CHANGELOG.md`](../CHANGELOG.md) und den offenen Issues beschrieben.
 
-## Betrieb und Administration (neu)
+## Betrieb und Administration
 
 | Dokument | Inhalt |
 |---|---|

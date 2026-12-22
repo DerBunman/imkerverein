@@ -71,7 +71,7 @@ Wichtige Einschränkungen:
 - `mail_outbox --status` prüft im Code zuerst `mail.transport_ready()`. In der Produktion ist der Transport deaktiviert; der Statusbefehl kann daher dort mit „Mailtransport nicht freigegeben“ abbrechen. `--restore-state` funktioniert ohne Transport. Ein eigener produktiver Diagnoseweg ist offen.
 - `audit_cms_media` ist rein lesend; `audit_cms_media --check` scheitert bei fehlenden/beschädigten Referenzen. `audit_payment_ledger` und `audit_finance_integrity` sind read-only JSON-Prüfungen ohne Reparatur.
 - Keine automatischen Disk-Alarme, Backup-Altersalarme oder Monitoring-Stack im Repository (Planwerte 75 %/85 % Disk). Siehe [`MONITORING.md`](MONITORING.md).
-- `make backup-prune KEEP=<n> CONFIRM=local-dev` löscht ältere lokale Backups. **Destruktiv**, nur lokal; vorher `make backup-list` prüfen.
+- `make backup-prune KEEP=<n> CONFIRM=local-dev` löscht ältere lokale Backups. **Destruktiv**, nur lokal; vorher `make backup-list` prüfen. Details und Validierungsergebnisse: [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md#64-praktische-lokale-validierung-isoliert-synthetisch).
 
 ## 4. Benutzer- und Adminverwaltung
 

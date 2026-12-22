@@ -2,65 +2,15 @@ name: Checks
 on:
   workflow_call:
     inputs:
-      release:
-        description: Prepare exact validated artifacts for the separate release workflow
-        type: boolean
-        default: false
-    outputs:
       mode:
         description: Classified candidate scope (docs, fast or full)
-        value: ${{ jobs.scope.outputs.mode }}
+        type: string
+        required: true
 permissions:
   actions: read
   contents: read
   pull-requests: read
 jobs:
-  scope:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    outputs:
-      mode: ${{ steps.classify.outputs.mode }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Create PR CI identity proof
-        id: pr_proof
-        if: ${{ github.event_name == 'pull_request' }}
-        continue-on-error: true
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          rm -f -- "$RUNNER_TEMP/proof.json"
-          python3 deploy/ci/main_ci_reuse.py write-pr-proof
-      - name: Upload PR CI identity proof
-        if: ${{ github.event_name == 'pull_request' && steps.pr_proof.outcome == 'success' }}
-        continue-on-error: true
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: main-ci-proof-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/proof.json
-          if-no-files-found: error
-          retention-days: 7
-      - name: Classify exact candidate changes
-        id: classify
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
-          CANDIDATE_SHA: ${{ github.sha }}
-          FORCE_FULL: ${{ inputs.release == true || github.event_name == 'workflow_dispatch' }}
-        run: |
-          set -euo pipefail
-          mode="$(python3 deploy/ci/ci_scope.py)"
-          case "$mode" in docs|fast|full) ;; *) exit 1 ;; esac
-          echo "mode=$mode" >> "$GITHUB_OUTPUT"
-          echo "CI scope: $mode"
-      - name: Test CI scope and repository policy
-        run: |
-          python3 -m unittest discover -s deploy/ci -p 'test_*.py'
-          python3 docs/tools/validate_agent_rules.py
-          python3 docs/tools/validate_agent_models.py
-          python3 docs/tools/validate_roadmap.py --self-test
   gitleaks:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -85,8 +35,7 @@ jobs:
           fi
           exit "$status"
   renovate:
-    needs: scope
-    if: ${{ needs.scope.outputs.mode == 'full' }}
+    if: ${{ inputs.mode == 'full' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -98,8 +47,7 @@ jobs:
         run: |
           docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:fa31fbeacf826308933f68530dbac64c0a5a794be7a749e5d7e0a827bbe05249 --strict /tmp/renovate.json
   lint:
-    needs: scope
-    if: ${{ needs.scope.outputs.mode != 'docs' }}
+    if: ${{ inputs.mode != 'docs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -121,8 +69,7 @@ jobs:
       - name: Ruff lint
         run: uv run --locked ruff check .
   static-analysis:
-    needs: scope
-    if: ${{ needs.scope.outputs.mode != 'docs' }}
+    if: ${{ inputs.mode != 'docs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -144,8 +91,7 @@ jobs:
       - name: Bandit static analysis
         run: uv run --locked --group security bandit -r src
   dependency-audit:
-    needs: scope
-    if: ${{ needs.scope.outputs.mode != 'docs' }}
+    if: ${{ inputs.mode != 'docs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -175,8 +121,7 @@ jobs:
           status="$(cat "$audit_dir/pip-audit.status")"
           python3 deploy/ci/pip_audit_gate.py --report "$audit_dir/pip-audit.json" --exceptions deploy/ci/pip_audit_exceptions.json --scanner-log "$audit_dir/pip-audit.log" --audit-exit "$status"
   frontend:
-    needs: scope
-    if: ${{ needs.scope.outputs.mode != 'docs' }}
+    if: ${{ inputs.mode != 'docs' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -206,8 +151,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
   tests:
-    needs: scope
-    if: ${{ needs.scope.outputs.mode != 'docs' }}
+    if: ${{ inputs.mode != 'docs' }}
     strategy:
       fail-fast: false
       matrix:

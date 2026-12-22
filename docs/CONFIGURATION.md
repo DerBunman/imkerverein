@@ -78,7 +78,7 @@ Test-Settings erzeugen `SECRET_KEY`/Test-HMAC selbst und nutzen `locmem`-Mailbac
 
 ## 4. `CLUB_*` – konfigurierbare Vereinsidentität
 
-Die drei Variablen sind neu und in `settings.py`, `compose.yaml`, `compose.production.yaml`, `.env.example`, `.env.production.example` und im lokalen `.env`-Parser (`dev.sh`) verankert. Sie sind **keine** Mandantenfähigkeit, sondern Anzeigewerte einer Installation; die Standardwerte entsprechen dem Imkerverein Brohltal. Wenn eine Variable nicht gesetzt ist, greift der Default. Im lokalen `.env` ist eine vorhandene Zeile mit leerem Wert ungültig (Parser); ganz weglassen oder nichtleer setzen.
+Die drei Variablen sind in `settings.py`, `compose.yaml`, `compose.production.yaml`, `.env.example`, `.env.production.example` und im lokalen `.env`-Parser (`dev.sh`) verankert. Sie sind **keine** Mandantenfähigkeit, sondern Anzeigewerte einer Installation; die Standardwerte entsprechen dem Imkerverein Brohltal. Wenn eine Variable nicht gesetzt ist, greift der Default. Im lokalen `.env` ist eine vorhandene Zeile mit leerem Wert ungültig (Parser); ganz weglassen oder nichtleer setzen.
 
 | Variable | Beschreibung | Default | Pflicht/optional | Zulässige Werte / Validierung | Secret | Auswirkung | Neustart erforderlich | Abhängigkeiten |
 |---|---|---|---|---|---|---|---|---|

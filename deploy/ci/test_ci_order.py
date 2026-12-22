@@ -136,21 +136,26 @@ class ChecksOrderTests(unittest.TestCase):
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("actions: read", workflow)
         self.assertIn("uses: ./.github/workflows/checks.yml", workflow)
+        self.assertIn("needs: scope", workflow)
+        self.assertIn("mode: ${{ needs.scope.outputs.mode }}", workflow)
         infrastructure = workflow.split("  infrastructure:\n", 1)[1]
         condition = infrastructure.split("    uses:", 1)[0]
         self.assertIn("always()", condition)
         self.assertIn("!cancelled()", condition)
-        self.assertIn("needs.checks.result == 'success'", condition)
-        self.assertIn("needs.checks.outputs.mode == 'full'", condition)
-        self.assertIn("needs: checks", workflow)
-        for job in ("scope", "gitleaks", "renovate", "lint", "static-analysis",
+        self.assertIn("needs.scope.result == 'success'", condition)
+        self.assertIn("needs.scope.outputs.mode == 'full'", condition)
+        self.assertNotIn("needs.checks", workflow.split("  gate:\n", 1)[0])
+        self.assertIn("  scope:\n", workflow)
+        for job in ("gitleaks", "renovate", "lint", "static-analysis",
                     "dependency-audit", "frontend", "tests"):
             self.assertIn(f"  {job}:\n", checks)
+        self.assertNotIn("  scope:\n", checks)
         markers = (
             "Classify exact candidate changes",
             "Test CI scope and repository policy",
         )
-        indexes = [checks.index(marker) for marker in markers]
+        scope_job = workflow.split("  scope:\n", 1)[1].split("  checks:\n", 1)[0]
+        indexes = [scope_job.index(marker) for marker in markers]
         self.assertEqual(indexes, sorted(indexes))
         self.assertIn("Gitleaks history scan", checks)
         self.assertIn("Validate Renovate configuration", checks)
@@ -160,18 +165,18 @@ class ChecksOrderTests(unittest.TestCase):
         self.assertEqual(checks.count("uv run --locked pytest -n auto --dist load"), 1)
         tests_job = checks.split("  tests:\n", 1)[1]
         tests_header = tests_job.split("    strategy:", 1)[0]
-        self.assertIn("needs: scope", tests_header)
-        self.assertIn("if: ${{ needs.scope.outputs.mode != 'docs' }}", tests_header)
+        self.assertNotIn("needs:", tests_header)
+        self.assertIn("if: ${{ inputs.mode != 'docs' }}", tests_header)
         self.assertIn("runner: ubuntu-24.04", tests_job)
         self.assertIn("runner: ubuntu-24.04-arm", tests_job)
         validate = tests_job.split("      - name: Validate application\n", 1)[1]
         conditional = validate.split("        run: |", 1)[0]
         self.assertNotIn("if:", conditional)
-        proof_step = checks.split("      - name: Create PR CI identity proof\n", 1)[1]
+        proof_step = scope_job.split("      - name: Create PR CI identity proof\n", 1)[1]
         proof_step = proof_step.split("      - name: Upload PR CI identity proof\n", 1)[0]
-        upload_step = checks.split("      - name: Upload PR CI identity proof\n", 1)[1]
+        upload_step = scope_job.split("      - name: Upload PR CI identity proof\n", 1)[1]
         upload_step = upload_step.split("      - name: Classify exact candidate changes", 1)[0]
-        classifies = checks.split("      - name: Classify exact candidate changes\n", 1)[1]
+        classifies = scope_job.split("      - name: Classify exact candidate changes\n", 1)[1]
         self.assertIn("id: pr_proof", proof_step)
         self.assertIn("continue-on-error: true", proof_step)
         self.assertIn('rm -f -- "$RUNNER_TEMP/proof.json"', proof_step)
@@ -299,7 +304,7 @@ class ChecksOrderTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         gate = workflow.split("  gate:\n", 1)[1]
         condition = gate.split("    runs-on:", 1)[0]
-        self.assertIn("needs: [main_ci_reuse, checks, infrastructure]", condition)
+        self.assertIn("needs: [main_ci_reuse, scope, checks, infrastructure]", condition)
         self.assertIn("if: ${{ always() }}", condition)
         self.assertNotIn("!cancelled()", condition)
         self.assertIn("deploy/ci/ci_gate.py", gate)
@@ -313,7 +318,7 @@ class ChecksOrderTests(unittest.TestCase):
             "MAIN_CI_REUSE_RESULT: ${{ needs.main_ci_reuse.result }}",
             "MAIN_CI_REUSE_OUTPUT: ${{ needs.main_ci_reuse.outputs.reuse }}",
             "CHECKS_RESULT: ${{ needs.checks.result }}",
-            "CHECKS_MODE: ${{ needs.checks.outputs.mode }}",
+            "CHECKS_MODE: ${{ needs.scope.outputs.mode }}",
             "INFRASTRUCTURE_RESULT: ${{ needs.infrastructure.result }}",
         ):
             self.assertIn(binding, gate)

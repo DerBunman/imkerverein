@@ -39,24 +39,72 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: python3 deploy/ci/main_ci_reuse.py
-  checks:
+  scope:
     needs: main_ci_reuse
     if: >-
       ${{ always() && !cancelled() &&
           (needs.main_ci_reuse.result == 'skipped' || needs.main_ci_reuse.outputs.reuse != 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Create PR CI identity proof
+        id: pr_proof
+        if: ${{ github.event_name == 'pull_request' }}
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          rm -f -- "$RUNNER_TEMP/proof.json"
+          python3 deploy/ci/main_ci_reuse.py write-pr-proof
+      - name: Upload PR CI identity proof
+        if: ${{ github.event_name == 'pull_request' && steps.pr_proof.outcome == 'success' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: main-ci-proof-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/proof.json
+          if-no-files-found: error
+          retention-days: 7
+      - name: Classify exact candidate changes
+        id: classify
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before || '' }}
+          CANDIDATE_SHA: ${{ github.sha }}
+          FORCE_FULL: ${{ inputs.release == true || github.event_name == 'workflow_dispatch' }}
+        run: |
+          set -euo pipefail
+          mode="$(python3 deploy/ci/ci_scope.py)"
+          case "$mode" in docs|fast|full) ;; *) exit 1 ;; esac
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "CI scope: $mode"
+      - name: Test CI scope and repository policy
+        run: |
+          python3 -m unittest discover -s deploy/ci -p 'test_*.py'
+          python3 docs/tools/validate_agent_rules.py
+          python3 docs/tools/validate_agent_models.py
+          python3 docs/tools/validate_roadmap.py --self-test
+  checks:
+    needs: scope
+    if: ${{ always() && !cancelled() && needs.scope.result == 'success' }}
     uses: ./.github/workflows/checks.yml
     with:
-      release: ${{ inputs.release == true }}
+      mode: ${{ needs.scope.outputs.mode }}
   infrastructure:
-    needs: checks
+    needs: scope
     if: >-
-      ${{ always() && !cancelled() && needs.checks.result == 'success' &&
-      needs.checks.outputs.mode == 'full' }}
+      ${{ always() && !cancelled() && needs.scope.result == 'success' &&
+      needs.scope.outputs.mode == 'full' }}
     uses: ./.github/workflows/infrastructure.yml
     with:
       prepare_artifacts: ${{ inputs.release == true }}
   gate:
-    needs: [main_ci_reuse, checks, infrastructure]
+    needs: [main_ci_reuse, scope, checks, infrastructure]
     # Cancellation re-evaluates job/step conditions; never skip a required gate.
     if: ${{ always() }}
     runs-on: ubuntu-24.04
@@ -75,6 +123,6 @@ jobs:
           MAIN_CI_REUSE_RESULT: ${{ needs.main_ci_reuse.result }}
           MAIN_CI_REUSE_OUTPUT: ${{ needs.main_ci_reuse.outputs.reuse }}
           CHECKS_RESULT: ${{ needs.checks.result }}
-          CHECKS_MODE: ${{ needs.checks.outputs.mode }}
+          CHECKS_MODE: ${{ needs.scope.outputs.mode }}
           INFRASTRUCTURE_RESULT: ${{ needs.infrastructure.result }}
         run: python3 deploy/ci/ci_gate.py

@@ -64,7 +64,7 @@ jobs:
             app)
               docker build --target production -t "$IMAGE_TAG" .
               test "$(docker run --rm --entrypoint id "$IMAGE_TAG" -u)" = 10001
-              docker run --rm --entrypoint sh "$IMAGE_TAG" -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg"'
+              docker run --rm --entrypoint sh "$IMAGE_TAG" -c 'test ! -e /usr/local/bin/uv && ! python -m pip --version && python -c "import django, psycopg" && test -s /app/LICENSE && test -s /app/ASSET-LICENSES.md'
               test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.licenses" }}' "$IMAGE_TAG")" = "AGPL-3.0-or-later"
               ;;
             postgres)
