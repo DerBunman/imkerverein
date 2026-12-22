@@ -39,6 +39,9 @@ services:
       IMKERVEREIN_INSTANCE_ID: ${IMKERVEREIN_INSTANCE_ID:?Set deployment identity}
       MEDIA_ROOT: /app/media/private
       PUBLIC_MEDIA_ROOT: /app/media/public
+      CLUB_NAME: "${CLUB_NAME:-Imkerverein Brohltal}"
+      CLUB_TAGLINE: "${CLUB_TAGLINE:-Bienen · Natur · Gemeinschaft}"
+      CLUB_HOME_EYEBROW: "${CLUB_HOME_EYEBROW:-Imkern im Brohltal}"
     user: "10001:10001"
     volumes:
       - media_public:/app/media/public

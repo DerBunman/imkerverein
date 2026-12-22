@@ -44,6 +44,8 @@ COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
 COPY --chown=10001:10001 devtools/ devtools/
 COPY --chown=10001:10001 AGENTS.md AGENTS.md
+COPY --chown=10001:10001 ASSET-LICENSES.md ASSET-LICENSES.md
+COPY --chown=10001:10001 LICENSE LICENSE
 COPY --chown=10001:10001 docs/ docs/
 USER 10001:10001
 CMD ["python", "src/manage.py", "runserver", "0.0.0.0:8000"]
@@ -52,12 +54,15 @@ FROM dependencies AS production-deps
 RUN uv sync --locked --no-default-groups --no-install-project
 
 FROM base AS production
-LABEL org.opencontainers.image.source="https://github.com/DerBunman/imkerverein"
+LABEL org.opencontainers.image.source="https://github.com/DerBunman/imkerverein" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later"
 # The application only needs its locked virtualenv. No uv, pip or ensurepip in runtime.
 RUN python -m pip uninstall --yes pip \
     && rm -rf /usr/local/lib/python3.13/ensurepip
 COPY --from=production-deps /opt/venv /opt/venv
 COPY --from=editor-build /build/dist /opt/editor-assets
+COPY --chown=10001:10001 LICENSE LICENSE
+COPY --chown=10001:10001 ASSET-LICENSES.md ASSET-LICENSES.md
 COPY --chown=10001:10001 src/ src/
 # CVE-2026-91094: the vulnerable Debian source unpacker must not be in runtime.
 RUN ! command -v dpkg-source \

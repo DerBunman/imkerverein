@@ -21,7 +21,7 @@ if [ "$action" = init ] && [ ! -e .env ]; then
 fi
 [ -f .env ] || die "Run make init first."
 case "$action" in
-    init|up|update|down|seed|restore|backup|reset|mail-run)
+    init|up|update|down|seed|restore|backup|backup-prune|reset|mail-run)
         exec 9<.env
         flock -n 9 || die "Local maintenance already in progress."
         ;;
@@ -48,6 +48,12 @@ awk -F= '
     $1=="DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS" {next}
     $1=="DEV_ANNUAL_DATE" {
         if ($2!="" && $2 !~ /^[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) bad=1; next
+    }
+    $1=="CLUB_NAME" || $1=="CLUB_TAGLINE" || $1=="CLUB_HOME_EYEBROW" {
+        if ($2 ~ /^[[:space:]]*$/) bad=1; next
+    }
+    $1=="CONTACT_RECIPIENT" {
+        if ($2 !~ /^[A-Za-z0-9._%+-]+@example[.]invalid$/) bad=1; next
     }
     $1=="DEV_PORT" || $1=="MAILPIT_PORT" {
         if ($2 !~ /^[0-9]+$/ || $2<1024 || $2>65535) bad=1; next
@@ -140,6 +146,67 @@ backup() {
     if [ "${1:-}" != recovery ]; then
         start_stack
     fi
+}
+backup_verify() {
+    verify_volumes
+    target="${BACKUP:-}"
+    if [ -z "$target" ]; then
+        target="$(find backups -maxdepth 1 -mindepth 1 -type d -name 'local-*' -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n 1 | cut -d' ' -f2-)"
+    fi
+    [ -n "$target" ] && [ -d "$target" ] && [ ! -L "$target" ] || die "Specify a local backup directory."
+    source="$(cd "$target" && pwd -P)"
+    case "$source" in "$ROOT"/backups/local-*) ;; *) die "Verify only local backups." ;; esac
+    for file in database.dump media.tar SHA256SUMS; do
+        [ -f "$source/$file" ] && [ ! -L "$source/$file" ] || die "Missing or invalid backup file."
+    done
+    (cd "$source"; sha256sum database.dump media.tar | cmp - SHA256SUMS) || die "Backup checksum mismatch."
+    docker_local run --rm -i --entrypoint pg_restore imkerverein-postgres:dev --list < "$source/database.dump" >/dev/null
+    dc run --rm --no-deps -T app python devtools/media_archive.py validate < "$source/media.tar"
+    printf 'Local backup verified: %s\n' "$source"
+}
+backup_list() {
+    if [ ! -d backups ] || [ -L backups ]; then
+        printf 'No local backups found.\n'
+        return 0
+    fi
+    found=0
+    for path in $(find backups -maxdepth 1 -mindepth 1 -type d -name 'local-*' -printf '%T@ %p\n' 2>/dev/null | sort -nr | cut -d' ' -f2-); do
+        found=1
+        printf '%s\t%s\n' "$(du -sh "$path" | cut -f1)" "$path"
+    done
+    [ "$found" -eq 1 ] || printf 'No local backups found.\n'
+}
+backup_prune() {
+    confirm
+    keep="${KEEP:-7}"
+    case "$keep" in ''|*[!0-9]*) die "KEEP must be a positive integer." ;; esac
+    [ "$keep" -ge 1 ] || die "KEEP must be at least 1."
+    [ -d backups ] && [ ! -L backups ] || { printf 'No local backups found.\n'; return 0; }
+    count=0
+    find "$ROOT/backups" -maxdepth 1 -mindepth 1 -type d -name 'local-*' -printf '%T@ %p\n' 2>/dev/null | sort -nr | while read -r _ path; do
+        count=$((count + 1))
+        if [ "$count" -gt "$keep" ]; then
+            [ -d "$path" ] && [ ! -L "$path" ] || die "Invalid backup path."
+            case "$path" in "$ROOT"/backups/local-*) ;; *) die "Refusing non-local backup path." ;; esac
+            rm -rf -- "$path"
+            printf 'Removed old local backup: %s\n' "$path"
+        fi
+    done
+}
+status() {
+    dc ps
+    port="$(awk -F= '$1=="DEV_PORT" {print $2}' .env)"
+    port="${port:-8000}"
+    if command -v curl >/dev/null 2>&1; then
+        if curl -fsS "http://127.0.0.1:$port/healthz/" >/dev/null 2>&1; then health=ok; else health=unavailable; fi
+        if curl -fsS "http://127.0.0.1:$port/readyz/" >/dev/null 2>&1; then ready=ok; else ready=unavailable; fi
+        printf 'Health: healthz=%s readyz=%s\n' "$health" "$ready"
+    else
+        printf 'Health: curl not installed; check http://127.0.0.1:%s/healthz/ and /readyz/ manually.\n' "$port"
+    fi
+    docker_local volume ls --filter label=com.docker.compose.project=imkerverein-dev --format 'volume {{.Name}}'
+    printf 'Disk: '
+    df -h . | awk 'NR==2 {print $4 " free on " $6}'
 }
 # Match CI diagnostics: only finding metadata, never secret or matched source text.
 local_gitleaks() (
@@ -349,6 +416,10 @@ case "$action" in
     logs) dc logs --tail=100 -f ;;
     down) dc down --remove-orphans ;;
     backup) backup ;;
+    backup-verify) backup_verify ;;
+    backup-list) backup_list ;;
+    backup-prune) backup_prune ;;
+    status) status ;;
     restore)
         confirm
         [ -d "${BACKUP:-}" ] && [ ! -L "$BACKUP" ] || die "Specify a local backup directory."

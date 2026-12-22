@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "permissions": [
+    {
+      "action": "shell",
+      "resource": "gh workflow run *",
+      "effect": "allow"
+    },
+    {
+      "action": "shell",
+      "resource": "gh run rerun *",
+      "effect": "allow"
+    }
+  ]
+}

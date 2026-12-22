@@ -27,6 +27,7 @@ ACTIVE_RULE_FILES = [
     "docs/agents/CI_AND_TESTS.md",
     "docs/agents/PERFORMANCE_AND_CODE.md",
     "docs/agents/OPERATIONS_AND_HOSTING.md",
+    "docs/agents/PROJECT_ALIGNMENT.md",
     "docs/agents/MODELS_AND_PROVIDERS.md",
 ]
 PATH_TOKEN_RE = re.compile(r"[A-Za-z0-9_./-]+\.(?:md|py|json|allowlist|yaml|yml|html|css|js|sh)")

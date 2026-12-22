@@ -3,6 +3,7 @@ import base64
 import pyotp
 import qrcode
 from django import forms
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 from django.views.decorators.cache import never_cache
@@ -114,7 +115,7 @@ def confirm(request):
                     "codes": codes, "continue_url": portal_redirect.consume_destination(request),
                 })
         form.add_error(None, "Der Code konnte nicht bestätigt werden.")
-    uri = pyotp.TOTP(seed).provisioning_uri(name=user.email, issuer_name="Imkerverein Brohltal")
+    uri = pyotp.TOTP(seed).provisioning_uri(name=user.email, issuer_name=settings.CLUB_NAME)
     # QR generation stays local; the secret is never sent to an external service.
     image = qrcode.make(uri, image_factory=SvgPathFillImage)
     qr_data = base64.b64encode(image.to_string()).decode()

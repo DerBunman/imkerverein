@@ -1,3 +1,13 @@
 # Changelog
+
 ## Unreleased
+
+- Open-Source-Projektausrichtung und AGPL-3.0-or-later-Lizenzabgrenzung dokumentiert (`README.md`, `ASSET-LICENSES.md`, `CONTRIBUTING.md`, `SECURITY.md`).
+- Vereinsname, Untertitel und Startseiten-Eyebrow sind über Umgebungsvariablen konfigurierbar; bestehende Standardwerte des Imkervereins Brohltal bleiben erhalten.
+- CI auf native AMD64- und ARM64-Runner mit parallelen Backend-, Frontend-, Security-, Build-, Scan- und Restore-Prüfungen umgestellt; einheitlicher Multi-Architektur-Release-Pfad mit OCI-Manifesten.
+- Lizenz- und Quellcodeverweise in OCI-Images ergänzt.
+- Betriebs-, Installations-, Backup-/Restore-, Update-, Troubleshooting- und Übergabedokumentation sowie administrative Werkzeuge ergänzt.
+
+## 0.1.0
+
 - Initial project specifications, architecture and agent workflow.

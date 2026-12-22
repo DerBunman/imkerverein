@@ -17,9 +17,9 @@ def _write_executable(path, content):
 
 
 def _extract_workflow_audit_script():
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    workflow = (ROOT / ".github/workflows/checks.yml").read_text()
     step = workflow.split("      - name: Audit locked Python dependencies\n", 1)[1]
-    step = step.split("      - name: Install system PDF validator\n", 1)[0]
+    step = step.split("  frontend:\n", 1)[0]
     run_block = step.split("        run: |\n", 1)[1]
     return "\n".join(
         line[10:] if line.startswith("          ") else line
@@ -128,59 +128,71 @@ class ChecksOrderTests(unittest.TestCase):
 
     def test_expensive_work_follows_early_checks(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        checks = (ROOT / ".github/workflows/checks.yml").read_text()
         self.assertIn("main_ci_reuse", workflow)
         self.assertIn("deploy/ci/main_ci_reuse.py", workflow)
         self.assertIn("needs.main_ci_reuse.outputs.reuse != 'true'", workflow)
         self.assertIn("needs.main_ci_reuse.result == 'skipped'", workflow)
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("actions: read", workflow)
+        self.assertIn("uses: ./.github/workflows/checks.yml", workflow)
+        self.assertIn("needs: scope", workflow)
+        self.assertIn("mode: ${{ needs.scope.outputs.mode }}", workflow)
         infrastructure = workflow.split("  infrastructure:\n", 1)[1]
         condition = infrastructure.split("    uses:", 1)[0]
         self.assertIn("always()", condition)
         self.assertIn("!cancelled()", condition)
-        self.assertIn("needs.checks.result == 'success'", condition)
-        self.assertIn("needs.checks.outputs.mode == 'full'", condition)
+        self.assertIn("needs.scope.result == 'success'", condition)
+        self.assertIn("needs.scope.outputs.mode == 'full'", condition)
+        self.assertNotIn("needs.checks", workflow.split("  gate:\n", 1)[0])
+        self.assertIn("  scope:\n", workflow)
+        for job in ("gitleaks", "renovate", "lint", "static-analysis",
+                    "dependency-audit", "frontend", "tests"):
+            self.assertIn(f"  {job}:\n", checks)
+        self.assertNotIn("  scope:\n", checks)
         markers = (
             "Classify exact candidate changes",
-            "Test CI scope and vulnerability gate",
-            "Gitleaks history scan",
-            "Validate Renovate configuration",
-            "Install locked application and security dependencies",
-            "Ruff lint",
-            "Bandit static analysis",
-            "Audit locked Python dependencies",
-            "Install system PDF validator",
-            "Start isolated PostgreSQL only for application checks",
-            "Check and apply migrations to disposable CI database",
-            "Validate application",
-            "uv run --locked pytest -n auto --dist load",
+            "Test CI scope and repository policy",
         )
-        indexes = [workflow.index(marker) for marker in markers]
+        scope_job = workflow.split("  scope:\n", 1)[1].split("  checks:\n", 1)[0]
+        indexes = [scope_job.index(marker) for marker in markers]
         self.assertEqual(indexes, sorted(indexes))
-        self.assertEqual(workflow.count("uv run --locked pytest -n auto --dist load"), 1)
-        validate = workflow.split("      - name: Validate application\n", 1)[1]
+        self.assertIn("Gitleaks history scan", checks)
+        self.assertIn("Validate Renovate configuration", checks)
+        self.assertIn("uv run --locked ruff check .", checks)
+        self.assertIn("bandit -r src", checks)
+        self.assertIn("python3 deploy/ci/pip_audit_gate.py", checks)
+        self.assertEqual(checks.count("uv run --locked pytest -n auto --dist load"), 1)
+        tests_job = checks.split("  tests:\n", 1)[1]
+        tests_header = tests_job.split("    strategy:", 1)[0]
+        self.assertNotIn("needs:", tests_header)
+        self.assertIn("if: ${{ inputs.mode != 'docs' }}", tests_header)
+        self.assertIn("runner: ubuntu-24.04", tests_job)
+        self.assertIn("runner: ubuntu-24.04-arm", tests_job)
+        validate = tests_job.split("      - name: Validate application\n", 1)[1]
         conditional = validate.split("        run: |", 1)[0]
-        self.assertIn("steps.scope.outputs.mode != 'docs'", conditional)
-        self.assertNotIn("always()", conditional)
-        self.assertNotIn("!cancelled()", conditional)
-        self.assertIn("needs: checks", workflow)
-        proof_steps = workflow.split("      - name: Create PR CI identity proof\n", 1)[1]
-        proof_step = proof_steps.split("      - name: Upload PR CI identity proof\n", 1)[0]
-        upload_step = proof_steps.split("      - name: Upload PR CI identity proof\n", 1)[1]
-        upload_step = upload_step.split("      - name: Log in to Docker Hub", 1)[0]
-        checks_steps = workflow.split("      - name: Classify exact candidate changes\n", 1)[1]
+        self.assertNotIn("if:", conditional)
+
+    def test_pr_proof_steps_are_bound_to_scope_job(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        scope_job = workflow.split("  scope:\n", 1)[1].split("  checks:\n", 1)[0]
+        proof_step = scope_job.split("      - name: Create PR CI identity proof\n", 1)[1]
+        proof_step = proof_step.split("      - name: Upload PR CI identity proof\n", 1)[0]
+        upload_step = scope_job.split("      - name: Upload PR CI identity proof\n", 1)[1]
+        upload_step = upload_step.split("      - name: Classify exact candidate changes", 1)[0]
+        classifies = scope_job.split("      - name: Classify exact candidate changes\n", 1)[1]
         self.assertIn("id: pr_proof", proof_step)
         self.assertIn("continue-on-error: true", proof_step)
         self.assertIn('rm -f -- "$RUNNER_TEMP/proof.json"', proof_step)
         self.assertIn("steps.pr_proof.outcome == 'success'", upload_step)
         self.assertIn("continue-on-error: true", upload_step)
-        self.assertNotIn("continue-on-error", checks_steps)
+        self.assertNotIn("continue-on-error", classifies)
 
     def test_pip_audit_gate_is_fail_closed_and_wired(self):
-        workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+        workflow = (ROOT / ".github/workflows/checks.yml").read_text()
         dev = (ROOT / "deploy/dev/dev.sh").read_text()
         audit_step = workflow.split("      - name: Audit locked Python dependencies\n", 1)[1]
-        audit_step = audit_step.split("      - name: Install system PDF validator\n", 1)[0]
+        audit_step = audit_step.split("  frontend:\n", 1)[0]
         workflow_mktemp = 'audit_dir="$(mktemp -d "$RUNNER_TEMP/pip-audit.XXXXXX")"'
         trap = "trap 'rm -rf \"$audit_dir\"' EXIT"
         self.assertEqual(audit_step.count("mktemp -d"), 1)
@@ -296,7 +308,7 @@ class ChecksOrderTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         gate = workflow.split("  gate:\n", 1)[1]
         condition = gate.split("    runs-on:", 1)[0]
-        self.assertIn("needs: [main_ci_reuse, checks, infrastructure]", condition)
+        self.assertIn("needs: [main_ci_reuse, scope, checks, infrastructure]", condition)
         self.assertIn("if: ${{ always() }}", condition)
         self.assertNotIn("!cancelled()", condition)
         self.assertIn("deploy/ci/ci_gate.py", gate)
@@ -310,13 +322,40 @@ class ChecksOrderTests(unittest.TestCase):
             "MAIN_CI_REUSE_RESULT: ${{ needs.main_ci_reuse.result }}",
             "MAIN_CI_REUSE_OUTPUT: ${{ needs.main_ci_reuse.outputs.reuse }}",
             "CHECKS_RESULT: ${{ needs.checks.result }}",
-            "CHECKS_MODE: ${{ needs.checks.outputs.mode }}",
+            "CHECKS_MODE: ${{ needs.scope.outputs.mode }}",
             "INFRASTRUCTURE_RESULT: ${{ needs.infrastructure.result }}",
         ):
             self.assertIn(binding, gate)
         self.assertIn("python3 deploy/ci/ci_gate.py", gate)
         for forbidden in ("pytest", "make test", "docker ", "uv run"):
             self.assertNotIn(forbidden, gate)
+
+    def test_native_multiarch_workflows_without_emulation(self):
+        checks = (ROOT / ".github/workflows/checks.yml").read_text()
+        infrastructure = (ROOT / ".github/workflows/infrastructure.yml").read_text()
+        release = (ROOT / ".github/workflows/release.yml").read_text()
+        self.assertIn('archive="$RUNNER_TEMP/scan/${IMAGE_ROLE}.tar"', infrastructure)
+        self.assertIn('--input "/scan/${IMAGE_ROLE}.tar" --format cyclonedx', infrastructure)
+        self.assertIn('validate_runtime_sbom.py "$IMAGE_ROLE"', infrastructure)
+        self.assertIn('--input "/scan/${IMAGE_ROLE}.tar" --scanners vuln', infrastructure)
+        combined = "\n".join((checks, infrastructure, release)).lower()
+        self.assertNotIn("qemu", combined)
+        self.assertNotIn("platforms: linux/amd64,linux/arm64", combined)
+        self.assertIn("ubuntu-24.04-arm", checks)
+        self.assertIn("ubuntu-24.04-arm", infrastructure)
+        for role in ("app", "postgres", "caddy"):
+            self.assertIn(f"image: {role}", infrastructure)
+        self.assertGreaterEqual(infrastructure.count("arch: amd64"), 4)
+        self.assertEqual(infrastructure.count("arch: amd64"), infrastructure.count("arch: arm64"))
+        self.assertIn("actions/cache/save@", infrastructure)
+        self.assertIn("actions/cache/restore@", infrastructure)
+        for key_part in ("matrix.arch", "matrix.image", "github.sha", "github.run_id"):
+            self.assertIn(key_part, infrastructure)
+        self.assertIn("docker buildx imagetools create", release)
+        self.assertIn("docker buildx imagetools inspect --raw", release)
+        self.assertIn('["amd64","arm64"]', release)
+        self.assertIn("needs.validate.outputs.release_ready == 'true'", release)
+        self.assertNotIn("DOCKERHUB", checks + infrastructure + release + (ROOT / ".github/workflows/ci.yml").read_text())
 
 
 if __name__ == "__main__":

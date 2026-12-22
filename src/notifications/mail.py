@@ -139,6 +139,7 @@ def message_for(kind, recipients, context, *, reply_to=None):
     if kind != "contact" and len(recipients) != 1:
         raise ValidationError("Persönliche Nachrichten benötigen genau einen Empfänger.")
     context = dict(context)
+    context.setdefault("club_name", settings.CLUB_NAME)
     if kind != "contact" and kind not in GUEST_KINDS:
         path = context.pop("path", "")
         if kind == "reminder" and path != reverse("accounts:login"):

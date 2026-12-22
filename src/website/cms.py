@@ -3,6 +3,7 @@ import re
 from types import MappingProxyType
 from uuid import uuid4
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Exists, OuterRef, Q
@@ -40,7 +41,7 @@ READ_CODES = MappingProxyType({
 })
 KEYS = MappingProxyType({"theme": "Erscheinungsbild", **PAGES})
 RESTRICTED = frozenset({"board", "imprint", "privacy"})
-DEFAULT_IDENTITY = {"name": "Imkerverein Brohltal", "tagline": "Bienen · Natur · Gemeinschaft"}
+DEFAULT_IDENTITY = {"name": settings.CLUB_NAME, "tagline": settings.CLUB_TAGLINE}
 DEFAULT_THEME = {"preset": "a", "overrides": {}, **DEFAULT_IDENTITY}
 
 

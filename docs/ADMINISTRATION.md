@@ -1,0 +1,164 @@
+# Administration und laufender Betrieb
+
+Dieses Dokument beschreibt den laufenden Betrieb, wiederkehrende Wartung, Benutzer-/Adminwege, Updates/Rollback-Grenzen und die Betriebsübergabe. Es unterscheidet strikt zwischen **lokaler Entwicklung/Test** (synthetische Daten) und **Produktion** (gesperrt bis G5a/#73, siehe [`RELEASE_GATES.md`](RELEASE_GATES.md)). Grundlagen: [`OPERATIONS.md`](OPERATIONS.md), [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md), [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md), [`SECURITY_OPERATIONS.md`](SECURITY_OPERATIONS.md).
+
+## 1. Geltungsbereich und Status
+
+- Lokal sind Start/Stopp, Logs, Wartung, Backup/Restore und synthetische Testkonten über `make` sicher nutzbar.
+- Produktion ist **nicht freigegeben**. `compose.production.yaml` ist ein geprüfter Scaffold mit Guards; ein Produktions-Upgrade-, Lock-, Backup- oder Runbook-Werkzeug existiert nicht (#73). Die unten genannten Compose-Befehle für Produktion sind **vorbereitet und nicht praktisch validiert**.
+- Keine echten Mitglieds-, Zahlungs- oder Produktionsdaten in lokalen Umgebungen. Keine Demo-Seeds in Produktion.
+
+## 2. Laufender Betrieb
+
+### Lokale Befehle (synthetisch)
+
+Alle lokalen Wartungsbefehle laufen über `make`/`deploy/dev/dev.sh`; direkte `docker compose up`-Aufrufe umgehen die Startprüfung für Worker, Mailpit und Migrationsstand und sind zu vermeiden.
+
+| Aufgabe | Befehl | Hinweise |
+|---|---|---|
+| Status, Health, Volumes, freier Plattenplatz | `make status` | Zeigt `ps`, `/healthz/`-/`/readyz/`-Ergebnis (falls `curl` vorhanden), lokale Volumes und freien Platz. |
+| Start | `make up` | Stoppt Worker/Mailpit, prüft `migrate --check` und `mail_outbox --restore-state`; bei `open` startet alles, bei `blocked` nur App. |
+| Stoppen | `make down` | Stoppt Container, behält persistente Volumes (`pgdata`, `media_public`, `media_private`). Kein Datenverlust. |
+| Neu bauen/migrieren/seed | `make update` | Stoppt Worker/App/Mailpit, baut App/DB neu (`--pull`), migriert, ergänzt fehlende Demo-Konten, führt lokalen `backfill_news_validation` aus, startet über `start_stack`. Git-Pull separat. |
+| Logs | `make logs` | Folgt den Logs (tail 100). |
+| Seed | `make seed` | Legt nur fehlende synthetische Demo-Konten an; überschreibt nichts. |
+| Mailstatus | `make mail-status` | Zeigt Sperrzeitpunkt, Zustände und bis zu 20 `dead`/`uncertain`-Aufträge mit Fehlercode. Benötigt freien lokalen Mailtransport (in Dev der Fall). |
+| Manueller Mailbatch | `make mail-run` | Verarbeitet bis zu 5 fällige Aufträge; verweigert bei Sperre/fehlendem Transport. |
+| Offline-Zahlungsmock | `make payment-mock` | Deterministischer Demo-Beleg, kein echtes Geld, kein Provider. |
+
+Explizite lokale Compose-Aufrufe (wie in `dev.sh`):
+
+```sh
+docker compose --project-directory "$PWD" --env-file .env -p imkerverein-dev -f compose.yaml ps
+docker compose --project-directory "$PWD" --env-file .env -p imkerverein-dev -f compose.yaml logs --tail=100 -f app worker db mailpit
+```
+
+Dienste und persistente lokale Daten:
+
+- `db` (PostgreSQL 17, Volume `imkerverein-dev_pgdata`), `app` (Django/Gunicorn bzw. Dev-Server, Volumes `imkerverein-dev_media_public`, `imkerverein-dev_media_private`), `worker` (gleiches App-Image, `/bin/sh src/notifications/worker.sh`), `mailpit` (nur lokal/Test).
+- Lokale Backups liegen unter `backups/` (gitignored); Zugriff nur über `make backup*`/`make restore`.
+- Test-Stack (`compose.test.yaml`) nutzt tmpfs, eigene DB/User/Netz und wird automatisch aufgeräumt.
+
+### Produktion (vorbereitet, gesperrt)
+
+Voraussetzungen: freigegebene Digest-Images, provisionierte Volumes/Marker/Cluster, geschützte Umgebungsdatei außerhalb Git, #73-Runbook. Befehle nur im freigegebenen Wartungsfenster und nach [`INSTALLATION.md`](INSTALLATION.md) Abschnitt 3:
+
+```sh
+docker compose --project-directory "$PWD" --env-file .env.production -f compose.production.yaml ps
+docker compose --project-directory "$PWD" --env-file .env.production -f compose.production.yaml logs --tail=100 app worker db caddy
+sh deploy/production/preflight.sh
+```
+
+- Caddy veröffentlicht nur TCP 80/443 und UDP 443; App/Worker/DB veröffentlichen keine Ports. `db` liegt im internen Netz `backend`.
+- `compose.production.yaml` baut nichts und erwartet ausschließlich die expliziten GHCR-Digest-Referenzen.
+- **Worker-Hinweis:** Dokumentation und Kommentare bezeichnen den Produktions-Worker ohne freigegebenen Mailtransport als „inaktiv“. Tatsächlich führt `mail_outbox --scheduled` auch ohne Transport `lifecycle.process_due()` und `equipment_reminders.schedule_due()` aus; nur SMTP-/Outbox-Versand und die übrigen Planer sind an den Transport gebunden. Ob dieses Verhalten für den Produktivbetrieb beabsichtigt/abgenommen ist, ist offen. Vor Backup/Wartung/Migration/Restore muss der Worker trotzdem gestoppt und die Schreibpause sichergestellt werden.
+- Ein eigener Compose-Healthcheck besteht für App (`/readyz/`), DB (`pg_isready`) und Caddy (hängt an App healthy); Worker hat keinen eigenen Healthcheck. Worker-Fehler erscheinen auf stdout/stderr in `docker compose ... logs worker`.
+- Logrotation ist nicht implementiert (Container-stdout/stderr); Host-Logrotation ist Betriebsaufgabe. Gunicorn/Caddy/Django redigieren Tokens/Querys wie in [`SECURITY_OPERATIONS.md`](SECURITY_OPERATIONS.md) beschrieben.
+
+## 3. Wiederkehrende Wartung (kleine Vereinsrealität)
+
+Empfohlener, bewusst schlanker Rhythmus; keine automatische Ausführung im Repository:
+
+| Rhythmus | Aufgaben |
+|---|---|
+| Täglich / bei Betrieb | Erreichbarkeit `/healthz/` und `/readyz/` prüfen, Logs auf Fehler/Neustarts sichten, freien Plattenplatz prüfen, Mail-/Outbox-Zustände prüfen (`make mail-status` lokal; in Produktion `mail_outbox --status` — siehe Hinweis unten), Backup-Erfolg und -Alter kontrollieren. |
+| Wöchentlich | Sicherheits-/Dependency-Updates und Renovate-Dashboard/CI-Alarme prüfen, Logs/Disk-Wachstum bewerten, lokale bzw. offsite Backup-Integrität stichprobenartig verifizieren, Docker-Ressourcen (`docker stats`, OOM) prüfen. |
+| Monatlich | README/`CHANGELOG.md`/Release-Hinweise und offene Punkte durchsehen, Retention der Backups gemäß festgelegter Frist prüfen, Zugriffe/Konten und ausstehende Freigaben prüfen, Zertifikats-/Domainstatus prüfen. |
+| Quartalsweise / anlassbezogen | Restore-Probe in isolierter Umgebung (lokal mit synthetischen Daten; produktiv nach freigegebenem #73-Verfahren), Schlüsselrotation planen (getrennte Custody!), Sicherheits-/Datenschutzprüfung, Kapazitäts-/Budgetprüfung. |
+
+Wichtige Einschränkungen:
+
+- `mail_outbox --status` prüft im Code zuerst `mail.transport_ready()`. In der Produktion ist der Transport deaktiviert; der Statusbefehl kann daher dort mit „Mailtransport nicht freigegeben“ abbrechen. `--restore-state` funktioniert ohne Transport. Ein eigener produktiver Diagnoseweg ist offen.
+- `audit_cms_media` ist rein lesend; `audit_cms_media --check` scheitert bei fehlenden/beschädigten Referenzen. `audit_payment_ledger` und `audit_finance_integrity` sind read-only JSON-Prüfungen ohne Reparatur.
+- Keine automatischen Disk-Alarme, Backup-Altersalarme oder Monitoring-Stack im Repository (Planwerte 75 %/85 % Disk). Siehe [`MONITORING.md`](MONITORING.md).
+- `make backup-prune KEEP=<n> CONFIRM=local-dev` löscht ältere lokale Backups. **Destruktiv**, nur lokal; vorher `make backup-list` prüfen. Details und Validierungsergebnisse: [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md#64-praktische-lokale-validierung-isoliert-synthetisch).
+
+## 4. Benutzer- und Adminverwaltung
+
+### Vorhandene lokale Wege (nur synthetische Konten)
+
+- Demo-Konten: `demo.anna@example.invalid`, `demo.ben@example.invalid`, `demo.clara@example.invalid` (unbrauchbare Passwörter; Passwort interaktiv setzen):
+  ```sh
+  docker compose --project-directory "$PWD" --env-file .env -p imkerverein-dev -f compose.yaml exec app python src/manage.py changepassword demo.anna@example.invalid
+  ```
+- Einladungstest: `demo_invitation <email> [--port]` sendet nur lokal über Mailpit an `@example.invalid` (48 h gültig, verweigert bei Mail-Quarantäne).
+- Erste Recovery-Administration (einmalig, lokal): `demo_role_admin <email>`; erfordert vorhandenes Konto mit Passwort und eingerichtetem MFA. Danach Rollen/Rechte unter „Administration → Rollen und Rechte“ (MFA-geschützt, delegiert, auditierbar).
+- MFA: TOTP + Wiederherstellungscodes; kein Zurücksetzen nur per E-Mail; sensible Aktionen (z. B. Verwaltungsdelegation) verlangen kürzlich bestätigte MFA.
+
+### Produktive Sperren und Lücken
+
+- Die Rollenverwaltung und `demo_*`-Commands sind serverseitig auf `config.settings_dev` + `IMKERVEREIN_LOCAL_DEVELOPMENT=1` + DB `imkerverein_dev` + `@example.invalid` begrenzt. In Produktion sind sie funktionslos/verweigert.
+- `/admin/` (Django-Built-in) ist absichtlich nicht eingebunden (404). Ein Django-Superuser hätte keine fachlichen Rechte und keine Admin-Oberfläche.
+- Es gibt **kein** produktives Erst-Admin-, Recovery- oder Konto-Provisioning. Konto-/Mitgliedsbindung, produktive Rollenfreigabe und Datenschutzprozesse sind offen (#39, #77-prep, #73).
+- Mitgliederimporte, echte Datenübernahme, Kontoausstellung per Mail, Kontaktformular, Mitgliedsanträge und Passwort-Reset-Versand sind produktiv gesperrt/deaktiviert.
+- Konten niemals teilen; getrennte Konten je Person; Adminrechte minimal und zweckgebunden vergeben; Austritt/Amtsende rechtzeitig entziehen (lokal über Verwaltungsfunktionen; produktiv Prozess noch freizugeben).
+
+## 5. Updates, Releases und Versionierung
+
+### Aktueller Stand
+
+- Anwendungsversion: `pyproject.toml` `version = "0.1.0"`; `frontend/package.json` `0.1.0`.
+- Git-Tags: **keine** (`git tag -l` leer). Kein veröffentlichter Release-Stand nachweisbar.
+- `CHANGELOG.md`: Abschnitt `## Unreleased` (u. a. Open-Source-Ausrichtung, `CLUB_*`-Variablen, Multi-Arch-CI/OCI-Manifeste, Betriebsdokumentation) sowie `## 0.1.0` (Initialspezifikationen).
+- Release-Workflow (`.github/workflows/release.yml`): manueller Dispatch auf `main` oder Version-Tag `vX.Y.Z(-pre)` aus `main`-Historie; ruft die vollständige CI mit `release: true` auf; `publish` lädt nur bei `release_ready == true` die validierten AMD64-/ARM64-Images, prüft Architektur und OCI-Source-Label, veröffentlicht private GHCR-Pakete mit Tag `sha-<Commit>` und erstellt Multi-Arch-Manifeste (kein `latest`).
+- **Blockade:** Release-Qualifikation und GHCR-Publikation bleiben bis erfolgreichem vollständigem Multi-Arch-CI-Lauf, unabhängiger AMD64-/ARM64-Evidenz für App/PostgreSQL/Caddy, Review und G4/#141/#96-Gates offen. Produktive Images sind derzeit nicht veröffentlicht und nicht freigegeben. Historische Workflow-Sperren und Owner-Freigaben gemäß [`RELEASE_GATES.md`](RELEASE_GATES.md) beachten.
+
+### Lokales Update
+
+1. Vorher `git status --short` prüfen, fremde Änderungen nicht überschreiben.
+2. Release-/Änderungshinweise lesen: `CHANGELOG.md`, betroffene Migrationshinweise (z. B. [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md) zu #166, #176, PDF/qpdf) und [`CONFIGURATION.md`](CONFIGURATION.md) bei Konfigurationsänderungen.
+3. Bei Datenbank-/Medienänderungen zuvor `make backup` (erzeugt lokales Backup; prüft Medienkonsistenz) und optional `make backup-verify`.
+4. `git pull --ff-only` (nur bei sauberem Baum; lokale `.env`/`backups/` bleiben unversioniert).
+5. `make update` baut, migriert, ergänzt Demo-Konten und startet über die Guards (`migrate --check`, Mail-Sperre).
+6. `make test` bzw. je nach Änderung `make check`/`make check-all`; `make status` und Browser-/Funktionsprüfung.
+
+### Vorbereiteter Produktions-Updateablauf (gesperrt, #73)
+
+Ein Produktions-Upgrade-/Lock-/Backup-Wrapper existiert nicht. Ein freigegebener Ablauf muss mindestens enthalten:
+
+1. Update-Plan mit altem/neuem Release, Image-Digests, Migrationsliste, Kompatibilitäts-/Rollback-Bewertung und genehmigtem Wartungsfenster.
+2. Exklusiven Lock und Ankündigung/Wartungsfenster; Worker stoppen (`docker compose ... stop worker`), App-Schreibpause (App stoppen/auf Maintenance) sicherstellen; `stop_grace_period` des Workers ist 70 s.
+3. Konsistentes Backup von PostgreSQL und Medien sowie Sicherung der Deployment-Konfiguration/Schlüssel-Custody; frisches verschlüsseltes Offsite-Backup verifizieren. Bei Backupfehler **Abbruch vor Migration**.
+4. Geprüfte, immutable Bilder anhand Digest ziehen; `migrate --check` vor der Migration prüfen; Migrationen genau einmal ausführen (`migrate --noinput`); niemals parallel Writer verschiedener Schemaversionen.
+5. Dienste starten; `/healthz/`, `/readyz/`, `migrate --check`, `audit_cms_media --check`, `mail_outbox --restore-state` und fachliche Smoke-Checks ausführen; erst danach Schreibfreigabe und Worker-Freigabe (Worker ohne freigegebenen Transport/SMTP entsprechend gesperrt halten).
+6. Alt-/Neu-Release, Schema, Backup-ID, Ergebnis und Verantwortliche dokumentieren.
+
+### Migrationen, Worker/Outbox und ADR-0021
+
+- `migrate --check` ist Pflicht; `/readyz/` prüft nur `SELECT 1` und keinen Migrationsstand.
+- PostgreSQL-Major bleibt 17. Ein Major-Upgrade ist ein separates, freigabepflichtiges Verfahren (getestetes `pg_upgrade` oder logischer Dump/Restore in neues Volume, alte Daten behalten); niemals einen neuen Major auf ein altes Datenverzeichnis zeigen lassen und keine Kollationswarnung durch Neuinitialisierung eines bestehenden Volumes „lösen“ ([`../deploy/production/README.md`](../deploy/production/README.md)).
+- Der gemeinsame Worker ist der einzige Scheduler (kein Host-Cron/systemd). Bei Backup/Restore/Migration/Wartung zuerst Worker stoppen, dann Schreibpause. Nach lokalem Restore/Upgrade ist die Mail-Sperre (`notifications_restorequarantine` + Trigger `notifications_mail_fence`) aktiv; `make up` startet dann nur die App, Worker und Mailpit bleiben gestoppt. Aufheben nur lokal nach Prüfung mit `mail_outbox --clear-restore-quarantine --confirm-reviewed '<Zeitstempel>'` (siehe [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md#mail-nach-restore-oder-upgrade)). Produktiv ist eine externe Reconciliation und Freigabe nach #73 zwingend; kein automatischer Replay von `pending`/`sending`/`dead`-Aufträgen, `uncertain` nie automatisch wiederholen. Details: [`adr/0021-calendar-history-and-mail-fence.md`](adr/0021-calendar-history-and-mail-fence.md).
+- Rückmigrationen können fail-closed blockieren (z. B. `events.0015`/`0016` bei vorhandenem Kalenderbestand) und Datenbankmigrationen sind grundsätzlich nicht rückwärts garantiert.
+
+### Rollback-Verfahren (keine Garantie)
+
+| Ebene | Vorgehen | Grenzen |
+|---|---|---|
+| Image/Anwendung | Altes freigegebenes Image-Digest erneut deployen, sofern Schema und Konfiguration kompatibel sind. | Nur bei schemakompatiblen Änderungen; keine Rollback-Garantie ohne vorherige Prüfung. |
+| Konfiguration/Secrets | Vorherige Env-Datei/Fassung wiederherstellen (aus sicherer Ablage), Dienste neu erstellen. | Geänderte Datenbankpasswörter/Rollen und Schlüsselrotationen sind nicht automatisch rückgängig; HMAC-Schlüssel nicht löschen, solange Digests darauf verweisen. |
+| Datenbankmigration | Nur wenn eine geprüfte Rückmigration existiert und Bestandsschutzgreifen nicht blockieren; vorrangig Forward-Fix. | Migrationsketten sind nicht generell rückwärts; ADR-0021 sperrt Rückmigration bei Kalenderbestand; kein automatisches Zurück. |
+| Daten/Medien | Restore aus verifiziertem Backup mit Schreibpause, Mail-Fence und Reconciliation. | Datenverlust seit Backup möglich (RPO); externe Seiteneffekte (bereits versandte Mails, Zahlungen/Webhooks) sind nicht rückholbar; DB und Medien nicht atomar; produktiver Restore nur mit freigegebenem Verfahren/Gates, kein ungetestetes Rollback. |
+
+## 6. Wartungsfenster
+
+- Kurze geplante Downtime ist laut [`OPERATIONS.md`](OPERATIONS.md) akzeptabel. Vorab Zeitpunkt, Dauer, Auswirkung (Portal/Website nicht erreichbar, Worker pausiert) und Notfallkontakt festlegen; Mitglieder/Redaktion rechtzeitig informieren.
+- Während des Fensters: Worker stoppen, Schreibpause, Backup verifizieren, Änderung durchführen, Health-/Smoke-Prüfungen, Freigabe. Keine gleichzeitigen manuellen und automatisierten Änderungen; ein Lock/eine verantwortliche Person.
+- Keine echten Zahlungen, Mitgliederimporte oder Datenlöschung ohne Freigabe (R6); kein autonomer Produktivbetrieb.
+
+## 7. Betriebsübergabe-Checkliste
+
+Sichere Übergabe ohne Zugangsdaten, Schlüssel oder echte personenbezogene Daten im Repository, in Tickets oder Chats. Werte über einen getrennten, freigegebenen Kanal bzw. Password-/Secret-Manager übergeben und den Übergang protokollieren.
+
+- [ ] **Hosting:** Anbieter/Vertrag, Standort/AVV, Tarif und Kostenfreigabe (VPS + Domain ≤ 35 EUR/Jahr brutto als Ziel), Ressourcen (1 vCPU/1 GiB/30 GB), vertragliche Kündigungsfristen, Supportwege.
+- [ ] **Domain/DNS/TLS:** Domaininhaber, DNS-Zugang, Nameserver, A/AAAA-Einträge, Caddy/ACME-Zustand, Erneuerung, Mail-/SPF-/DMARC-Status (falls später Mail).
+- [ ] **Serverzugänge:** Hosting-Login, SSH-Schlüssel/Rollen, Firewall-Regeln (nur 80/443 TCP/UDP, SSH eingeschränkt), Docker-Socket-Zugriff (root-äquivalent!), Patch-/Reboot-Prozess, Notfallzugang. Zugangsdaten sicher getrennt übergeben.
+- [ ] **Admin-/Recovery-Konten:** aktuelle Betreiberkonten, MFA-Geräte/Wiederherstellungscodes (getrennt gesichert), Recovery-Prozess; produktive Erst-Admin-/Recovery-Lücke benennen und vor Go-live schließen.
+- [ ] **Backup-Speicher:** Ziel, Verschlüsselung, Credentials getrennt vom Server, Recovery-Schlüssel-Custody, Retention, letzter erfolgreicher Lauf, Verifikations-/Restore-Probe, Zuständigkeit; produktive Backup-/Restore-Werkzeuge und #73-Verfahren offen kennzeichnen.
+- [ ] **Secrets/Schlüssel:** `DJANGO_SECRET_KEY`, `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS` (inkl. alter Schlüssel-IDs für Prüfungen), DB-Passwörter, `.env.production`-Aufbewahrung, Rotationsplan, erfolgte Custody-/Restore-Freigabe (#96).
+- [ ] **E-Mail:** Status „Live-SMTP nicht implementiert/gesperrt“, Mailpit nur lokal; geplante SMTP-Freigabe, Absenderdomain, Missbrauchs-/Zustellkonzept als offene Aufgabe markieren; keine Zugangsdaten im Repository.
+- [ ] **Externe Dienste:** Renovate/GitHub, GHCR-Paketsichtbarkeit/Zugriffe, Actions-Quoten, ggf. spätere Zahlungs-/Verbands-Schnittstellen (nicht aktiv), Kostenfreigaben; keine reinen KI-/Tool-Abhängigkeiten für den Betrieb.
+- [ ] **Version und Konfiguration:** aktueller Commit/Branch, `pyproject`-Version `0.1.0`, `CHANGELOG`-Stand, Image-Digests (falls später veröffentlicht), Env-Datei-Struktur, Abweichungen zu `.env.production.example`, `CLUB_*`-Werte.
+- [ ] **Offene Probleme/Risiken:** offene Gates/G1–G5, #73/#141/#96/#182/#208, bekannte Doku-/Konfigurationslücken (Worker „inaktiv“ vs. laufende Planer, 832 vs. 750 MiB Containerlimits, optionale Settings nicht im Produktions-Compose durchgereicht), fehlende Praxisnachweise, Restrisiken.
+- [ ] **Ansprechpartner:** Vorstand/Owner, technische Verantwortung, Datenschutz/AVV-Ansprechpartner, Redaktion, Backup-/Notfallkontakt, Vertretung; Übergabedatum und Abnahme dokumentieren.
+
+Weitere Sicherheits- und Datenschutzpflichten: [`SECURITY_OPERATIONS.md`](SECURITY_OPERATIONS.md); Freigaben: [`RELEASE_GATES.md`](RELEASE_GATES.md).

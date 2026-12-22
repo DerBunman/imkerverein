@@ -1,0 +1,247 @@
+name: Checks
+on:
+  workflow_call:
+    inputs:
+      mode:
+        description: Classified candidate scope (docs, fast or full)
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  gitleaks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Gitleaks history scan
+        run: |
+          set -euo pipefail
+          report_dir="$(mktemp -d)"
+          trap 'rm -rf "$report_dir"' EXIT
+          status=0
+          docker run --rm --user "$(id -u):$(id -g)" -v "$PWD:/repo:ro" -v "$report_dir:/out" -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo ghcr.io/gitleaks/gitleaks@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f git /repo --gitleaks-ignore-path /repo/.gitleaksignore --redact=100 --no-banner --report-format json --report-path /out/gitleaks.json || status=$?
+          if [ -s "$report_dir/gitleaks.json" ]; then
+            # Print only diagnostic metadata; never print Secret, Match or source lines.
+            jq -e 'type == "array"' "$report_dir/gitleaks.json" >/dev/null
+            jq -c '.[] | {RuleID,File,StartLine,EndLine,Commit,Fingerprint}' "$report_dir/gitleaks.json"
+          elif [ "$status" -ne 0 ]; then
+            echo "::error::Gitleaks failed without a diagnostic report"
+          fi
+          exit "$status"
+  renovate:
+    if: ${{ inputs.mode == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Validate Renovate configuration
+        run: |
+          docker run --rm -v "$PWD/renovate.json:/tmp/renovate.json:ro" --entrypoint renovate-config-validator renovate/renovate@sha256:fa31fbeacf826308933f68530dbac64c0a5a794be7a749e5d7e0a827bbe05249 --strict /tmp/renovate.json
+  lint:
+    if: ${{ inputs.mode != 'docs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked application dependencies
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked
+      - name: Ruff lint
+        run: uv run --locked ruff check .
+  static-analysis:
+    if: ${{ inputs.mode != 'docs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked security dependencies
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked --group security
+      - name: Bandit static analysis
+        run: uv run --locked --group security bandit -r src
+  dependency-audit:
+    if: ${{ inputs.mode != 'docs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked security dependencies
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked --group security
+      - name: Audit locked Python dependencies
+        run: |
+          set -euo pipefail
+          uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
+          audit_dir="$(mktemp -d "$RUNNER_TEMP/pip-audit.XXXXXX")"
+          trap 'rm -rf "$audit_dir"' EXIT
+          status=0
+          { code=0; uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip --format json --output "$audit_dir/pip-audit.json" 2>&1 || code=$?; printf '%s\n' "$code" >"$audit_dir/pip-audit.status"; } | { head -c 1048576; cat >/dev/null; } >"$audit_dir/pip-audit.log"
+          status="$(cat "$audit_dir/pip-audit.status")"
+          python3 deploy/ci/pip_audit_gate.py --report "$audit_dir/pip-audit.json" --exceptions deploy/ci/pip_audit_exceptions.json --scanner-log "$audit_dir/pip-audit.log" --audit-exit "$status"
+  frontend:
+    if: ${{ inputs.mode != 'docs' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Audit editor dependencies and create frontend SBOM
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p reports
+          npm_locked() {
+            docker run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \
+              -v "$PWD/frontend:/work:ro" -v "$PWD/reports:/reports" -w /work \
+              node:26-trixie-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e npm "$@"
+          }
+          npm_locked audit --package-lock-only --audit-level=high --ignore-scripts --json > reports/frontend.audit.json
+          npm_locked sbom --package-lock-only --omit=dev --sbom-format=cyclonedx --ignore-scripts > reports/frontend.cdx.json
+          jq -e '.bomFormat == "CycloneDX" and (.components | length > 0) and any(.components[]; .name == "@tiptap/core" or .name == "core" and .group == "@tiptap")' reports/frontend.cdx.json
+      - name: Retain frontend security reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-security-reports
+          path: reports/
+          if-no-files-found: warn
+          retention-days: 7
+  tests:
+    if: ${{ inputs.mode != 'docs' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      DJANGO_SETTINGS_MODULE: config.settings_test
+      TEST_POSTGRES_DB: imkerverein_ci
+      TEST_POSTGRES_DATABASE_NAME: test_imkerverein_ci
+      TEST_POSTGRES_USER: imkerverein_ci
+      TEST_POSTGRES_PASSWORD: local-ci-only
+      TEST_POSTGRES_HOST: 127.0.0.1
+      PYTEST_XDIST_AUTO_NUM_WORKERS: ${{ vars.PYTEST_XDIST_AUTO_NUM_WORKERS }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Verify native test runner architecture
+        run: |
+          set -euo pipefail
+          case "${{ matrix.arch }}" in
+            amd64) expected=x86_64 ;;
+            arm64) expected=aarch64 ;;
+            *) exit 1 ;;
+          esac
+          test "$(uname -m)" = "$expected"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.13.9"
+          require-checksums: true
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - name: Install locked application and security dependencies
+        id: install
+        run: |
+          uv python install 3.13
+          uv lock --check
+          uv sync --locked --group security
+      - name: Install system PDF validator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qpdf util-linux fonts-dejavu-core
+      - name: Start isolated PostgreSQL only for application checks
+        id: database
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --name imkerverein-ci-postgres \
+            --publish 127.0.0.1::5432 \
+            --env POSTGRES_DB="$TEST_POSTGRES_DB" \
+            --env POSTGRES_USER="$TEST_POSTGRES_USER" \
+            --env POSTGRES_PASSWORD="$TEST_POSTGRES_PASSWORD" \
+            --health-cmd 'pg_isready -h 127.0.0.1 -U imkerverein_ci -d imkerverein_ci' \
+            --health-interval 5s --health-timeout 5s --health-retries 10 \
+            postgres:17-trixie@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
+          attempt=0
+          while [ "$attempt" -lt 60 ]; do
+            attempt=$((attempt + 1))
+            health="$(docker inspect --format '{{.State.Health.Status}}' imkerverein-ci-postgres)"
+            case "$health" in
+              healthy)
+                address="$(docker port imkerverein-ci-postgres 5432/tcp)"
+                [[ "$address" =~ ^127\.0\.0\.1:([0-9]+)$ ]]
+                echo "TEST_POSTGRES_PORT=${BASH_REMATCH[1]}" >> "$GITHUB_ENV"
+                exit 0
+                ;;
+              unhealthy) exit 1 ;;
+            esac
+            sleep 1
+          done
+          echo "::error::PostgreSQL did not become healthy"
+          exit 1
+      - name: Check and apply migrations to disposable CI database
+        run: |
+          uv run --locked python src/manage.py makemigrations --check --dry-run
+          uv run --locked python src/manage.py migrate --noinput
+          uv run --locked python src/manage.py migrate --check
+      - name: Validate application
+        run: |
+          uv run --locked python src/manage.py check
+          uv run --locked pytest -n auto --dist load
+      - name: Remove disposable PostgreSQL
+        if: ${{ always() && steps.database.outcome != 'skipped' && steps.database.outcome != '' }}
+        run: |
+          if docker container inspect imkerverein-ci-postgres >/dev/null 2>&1; then
+            docker rm --force --volumes imkerverein-ci-postgres
+          fi

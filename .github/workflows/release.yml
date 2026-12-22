@@ -12,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   authorize:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -35,41 +35,94 @@ jobs:
     uses: ./.github/workflows/ci.yml
     with:
       release: true
-    secrets:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
-      DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
   publish:
     needs: [authorize, validate]
-    if: needs.validate.outputs.release_ready == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
+    if: needs.validate.result == 'success' && needs.validate.outputs.release_ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
       packages: write
     steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      - name: Restore validated app image (amd64)
+        id: cache-app-amd64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          name: runtime-images
-          path: ${{ runner.temp }}
-      - name: Publish only the validated runtime images
+          path: ${{ runner.temp }}/images/app-amd64.tar.gz
+          key: ci-image-amd64-app-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated app image (arm64)
+        id: cache-app-arm64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/app-arm64.tar.gz
+          key: ci-image-arm64-app-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated PostgreSQL image (amd64)
+        id: cache-postgres-amd64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/postgres-amd64.tar.gz
+          key: ci-image-amd64-postgres-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated PostgreSQL image (arm64)
+        id: cache-postgres-arm64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/postgres-arm64.tar.gz
+          key: ci-image-arm64-postgres-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated Caddy image (amd64)
+        id: cache-caddy-amd64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/caddy-amd64.tar.gz
+          key: ci-image-amd64-caddy-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated Caddy image (arm64)
+        id: cache-caddy-arm64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/caddy-arm64.tar.gz
+          key: ci-image-arm64-caddy-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish only the validated multi-architecture runtime images
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CACHE_APP_AMD64: ${{ steps.cache-app-amd64.outputs.cache-hit }}
+          CACHE_APP_ARM64: ${{ steps.cache-app-arm64.outputs.cache-hit }}
+          CACHE_POSTGRES_AMD64: ${{ steps.cache-postgres-amd64.outputs.cache-hit }}
+          CACHE_POSTGRES_ARM64: ${{ steps.cache-postgres-arm64.outputs.cache-hit }}
+          CACHE_CADDY_AMD64: ${{ steps.cache-caddy-amd64.outputs.cache-hit }}
+          CACHE_CADDY_ARM64: ${{ steps.cache-caddy-arm64.outputs.cache-hit }}
         shell: bash
         run: |
           set -euo pipefail
-          docker load -i "$RUNNER_TEMP/runtime-images.tar.gz"
-          version="sha-$GITHUB_SHA"
-          export DOCKER_CONFIG="$(mktemp -d)"
-          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
-          for name in local postgres caddy; do
-            test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "imkerverein-ci:$name")" = "https://github.com/$GITHUB_REPOSITORY"
+          for hit in "$CACHE_APP_AMD64" "$CACHE_APP_ARM64" "$CACHE_POSTGRES_AMD64" "$CACHE_POSTGRES_ARM64" "$CACHE_CADDY_AMD64" "$CACHE_CADDY_ARM64"; do
+            test "$hit" = true
           done
+          for role in app postgres caddy; do
+            for arch in amd64 arm64; do
+              test -s "$RUNNER_TEMP/images/${role}-${arch}.tar.gz"
+              docker load -i "$RUNNER_TEMP/images/${role}-${arch}.tar.gz"
+              image="imkerverein-ci:${role}-${arch}"
+              test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$arch"
+              test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "$image")" = "https://github.com/$GITHUB_REPOSITORY"
+            done
+          done
+          version="sha-$GITHUB_SHA"
+          repository="${GITHUB_REPOSITORY,,}"
+          DOCKER_CONFIG="$(mktemp -d)"
+          export DOCKER_CONFIG
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-          for entry in "local=" "postgres=-postgres" "caddy=-caddy"; do
-            source="${entry%%=*}"
+          for entry in "app=" "postgres=-postgres" "caddy=-caddy"; do
+            role="${entry%%=*}"
             suffix="${entry#*=}"
-            image="ghcr.io/${GITHUB_REPOSITORY,,}$suffix:$version"
-            docker tag "imkerverein-ci:$source" "$image"
-            docker push "$image"
-            docker buildx imagetools inspect "$image"
+            registry="ghcr.io/${repository}${suffix}"
+            for arch in amd64 arm64; do
+              source_tag="imkerverein-ci:${role}-${arch}"
+              arch_tag="${registry}:${version}-${arch}"
+              docker tag "$source_tag" "$arch_tag"
+              docker push "$arch_tag"
+            done
+            manifest_tag="${registry}:${version}"
+            docker buildx imagetools create -t "$manifest_tag" "${registry}:${version}-amd64" "${registry}:${version}-arm64"
+            docker buildx imagetools inspect --raw "$manifest_tag" |
+              jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]'
           done
