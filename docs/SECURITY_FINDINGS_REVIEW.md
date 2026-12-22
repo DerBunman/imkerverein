@@ -90,3 +90,16 @@ python3 deploy/ci/vulnerability_gate.py postgres "$scan_dir/postgres.vulnerabili
 ```
 
 Diese Befehle wurden für ARM64 nicht ausgeführt. Sie ersetzen weder den unabhängigen Aufrufpfad-Review noch die vollständige Qualifikation des späteren Release-Artefakts.
+
+## GHCR-Release-Qualifikation und Owner-Einzelentscheidungen (2026-12-22)
+
+Der Release-Qualifikationslauf 51149156006 baute und scannte alle drei Runtime-Images nativ auf AMD64 und ARM64. Während Anwendungs-, Restore- und Cross-Architektur-Jobs erfolgreich waren, blockierten alle sechs Image-Scans am strengen Gate. Aus den Berichten wurden 50 eindeutige HIGH/CRITICAL-CVEs extrahiert und dem Owner zur Einzelentscheidung vorgelegt; die Entscheidungen sind in `deploy/ci/vulnerability-scope.json` und [DECISIONS.md](agents/DECISIONS.md) dokumentiert. Alle Einträge gelten getrennt für AMD64 und ARM64; bestehende historische Scope-Einträge ohne Architektur bleiben als Historie erhalten und treffen keine Architektur.
+
+- **Gosu/Go-stdlib (30 CVEs):** 29 als `not_reachable`, CVE-2026-97044 als bedingtes `accepted_risk` (Frist 17.01.2027; 97048/97049/97053 bis 16.03.2027; übrige bis 14.03.2027). Weil frische Container-Builds neue Image-IDs erzeugen, ist die Akzeptanz nicht an `ArtifactID`/`ImageID` gebunden, sondern an die inhaltsstabile `layer_diff_id` des Gosu/stdlib-Layers und `gosu_module_version` (`v1.20.0`). Das Gate verlangt diese Felder für architekturgebundene Gosu-Reviews und lehnt abweichende Inventare ab; der alte AMD64-Eintrag mit flüchtiger `scan_identity` wurde durch die Layer-DiffID-Einträge ersetzt.
+- **Caddy CVE-2026-116587:** als `not_reachable` in der geprüften festen Reverse-Proxy-Konfiguration bestätigt (Frist 14.03.2027); die ACME-Restunsicherheit bleibt dokumentiert.
+- **PostgreSQL/libxml2:** CVE-2026-6653 und -86138/-86140/-86142/-86143/-86144 als `accepted_risk`, CVE-2026-74860 als `not_reachable` (Frist 14.03.2027).
+- **PostgreSQL/Kerberos:** CVE-2026-137717 und -144713 als `not_reachable` (Frist 16.03.2027; KDC-Pfade im Image per Build-Assertion ausgeschlossen).
+- **Perl CVE-2026-9538, libsqlite3 CVE-2026-119373/-119374/-119379/-119586/-154739/-154740, ncurses CVE-2025-69720 und dpkg CVE-2026-91094:** als `not_reachable` bestätigt (Fristen 14.03.2027 bzw. 15.03.2027).
+- **glibc CVE-2026-146838:** Die Owner-Akzeptanz vom 18.12.2026 wurde bestätigt (Frist 30.03.2027). Die frischen Trivy-Berichte enthalten einen Red-Hat-Vektor `AV:L`; die widersprüchliche Evidenz wird weiterhin vorsorglich als mögliches `AV:N` behandelt (`attack_vectors` `L` und `N`). Die Einträge sind ohne flüchtige Bildidentität an Rolle, Architektur, Paket, Version und Angriffsvektor gebunden; der zuvor dokumentierte fehlende Vektor-/Gate-Pfad ist damit für diesen Kandidaten nicht mehr erforderlich. Eine Änderung von Rolle, Architektur, Paket, Version, Vektor, Frist oder ein Fix öffnet die Prüfung erneut.
+
+Die Gate-Tests wurden auf die Layer-DiffID-Bindung und die neuen architekturgebundenen Einträge angepasst. Nach der Aktualisierung ergeben alle sechs heruntergeladenen Release-Scanberichte lokal `release_ready=true`; die erneute CI-/Release-Prüfung auf einem neuen Kandidaten bleibt davon unabhängig verpflichtend. Keine Verkürzung der Fristen, keine automatische Verlängerung, keine Produktionsfreigabe und keine Aussage über eine CVE-Behebung.

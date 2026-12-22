@@ -224,6 +224,24 @@ Owner-Entscheidung 2026-12-22: Die optionalen Mitteilungskategorien `Termine` un
 
 Umfang/Betroffene Regel: Benachrichtigungseinstellungen #46; [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [PERMISSION_MODEL.md](../PERMISSION_MODEL.md), [DATA_MODEL.md](../DATA_MODEL.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md).
 
+### 2026-12-22 — GHCR-Release-Qualifikation und technische Image-Publikation
+
+Owner-Entscheidung 2026-12-22: Ziel ist die erste Veröffentlichung passender, digest-gepinnt einsetzbarer Multi-Architektur-Images nach GHCR. Der Release-Workflow darf auf dem aktuellen `main`-Stand per `workflow_dispatch` ohne neuen Git-Tag und ohne GitHub-Release gestartet werden; bei erfolgreicher strenger Qualifikation (`release_ready=true`) dürfen die validierten App-, PostgreSQL- und Caddy-Images mit Tag `sha-<Commit-SHA>` als AMD64-/ARM64-Manifeste nach GHCR publiziert werden. Die Branch-Protection für `main` ist aktiv; keine historischen Commits/Workflows, keine Rechteänderungen und keine Paket-Sichtbarkeitsänderung (GHCR-Pakete bleiben privat). Der historische Workflow-Blocker wird für diesen aktuellen `workflow_dispatch`-Lauf auf `main` als vom Owner qualifiziert behandelt; das ist keine Freigabe für Release-Tags, Releases, Reruns historischer Workflows oder Reproduktionsläufe alter Commits.
+
+CVE-Entscheidungen bleiben ausdrücklich pro Finding, Version, Angriffsvektor und Architektur (AMD64/ARM64) beim Owner. Die bestehenden Kontext-Reviews mit „project owner to confirm“ oder ohne Architektur-Bindung sind keine pauschale Freigabe; zuerst werden frische Release-Scans ausgewertet, verfügbare Fixes geprüft und die verbleibenden Risiken einzeln vorgelegt und dokumentiert.
+
+Release-Qualifikationslauf 51149156006 (2026-12-22): Anwendungs-, Restore- und Cross-Architektur-Jobs waren erfolgreich; alle sechs Runtime-Image-Scans (App/PostgreSQL/Caddy × AMD64/ARM64) scheiterten am strengen Gate. Aus den frischen Berichten wurden 50 eindeutige HIGH/CRITICAL-CVEs identifiziert und dem Owner zur Einzelentscheidung vorgelegt. Owner-Entscheidungen vom 2026-12-22, jeweils AMD64 und ARM64, dokumentiert in `deploy/ci/vulnerability-scope.json` und `docs/SECURITY_FINDINGS_REVIEW.md`:
+- Gosu/Go-stdlib (30 CVEs): 29 als `not_reachable`, CVE-2026-97044 als bedingtes `accepted_risk` (Frist 17.01.2027; 97048/97049/97053 bis 16.03.2027; übrige bis 14.03.2027). Da frische Container-Builds neue Image-IDs erzeugen, wird die Bindung dieser Akzeptanzen auf die inhaltsstabile Layer-DiffID des Gosu/stdlib-Layers plus Gosu-/Go-Version umgestellt; `scan_identity` mit flüchtigen Image-IDs entfällt für diese Einträge. Das Gate validiert `layer_diff_id` und `gosu_module_version` fail-closed; die bestehenden Tests wurden entsprechend aktualisiert.
+- Caddy CVE-2026-116587: als `not_reachable` in der geprüften festen Reverse-Proxy-Konfiguration bestätigt (Frist 14.03.2027); die ACME-Restunsicherheit bleibt dokumentiert.
+- PostgreSQL/libxml2: CVE-2026-6653, -86138, -86140, -86142, -86143, -86144 als `accepted_risk`, CVE-2026-74860 als `not_reachable` (Frist 14.03.2027).
+- PostgreSQL/Kerberos: CVE-2026-137717 und CVE-2026-144713 als `not_reachable` (Frist 16.03.2027; KDC-Pfade im Image ausgeschlossen).
+- Perl CVE-2026-9538, libsqlite3 CVE-2026-119373/-119374/-119379/-119586/-154739/-154740, ncurses CVE-2025-69720 und dpkg CVE-2026-91094: als `not_reachable` bestätigt (Fristen 14.03.2027 bzw. 15.03.2027).
+- glibc CVE-2026-146838: bestehende Restrisiko-Akzeptanz vom 18.12.2026 bestätigt (Frist 30.03.2027), ohne Bindung an die flüchtige Bildidentität; Bindung an Rolle, Architektur, Paket, Version und Angriffsvektor. Die frischen Scans enthalten erstmals einen AV:L-Vektor; die widersprüchliche Evidenz wird weiterhin vorsorglich als mögliches AV:N behandelt.
+
+Abweichend von der noch ausstehenden unabhängigen Review-Anforderung (R28/G4) erlaubt der Owner die GHCR-Publikation vor Abschluss des unabhängigen Reviews ausschließlich als technische Artefakte zur Vorbereitung und Qualifikation. Damit sind keine Produktions-, Pilot-, G4- oder G5-Freigabe und kein Issue-/PR-Abschluss verbunden; das OpenAI-Kontingent bleibt für den unabhängigen Review ausstehend, die Images sind als nicht produktionsfreigegeben zu kennzeichnen, und der unabhängige Review bleibt offen. #73 bleibt ein nachfolgender separater Auftrag.
+
+Umfang/Betroffene Regel: Release-/GHCR-Qualifikation #141/#73; [RELEASE_GATES.md](../RELEASE_GATES.md), [CI_SECURITY.md](../CI_SECURITY.md), [OPERATIONS.md](../OPERATIONS.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):
