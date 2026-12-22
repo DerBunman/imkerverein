@@ -1,6 +1,7 @@
 """Guard early security checks and full-suite execution on successful preflight."""
 import json
 import os
+import shlex
 import subprocess
 import tempfile
 import textwrap
@@ -26,12 +27,11 @@ def _extract_workflow_audit_script():
     )
 
 
-def _extract_dev_inner_script(temp_root):
+def _extract_local_security():
     dev = (ROOT / "deploy/dev/dev.sh").read_text()
-    inner = dev.split("--entrypoint sh imkerverein-app:dev -ec '", 1)[1]
-    inner = inner.split("\n    '", 1)[0]
-    inner = inner.replace("'\\''", "'")
-    return inner.replace("/tmp/", f"{temp_root}/")
+    start = dev.index("local_security() {\n")
+    end = dev.index("\nlocal_images() (", start)
+    return dev[start:end]
 
 
 _FAKE_SCANNER = textwrap.dedent("""\
@@ -84,6 +84,36 @@ _FAKE_GATE = textwrap.dedent("""\
     printf 'report_exists=%s\\nlog_size=%s\\naudit_exit=%s\\n' "$report_exists" "$log_size" "$audit_exit" > "$PROOF_FILE"
     exit 0
 """)
+
+_MOCK_DOCKER_LOCAL = textwrap.dedent("""\
+    docker_local() {
+        script=""
+        previous=""
+        for argument in "$@"; do
+            if [ "$previous" = "-ec" ]; then
+                script="$argument"
+            fi
+            previous="$argument"
+        done
+        if [ -z "$script" ]; then
+            return 0
+        fi
+        rewritten="$(printf '%s' "$script" | sed 's|/tmp/|"$AUDIT_TEST_ROOT"/|g')"
+        sh -ec "$rewritten"
+    }
+""")
+
+
+def _build_dev_harness():
+    return (
+        "#!/bin/sh\n"
+        "set -eu\n"
+        f"ROOT={shlex.quote(str(ROOT))}\n"
+        + _MOCK_DOCKER_LOCAL
+        + "local_gitleaks() { :; }\n"
+        + _extract_local_security()
+        + "\nlocal_security\n"
+    )
 
 
 class ChecksOrderTests(unittest.TestCase):
@@ -175,29 +205,30 @@ class ChecksOrderTests(unittest.TestCase):
         ):
             self.assertNotIn(fixed, workflow)
 
-        inner_dev = dev.split("--entrypoint sh imkerverein-app:dev -ec '", 1)[1]
-        inner_dev = inner_dev.split("\n    '", 1)[0]
-        inner_dev = inner_dev.replace("'\\''", "'")
+        local_security = _extract_local_security()
         dev_mktemp = 'audit_dir="$(mktemp -d /tmp/pip-audit.XXXXXX)"'
-        self.assertEqual(inner_dev.count("mktemp -d"), 1)
-        self.assertIn(dev_mktemp, inner_dev)
-        self.assertIn(trap, inner_dev)
-        self.assertLess(inner_dev.index(dev_mktemp), inner_dev.index(trap))
-        self.assertLess(inner_dev.index(trap), inner_dev.index("pip-audit --requirement"))
-        self.assertIn("pip_audit_gate.py:/tmp/pip_audit_gate.py:ro", dev)
-        self.assertIn("pip_audit_exceptions.json:/tmp/pip_audit_exceptions.json:ro", dev)
-        self.assertIn('--format json --output "$audit_dir/pip-audit.json"', inner_dev)
-        self.assertIn(drain, inner_dev)
-        self.assertIn('>"$audit_dir/pip-audit.status"', inner_dev)
-        self.assertIn('status="$(cat "$audit_dir/pip-audit.status")"', inner_dev)
-        self.assertIn("python /tmp/pip_audit_gate.py", inner_dev)
-        self.assertIn('--report "$audit_dir/pip-audit.json"', inner_dev)
-        self.assertIn('--scanner-log "$audit_dir/pip-audit.log"', inner_dev)
+        dev_trap = "trap '\\''rm -rf \"$audit_dir\"'\\'' EXIT"
+        self.assertEqual(local_security.count("mktemp -d"), 1)
+        self.assertIn(dev_mktemp, local_security)
+        self.assertIn(dev_trap, local_security)
+        self.assertLess(local_security.index(dev_mktemp), local_security.index(dev_trap))
+        self.assertLess(local_security.index(dev_trap), local_security.index("pip-audit --requirement"))
+        self.assertIn("pip_audit_gate.py:/tmp/pip_audit_gate.py:ro", local_security)
+        self.assertIn("pip_audit_exceptions.json:/tmp/pip_audit_exceptions.json:ro", local_security)
+        self.assertIn('--format json --output "$audit_dir/pip-audit.json"', local_security)
+        self.assertIn(drain, local_security)
+        self.assertIn('>"$audit_dir/pip-audit.status"', local_security)
+        self.assertIn('printf "%s\\n" "$code" >"$audit_dir/pip-audit.status"', local_security)
+        self.assertNotIn("printf '%s\\n' \"$code\"", local_security)
+        self.assertIn('status="$(cat "$audit_dir/pip-audit.status")"', local_security)
+        self.assertIn("python /tmp/pip_audit_gate.py", local_security)
+        self.assertIn('--report "$audit_dir/pip-audit.json"', local_security)
+        self.assertIn('--scanner-log "$audit_dir/pip-audit.log"', local_security)
         for fixed in ("/tmp/pip-audit.json", "/tmp/pip-audit.status", "/tmp/pip-audit.log"):
             self.assertNotIn(fixed, dev)
 
     def test_pip_audit_log_cap_drains_excess_output_in_both_shells(self):
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(prefix="pip audit ") as directory:
             base = Path(directory)
             bin_dir = base / "bin"
             bin_dir.mkdir()
@@ -208,23 +239,27 @@ class ChecksOrderTests(unittest.TestCase):
             _write_executable(bin_dir / "bandit", "#!/bin/sh\nexit 0\n")
             _write_executable(bin_dir / "python", _FAKE_GATE)
             _write_executable(bin_dir / "python3", _FAKE_GATE)
-            runner_temp = base / "runner-temp"
-            dev_root = base / "dev-root"
+            runner_temp = base / "runner temp with spaces"
+            dev_root = base / "dev audit root with spaces"
             runner_temp.mkdir()
             dev_root.mkdir()
+            dev_harness = base / "dev-local-security.sh"
+            _write_executable(dev_harness, _build_dev_harness())
             cases = (
                 (
                     "workflow-bash",
                     ["bash", "-c", _extract_workflow_audit_script()],
                     runner_temp,
+                    {},
                 ),
                 (
-                    "dev-sh",
-                    ["sh", "-ec", _extract_dev_inner_script(dev_root)],
+                    "dev-outer-sh",
+                    ["sh", "-eu", str(dev_harness)],
                     dev_root,
+                    {"AUDIT_TEST_ROOT": str(dev_root)},
                 ),
             )
-            for name, command, run_root in cases:
+            for name, command, run_root, extra_env in cases:
                 with self.subTest(shell=name):
                     proof = base / f"{name}.proof"
                     env = {
@@ -233,6 +268,7 @@ class ChecksOrderTests(unittest.TestCase):
                         "FAKE_SCANNER": str(scanner),
                         "PROOF_FILE": str(proof),
                         "RUNNER_TEMP": str(runner_temp),
+                        **extra_env,
                     }
                     result = subprocess.run(
                         command, cwd=ROOT, env=env, capture_output=True, text=True,

@@ -182,7 +182,7 @@ local_security() {
         audit_dir="$(mktemp -d /tmp/pip-audit.XXXXXX)"
         trap '\''rm -rf "$audit_dir"'\'' EXIT
         status=0
-        { code=0; pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip --format json --output "$audit_dir/pip-audit.json" 2>&1 || code=$?; printf '%s\n' "$code" >"$audit_dir/pip-audit.status"; } | { head -c 1048576; cat >/dev/null; } >"$audit_dir/pip-audit.log"
+        { code=0; pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip --format json --output "$audit_dir/pip-audit.json" 2>&1 || code=$?; printf "%s\n" "$code" >"$audit_dir/pip-audit.status"; } | { head -c 1048576; cat >/dev/null; } >"$audit_dir/pip-audit.log"
         status="$(cat "$audit_dir/pip-audit.status")"
         python /tmp/pip_audit_gate.py --report "$audit_dir/pip-audit.json" --exceptions /tmp/pip_audit_exceptions.json --scanner-log "$audit_dir/pip-audit.log" --audit-exit "$status"
     '
