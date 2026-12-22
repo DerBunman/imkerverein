@@ -179,10 +179,12 @@ local_security() {
         --entrypoint sh imkerverein-app:dev -ec '
         bandit -r src
         uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file /tmp/requirements-audit.txt
+        audit_dir="$(mktemp -d /tmp/pip-audit.XXXXXX)"
+        trap '\''rm -rf "$audit_dir"'\'' EXIT
         status=0
-        { code=0; pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip --format json --output /tmp/pip-audit.json 2>&1 || code=$?; printf '%s\n' "$code" >/tmp/pip-audit.status; } | head -c 1048576 >/tmp/pip-audit.log
-        status="$(cat /tmp/pip-audit.status)"
-        python /tmp/pip_audit_gate.py --report /tmp/pip-audit.json --exceptions /tmp/pip_audit_exceptions.json --scanner-log /tmp/pip-audit.log --audit-exit "$status"
+        { code=0; pip-audit --requirement /tmp/requirements-audit.txt --no-deps --disable-pip --format json --output "$audit_dir/pip-audit.json" 2>&1 || code=$?; printf '%s\n' "$code" >"$audit_dir/pip-audit.status"; } | head -c 1048576 >"$audit_dir/pip-audit.log"
+        status="$(cat "$audit_dir/pip-audit.status")"
+        python /tmp/pip_audit_gate.py --report "$audit_dir/pip-audit.json" --exceptions /tmp/pip_audit_exceptions.json --scanner-log "$audit_dir/pip-audit.log" --audit-exit "$status"
     '
     local_gitleaks
     docker_local run --rm --user "$(id -u):$(id -g)" -e npm_config_cache=/tmp/npm-cache \

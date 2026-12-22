@@ -317,6 +317,99 @@ class PipAuditGateTests(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("rejected input", output)
 
+    def test_fatal_scanner_exit_without_report_fails_even_with_valid_exceptions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            scanner_log = base / "scanner.log"
+            scanner_log.write_text("fatal scanner error\n", encoding="utf-8")
+            with TempJSON({"exceptions": [exception()]}) as exceptions_path:
+                code, output = run_main([
+                    "--report", str(base / "missing.json"),
+                    "--exceptions", str(exceptions_path),
+                    "--scanner-log", str(scanner_log),
+                    "--audit-exit", "1",
+                ])
+        self.assertEqual(code, 1)
+        self.assertIn("rejected input", output)
+        self.assertIn("fatal scanner error", output)
+        self.assertIn("::error::", output)
+
+    def test_truncated_multibyte_scanner_log_does_not_reject_valid_scan(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            scanner_log = base / "scanner.log"
+            scanner_log.write_bytes("diagnostic ä".encode("utf-8")[:-1])
+            with TempJSON(report(dependency())) as report_path, \
+                    TempJSON({"exceptions": []}) as exceptions_path:
+                code, output = run_main([
+                    "--report", str(report_path),
+                    "--exceptions", str(exceptions_path),
+                    "--scanner-log", str(scanner_log),
+                    "--audit-exit", "0",
+                ])
+        self.assertEqual(code, 0)
+        self.assertIn("pip-audit gate passed", output)
+        self.assertIn("diagnostic", output)
+        self.assertIn(r"\ufffd", output)
+        self.assertNotIn("::", output)
+        self.assertNotIn("#", output)
+
+    def test_invalid_utf8_scanner_log_is_safely_neutralized(self):
+        scanner_bytes = b"bad \xff\xfe ::set-env name=X::bad\n#::error::forged\n"
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            scanner_log = base / "scanner.log"
+            scanner_log.write_bytes(scanner_bytes)
+            with TempJSON(report(dependency())) as report_path, \
+                    TempJSON({"exceptions": []}) as exceptions_path:
+                code, output = run_main([
+                    "--report", str(report_path),
+                    "--exceptions", str(exceptions_path),
+                    "--scanner-log", str(scanner_log),
+                    "--audit-exit", "0",
+                ])
+        self.assertEqual(code, 0)
+        self.assertIn("set-env name=X", output)
+        self.assertIn(r"\ufffd", output)
+        self.assertNotIn("::set-env", output)
+        self.assertNotIn("::error::", output)
+        self.assertNotIn("#", output)
+        self.assertNotIn("::", output)
+
+    def test_invalid_utf8_report_and_exceptions_fail_closed(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            scanner_log = base / "scanner.log"
+            scanner_log.write_text("", encoding="utf-8")
+            invalid_report = base / "invalid-report.json"
+            invalid_report.write_bytes(b'{"dependencies": [\xff], "fixes": []}')
+            invalid_exceptions = base / "invalid-exceptions.json"
+            invalid_exceptions.write_bytes(b"\xff")
+            with self.assertRaises(ValueError):
+                load_report(invalid_report)
+            with self.assertRaises(ValueError):
+                load_exceptions(invalid_exceptions, TODAY)
+            with TempJSON({"exceptions": [exception()]}) as exceptions_path:
+                code, output = run_main([
+                    "--report", str(invalid_report),
+                    "--exceptions", str(exceptions_path),
+                    "--scanner-log", str(scanner_log),
+                    "--audit-exit", "0",
+                ])
+            self.assertEqual(code, 1)
+            self.assertIn("rejected input", output)
+            self.assertIn("Cannot decode", output)
+            with TempJSON(report(dependency())) as report_path:
+                code, output = run_main([
+                    "--report", str(report_path),
+                    "--exceptions", str(invalid_exceptions),
+                    "--scanner-log", str(scanner_log),
+                    "--audit-exit", "0",
+                ])
+            self.assertEqual(code, 1)
+            self.assertIn("rejected input", output)
+            self.assertIn("Cannot decode", output)
+
     def test_scanner_diagnostics_are_logged_without_raw_command_markers(self):
         markers = (
             "::set-env name=X::bad",

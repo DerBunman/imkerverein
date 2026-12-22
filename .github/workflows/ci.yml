@@ -158,10 +158,12 @@ jobs:
         run: |
           set -euo pipefail
           uv export --locked --all-groups --no-emit-project --format requirements-txt --output-file "$RUNNER_TEMP/requirements-audit.txt"
+          audit_dir="$(mktemp -d "$RUNNER_TEMP/pip-audit.XXXXXX")"
+          trap 'rm -rf "$audit_dir"' EXIT
           status=0
-          { code=0; uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip --format json --output "$RUNNER_TEMP/pip-audit.json" 2>&1 || code=$?; printf '%s\n' "$code" >"$RUNNER_TEMP/pip-audit.status"; } | head -c 1048576 >"$RUNNER_TEMP/pip-audit.log"
-          status="$(cat "$RUNNER_TEMP/pip-audit.status")"
-          python3 deploy/ci/pip_audit_gate.py --report "$RUNNER_TEMP/pip-audit.json" --exceptions deploy/ci/pip_audit_exceptions.json --scanner-log "$RUNNER_TEMP/pip-audit.log" --audit-exit "$status"
+          { code=0; uv run --locked --group security pip-audit --requirement "$RUNNER_TEMP/requirements-audit.txt" --no-deps --disable-pip --format json --output "$audit_dir/pip-audit.json" 2>&1 || code=$?; printf '%s\n' "$code" >"$audit_dir/pip-audit.status"; } | head -c 1048576 >"$audit_dir/pip-audit.log"
+          status="$(cat "$audit_dir/pip-audit.status")"
+          python3 deploy/ci/pip_audit_gate.py --report "$audit_dir/pip-audit.json" --exceptions deploy/ci/pip_audit_exceptions.json --scanner-log "$audit_dir/pip-audit.log" --audit-exit "$status"
       - name: Install system PDF validator
         if: ${{ steps.scope.outputs.mode != 'docs' }}
         run: |

@@ -75,7 +75,7 @@ def _parse_json(text: str, label: str) -> Any:
         raise InputError(f"Invalid {label}: {error}") from error
 
 
-def _read_text(path: Path) -> str:
+def _read_bytes(path: Path) -> bytes:
     try:
         with path.open("rb") as handle:
             data = handle.read(MAX_FILE_BYTES + 1)
@@ -83,10 +83,20 @@ def _read_text(path: Path) -> str:
         raise InputError(f"Cannot read {path}: {error}") from error
     if len(data) > MAX_FILE_BYTES:
         raise InputError(f"{path} exceeds the bounded size")
+    return data
+
+
+def _read_text(path: Path) -> str:
+    data = _read_bytes(path)
     try:
         return data.decode("utf-8")
     except UnicodeError as error:
         raise InputError(f"Cannot decode {path}: {error}") from error
+
+
+def _read_scanner_log(path: Path) -> str:
+    """Read bounded scanner diagnostics, tolerating truncation or invalid UTF-8."""
+    return _read_bytes(path).decode("utf-8", errors="replace")
 
 
 def _parse_date(value: Any) -> datetime.date:
@@ -236,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     today = datetime.datetime.now(datetime.timezone.utc).date()
     scanner_failed = False
     try:
-        scanner_log = _read_text(args.scanner_log)
+        scanner_log = _read_scanner_log(args.scanner_log)
     except InputError as error:
         scanner_failed = True
         scanner_log = ""

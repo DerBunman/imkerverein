@@ -68,22 +68,51 @@ class ChecksOrderTests(unittest.TestCase):
     def test_pip_audit_gate_is_fail_closed_and_wired(self):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         dev = (ROOT / "deploy/dev/dev.sh").read_text()
-        self.assertIn('--format json --output "$RUNNER_TEMP/pip-audit.json"', workflow)
-        self.assertIn('head -c 1048576 >"$RUNNER_TEMP/pip-audit.log"', workflow)
-        self.assertIn('>"$RUNNER_TEMP/pip-audit.status"', workflow)
-        self.assertIn('status="$(cat "$RUNNER_TEMP/pip-audit.status")"', workflow)
-        self.assertIn("python3 deploy/ci/pip_audit_gate.py", workflow)
-        self.assertIn("--exceptions deploy/ci/pip_audit_exceptions.json", workflow)
-        self.assertIn('--scanner-log "$RUNNER_TEMP/pip-audit.log"', workflow)
-        self.assertIn('--audit-exit "$status"', workflow)
+        audit_step = workflow.split("      - name: Audit locked Python dependencies\n", 1)[1]
+        audit_step = audit_step.split("      - name: Install system PDF validator\n", 1)[0]
+        workflow_mktemp = 'audit_dir="$(mktemp -d "$RUNNER_TEMP/pip-audit.XXXXXX")"'
+        trap = "trap 'rm -rf \"$audit_dir\"' EXIT"
+        self.assertEqual(audit_step.count("mktemp -d"), 1)
+        self.assertIn(workflow_mktemp, audit_step)
+        self.assertIn(trap, audit_step)
+        self.assertLess(audit_step.index(workflow_mktemp), audit_step.index(trap))
+        self.assertLess(audit_step.index(trap), audit_step.index("pip-audit --requirement"))
+        self.assertIn('--format json --output "$audit_dir/pip-audit.json"', audit_step)
+        self.assertIn('head -c 1048576 >"$audit_dir/pip-audit.log"', audit_step)
+        self.assertIn('>"$audit_dir/pip-audit.status"', audit_step)
+        self.assertIn('status="$(cat "$audit_dir/pip-audit.status")"', audit_step)
+        self.assertIn("python3 deploy/ci/pip_audit_gate.py", audit_step)
+        self.assertIn("--exceptions deploy/ci/pip_audit_exceptions.json", audit_step)
+        self.assertIn('--report "$audit_dir/pip-audit.json"', audit_step)
+        self.assertIn('--scanner-log "$audit_dir/pip-audit.log"', audit_step)
+        self.assertIn('--audit-exit "$status"', audit_step)
+        for fixed in (
+            "$RUNNER_TEMP/pip-audit.json",
+            "$RUNNER_TEMP/pip-audit.status",
+            "$RUNNER_TEMP/pip-audit.log",
+        ):
+            self.assertNotIn(fixed, workflow)
+
+        inner_dev = dev.split("--entrypoint sh imkerverein-app:dev -ec '", 1)[1]
+        inner_dev = inner_dev.split("\n    '", 1)[0]
+        inner_dev = inner_dev.replace("'\\''", "'")
+        dev_mktemp = 'audit_dir="$(mktemp -d /tmp/pip-audit.XXXXXX)"'
+        self.assertEqual(inner_dev.count("mktemp -d"), 1)
+        self.assertIn(dev_mktemp, inner_dev)
+        self.assertIn(trap, inner_dev)
+        self.assertLess(inner_dev.index(dev_mktemp), inner_dev.index(trap))
+        self.assertLess(inner_dev.index(trap), inner_dev.index("pip-audit --requirement"))
         self.assertIn("pip_audit_gate.py:/tmp/pip_audit_gate.py:ro", dev)
         self.assertIn("pip_audit_exceptions.json:/tmp/pip_audit_exceptions.json:ro", dev)
-        self.assertIn('--format json --output /tmp/pip-audit.json', dev)
-        self.assertIn("head -c 1048576 >/tmp/pip-audit.log", dev)
-        self.assertIn('>/tmp/pip-audit.status', dev)
-        self.assertIn('status="$(cat /tmp/pip-audit.status)"', dev)
-        self.assertIn("python /tmp/pip_audit_gate.py", dev)
-        self.assertIn("--scanner-log /tmp/pip-audit.log", dev)
+        self.assertIn('--format json --output "$audit_dir/pip-audit.json"', inner_dev)
+        self.assertIn('head -c 1048576 >"$audit_dir/pip-audit.log"', inner_dev)
+        self.assertIn('>"$audit_dir/pip-audit.status"', inner_dev)
+        self.assertIn('status="$(cat "$audit_dir/pip-audit.status")"', inner_dev)
+        self.assertIn("python /tmp/pip_audit_gate.py", inner_dev)
+        self.assertIn('--report "$audit_dir/pip-audit.json"', inner_dev)
+        self.assertIn('--scanner-log "$audit_dir/pip-audit.log"', inner_dev)
+        for fixed in ("/tmp/pip-audit.json", "/tmp/pip-audit.status", "/tmp/pip-audit.log"):
+            self.assertNotIn(fixed, dev)
 
 
 if __name__ == "__main__":
