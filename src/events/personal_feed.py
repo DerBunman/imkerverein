@@ -88,7 +88,7 @@ def revoke(request):
 @sensitive_variables()
 def projection(token):
     """Recheck every account, membership, device and object grant on every fetch."""
-    if not role_admin.local_enabled() or not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
+    if not role_admin.operations_enabled() or not isinstance(token, str) or not TOKEN_PATTERN.fullmatch(token):
         return None
     digest = hashlib.sha256(token.encode("ascii")).hexdigest()
     row = CalendarFeedToken.objects.select_related("member__user", "user").filter(

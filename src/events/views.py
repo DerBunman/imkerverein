@@ -46,7 +46,7 @@ from .models import Event
 @never_cache
 @require_http_methods(["GET"])
 def public_calendar(request):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     search = request.GET.get("q", "").strip()[:120]
     rows = Event.objects.filter(published=True, audience="public")
@@ -59,7 +59,7 @@ def public_calendar(request):
 @never_cache
 @require_http_methods(["GET"])
 def public_detail(request, event_id):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     event = get_object_or_404(Event.objects.filter(published=True, audience="public"), pk=event_id)
     return render(request, "events/public_detail.html", {"event": event})
@@ -68,7 +68,7 @@ def public_detail(request, event_id):
 @never_cache
 @require_http_methods(["GET"])
 def public_feed(request):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     rows = list(Event.objects.filter(published=True, audience="public").order_by(
         "starts_at", "pk",

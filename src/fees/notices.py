@@ -39,7 +39,7 @@ def delivery_allowed(payload, *, check_event=True):
     notice = manual_delivery.without_active_evidence(rows, kind).select_related(
         "assessment__member__user",
     ).filter(pk=payload["notice_id"]).first()
-    if not notice or not role_admin.local_enabled() or (check_event and str(notice.mail_event) != payload["event"]):
+    if not notice or not role_admin.operations_enabled() or (check_event and str(notice.mail_event) != payload["event"]):
         return False
     member = notice.assessment.member
     return bool(colony_reminders.recipient_allowed(member)
@@ -108,7 +108,7 @@ def enqueue_notice(notice, kind, context, *, replacement=False):
 
 
 def schedule_due():
-    if not role_admin.local_enabled() or not mail.transport_ready():
+    if not role_admin.operations_enabled() or not mail.transport_ready():
         return 0
     members = colony_reminders.eligible_candidates(timezone.localdate())
     keys = list(AssessmentNotice.objects.filter(
@@ -119,7 +119,7 @@ def schedule_due():
 
 
 def schedule_decisions():
-    if not role_admin.local_enabled() or not mail.transport_ready():
+    if not role_admin.operations_enabled() or not mail.transport_ready():
         return 0
     members = colony_reminders.eligible_candidates(timezone.localdate())
     keys = list(decision_rows().filter(
@@ -149,8 +149,9 @@ def unplanned_label(member):
     address = member.contact_email.strip().lower()
     if not address:
         reasons.append("Keine E-Mail hinterlegt")
-    elif not mail.synthetic_address(address):
-        reasons.append("Testbetrieb erlaubt nur @example.invalid")
+    elif not mail.address_allowed(address):
+        reasons.append("Testbetrieb erlaubt nur @example.invalid" if role_admin.local_enabled()
+                       else "Ungültige E-Mail-Adresse")
     if member.user_id is None:
         reasons.append("Kein Onlinekonto")
     return "Versand blockiert: " + " · ".join(reasons) if reasons else "Noch nicht eingeplant"

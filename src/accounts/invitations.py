@@ -45,7 +45,7 @@ def issue(email, *, member_bound=False):
     validate_email(email)
     from members.models import Member
 
-    if member_bound and not role_admin.local_enabled():
+    if member_bound and not role_admin.operations_enabled():
         raise InvitationUnavailable
     if not member_bound and Member.objects.filter(contact_email__iexact=email).exists():
         raise InvitationUnavailable
@@ -94,7 +94,7 @@ def accept(digest, password):
     # Acquire the same control lock as contact/import/lifecycle writers BEFORE
     # locking a member-bound invitation. Standalone #28 tests need no role control.
     if MemberInvitation.objects.filter(invitation__token_digest=digest).exists():
-        if not role_admin.local_enabled():
+        if not role_admin.operations_enabled():
             raise InvitationUnavailable
         role_admin.lock_control()
     invitation = usable(digest, lock=True)

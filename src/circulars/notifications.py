@@ -142,7 +142,7 @@ def mail_content(context):
 
 
 def delivery_allowed(payload):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return False
     try:
         if (
@@ -413,7 +413,7 @@ def _materialize_batch(items, dispatches, now):
 
 @transaction.atomic
 def materialize_due(*, limit=MAX_ITEMS_PER_RUN, dispatch_id=None):
-    if not role_admin.local_enabled() or outbox.restore_quarantine_active():
+    if not role_admin.operations_enabled() or outbox.restore_quarantine_active():
         return {"queued": 0, "skipped": 0}
     if not mail.transport_ready():
         return {"queued": 0, "skipped": 0}

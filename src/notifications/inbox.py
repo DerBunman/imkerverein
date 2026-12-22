@@ -650,7 +650,7 @@ def resolve_target_urls(request, rows):
         return {}
     if request.user is None or not request.user.is_authenticated:
         return {}
-    if not role_admin.local_enabled() or mfa.current_account(request) is None:
+    if not role_admin.operations_enabled() or mfa.current_account(request) is None:
         return {}
     urls = {}
     if grouped.keys() & PROFILE_TARGET_KINDS:

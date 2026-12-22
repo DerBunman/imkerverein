@@ -22,7 +22,7 @@ def _allows(request, user, member, code):
 
 
 def _member_access(request, user, *, lock=False):
-    if user is None or not role_admin.local_enabled() or not role_admin.eligible_account(user):
+    if user is None or not role_admin.operations_enabled() or not role_admin.eligible_account(user):
         return None, "unavailable"
     qs = Member.objects.select_for_update() if lock else Member.objects
     member = qs.filter(user_id=user.pk).first()

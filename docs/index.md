@@ -7,10 +7,11 @@ Dieses Portal ist das digitale Vereinsportal des **Imkervereins Brohltal**. Die 
 | Bereich | Stand |
 |---|---|
 | Lokale Entwicklung und Tests | Vorhanden und mit **synthetischen Daten** prüfbar (`make init/up/test`, isolierte PostgreSQL-Testinstanz, Mailpit). Funktionale, Browser-, Last-, Restore- und Datenschutzabnahmen der Fachmodule bleiben offen. |
+| Lokale Pilotumgebung | Produktionsnahe lokale Instanz mit echten Konten und Datenpflege (`compose.pilot.yaml`, `make pilot-init/up`, persistenten Volumes und aktivem lokalem Mailpit); ausdrücklich auf `localhost` beschränkt. Anleitung: [`PILOT_LOCAL.md`](PILOT_LOCAL.md). Keine öffentliche Produktion. |
 | Lokale Backup-/Restore-Werkzeuge | Für **synthetische lokale Daten** vorhanden (`make backup`, `backup-verify`, `backup-list`, `backup-prune`, `restore`, `reset`). Schemagleich, fail-closed mit Mail-Sperre; kein Produktiveinsatz. |
 | Produktionskonfiguration | Scaffold mit Guards (`compose.production.yaml`, `deploy/production/preflight.sh`, `postgres-guard.sh`, `state-guard.sh`). **Produktionsbetrieb, Hosting, echte Daten und Live-Mail sind bis G5a/#73 gesperrt.** |
 | CI-Konfiguration | Native AMD64-/ARM64-Jobs, parallele Backend-/Frontend-/Security-/Build-/Scan-/Restore-Prüfungen und Multi-Architektur-OCI-Manifeste sind im Workflow-Code vorgesehen. Ein erfolgreicher vollständiger Multi-Architektur-CI-Lauf, die Release-Qualifikation und eine tatsächliche GHCR-Publikation sind nicht nachgewiesen; Release bleibt bis G4/#141 und unabhängiger AMD64-/ARM64-Qualifikation blockiert. |
-| Produktive Funktionen | Kontaktformular, Mitgliedsanträge, Passwort-Reset-Versand und Live-SMTP sind in den Produktionseinstellungen deaktiviert. Produktive Rollenverwaltung, Kontobindung und Admin-Provisionierung sind gesperrt bzw. noch nicht umgesetzt. |
+| Produktive Funktionen | Im explizit aktivierten Pilotmodus stehen echte Konten, Rollen-/Objektberechtigungen und Verwaltungsfunktionen mit lokalem Mailpit zur Verfügung (`IMKERVEREIN_OPERATIONS_ENABLED=1`, `IMKERVEREIN_MAILPIT=1`). Ohne diesen Schalter bleiben die Funktionen fail-closed; Kontaktformular, Mitgliedsanträge, echter Passwort-Reset-Versand und Live-SMTP bleiben deaktiviert. |
 | Geplante Funktionen | Siehe [`ROADMAP.md`](ROADMAP.md); geplante Erweiterungen (z. B. Verzeichnis, PWA, Bankimport, SEPA, Verbandsschnittstellen) sind **nicht** verfügbar. |
 
 Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP.md`](ROADMAP.md). Der aktuelle Stand ist außerdem in [`../README.md`](../README.md), [`../CHANGELOG.md`](../CHANGELOG.md) und den offenen Issues beschrieben.
@@ -20,6 +21,7 @@ Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP
 | Dokument | Inhalt |
 |---|---|
 | [`INSTALLATION.md`](INSTALLATION.md) | Systemvoraussetzungen, lokale Schnellinstallation, praktisch validierter Umfang und vorbereitete (gesperrte) produktionsnahe Installation mit Guards, Volumes, PostgreSQL-Cluster und offenen Lücken. |
+| [`PILOT_LOCAL.md`](PILOT_LOCAL.md) | Lokale produktionsnahe Pilotinstanz mit echten Konten und Datenpflege, aktivem Mailpit, erstem Recovery-Administrator, Backup/Restore und Umzug auf einen anderen Server. |
 | [`CONFIGURATION.md`](CONFIGURATION.md) | Vollständige Konfigurationsreferenz: Anwendungs-, Dev-/Test-, Compose-/Deploy- und `CLUB_*`-Variablen mit Defaults, Validierung, Secrets, Wirkung und Neustartbedarf. |
 | [`ADMINISTRATION.md`](ADMINISTRATION.md) | Laufender Betrieb, wiederkehrende Wartung, Benutzer-/Adminverwaltung, Updates/Versionierung, Rollback-Grenzen, Wartungsfenster und Betriebsübergabe-Checkliste. |
 | [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) | Backup-/Restore-Konzept, lokale Befehle und Grenzen, produktive Anforderungen (gesperrt), Wiederherstellung und Disaster-Recovery-Szenarien inklusive Architekturwechsel. |

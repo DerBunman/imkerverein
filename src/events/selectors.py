@@ -102,7 +102,7 @@ def event_audit_queryset(request, *, event=None, series_id=None):
 
 
 def participant_projection(request, event_id):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         raise PermissionDenied
     actor = mfa.current_account(request)
     if (actor is None or not role_admin.eligible_account(actor)

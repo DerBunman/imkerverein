@@ -49,7 +49,7 @@ def latest_colonies(member):
 
 def visible(today):
     """Public consent is tied to the same active membership period and account."""
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return preferences().none()
     memberships = effective_periods(Membership.objects.filter(member_id=OuterRef("member_id")), today)
     return preferences().filter(
@@ -186,7 +186,7 @@ def withdraw_for_member(member, actor):
 def withdrawal_member(request, *, lock=False):
     """Revoking consent never depends on holding an editable-profile grant."""
     user = mfa.current_account(request, lock=lock)
-    if (user is None or not role_admin.local_enabled()
+    if (user is None or not role_admin.operations_enabled()
             or (mfa.requires_mfa(user) and not mfa.verified_for(request, user))):
         raise PermissionDenied
     qs = Member.objects.select_for_update() if lock else Member.objects

@@ -19,6 +19,7 @@ ACTIVE_DOCS = (
     "docs/SECURITY_OPERATIONS.md",
     "docs/MONITORING.md",
     "docs/LOCAL_DEVELOPMENT.md",
+    "docs/PILOT_LOCAL.md",
     "docs/OPERATIONS.md",
     "docs/CI_SECURITY.md",
     "docs/RELEASE_GATES.md",
@@ -89,6 +90,20 @@ class DocumentationConsistencyTests(unittest.TestCase):
             )
         self.assertIn("CONFIRM=local-dev", backup_doc)
         self.assertIn("KEEP=7", backup_doc)
+
+    def test_pilot_targets_are_wired_and_documented(self):
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        pilot_doc = (ROOT / "docs/PILOT_LOCAL.md").read_text(encoding="utf-8")
+        for target in (
+            "pilot-init", "pilot-up", "pilot-down", "pilot-status", "pilot-bootstrap-admin",
+            "pilot-backup", "pilot-backup-verify", "pilot-restore",
+        ):
+            self.assertIn(target, makefile)
+            self.assertIn(f"make {target}", pilot_doc)
+        self.assertIn("Mailpit", pilot_doc)
+        self.assertIn("CONFIRM=pilot-local", pilot_doc)
+        self.assertIn("IMKERVEREIN_OPERATIONS_ENABLED=1", pilot_doc)
+        self.assertIn("127.0.0.1:8026", pilot_doc)
 
     def test_project_local_opencode_config_allows_only_ci_control_commands(self):
         config = (ROOT / "opencode.json").read_text(encoding="utf-8")

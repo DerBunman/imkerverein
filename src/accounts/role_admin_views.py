@@ -49,7 +49,7 @@ def visible_roles(authority):
 
 
 def accounts(authority, *, administrators=False):
-    query = User.objects.filter(is_active=True, email__endswith="@example.invalid")
+    query = role_admin.accounts_queryset()
     if administrators or not authority.recovery:
         query = query.exclude(pk=authority.user_id)
     if not administrators and not authority.recovery:

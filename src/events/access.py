@@ -9,7 +9,7 @@ from members.selectors import active_member
 
 
 def actor(request):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return None
     user = mfa.current_account(request)
     if user is None or not role_admin.eligible_account(user):

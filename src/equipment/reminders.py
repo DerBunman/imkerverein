@@ -29,7 +29,7 @@ MAX_SECONDS = 10
 def schedule_one(loan_id):
     """Create at most one next reminder obligation for a loan, idempotently."""
     role_admin.lock_control()
-    if not role_admin.local_enabled() or restore_quarantine_active(lock=True):
+    if not role_admin.operations_enabled() or restore_quarantine_active(lock=True):
         return False
     loan = (
         Loan.objects.select_for_update(of=("self",))
@@ -114,7 +114,7 @@ def schedule_due():
     Runs even when SMTP transport approval is absent so that offline/unsafe
     recipients still receive exactly one manual steward task per reminder.
     """
-    if not role_admin.local_enabled() or restore_quarantine_active():
+    if not role_admin.operations_enabled() or restore_quarantine_active():
         return 0
     config = reminder_config.current()
     queued = 0

@@ -24,7 +24,7 @@ def read_code(audience):
 
 
 def allowed(request, key, audience, *, internal=False):
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return False
     if not internal:
         return audience == "public"
@@ -125,7 +125,7 @@ def add_teaser_images(results, *, internal):
 
 def visible(request, *, internal=False, key=None, limit=30, offset=0, search="", summary=False,
             teasers=False, include_total=False, full_first=0):
-    if not role_admin.local_enabled() or (key is not None and not cms.is_news(key)):
+    if not role_admin.operations_enabled() or (key is not None and not cms.is_news(key)):
         return ([], 0) if include_total else []
     if internal and (request is None or not request.user.is_authenticated):
         return ([], 0) if include_total else []
@@ -186,7 +186,7 @@ def visible(request, *, internal=False, key=None, limit=30, offset=0, search="",
 
 def visible_public_keys(keys, *, now=None):
     """Bounded batch check equivalent to visible(None, key=key, summary=True)."""
-    if not role_admin.local_enabled():
+    if not role_admin.operations_enabled():
         return set()
     key_list = [
         key for key in dict.fromkeys(keys)

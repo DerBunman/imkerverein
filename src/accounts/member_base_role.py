@@ -53,7 +53,7 @@ def eligible_member(member):
 def grant_scope(user, permission):
     """Automatic grants fail closed on membership loss even before lifecycle cleanup."""
     manual = Q(automatic_member_role=False)
-    if permission not in SAFE_CODES or not role_admin.local_enabled():
+    if permission not in SAFE_CODES or not role_admin.operations_enabled():
         return manual
     from members.models import Member
 

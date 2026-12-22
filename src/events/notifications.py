@@ -67,7 +67,7 @@ def delivery_allowed(payload):
         pk=payload["registration_id"], generation=payload["generation"], state=state,
         event__published=True, event__cancelled=kind == "event_cancel",
     ).first()
-    if not registration or not role_admin.local_enabled():
+    if not registration or not role_admin.operations_enabled():
         return False
     event = registration.event
     if kind == "event_change" and event.revision != payload["event_revision"]:
@@ -105,7 +105,7 @@ def notice_allowed(kind, member, event):
 def _guest_delivery_allowed(payload):
     kind = payload["kind"]
     guest = GuestRegistration.objects.select_related("event").filter(pk=payload["guest_id"]).first()
-    if not guest or not role_admin.local_enabled():
+    if not guest or not role_admin.operations_enabled():
         return False
     state = "confirmed" if kind == "event_guest" else "cancelled"
     if guest.state != state or not guest.event.published or guest.event.cancelled:
@@ -114,7 +114,7 @@ def _guest_delivery_allowed(payload):
         return False
     email = (guest.email or "").strip().lower()
     return bool(
-        mail.synthetic_address(email)
+        mail.address_allowed(email)
         and payload["recipients"] == [email]
         and payload["context"] == {}
     )
@@ -291,7 +291,7 @@ def notify_guest(guest, audit, kind):
     """
     notice_kind = NOTICE_KIND[kind]
     email = (guest.email or "").strip().lower()
-    if not mail.synthetic_address(email):
+    if not mail.address_allowed(email):
         return ManualNotice.objects.create(
             event=guest.event, guest=guest, kind=notice_kind,
         ), "manual"

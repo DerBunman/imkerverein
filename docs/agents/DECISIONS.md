@@ -214,6 +214,10 @@ Owner-Auftrag (Handoff vom 2026-12-22), verbindlich für dieses Repository:
 
 Umfang/Betroffene Regel: Projektausrichtung, Lizenz-/Assets, CI-Ausführung, Betriebsdokumentation; [PROJECT_ALIGNMENT.md](PROJECT_ALIGNMENT.md), [CI_AND_TESTS.md](CI_AND_TESTS.md), [OPERATIONS_AND_HOSTING.md](OPERATIONS_AND_HOSTING.md), [RELEASE_GATES.md](../RELEASE_GATES.md), [CI_SECURITY.md](../CI_SECURITY.md), `ASSET-LICENSES.md`, `README.md`, `docs/index.md`.
 
+### 2026-12-22 — Lokale Pilotinstanz, Mailpit und vorübergehender OpenAI-Verzicht
+
+Owner-Anweisung 2026-12-22: Die nächste Ausbaustufe ist eine zunächst lokale, produktionsnahe Pilotumgebung mit echten Daten, die später auf einen anderen Server übertragen werden kann. Sie darf auf dem Rechner des Owners laufen; Mailpit soll im Pilot aktiv sein. OpenAI-Kontingent wird in den nächsten Tagen nicht genutzt und bleibt für den unabhängigen Review nach R28 ausstehend; technische Vorbereitung läuft weiter, ohne den Review als erledigt zu behaupten. Umsetzung und Grenzen stehen in [PILOT_LOCAL.md](../PILOT_LOCAL.md) und [ADR-0023](../adr/0023-local-pilot-operations.md): expliziter Pilotmodus, einmaliger Erst-Admin-Bootstrap, lokaler Mailpit als reiner Testversand ohne externe Zustellung, portable Backups; G1–G5, #141, #182 und unabhängige Reviews bleiben offen. Keine öffentliche Produktion, kein externer SMTP-Versand und keine echten Zahlungen durch diese Anweisung.
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

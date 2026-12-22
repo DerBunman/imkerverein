@@ -86,7 +86,7 @@ def delivery_allowed(payload):
     today = timezone.localdate()
     config = payment_policy.current(today)
     phase = payload["phase"]
-    if not role_admin.local_enabled() or phase not in PHASES or offset(config, phase) != payload["offset"]:
+    if not role_admin.operations_enabled() or phase not in PHASES or offset(config, phase) != payload["offset"]:
         return False
     event = FeeReminderEvent.objects.select_related("receivable__member__user").filter(
         receivable_id=payload["receivable"], phase=phase, mail_event=payload["event"], manual_at__isnull=True,
@@ -117,7 +117,7 @@ def schedule_one(key, phase):
     today = timezone.localdate()
     config = payment_policy.current(today)
     receipt = due_rows(config, phase, today, automatic=True).select_related("member__user").filter(pk=key).first()
-    if (not receipt or not mail.transport_ready() or not role_admin.local_enabled()
+    if (not receipt or not mail.transport_ready() or not role_admin.operations_enabled()
             or outbox.restore_quarantine_active(lock=True)):
         return False
     ledger.lock_member(receipt.member_id)
@@ -153,7 +153,7 @@ def schedule_one(key, phase):
 
 
 def schedule_due():
-    if not role_admin.local_enabled() or not mail.transport_ready():
+    if not role_admin.operations_enabled() or not mail.transport_ready():
         return 0
     today = timezone.localdate()
     config = payment_policy.current(today)

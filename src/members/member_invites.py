@@ -25,7 +25,7 @@ def active(member):
 
 def unique_address(member):
     email = User.objects.normalize_email(member.contact_email)
-    return bool(member.person_kind not in {"minor", "legal"} and mail.synthetic_address(email)
+    return bool(member.person_kind not in {"minor", "legal"} and mail.address_allowed(email)
                 and not Member.objects.exclude(pk=member.pk)
                 .filter(contact_email__iexact=email).exists())
 
@@ -36,7 +36,7 @@ def link_usable(invitation):
         # Legacy demo invitations cannot be redeemed against a member's email.
         return not Member.objects.filter(contact_email__iexact=invitation.email).exists()
     member = binding.member
-    return bool(role_admin.local_enabled()
+    return bool(role_admin.operations_enabled()
                 and member.user_id is None and active(member) and unique_address(member)
                 and User.objects.normalize_email(member.contact_email) == invitation.email)
 
@@ -84,8 +84,9 @@ def eligibility(member, *, is_active, is_unique, is_claimed, is_verified, transp
         return "", "Onlinevertretung noch nicht freigegeben"
     if not member.contact_email:
         return "", "Keine E-Mail hinterlegt"
-    if not mail.synthetic_address(User.objects.normalize_email(member.contact_email)):
-        return "", "Testbetrieb: nur @example.invalid"
+    if not mail.address_allowed(User.objects.normalize_email(member.contact_email)):
+        return "", ("Testbetrieb: nur @example.invalid" if role_admin.local_enabled()
+                    else "Ungültige E-Mail-Adresse")
     if not is_unique():
         return "", "E-Mail nicht eindeutig"
     if member.user_id:
@@ -262,7 +263,7 @@ def send(request, key, *, expected_action=None):
 @sensitive_variables()
 def delivery_allowed(payload):
     member = Member.objects.filter(pk=payload["member_id"]).select_related("user").first()
-    if member is None or not role_admin.local_enabled() or not mail.transport_ready():
+    if member is None or not role_admin.operations_enabled() or not mail.transport_ready():
         return False
     if not active(member) or not unique_address(member):
         return False

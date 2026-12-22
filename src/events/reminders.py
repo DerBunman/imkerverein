@@ -45,7 +45,7 @@ def due(event, now):
 def schedule_one(event_id, registration_id):
     """Schedule one reminder obligation under the shared domain lock, idempotently."""
     role_admin.lock_control()
-    if not role_admin.local_enabled() or restore_quarantine_active(lock=True):
+    if not role_admin.operations_enabled() or restore_quarantine_active(lock=True):
         return False
     event = Event.objects.select_for_update().filter(pk=event_id).first()
     registration = Registration.objects.select_related("member__user", "event").filter(
@@ -123,7 +123,7 @@ def _due_candidates(now):
 
 def schedule_due():
     """Bounded local-worker pass; returns the number of newly scheduled reminders."""
-    if not role_admin.local_enabled() or not mail.transport_ready() or restore_quarantine_active():
+    if not role_admin.operations_enabled() or not mail.transport_ready() or restore_quarantine_active():
         return 0
     queued = 0
     deadline = monotonic() + MAX_SECONDS
