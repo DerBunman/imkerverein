@@ -232,15 +232,18 @@ jobs:
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
   gate:
     needs: [main_ci_reuse, checks, infrastructure]
-    if: ${{ always() && !cancelled() }}
+    # Cancellation re-evaluates job/step conditions; never skip a required gate.
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: ${{ !cancelled() }}
         with:
           persist-credentials: false
           fetch-depth: 1
       - name: Verify aggregate CI results
+        if: ${{ always() }}
         env:
           CI_EVENT_NAME: ${{ github.event_name }}
           CI_REF: ${{ github.ref }}

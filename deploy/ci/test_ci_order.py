@@ -296,10 +296,14 @@ class ChecksOrderTests(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/ci.yml").read_text()
         gate = workflow.split("  gate:\n", 1)[1]
         condition = gate.split("    runs-on:", 1)[0]
-        self.assertIn("needs: [main_ci_reuse, checks, infrastructure]", gate)
-        self.assertIn("always()", condition)
-        self.assertIn("!cancelled()", condition)
+        self.assertIn("needs: [main_ci_reuse, checks, infrastructure]", condition)
+        self.assertIn("if: ${{ always() }}", condition)
+        self.assertNotIn("!cancelled()", condition)
         self.assertIn("deploy/ci/ci_gate.py", gate)
+        verify = gate.split("      - name: Verify aggregate CI results\n", 1)[1]
+        verify_condition = verify.split("        env:", 1)[0]
+        self.assertIn("if: ${{ always() }}", verify_condition)
+        self.assertIn("python3 deploy/ci/ci_gate.py", verify)
         for binding in (
             "CI_EVENT_NAME: ${{ github.event_name }}",
             "CI_REF: ${{ github.ref }}",

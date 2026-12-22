@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 
 FIELDS = {
@@ -18,6 +19,11 @@ EXPECTED_INFRASTRUCTURE = {
     "docs": "skipped",
     "fast": "skipped",
 }
+PR_REF = re.compile(r"refs/pull/[1-9][0-9]*/merge")
+RELEASE_TAG_REF = re.compile(
+    r"refs/tags/v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?"
+)
+MANUAL_REF = re.compile(r"refs/(?:heads|tags)/[^\s]+")
 
 
 @dataclass(frozen=True)
@@ -31,8 +37,30 @@ class GateResults:
     infrastructure_result: str
 
 
+def _checks_pass(results: GateResults, allowed_modes: frozenset[str]) -> bool:
+    expected_infrastructure = EXPECTED_INFRASTRUCTURE.get(results.checks_mode)
+    return (
+        results.checks_mode in allowed_modes
+        and expected_infrastructure is not None
+        and results.checks_result == "success"
+        and results.infrastructure_result == expected_infrastructure
+    )
+
+
+def _normal_skipped_preflight(results: GateResults, allowed_modes: frozenset[str]) -> bool:
+    return (
+        results.reuse_result == "skipped"
+        and results.reuse_output == ""
+        and _checks_pass(results, allowed_modes)
+    )
+
+
 def gate_passes(results: GateResults) -> bool:
     """Accept only an exact main reuse proof or a complete successful CI path."""
+    if results.event_name == "pull_request":
+        return PR_REF.fullmatch(results.ref) is not None and _normal_skipped_preflight(
+            results, frozenset({"docs", "fast", "full"})
+        )
     if results.event_name == "push" and results.ref == "refs/heads/main":
         if results.reuse_result != "success" or results.reuse_output not in ("true", "false"):
             return False
@@ -42,15 +70,14 @@ def gate_passes(results: GateResults) -> bool:
                 and results.checks_mode == ""
                 and results.infrastructure_result == "skipped"
             )
-    elif results.reuse_result != "skipped" or results.reuse_output != "":
-        return False
-
-    expected_infrastructure = EXPECTED_INFRASTRUCTURE.get(results.checks_mode)
-    return (
-        expected_infrastructure is not None
-        and results.checks_result == "success"
-        and results.infrastructure_result == expected_infrastructure
-    )
+        return _checks_pass(results, frozenset({"docs", "fast", "full"}))
+    if results.event_name == "push" and RELEASE_TAG_REF.fullmatch(results.ref):
+        return _normal_skipped_preflight(results, frozenset({"full"}))
+    if results.event_name == "workflow_dispatch":
+        return MANUAL_REF.fullmatch(results.ref) is not None and _normal_skipped_preflight(
+            results, frozenset({"full"})
+        )
+    return False
 
 
 def main() -> int:
