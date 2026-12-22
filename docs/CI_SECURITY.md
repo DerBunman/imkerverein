@@ -15,6 +15,8 @@ Commands for local source scans (after uv sync --locked --group security):
 - uv export --locked --all-groups --no-emit-project --format requirements-txt
 - uv run --locked --group security pip-audit --requirement <exported-file> --no-deps --disable-pip
 
+`deploy/ci/pip_audit_gate.py` wraps the locked dependency audit in CI and `make check-security`. pip-audit writes its full JSON report; the gate validates the report schema and exit code, prints every finding including accepted ones with aliases and fix versions, and accepts a finding only when `deploy/ci/pip_audit_exceptions.json` contains an exact ID, package and version entry with owner, reason, evidence, review triggers and an unexpired date. Malformed or expired exceptions, duplicate entries, malformed reports, scanner errors, inconsistent exit codes and any unlisted finding fail closed. Current owner decision 2026-12-22: exact `CVE-2026-137940` in Pillow 13.0.0 until 2027-02-28. The application accepts only JPEG/PNG/WebP uploads and never imports or calls ImageMath, while the advisory requires a crafted TIFF mode-I image passed to ImageMath division/modulo by -1. The upstream fix (Pillow commit `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08`, PR #10641) is merged but unreleased; remove the exception when a fixed Pillow release is locked. Other dependency findings remain strict and no Trivy behavior changes.
+
 A failed scanner, failed database/test or missing report blocks publication. Report actual vulnerabilities and remediate before approving the PR; do not make a failing pipeline green by silently ignoring findings.
 
 ## Runtime hardening baseline

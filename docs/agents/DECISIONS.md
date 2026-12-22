@@ -188,6 +188,12 @@ Owner-Präzisierung 2026-12-21 (Feedbackrunde): Die Anleitung verwendet durchgeh
 
 Umfang/Betroffene Regel: `docs/anleitung/`, `devtools/`, Tests unter `tests/`, Roadmap/DECISIONS; [README-AGENTEN.md](../../docs/anleitung/README-AGENTEN.md), [BEFUNDE.md](../../docs/anleitung/BEFUNDE.md).
 
+### 2026-12-22 — CVE-2026-137940 in Pillow 13.0.0 eng begrenzt akzeptiert
+
+Owner decision 2026-12-22: pip-audit blocks all PR CI on `CVE-2026-137940` (alias `GHSA-rr9w-vmjp-9cg9`) in Pillow 13.0.0; no fixed Pillow release existed at decision time (latest PyPI 13.0.0; upstream fix commit `f1d7ae17507a9131ee5f7599dd045a6ef4d40e08`, PR #10641 merged 2026-11-27). The owner explicitly accepts the residual risk only for exact `CVE-2026-137940` / `pillow` / `13.0.0` until `2027-02-28`, with expiry-inclusive review. The advisory requires a crafted TIFF mode-I image passed to ImageMath integer division/modulo with a -1 operand; application uploads accept only JPEG/PNG/WebP and current source never imports or calls ImageMath. Implemented as a fail-closed `deploy/ci/pip_audit_gate.py` wrapper with `deploy/ci/pip_audit_exceptions.json`: full findings remain printed (including accepted findings with aliases/fix versions), malformed or expired records, duplicate entries, malformed reports, scanner errors, inconsistent exit codes and any unlisted finding fail. Reassess before expiry or on Pillow upgrade, upload-format change or ImageMath introduction; remove the exception once a fixed release is locked. No other dependency/Trivy exception or release authorization follows.
+
+Umfang/Betroffene Regel: Abhängigkeitsprüfung/pip-audit; [CI_SECURITY.md](../../docs/CI_SECURITY.md), [TEST_CONCEPT.md](../../docs/TEST_CONCEPT.md), `deploy/ci/pip_audit_gate.py`, `deploy/ci/pip_audit_exceptions.json`.
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

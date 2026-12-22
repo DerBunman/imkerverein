@@ -1,0 +1,21 @@
+{
+  "exceptions": [
+    {
+      "id": "CVE-2026-137940",
+      "aliases": [
+        "GHSA-rr9w-vmjp-9cg9"
+      ],
+      "package": "pillow",
+      "version": "13.0.0",
+      "expires": "2027-02-28",
+      "owner": "project owner",
+      "reason": "ImageMath integer division/modulo overflow requires a crafted TIFF mode-I image passed to ImageMath with a -1 operand. Application uploads accept only JPEG/PNG/WebP and source code never imports or calls ImageMath.",
+      "evidence": [
+        "https://github.com/python-pillow/Pillow/security/advisories/GHSA-rr9w-vmjp-9cg9",
+        "https://github.com/python-pillow/Pillow/commit/f1d7ae17507a9131ee5f7599dd045a6ef4d40e08",
+        "docs/agents/DECISIONS.md: CVE-2026-137940 owner decision 2026-12-22"
+      ],
+      "review_triggers": "Reassess before expiry or when Pillow is upgraded, upload formats change, or any ImageMath usage is introduced; remove the exception once a fixed Pillow release is locked."
+    }
+  ]
+}
