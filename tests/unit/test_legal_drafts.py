@@ -1,0 +1,23 @@
+"""Legal page drafts are prefilled placeholders and stay within CMS limits."""
+from website import cms, legal_drafts
+
+
+def test_legal_drafts_validate_and_keep_placeholders():
+    for key in ("imprint", "privacy"):
+        draft = legal_drafts.payload(key)
+        assert draft["body"].startswith("ENTWURF")
+        assert "[[" in draft["body"] and "]]" in draft["body"]
+        validated = cms.validate(key, draft)
+        assert validated["title"] == draft["title"]
+        assert validated["description"] == draft["description"]
+        assert len(validated["body"]) <= 20000
+
+
+def test_default_payload_prefills_legal_pages_without_shared_mutation():
+    original = legal_drafts.payload("imprint")
+    default = cms.default_payload("imprint")
+    assert default == original
+    default["body"] = "geändert"
+    assert legal_drafts.DRAFTS["imprint"]["body"].startswith("ENTWURF")
+    assert cms.default_payload("imprint")["body"] == original["body"]
+    assert cms.default_payload("privacy")["body"].startswith("ENTWURF")

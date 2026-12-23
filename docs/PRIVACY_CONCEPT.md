@@ -1,5 +1,7 @@
 # Datenschutzkonzept – Entwurf
-Keine rechtliche Freigabe. Vorstand als verantwortliche Stelle/Betreiber konkret benennen; Datenschutzinformation und Verzeichnis der Verarbeitungstätigkeiten vor Betrieb prüfen.
+Keine rechtliche Freigabe. Vorstand als verantwortliche Stelle/Betreiber konkret benennen; Datenschutzinformation und Verzeichnis der Verarbeitungstätigkeiten vor Betrieb prüfen. Die aktuellen Entwürfe für Impressum, Datenschutzinformation, Verarbeitungsverzeichnis, AVV und Löschmatrix stehen unter [`rechtstexte/README.md`](rechtstexte/README.md).
+
+Entwurfsstand 23.12.2026: Für Fotos/Veranstaltungen und das Mitgliederverzeichnis wurde im Owner-Grill die alte Regel (berechtigtes Interesse, externe Kontakte nur mit Einwilligung) als Entwurfsvorgabe übernommen; der Widerspruch zu diesem Dokument bleibt bis zum Vorstandsbeschluss sichtbar.
 
 Zwecke: Vereinsmitgliedschaft und Kommunikation, Bestellabwicklung, Zahlungen, Veranstaltungen, freiwillige öffentliche Kontakte. Nur erforderliche Stammdaten; keine Standortdaten von Bienenständen ohne gesonderten Zweck. Rechtsgrundlagen pro Zweck prüfen, nicht pauschal Einwilligung verwenden. Freiwillige öffentliche Profile, Fotos und Verzeichnisse getrennt freigeben, jederzeit widerrufbar.
 

@@ -248,6 +248,12 @@ Owner-Entscheidung 2026-12-22: Berechtigte Verwaltung darf Vereinsregeln an Mitg
 
 Umfang/Betroffene Regel: #89/#43 Mitgliedschaftstypregeln; [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [DATA_MODEL.md](../DATA_MODEL.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md).
 
+### 2026-12-23 — Rechtstext-Entwürfe auf Grundlage der alten Vereinsseite (B08/G1/G2 offen)
+
+Owner-Vorgaben aus dem Grill vom 23.12.2026 für ungeprüfte Entwürfe unter `docs/rechtstexte/` und die CMS-Vorbelegung der Seiten `imprint` und `privacy`: Grundlage sind die alten Datenschutzhinweise des Imkervereins Brohltal (Stand Januar 2019), die Satzung (17.03.2019) und die alte Vereinsseite; das Impressum des Kreisimkerverbands Ahrweiler wird nicht übernommen. Verantwortliche Anschrift und Vertretung durch den 1. und 2. Vorsitzenden werden aus den alten Angaben übernommen, aber im öffentlichen Repository nur als Platzhalter geführt (R10). Kontakt über Post/Kontaktformular; Hosting-/Backup-Angaben und AVV nur als Platzhalter/Muster mit Anbieter-Prüfliste. Für Mitglieder gelten die alten Aufbewahrungsregeln (zehn Jahre nach Ende, Chronik unbefristet, übrige Daten mit Ende) als Entwurfsvorgabe; der Widerspruch in den alten Hinweisen bleibt sichtbar. Fristen für abgelehnte Anträge, Kontakte, Logs, Backups und Audits bleiben offen. Für Fotos/Veranstaltungen und das Mitgliederverzeichnis wird die alte Regel (berechtigtes Interesse, externe Kontakte nur mit Einwilligung) übernommen; der Widerspruch zum aktuellen Datenschutzkonzept und zum technischen Opt-in öffentlicher Profile bleibt sichtbar. Kein eigener Datenschutzbeauftragter; Aufsichtsbehörde ist der LfDI Rheinland-Pfalz. Alle Dokumente bleiben Entwurf; B08/G1/G2 und eine rechtliche Prüfung stehen aus. Es wurden keine echten Personendaten in das Repository übernommen.
+
+Umfang/Betroffene Regel: Rechtstexte, Datenschutz, CMS-Vorbelegung; [PRIVACY_CONCEPT.md](../PRIVACY_CONCEPT.md), [RELEASE_GATES.md](../RELEASE_GATES.md), [docs/rechtstexte/README.md](../rechtstexte/README.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

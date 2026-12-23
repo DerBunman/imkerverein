@@ -53,6 +53,16 @@ def test_plain_text_cms_drafts_and_publication_do_not_leak(local_cms):
         assert Client().get(reverse("website:page", kwargs={"key": key})).status_code == 404
 
 
+def test_restricted_legal_pages_prefill_editor_without_saving(local_cms):
+    _, editor = account("legal-draft-editor", EDIT_CONTENT)
+    for key in ("imprint", "privacy"):
+        response = editor.get(path("edit", key))
+        assert response.status_code == 200
+        assert "ENTWURF" in response.content.decode()
+        assert "[[" in response.content.decode()
+        assert Document.objects.get(pk=key).draft_id is None
+
+
 def test_rich_content_pages_preserve_legacy_revisions_and_reject_invalid_json(local_cms):
     _, client = account("rich-editor", EDIT_CONTENT, PUBLISH_CONTENT)
     assert client.post(path("edit", "history"), page_data(body="Legacy\nText")).status_code == 302

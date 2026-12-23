@@ -21,6 +21,7 @@ Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP
 | Dokument | Inhalt |
 |---|---|
 | [`INSTALLATION.md`](INSTALLATION.md) | Systemvoraussetzungen, lokale Schnellinstallation, praktisch validierter Umfang und vorbereitete (gesperrte) produktionsnahe Installation mit Guards, Volumes, PostgreSQL-Cluster und offenen Lücken. |
+| [`HOSTING_VPS_FEASIBILITY.md`](HOSTING_VPS_FEASIBILITY.md) | Gemessene Machbarkeitsprüfung für AMD64-Low-Budget-VPS (~2 EUR/Monat): RAM/CPU/Disk, Lastprofile, Bottleneck der Admin-Abfrage, empfohlene Gunicorn-/PostgreSQL-Konfiguration und Profil-Empfehlung. |
 | [`PILOT_LOCAL.md`](PILOT_LOCAL.md) | Lokale produktionsnahe Pilotinstanz mit echten Konten und Datenpflege, aktivem Mailpit, erstem Recovery-Administrator, Backup/Restore und Umzug auf einen anderen Server. |
 | [`CONFIGURATION.md`](CONFIGURATION.md) | Vollständige Konfigurationsreferenz: Anwendungs-, Dev-/Test-, Compose-/Deploy- und `CLUB_*`-Variablen mit Defaults, Validierung, Secrets, Wirkung und Neustartbedarf. |
 | [`ADMINISTRATION.md`](ADMINISTRATION.md) | Laufender Betrieb, wiederkehrende Wartung, Benutzer-/Adminverwaltung, Updates/Versionierung, Rollback-Grenzen, Wartungsfenster und Betriebsübergabe-Checkliste. |
@@ -40,6 +41,7 @@ Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP
 | Freigaben und Produktivsperren | [`RELEASE_GATES.md`](RELEASE_GATES.md) |
 | CI-, Security- und Testkonzept | [`CI_SECURITY.md`](CI_SECURITY.md), [`TEST_CONCEPT.md`](TEST_CONCEPT.md), [`SECURITY_FINDINGS_REVIEW.md`](SECURITY_FINDINGS_REVIEW.md), [`CODE_QUALITY.md`](CODE_QUALITY.md), [`PERFORMANCE_GUIDELINES.md`](PERFORMANCE_GUIDELINES.md) |
 | Sicherheits- und Datenschutzkonzept | [`SECURITY_CONCEPT.md`](SECURITY_CONCEPT.md), [`PRIVACY_CONCEPT.md`](PRIVACY_CONCEPT.md), [`../SECURITY.md`](../SECURITY.md) |
+| Rechtstexte und Datenschutzdokumente (Entwürfe, B08/G1/G2 offen) | [`rechtstexte/README.md`](rechtstexte/README.md), [`rechtstexte/IMPRESSUM.md`](rechtstexte/IMPRESSUM.md), [`rechtstexte/DATENSCHUTZ.md`](rechtstexte/DATENSCHUTZ.md), [`rechtstexte/VERARBEITUNGSVERZEICHNIS.md`](rechtstexte/VERARBEITUNGSVERZEICHNIS.md), [`rechtstexte/LOESCHMATRIX.md`](rechtstexte/LOESCHMATRIX.md), [`rechtstexte/AVV.md`](rechtstexte/AVV.md) |
 | Berechtigungen und Autorisierung | [`PERMISSION_MODEL.md`](PERMISSION_MODEL.md), [`AUTHORIZATION_TEST_MATRIX.md`](AUTHORIZATION_TEST_MATRIX.md) |
 | Fachmodule (Beispiele) | [`MEMBER_ADMINISTRATION.md`](MEMBER_ADMINISTRATION.md), [`MEMBERSHIP_FEES.md`](MEMBERSHIP_FEES.md), [`PAYMENT_FLOW.md`](PAYMENT_FLOW.md), [`BUSINESS_RULES.md`](BUSINESS_RULES.md), [`SEARCH_AND_NOTIFICATIONS_IMPLEMENTATION.md`](SEARCH_AND_NOTIFICATIONS_IMPLEMENTATION.md) |
 | Architekturentscheidungen | [`adr/`](adr/) (insbesondere [`0007-low-maintenance-updates.md`](adr/0007-low-maintenance-updates.md), [`0021-calendar-history-and-mail-fence.md`](adr/0021-calendar-history-and-mail-fence.md)) |
