@@ -1,6 +1,6 @@
 # ADR-0024: Technisches Pilot-Deployment auf eigenem VPS
 
-Status: umgesetzt als technischer Pilot (Owner-Freigabe 2026-12-23, #76); keine Produktionsfreigabe.
+Status: als technischer Pilot vorbereitet (Owner-Freigabe 2026-12-23, #76); Server vorbereitet, erster erfolgreicher Workflow-/ACME-/VPS-Lauf nach Merge/Deploy nachzuweisen; keine Produktionsfreigabe.
 
 ## Kontext
 

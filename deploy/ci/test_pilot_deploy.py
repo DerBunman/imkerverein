@@ -41,7 +41,7 @@ class PilotVpsDeploymentTests(unittest.TestCase):
         for required in (
             "{$DOMAIN}",
             "handle /mail {",
-            "redir /mail/ 308",
+            "redir * /mail/ 308",
             "handle /mail/* {",
             "basic_auth {",
             "{env.MAILPIT_USER} {env.MAILPIT_PASSWORD_HASH}",
@@ -68,7 +68,7 @@ class PilotVpsDeploymentTests(unittest.TestCase):
             "version=\"sha-$GITHUB_SHA\"",
             "docker buildx imagetools create",
             "docker buildx imagetools inspect --raw",
-            "docker buildx imagetools inspect \"$manifest_tag\" --format '{{.Manifest.Digest}}'",
+            "digest=\"sha256:$(sha256sum \"$manifest_file\" | awk '{print $1}')\"",
             "APP_IMAGE: ${{ needs.publish.outputs.app_image }}",
             "POSTGRES_IMAGE: ${{ needs.publish.outputs.postgres_image }}",
             "CADDY_IMAGE: ${{ needs.publish.outputs.caddy_image }}",
@@ -79,11 +79,14 @@ class PilotVpsDeploymentTests(unittest.TestCase):
             "StrictHostKeyChecking=yes",
             "IdentitiesOnly=yes",
             "UserKnownHostsFile=",
+            "GlobalKnownHostsFile=/dev/null",
             "ssh-keygen -F \"$VPS_HOST\"",
             "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin",
             "compose.pilot.yaml",
             "deploy/pilot/Caddyfile",
             "compose pull",
+            "compose ps -q worker app",
+            "compose stop worker app",
             "compose up -d --wait db",
             "compose run --rm --no-deps -T app python src/manage.py migrate --noinput",
             "compose up -d --remove-orphans --wait",
@@ -101,6 +104,12 @@ class PilotVpsDeploymentTests(unittest.TestCase):
         self.assertIn("Refusing root deployment", text)
         self.assertIn("Refusing non-digest-pinned image reference", text)
         self.assertIn("docker logout ghcr.io", text)
+        self.assertIn("retry docker push", text)
+        # Secrets must only be exposed to the deploy step, not checkout.
+        deploy_step = text.split("      - name: Deploy pilot over SSH and verify HTTPS\n", 1)[1]
+        self.assertIn("        env:\n          VPS_HOST:", deploy_step)
+        checkout_before = text.split("      - name: Deploy pilot over SSH and verify HTTPS\n", 1)[0]
+        self.assertNotIn("VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}", checkout_before)
 
     def test_infrastructure_validates_pilot_caddyfile(self):
         text = (ROOT / ".github/workflows/infrastructure.yml").read_text(encoding="utf-8")

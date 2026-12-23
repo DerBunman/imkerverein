@@ -80,7 +80,7 @@ Zielumgebung (Planung, nicht praktisch validiert): Linux (Debian 13 minimal), 1 
 - **Gunicorn (Produktion):** Access-Logformat `"%(m)s %(s)s %(L)s"` (Methode, Status, Latenz) ohne Pfad, Query, Header – vermeidet Reset-Token im Log.
 - **Django:** Handler/Filter redigieren Reset-/Einladungs-/Bewerbungs-Tokenpfade, Termin-/Portal-Suchqueries und Kalender-Feed-Tokens; Logger `django.server`, `django.request`, `website.media` konfiguriert.
 - **Caddy:** JSON-Logformat mit Filter für `request>uri` und `request>headers>Referer`; Query-Strings und Token-Pfade werden redigiert; `admin off`.
-- **Worker/Container:** Logs auf stdout/stderr. Keine automatische Logrotation im Repository; Host-/Betriebsrotation und Aufbewahrung sind zu konfigurieren. Keine Ausweitung der Protokollierung von Tokens/Passwörtern/Inhaltsdaten; bei Diagnose nur minimierte/redigierte Ausschnitte teilen.
+- **Worker/Container:** Logs auf stdout/stderr. Im Produktions-/Dev-Compose ist keine automatische Logrotation im Repository konfiguriert; die Pilot-Compose begrenzt `json-file` auf `max-size: 10m`/`max-file: 3`. Host-/Betriebsrotation und Aufbewahrung sind zu konfigurieren. Keine Ausweitung der Protokollierung von Tokens/Passwörtern/Inhaltsdaten; bei Diagnose nur minimierte/redigierte Ausschnitte teilen.
 - Keine Gewähr, dass Logs keinerlei personenbezogene Daten enthalten (z. B. Zugriffszeiten/Metadaten); Zugriff beschränken und Aufbewahrung definieren.
 
 ## 12. Verantwortlichkeiten und technische vs. organisatorische Maßnahmen

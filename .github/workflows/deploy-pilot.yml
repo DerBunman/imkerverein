@@ -114,6 +114,18 @@ jobs:
           export DOCKER_CONFIG
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          retry() {
+            local attempt
+            for attempt in 1 2 3 4 5 6; do
+              if "$@"; then return 0; fi
+              if [ "$attempt" -lt 6 ]; then
+                printf '::warning::Command failed (attempt %s/6); retrying in %ss: %s\n' \
+                  "$attempt" "$((attempt * 10))" "$*" >&2
+                sleep $((attempt * 10))
+              fi
+            done
+            return 1
+          }
           for entry in "app=" "postgres=-postgres" "caddy=-caddy"; do
             role="${entry%%=*}"
             suffix="${entry#*=}"
@@ -122,13 +134,14 @@ jobs:
               source_tag="imkerverein-ci:${role}-${arch}"
               arch_tag="${registry}:${version}-${arch}"
               docker tag "$source_tag" "$arch_tag"
-              docker push "$arch_tag"
+              retry docker push "$arch_tag"
             done
             manifest_tag="${registry}:${version}"
-            docker buildx imagetools create -t "$manifest_tag" "${registry}:${version}-amd64" "${registry}:${version}-arm64"
-            docker buildx imagetools inspect --raw "$manifest_tag" |
-              jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]'
-            digest="$(docker buildx imagetools inspect "$manifest_tag" --format '{{.Manifest.Digest}}')"
+            retry docker buildx imagetools create -t "$manifest_tag" "${registry}:${version}-amd64" "${registry}:${version}-arm64"
+            manifest_file="$RUNNER_TEMP/${role}-manifest.json"
+            retry sh -c 'docker buildx imagetools inspect --raw "$1" > "$2"' sh "$manifest_tag" "$manifest_file"
+            jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]' "$manifest_file"
+            digest="sha256:$(sha256sum "$manifest_file" | awk '{print $1}')"
             case "$digest" in
               sha256:????????????????????????????????????????????????????????????????) ;;
               *) echo "::error::Invalid manifest digest for ${role}"; exit 1 ;;
@@ -147,15 +160,6 @@ jobs:
     permissions:
       contents: read
       packages: read
-    env:
-      VPS_HOST: ${{ secrets.VPS_HOST }}
-      VPS_USER: ${{ secrets.VPS_USER }}
-      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-      APP_IMAGE: ${{ needs.publish.outputs.app_image }}
-      POSTGRES_IMAGE: ${{ needs.publish.outputs.postgres_image }}
-      CADDY_IMAGE: ${{ needs.publish.outputs.caddy_image }}
-      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -163,6 +167,15 @@ jobs:
           fetch-depth: 1
       - name: Deploy pilot over SSH and verify HTTPS
         shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+          APP_IMAGE: ${{ needs.publish.outputs.app_image }}
+          POSTGRES_IMAGE: ${{ needs.publish.outputs.postgres_image }}
+          CADDY_IMAGE: ${{ needs.publish.outputs.caddy_image }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           for value in "$VPS_HOST" "$VPS_USER" "$VPS_SSH_KEY" "$VPS_KNOWN_HOSTS" "$APP_IMAGE" "$POSTGRES_IMAGE" "$CADDY_IMAGE" "$GHCR_TOKEN"; do
@@ -184,7 +197,7 @@ jobs:
           fi
           umask 077
           ssh_dir="$(mktemp -d)"
-          ssh_opts=(-F /dev/null -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/deploy_key")
+          ssh_opts=(-F /dev/null -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -i "$ssh_dir/deploy_key")
           cleanup() {
             ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" 'docker logout ghcr.io >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
             rm -rf "$ssh_dir"
@@ -217,6 +230,7 @@ jobs:
           compose() { docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f /opt/imkerverein/compose.pilot.yaml "$@"; }
           compose config --quiet
           compose pull
+          if [ -n "$(compose ps -q worker app)" ]; then compose stop worker app; fi
           compose up -d --wait db
           compose run --rm --no-deps -T app python src/manage.py migrate --noinput
           compose up -d --remove-orphans --wait

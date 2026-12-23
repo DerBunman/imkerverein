@@ -235,7 +235,7 @@ Bei Abweichungen zwischen diesem Dokument und bestehenden Grundlagen gilt der ta
 
 **Status: technischer Pilot, keine Produktionsfreigabe.** Der Owner hat am 23.12.2026 den Pilotbetrieb auf dem neu angemieteten VPS `iv-brohltal.bunnybase.de` freigegeben und die dafür nötige Ausnahme für den Pilot-Build-/Deploy-Pfad dokumentiert (siehe [`agents/DECISIONS.md`](agents/DECISIONS.md) und [`adr/0024-pilot-vps-deployment.md`](adr/0024-pilot-vps-deployment.md)). Der Pilot läuft mit Mailpit ausschließlich als Testpostfach; es gibt keinen Live-SMTP-Versand, keine echten Zahlungen, keine echten Mitgliederimporte und keine Offsite-Backup-Automatik. G1–G5a/G5b, #141, #182, #96 und der unabhängige Review nach R28 bleiben offen. Die bestehenden Regeln für Produktion, Datenschutz und Release-Gates werden durch diesen Abschnitt nicht abgeschwächt.
 
-**Zielumgebung:** `iv-brohltal.bunnybase.de`, 1 vCPU / 2 GB RAM / 20 GB SSD, Debian 13 (trixie), AMD64; DNS zeigt auf `153.56.248.221` (nur IPv4). Caddy terminiert HTTPS automatisch per Let's Encrypt (ACME); öffentlich sind nur TCP 22 (SSH, eingeschränkt), TCP 80/443 und UDP 443 (Caddy). Die Anwendung heißt im Compose-Projekt `app` (nicht `web`); Mailpit ist nicht öffentlich gebunden und nur über `https://iv-brohltal.bunnybase.de/mail/` mit Basic Auth erreichbar.
+**Zielumgebung:** `iv-brohltal.bunnybase.de`, 1 vCPU / 2 GB RAM / 20 GB SSD, Debian 13 (trixie), AMD64; DNS zeigt auf `153.56.248.221` (nur IPv4). Caddy terminiert HTTPS automatisch per Let's Encrypt (ACME); öffentlich sind nur TCP 22 (SSH; in dieser Anleitung über `ufw` für alle Quellen offen, Quellbeschränkung/Härtung offen), TCP 80/443 und UDP 443 (Caddy). Die Anwendung heißt im Compose-Projekt `app` (nicht `web`); Mailpit ist nicht öffentlich gebunden und nur über `https://iv-brohltal.bunnybase.de/mail/` mit Basic Auth erreichbar. Der erste erfolgreiche Workflow-/ACME-/VPS-Lauf ist nach Merge/Deploy nachzuweisen.
 
 ### 5.1 Grundinstallation auf dem Server (Debian 13)
 
@@ -263,6 +263,8 @@ ufw --force enable
 fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
 printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
 ```
+
+Hinweis: `ufw allow OpenSSH` öffnet TCP 22 für alle Quellen; vor einem späteren Produktivbetrieb sollte SSH auf Administration-Quellen beschränkt und der Root-Login gehärtet werden. Der Root-Key bleibt für die einmalige Einrichtung zunächst unverändert.
 
 Git ist auf dem Server nicht erforderlich: der Deploy-Workflow synchronisiert `compose.pilot.yaml` und `deploy/pilot/Caddyfile` per SSH. Docker-Logs werden im Compose-Projekt auf `json-file` mit `max-size: 10m` und `max-file: 3` begrenzt; zusätzlich sind Host-/Journald-Grenzen zu prüfen.
 
@@ -300,7 +302,7 @@ GitHub Secrets (Repository → Settings → Secrets and variables → Actions): 
 | `MAILPIT_WEBROOT`, `MAILPIT_ALLOWED_HOSTS` | `/mail/`, `iv-brohltal.bunnybase.de` |
 | `CLUB_NAME`, `CLUB_TAGLINE`, `CLUB_HOME_EYEBROW` | optional; Defaults entsprechen dem Verein |
 
-Hash erzeugen (Beispiel mit dem Projekt-Caddy-Image; Klartext nicht in Shell-Historie oder Logs ausgeben):
+Hash erzeugen (Klartext nicht in Shell-Historie oder Logs ausgeben). Das lokale Projekt-Caddy-Image kann auf dem eigenen Rechner genutzt werden; auf dem Server ohne lokales Tag dient nach dem ersten Pull/Deploy der laufende Caddy-Container (`docker compose ... exec -T caddy caddy hash-password`, siehe Änderungsanleitung unten) oder ein passendes Caddy-Image:
 
 ```sh
 read -r -s -p 'Mailpit-Passwort: ' MAILPIT_PW; echo
@@ -382,7 +384,7 @@ Danach im Browser anmelden und MFA einrichten; der Bootstrap ist einmalig.
 
 1. **Build/Scan:** ruft das bestehende `infrastructure.yml` mit `prepare_artifacts: false` auf und baut `app`, `postgres`, `caddy` nativ für AMD64/ARM64; SBOM/Trivy-Scans und Development-Gates laufen wie im CI-Standard (gültige CVE-Warnungen bleiben sichtbar; dies ist **keine** Release-Qualifikation).
 2. **Publish:** veröffentlicht ausschließlich private GHCR-Images mit dem unveränderlichen Tag `sha-<commit>` (kein `latest`) als Multi-Arch-Manifest; der Deploy-Job verwendet die daraus ermittelten Digests (`ghcr.io/...@sha256:...`).
-3. **Deploy:** verbindet sich per SSH als `deploy` mit `VPS_KNOWN_HOSTS`/`StrictHostKeyChecking=yes`, synchronisiert `compose.pilot.yaml` und `deploy/pilot/Caddyfile`, prüft `.env` (Existenz, kein Symlink, Rechte 600), meldet sich nur kurzlebig mit `GITHUB_TOKEN` an GHCR an, führt `compose pull`, Migration und `up -d --remove-orphans --wait` aus und prüft `/healthz/`, `/readyz/` sowie `/mail/` (401). Danach wird `docker logout ghcr.io` ausgeführt; Secrets werden nicht ausgegeben.
+3. **Deploy:** verbindet sich per SSH als `deploy` mit `VPS_KNOWN_HOSTS`/`StrictHostKeyChecking=yes`, synchronisiert `compose.pilot.yaml` und `deploy/pilot/Caddyfile`, prüft `.env` (Existenz, kein Symlink, Rechte 600), meldet sich nur kurzlebig mit `GITHUB_TOKEN` an GHCR an, führt `compose pull`, stoppt vorhandene `worker`/`app`-Container für die Migration (kurze Schreibpause; PostgreSQL bleibt verfügbar), führt die Migration aus, startet den Stack mit `up -d --remove-orphans --wait` und prüft `/healthz/`, `/readyz/` sowie `/mail/` (401). Danach wird `docker logout ghcr.io` ausgeführt; Secrets werden nicht ausgegeben. Eine produktive Offsite-Sicherung vor der Migration ist im Pilot nicht implementiert (offener Punkt); Änderungen mit inkompatiblen Migrationen sind bis zur Backup-/Restore-Freigabe zu vermeiden.
 
 Der Workflow hat keinen `latest`-Tag, keine PR-Ausführung, keine Root-SSH-Nutzung, keine Secrets in Logs und keine automatische Datenlöschung. Rollback ist **nicht automatisch**: bei Bedarf den vorherigen Digest manuell mit denselben Compose-Befehlen einsetzen (nur schema-kompatibel) und die Mail-/Reconcile-Hinweise beachten.
 
