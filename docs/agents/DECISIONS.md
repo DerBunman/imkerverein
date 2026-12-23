@@ -280,6 +280,12 @@ Owner-Entscheidung 2026-12-23: Mitgliedsgebundene Einladungslinks zur Kontoaktiv
 
 Umfang/Betroffene Regel: Kontoeinladungen #39; [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MEMBER_ADMINISTRATION.md](../MEMBER_ADMINISTRATION.md), [PFLICHTENHEFT.md](../PFLICHTENHEFT.md), [ADR-0012](../adr/0012-account-invitations.md).
 
+### 2026-12-23 — Copyright-Hinweis und Footer-Links
+
+Owner-Entscheidung 2026-12-23: Der Footer zeigt nur noch „© 2026 Imkerverein Brohltal und Lorenz Werner“; die separaten Links auf Quellcode und Lizenz werden aus dem Footer entfernt. Die Nennung beider Rechteinhaber wird entsprechend in der UI-Lizenzseite, in `README.md` und in [`ASSET-LICENSES.md`](../../ASSET-LICENSES.md) geführt; der Softwarecode bleibt unverändert unter AGPL-3.0-or-later, `LICENSE` bleibt unverändert und die Lizenzseite bleibt direkt erreichbar. Eine etwaige formelle Vereinbarung zur Mitrechteinhaberschaft des Vereins ist davon unabhängig zu dokumentieren.
+
+Umfang/Betroffene Regel: Footer/Lizenzhinweis #76; [ASSET-LICENSES.md](../../ASSET-LICENSES.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md), `src/website/context.py`, `src/website/templates/website/components/legal_footer.html`, `src/website/templates/website/license.html`.
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):
