@@ -38,7 +38,7 @@ services:
       DJANGO_SETTINGS_MODULE: config.settings
       DJANGO_SECRET_KEY: ${DJANGO_SECRET_KEY:?Set pilot secret}
       DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS: ${DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS:?Set pilot report keyring}
-      DJANGO_ALLOWED_HOSTS: ${DOMAIN:-localhost}
+      DJANGO_ALLOWED_HOSTS: ${DOMAIN:-localhost},localhost
       DJANGO_TRUST_PROXY: "1"
       DJANGO_AUTH_RESET_ORIGIN: https://${DOMAIN:-localhost}
       DJANGO_NOTIFICATION_ORIGIN: https://${DOMAIN:-localhost}

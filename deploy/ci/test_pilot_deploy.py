@@ -20,6 +20,7 @@ class PilotVpsDeploymentTests(unittest.TestCase):
             "shared_buffers=128MB",
             "max_connections=20",
             "work_mem=4MB",
+            "DJANGO_ALLOWED_HOSTS: ${DOMAIN:-localhost},localhost",
             "${CADDY_BIND_IP:-127.0.0.1}:80:80",
             "${CADDY_BIND_IP:-127.0.0.1}:443:443",
             "./${CADDYFILE:-deploy/caddy/Caddyfile}:/etc/caddy/Caddyfile:ro",
