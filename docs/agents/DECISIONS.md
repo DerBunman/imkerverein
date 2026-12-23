@@ -274,6 +274,12 @@ Owner-Entscheidung 2026-12-23: Da das Projekt nicht live ist und die Pilotdatenb
 
 Umfang/Betroffene Regel: Mitgliedschaftstypen/Autorisierung #89/#76; [PERMISSION_MODEL.md](../PERMISSION_MODEL.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [PFLICHTENHEFT.md](../PFLICHTENHEFT.md), [DATA_MODEL.md](../DATA_MODEL.md), [MEMBERSHIP_FEES.md](../MEMBERSHIP_FEES.md).
 
+### 2026-12-23 — Gültigkeit von Kontoeinladungen auf 30 Tage
+
+Owner-Entscheidung 2026-12-23: Mitgliedsgebundene Einladungslinks zur Kontoaktivierung sind ab Ausstellung 30 Tage (720 Stunden) gültig. Bereits ausgestellte Einladungen behalten ihr gespeichertes Ablaufdatum und werden nicht nachträglich verlängert. Eine erneute Einladung widerruft weiterhin den vorherigen Link und erstellt einen neuen 30-Tage-Link. Die lokale Standalone-Demo (#28) bleibt bei 48 Stunden. E-Mail-Vorlagen, UI-Hinweis und Doku werden angepasst; Einladungstokens bleiben Einmal-Tokens und werden weiterhin nur als Digest gespeichert. Keine Produktionsfreigabe oder Änderung der übrigen Auth-/MFA-Gates.
+
+Umfang/Betroffene Regel: Kontoeinladungen #39; [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MEMBER_ADMINISTRATION.md](../MEMBER_ADMINISTRATION.md), [PFLICHTENHEFT.md](../PFLICHTENHEFT.md), [ADR-0012](../adr/0012-account-invitations.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

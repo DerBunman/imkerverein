@@ -15,7 +15,7 @@ from .models import Invitation, User
 
 PENDING = "club_invitation_digest"
 LIFETIME = timedelta(days=2)  # Legacy standalone demo only.
-MEMBER_LIFETIME = timedelta(days=7)
+MEMBER_LIFETIME = timedelta(days=30)
 
 
 class InvitationUnavailable(Exception):

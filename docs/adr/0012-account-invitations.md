@@ -9,3 +9,7 @@ Only the guarded demo_invitation management command currently issues/sends links
 
 ## Approved follow-up: member-bound invitation validity and administration (#39, 15.12.2026)
 The 48-hour lifetime above describes the implemented #28 baseline. For new member-bound invitations #39 changes the lifetime to seven days (168 hours from issuance); do not extend already issued tokens retroactively. Reuse digest/GET/POST safety and email uniqueness. Bind issuance and acceptance to an existing eligible member, recheck email/eligibility and lock the binding on acceptance. Explicit privileged reissue revokes old token even if still valid; automatic outbox retry is not reissue. Activation is not login, existing activated users who never logged in receive only a normal login reminder, never a new account invitation. #40 exposes authorized status and last completed login; #45/#47 handle secure delivery. No raw tokens in logs or permanent audit, any required outbox secret strictly protected and short-lived. No live mail or activation by this documentation change.
+
+
+## Update 2026-12-23: 30-day member-bound invitations
+The owner approved a 30-day (720-hour) lifetime for newly issued member-bound invitations on 2026-12-23; this supersedes the seven-day value in the previous section. Already issued invitations keep their stored expiry. Reissue still revokes the previous open token and creates a new 30-day link. The standalone #28 demo invitation remains 48 hours. See [DECISIONS.md](../../agents/DECISIONS.md).
