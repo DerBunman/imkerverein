@@ -5,7 +5,7 @@ Dieses Dokument beschreibt den laufenden Betrieb, wiederkehrende Wartung, Benutz
 ## 1. Geltungsbereich und Status
 
 - Lokal sind Start/Stopp, Logs, Wartung, Backup/Restore und synthetische Testkonten über `make` sicher nutzbar.
-- Produktion ist **nicht freigegeben**. `compose.production.yaml` ist ein geprüfter Scaffold mit Guards; ein Produktions-Upgrade-, Lock-, Backup- oder Runbook-Werkzeug existiert nicht (#73). Die unten genannten Compose-Befehle für Produktion sind **vorbereitet und nicht praktisch validiert**.
+- Produktion ist **nicht freigegeben**. `compose.production.yaml` ist ein geprüfter Scaffold mit Guards; die #73-Werkzeuge `deploy/production/provision.sh` und `deploy/production/ops.sh` (Lock/Write-Pause, verschlüsseltes Backup, Deploy, Restore, schema-kompatibler Rollback, Smoke) sind implementiert, aber nur in einer isolierten synthetischen Umgebung praktisch getestet, nicht auf Ziel-VPS/Produktion validiert. Details: [`../deploy/production/README.md`](../deploy/production/README.md).
 - Keine echten Mitglieds-, Zahlungs- oder Produktionsdaten in lokalen Umgebungen. Keine Demo-Seeds in Produktion.
 
 ## 2. Laufender Betrieb
@@ -89,7 +89,7 @@ Wichtige Einschränkungen:
 
 - Die Rollenverwaltung und `demo_*`-Commands sind serverseitig auf `config.settings_dev` + `IMKERVEREIN_LOCAL_DEVELOPMENT=1` + DB `imkerverein_dev` + `@example.invalid` begrenzt. In Produktion sind sie funktionslos/verweigert.
 - `/admin/` (Django-Built-in) ist absichtlich nicht eingebunden (404). Ein Django-Superuser hätte keine fachlichen Rechte und keine Admin-Oberfläche.
-- Es gibt **kein** produktives Erst-Admin-, Recovery- oder Konto-Provisioning. Konto-/Mitgliedsbindung, produktive Rollenfreigabe und Datenschutzprozesse sind offen (#39, #77-prep, #73).
+- Der erste Recovery-Administrator kann nach ausdrücklicher Aktivierung von `IMKERVEREIN_OPERATIONS_ENABLED=1` und laufender App interaktiv über `ops.sh bootstrap-admin <EMAIL>` (`bootstrap_recovery_admin`) eingerichtet werden; ein vollständiges produktives Konto-/Mitglieds-Provisioning, produktive Rollenfreigabe und Datenschutzprozesse bleiben offen (#39, #77-prep, #73).
 - Mitgliederimporte, echte Datenübernahme, Kontoausstellung per Mail, Kontaktformular, Mitgliedsanträge und Passwort-Reset-Versand sind produktiv gesperrt/deaktiviert.
 - Konten niemals teilen; getrennte Konten je Person; Adminrechte minimal und zweckgebunden vergeben; Austritt/Amtsende rechtzeitig entziehen (lokal über Verwaltungsfunktionen; produktiv Prozess noch freizugeben).
 
@@ -112,16 +112,17 @@ Wichtige Einschränkungen:
 5. `make update` baut, migriert, ergänzt Demo-Konten und startet über die Guards (`migrate --check`, Mail-Sperre).
 6. `make test` bzw. je nach Änderung `make check`/`make check-all`; `make status` und Browser-/Funktionsprüfung.
 
-### Vorbereiteter Produktions-Updateablauf (gesperrt, #73)
+### Vorbereiteter Produktions-Updateablauf (synthetisch validiert, weiterhin gesperrt)
 
-Ein Produktions-Upgrade-/Lock-/Backup-Wrapper existiert nicht. Ein freigegebener Ablauf muss mindestens enthalten:
+`deploy/production/ops.sh` setzt den Ablauf als Skript um (Details: [`../deploy/production/README.md`](../deploy/production/README.md)); die Validierung erfolgte nur isoliert/synthetisch mit lokalen Test-Images und temporären Volumes. Pro Release bleibt ein genehmigtes Wartungsfenster und die Owner-/Gate-Freigabe erforderlich; das Skript enthält:
 
-1. Update-Plan mit altem/neuem Release, Image-Digests, Migrationsliste, Kompatibilitäts-/Rollback-Bewertung und genehmigtem Wartungsfenster.
-2. Exklusiven Lock und Ankündigung/Wartungsfenster; Worker stoppen (`docker compose ... stop worker`), App-Schreibpause (App stoppen/auf Maintenance) sicherstellen; `stop_grace_period` des Workers ist 70 s.
-3. Konsistentes Backup von PostgreSQL und Medien sowie Sicherung der Deployment-Konfiguration/Schlüssel-Custody; frisches verschlüsseltes Offsite-Backup verifizieren. Bei Backupfehler **Abbruch vor Migration**.
-4. Geprüfte, immutable Bilder anhand Digest ziehen; `migrate --check` vor der Migration prüfen; Migrationen genau einmal ausführen (`migrate --noinput`); niemals parallel Writer verschiedener Schemaversionen.
-5. Dienste starten; `/healthz/`, `/readyz/`, `migrate --check`, `audit_cms_media --check`, `mail_outbox --restore-state` und fachliche Smoke-Checks ausführen; erst danach Schreibfreigabe und Worker-Freigabe (Worker ohne freigegebenen Transport/SMTP entsprechend gesperrt halten).
-6. Alt-/Neu-Release, Schema, Backup-ID, Ergebnis und Verantwortliche dokumentieren.
+1. Preflight/Compose-Prüfung, exklusiven `flock` in `PRODUCTION_STATE_DIR`, Image-Digest- und Volumenprüfung.
+2. Ankündigung/Wartungsfenster; Worker-/App-Stopp als Write-Pause (`stop_grace_period` Worker 70 s).
+3. Verschlüsseltes OpenSSL-Backup von PostgreSQL, Medien und Caddy-Zustand plus HMAC-/Plaintext-Verifikation; bei Backupfehler **Abbruch vor Migration**, Writer bleiben gestoppt.
+4. Immutable Bilder (Digest) sicherstellen; Migrationen genau einmal (`migrate --noinput`); keine parallelen Writer verschiedener Schemaversionen.
+5. Dienste starten; `/healthz/`, `/readyz/`, `migrate --check`, `audit_cms_media --check` als Smoke-Checks; erst danach Schreibfreigabe; Worker bleibt ohne freigegebenen Transport/SMTP entsprechend gesperrt.
+6. Release-Records (`release.current.json`/`release.previous.json`) mit Image-Digests und DB-Migrationsliste; Restore aktiviert Mail-Fence und startet nur App/Caddy; Rollback nur schema-kompatibel.
+7. Noch manuell/extern: `.env.production`- und HMAC-Schlüssel-Custody, Offsite-Transport-/Retention-Freigabe, Monitoring/Alarme, Reconciliation und Verantwortlichkeiten.
 
 ### Migrationen, Worker/Outbox und ADR-0021
 
@@ -153,7 +154,7 @@ Sichere Übergabe ohne Zugangsdaten, Schlüssel oder echte personenbezogene Date
 - [ ] **Domain/DNS/TLS:** Domaininhaber, DNS-Zugang, Nameserver, A/AAAA-Einträge, Caddy/ACME-Zustand, Erneuerung, Mail-/SPF-/DMARC-Status (falls später Mail).
 - [ ] **Serverzugänge:** Hosting-Login, SSH-Schlüssel/Rollen, Firewall-Regeln (nur 80/443 TCP/UDP, SSH eingeschränkt), Docker-Socket-Zugriff (root-äquivalent!), Patch-/Reboot-Prozess, Notfallzugang. Zugangsdaten sicher getrennt übergeben.
 - [ ] **Admin-/Recovery-Konten:** aktuelle Betreiberkonten, MFA-Geräte/Wiederherstellungscodes (getrennt gesichert), Recovery-Prozess; produktive Erst-Admin-/Recovery-Lücke benennen und vor Go-live schließen.
-- [ ] **Backup-Speicher:** Ziel, Verschlüsselung, Credentials getrennt vom Server, Recovery-Schlüssel-Custody, Retention, letzter erfolgreicher Lauf, Verifikations-/Restore-Probe, Zuständigkeit; produktive Backup-/Restore-Werkzeuge und #73-Verfahren offen kennzeichnen.
+- [ ] **Backup-Speicher:** Ziel, Verschlüsselung, Credentials getrennt vom Server, Recovery-Schlüssel-Custody, Retention, letzter erfolgreicher Lauf, Verifikations-/Restore-Probe, Zuständigkeit; #73-Backup-/Restore-Skripte vorhanden und nur synthetisch validiert, Offsite-Transport/Custody/Retention offen kennzeichnen.
 - [ ] **Secrets/Schlüssel:** `DJANGO_SECRET_KEY`, `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS` (inkl. alter Schlüssel-IDs für Prüfungen), DB-Passwörter, `.env.production`-Aufbewahrung, Rotationsplan, erfolgte Custody-/Restore-Freigabe (#96).
 - [ ] **E-Mail:** Status „Live-SMTP nicht implementiert/gesperrt“, Mailpit nur lokal; geplante SMTP-Freigabe, Absenderdomain, Missbrauchs-/Zustellkonzept als offene Aufgabe markieren; keine Zugangsdaten im Repository.
 - [ ] **Externe Dienste:** Renovate/GitHub, GHCR-Paketsichtbarkeit/Zugriffe, Actions-Quoten, ggf. spätere Zahlungs-/Verbands-Schnittstellen (nicht aktiv), Kostenfreigaben; keine reinen KI-/Tool-Abhängigkeiten für den Betrieb.

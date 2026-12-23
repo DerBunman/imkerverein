@@ -250,6 +250,12 @@ Owner-Entscheidung 2026-12-22: Berechtigte Verwaltung darf Vereinsregeln an Mitg
 
 Umfang/Betroffene Regel: #89/#43 Mitgliedschaftstypregeln; [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [DATA_MODEL.md](../DATA_MODEL.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md).
 
+### 2026-12-23 — Produktions-Runbook und Provisionierung #73 (Grill-Entscheidungen)
+
+Owner-Entscheidungen 2026-12-23 für #73: Zieltopologie ist der Caddy/VPS-Scaffold gemäß `OPERATIONS.md` (kein Traefik in diesem Paket). Implementierung, Runbook und praktische Tests erfolgen ausschließlich isoliert/synthetisch mit lokalen Docker-Test-Images, temporären Volumes/Ports und synthetischen Daten; kein VPS-Kauf, keine echten Daten, keine Produktion. Es wird ein explizites fail-closed Provisionierungsskript (`deploy/production/provision.sh`) mit Bestätigung `CONFIRM=provision-<IMKERVEREIN_INSTANCE_ID>` ergänzt, das nur fehlende externe Volumes/Labels/Marker und einen leeren PG-17-Cluster inklusive dedizierter App-Rolle anlegt und Bestehendes/fremde Identitäten verweigert. Ein Operationsskript (`deploy/production/ops.sh`) implementiert Lock, Stop-basierte Write-Pause (`worker`/`app`), verschlüsseltes und verifiziertes Offsite-Backup, Deploy, Restore, schema-kompatiblen Rollback, Smoke-Tests und interaktiven Admin-Bootstrap; `IMKERVEREIN_OPERATIONS_ENABLED` wird im Produktions-Compose nur kontrolliert aus der geschützten Umgebung durchgereicht (Default aus). Backup-Verschlüsselung nutzt das Standard-OpenSSL des Hosts (AES-256-CBC, PBKDF2/HMAC-SHA256, separates Manifest, Passphrase außerhalb Repo/Backup). Rollback ist nur schema-kompatibel zulässig; keine automatische Rückmigration/destruktiver Restore. G5a/Freigaben, #96-Custody, Offsite-Transport/Credentials, SMTP/Recht, Monitoring und ein Lauf auf echtem Server bleiben ausdrücklich offen; die Skripte sind kein Produktionsfreigabenachweis.
+
+Umfang/Betroffene Regel: Betrieb/Deployment #73; [../deploy/production/README.md](../../deploy/production/README.md), [../docs/INSTALLATION.md](../../docs/INSTALLATION.md), [../docs/BACKUP_RESTORE.md](../../docs/BACKUP_RESTORE.md), [../docs/OPERATIONS.md](../../docs/OPERATIONS.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

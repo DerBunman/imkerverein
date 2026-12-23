@@ -2,7 +2,7 @@
 
 Diese Anleitung beschreibt die lokale Installation (praktisch nutzbar mit synthetischen Daten) und die **vorbereitete** produktionsnahe Installation. Der Produktivbetrieb ist bis zu den Freigaben G1–G5b, insbesondere G4/G5a/G5b, gesperrt; siehe [`RELEASE_GATES.md`](RELEASE_GATES.md). Zusätzliche Planung und Kostenfreigaben stehen in [`OPERATIONS.md`](OPERATIONS.md). Es gibt derzeit keinen freigegebenen Produktions-Release-Stand und keine Git-Tags; technisch qualifizierte, private GHCR-Images vom 22.12.2026 sind mit Tag und Digests in [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22) dokumentiert, aber nicht produktionsfreigegeben.
 
-> **Warnung Produktion:** Der aktuelle Stand ist ein technisches Gerüst mit Guards. Es gibt kein Produktions-`init`-, `deploy`-, `backup`-, `restore`- oder `rollback`-Skript. Vor jedem produktionsnahen Schritt sind G5a, #73 (Release-/Recovery-Runbook), #141 (CI-Qualifikation), #96 (Schlüssel-Custody/Wiederherstellung) und die übrigen Gates erforderlich. Keine echten Mitglieds-, Zahlungs- oder Produktionsdaten verwenden.
+> **Warnung Produktion:** Der aktuelle Stand ist ein technisches Gerüst mit Guards sowie den #73-Skripten (`deploy/production/provision.sh`, `deploy/production/ops.sh`), die nur in einer isolierten synthetischen Umgebung validiert wurden. Vor jedem produktionsnahen Schritt sind G5a, #73-Freigabe, #141 (CI-Qualifikation), #96 (Schlüssel-Custody/Wiederherstellung) und die übrigen Gates erforderlich. Keine echten Mitglieds-, Zahlungs- oder Produktionsdaten verwenden; kein Lauf gegen einen echten Server ohne ausdrückliche Owner-Freigabe.
 
 ## 1. Systemvoraussetzungen
 
@@ -61,7 +61,7 @@ Die lokale Umgebung verwendet ausschließlich synthetische Daten und `@example.i
 | Backend-/PostgreSQL-Tests, Migrationen, Django-Check, Ruff, Security-Scans | Lokal über `make check`/`check-all` und als CI-Jobs vorgesehen. |
 | Produktions-Container-Guards (Volumes, Marker, PostgreSQL-System-Identifier) und Compose-Konfiguration | Als Skripte und CI-Assertions vorhanden; CI prüft Fehlerpfade mit temporären synthetischen Volumes. |
 | Native AMD64-/ARM64-Builds, parallele CI-Jobs, Multi-Arch-OCI-Manifeste, Cross-Arch-Restore | Workflow-Code vorhanden (`.github/workflows/checks.yml`, `infrastructure.yml`, `release.yml`), in [`CI_SECURITY.md`](CI_SECURITY.md) beschrieben. Der Release-Lauf 51185397579 (22.12.2026) hat den vollständigen Multi-Arch-Lauf, die strenge Qualifikation (`release_ready=true`) und die private GHCR-Publikation technisch nachgewiesen; unabhängiger Review, G4/#141 und Produktionsfreigabe bleiben offen. |
-| Produktive Installation auf Ziel-VPS, ACME/TLS, Host-Härtung, Offsite-Backup, Monitoring, Lasttest auf pico | **Offen / gesperrt** (G5a, #73, EPIC-11/12). Es existiert kein Produktivcluster und keine Freigabe. |
+| Produktive Installation auf Ziel-VPS, ACME/TLS, Host-Härtung, Offsite-Backup, Monitoring, Lasttest auf pico | **Offen / gesperrt** (G5a, #73-Freigabe, EPIC-11/12). #73-Provisionierungs-/Operationsskripte sind nur synthetisch isoliert getestet; es existiert kein Produktivcluster und keine Freigabe. |
 
 ## 3. Produktionsnahe Installation (vorbereitet, derzeit gesperrt)
 
@@ -98,64 +98,20 @@ docker volume create --label "imkerverein.instance=$IMKERVEREIN_INSTANCE_ID" imk
 
 `state-guard.sh` verlangt in den beiden Medien-Volumes sowie in den Caddy-Volumes jeweils eine Datei `.imkerverein-instance` im Wurzelverzeichnis mit exakt der Instanz-ID. Medien und Caddy-Zustand müssen dem Benutzer/der Gruppe `10001:10001` gehören (App/Worker/Caddy laufen als `10001:10001`).
 
-Diese manuellen Hilfsschritte sind **nicht** als Skript im Repository vorhanden; Befehle beispielhaft mit den freigegebenen Images (vor Nutzung prüfen):
-
-```sh
-# Medien öffentlich und privat (App-Image, das /app/media/... bereits als 10001 besitzt)
-docker run --rm --user 0:0 -e IMKERVEREIN_INSTANCE_ID \
-  -v imkerverein-prod-media-public:/target --entrypoint sh "$APP_IMAGE" \
-  -c 'printf "%s\n" "$IMKERVEREIN_INSTANCE_ID" > /target/.imkerverein-instance && chown -R 10001:10001 /target'
-
-docker run --rm --user 0:0 -e IMKERVEREIN_INSTANCE_ID \
-  -v imkerverein-prod-media-private:/target --entrypoint sh "$APP_IMAGE" \
-  -c 'printf "%s\n" "$IMKERVEREIN_INSTANCE_ID" > /target/.imkerverein-instance && chown -R 10001:10001 /target'
-
-# Caddy-Daten und -Konfiguration
-docker run --rm --user 0:0 -e IMKERVEREIN_INSTANCE_ID \
-  -v imkerverein-prod-caddy-data:/target --entrypoint sh "$CADDY_IMAGE" \
-  -c 'printf "%s\n" "$IMKERVEREIN_INSTANCE_ID" > /target/.imkerverein-instance && chown -R 10001:10001 /target'
-
-docker run --rm --user 0:0 -e IMKERVEREIN_INSTANCE_ID \
-  -v imkerverein-prod-caddy-config:/target --entrypoint sh "$CADDY_IMAGE" \
-  -c 'printf "%s\n" "$IMKERVEREIN_INSTANCE_ID" > /target/.imkerverein-instance && chown -R 10001:10001 /target'
-```
-
-`$APP_IMAGE` und `$CADDY_IMAGE` müssen die freigegebenen, digest-gepinnten Referenzen sein. Die Marker werden nur bei ausdrücklicher Provisionierung oder freigegebener Wiederherstellung gesetzt; sie ersetzen keine Backups.
+Die explizite Erstprovisionierung übernimmt Volumes, Labels, Marker, Eigentümerschaft und PG-Cluster mit dem fail-closed Skript `deploy/production/provision.sh` (Details und synthetischer Nachweis in [`../deploy/production/README.md`](../deploy/production/README.md)). Bestehende Volumes mit falscher Identität oder bestehende Daten ohne Marker werden verweigert; es gibt keine Lösch-, Reset- oder Prune-Pfade.
 
 ### Schritt 3: PostgreSQL-17-Cluster initialisieren und App-Rolle anlegen
 
-`postgres-guard.sh` verweigert den Start, wenn `PGDATA/PG_VERSION` fehlt oder nicht exakt `17` ist oder wenn der `Database system identifier` nicht exakt zu `POSTGRES_SYSTEM_IDENTIFIER` passt. Der Guard initialisiert daher nie selbst. Ein Provisioning-Skript gibt es nicht; erforderlich sind manuelle Schritte mit den PostgreSQL-17-Werkzeugen des Images:
+`postgres-guard.sh` verweigert den Start, wenn `PGDATA/PG_VERSION` fehlt oder nicht exakt `17` ist oder wenn der `Database system identifier` nicht exakt zu `POSTGRES_SYSTEM_IDENTIFIER` passt. Der Guard initialisiert daher nie selbst.
 
-1. Cluster im Volume `imkerverein-prod-postgres` (PGDATA `/var/lib/postgresql/data`) mit Major 17 initialisieren (Beispiel mit `initdb`; Kollation/Encoding vorher betrieblich festlegen und dokumentieren, siehe [`../deploy/production/README.md`](../deploy/production/README.md)):
+Nach dem Anlegen der geschützten `.env.production` (Schritt 4) initialisiert `provision.sh` bei leerem Volume einen PostgreSQL-17-Cluster (UTF-8, `C.UTF-8`, lokale Trust-Authentifizierung, SCRAM für die private Compose-Netzverbindung), legt `POSTGRES_DB` und eine dedizierte Nicht-Superuser-Rolle `POSTGRES_USER` an, vergibt Schema-Rechte und setzt die Restriktionen der Volumes/Marker:
 
-   ```sh
-   docker run --rm --user 0:0 -v imkerverein-prod-postgres:/var/lib/postgresql/data \
-     --entrypoint sh "$POSTGRES_IMAGE" -c \
-     'chown -R postgres:postgres /var/lib/postgresql/data && gosu postgres initdb -D /var/lib/postgresql/data'
-   ```
+```sh
+export PRODUCTION_ENV_FILE=/pfad/.env.production
+CONFIRM=provision-<IMKERVEREIN_INSTANCE_ID> sh deploy/production/provision.sh
+```
 
-   Hinweis: Dies ist ein ungetestetes Beispiel; Kollation/Encoding und Berechtigungen vor einer freigegebenen Nutzung auf dem Zielhost prüfen.
-
-2. System-Identifier auslesen und als `POSTGRES_SYSTEM_IDENTIFIER` in die Produktionskonfiguration übernehmen:
-
-   ```sh
-   docker run --rm -v imkerverein-prod-postgres:/var/lib/postgresql/data:ro \
-     --entrypoint pg_controldata "$POSTGRES_IMAGE" /var/lib/postgresql/data
-   ```
-
-   Das Feld `Database system identifier` exakt übernehmen.
-
-3. Datenbank `POSTGRES_DB` und eine **dedizierte Nicht-Superuser-Rolle** `POSTGRES_USER` mit Passwort anlegen und Rechte auf Datenbank/Schema vergeben. Dazu den Cluster kurz mit dem offiziellen PostgreSQL-Startpfad (ohne Compose-Guard) starten und `psql` als `postgres` ausführen; danach den temporären Container beenden und entfernen. Das folgende SQL ist ein unverbindliches Beispiel und kein getestetes Provisioning-Werkzeug:
-
-   ```sql
-   CREATE ROLE imkerverein_app LOGIN PASSWORD '<Passwort außerhalb Git>' NOSUPERUSER NOCREATEDB NOCREATEROLE;
-   CREATE DATABASE imkerverein OWNER imkerverein_app;
-   \connect imkerverein
-   REVOKE ALL ON SCHEMA public FROM PUBLIC;
-   GRANT ALL ON SCHEMA public TO imkerverein_app;
-   ```
-
-   Die Rolle darf nicht als Superuser oder Datenbank-Eigentümer-Ersatz für administrative Aufgaben dienen. Administrative/Recovery-Zugänge sind getrennt zu sichern.
+Das Skript gibt bei neuer Initialisierung die PostgreSQL-System-ID aus; sie muss bewusst als `POSTGRES_SYSTEM_IDENTIFIER` in `.env.production` übernommen werden. Ein zweiter Lauf ist idempotent und verweigert vorhandene fremde Identitäten. Die Rolle darf nicht als Superuser oder Datenbank-Eigentümer-Ersatz für administrative Aufgaben dienen; Administrative/Recovery-Zugänge sind getrennt zu sichern.
 
 ### Schritt 4: Geschützte Produktionskonfiguration außerhalb Git
 
@@ -164,7 +120,9 @@ Eine Datei (z. B. `.env.production`) **außerhalb des Repositories und außerhal
 - `DOMAIN`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `DJANGO_SECRET_KEY`, `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS`
 - `IMKERVEREIN_INSTANCE_ID`, `POSTGRES_SYSTEM_IDENTIFIER`
 - `APP_IMAGE`, `POSTGRES_IMAGE`, `CADDY_IMAGE` (jeweils digest-gepinnt)
+- `IMKERVEREIN_OPERATIONS_ENABLED` nur bei ausdrücklich freigegebenem realem Betrieb auf `1` setzen; leer/aus bleibt fail-closed. `compose.production.yaml` reicht den Schalter aus der Umgebung durch.
 - optional `CLUB_NAME`, `CLUB_TAGLINE`, `CLUB_HOME_EYEBROW` (Defaults sind die Werte des Imkervereins Brohltal)
+- für `ops.sh`: `BACKUP_DEST` (ausgelagertes Offsite-Verzeichnis) und `BACKUP_PASSPHRASE_FILE` (separate Datei außerhalb Repo/Backup, Modus 0400/0600)
 
 Die Vorlage enthält **keine** SMTP-, Zahlungs- oder Backup-Zugangsdaten. Die Schlüssel `DJANGO_SECRET_KEY` und `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS` sind getrennte Secrets: Der HMAC-Schlüsselring schützt Mitgliedsbericht-Snapshots und ist streng formatgebunden (`id:64-kleinhex`, komma-separiert; erster Eintrag signiert, alle prüfen). Custody, verschlüsselte Sicherung und Wiederherstellung dieses Schlüsselrings sind laut [`OPERATIONS.md`](OPERATIONS.md) noch nicht festgelegt/qualifiziert; Produktion/Restore mit #96-Nachweisen bleibt bis Owner-Freigabe gesperrt. Details: [`CONFIGURATION.md`](CONFIGURATION.md).
 
@@ -196,28 +154,26 @@ docker compose --project-directory "$PWD" --env-file .env.production -f compose.
 
 ### Schritt 7: Datenbank starten und Migrationen
 
-Vor schreibenden Schritten: Worker stoppen, Schreibpause sicherstellen, konsistentes Backup samt Verifikation erstellen (siehe [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md) und [`ADMINISTRATION.md`](ADMINISTRATION.md)). Ein Produktions-Upgrade-/Migrationswrapper mit Lock und Schreibpause existiert nicht und gehört zu #73. Vorbereitete manuelle Schritte (nicht validiert):
+Der #73-Operationsablauf ist in `deploy/production/ops.sh` implementiert und synthetisch validiert (Details: [`../deploy/production/README.md`](../deploy/production/README.md)); die Produktionsfreigabe bleibt offen. `ops.sh deploy` übernimmt Preflight, exklusiven Lock, Worker-/App-Stopp als Write-Pause, verschlüsseltes verifiziertes Offsite-Backup vor Migration, `migrate --noinput`, Start, Smoke-Checks und Release-Metadaten:
 
 ```sh
-# Datenbank mit Guard starten (erwartet initialisierten Cluster + passende System-ID)
-docker compose --project-directory "$PWD" --env-file .env.production -f compose.production.yaml up -d --wait db
-
-# Schema prüfen und anschließend geprüfte Migrationen ausführen
-docker compose --project-directory "$PWD" --env-file .env.production -f compose.production.yaml \
-  run --rm --no-deps app python src/manage.py migrate --check
-docker compose --project-directory "$PWD" --env-file .env.production -f compose.production.yaml \
-  run --rm --no-deps app python src/manage.py migrate --noinput
+export PRODUCTION_ENV_FILE=/pfad/.env.production
+export BACKUP_DEST=/pfad/offsite/backups
+export BACKUP_PASSPHRASE_FILE=/pfad/backup-passphrase
+export PRODUCTION_STATE_DIR=/var/lib/imkerverein-prod
+sh deploy/production/ops.sh preflight
+sh deploy/production/ops.sh deploy
+sh deploy/production/ops.sh smoke
 ```
 
-Die App startet über `state-guard.sh`; `run`/`exec` umgehen den Entrypoint-Start nicht (der Guard prüft die Medienmarker). `migrate --check` ist Pflicht, weil `/readyz/` nur `SELECT 1` prüft und keinen Migrationsstand erkennt.
+Die App startet über `state-guard.sh`; `run`/`exec` umgehen den Entrypoint-Start nicht (der Guard prüft die Medienmarker). `migrate --check` ist Pflicht, weil `/readyz/` nur `SELECT 1` prüft und keinen Migrationsstand erkennt. Ein Backupfehler bricht vor Migration ab; Fehler bei Migration/Start/Smoke lassen die Writer gestoppt.
 
 ### Schritt 8: Admin-Konto und Erstkonfiguration
 
-Es gibt **kein** produktives Provisioning-/Admin-Werkzeug:
-
-- Die vorhandenen Management Commands `demo_invitation` und `demo_role_admin` sowie die Rollenverwaltung sind ausschließlich auf die isolierte lokale Entwicklung (`config.settings_dev`, `IMKERVEREIN_LOCAL_DEVELOPMENT=1`, DB `imkerverein_dev`, `@example.invalid`) beschränkt und verweigern den Produktivbetrieb.
+- Der erste Recovery-Administrator kann nach ausdrücklicher Aktivierung von `IMKERVEREIN_OPERATIONS_ENABLED=1` und laufender App interaktiv über `sh deploy/production/ops.sh bootstrap-admin <EMAIL>` (`bootstrap_recovery_admin`) eingerichtet werden; Passwörter werden interaktiv abgefragt und nicht in Argumenten/Logs geführt.
+- Die vorhandenen Management Commands `demo_invitation` und `demo_role_admin` sowie die Rollenverwaltung bleiben ausschließlich auf die isolierte lokale Entwicklung (`config.settings_dev`, `IMKERVEREIN_LOCAL_DEVELOPMENT=1`, DB `imkerverein_dev`, `@example.invalid`) beschränkt.
 - Die native Django-Admin-Route `/admin/` ist absichtlich nicht eingebunden (404). Ein Django-Superuser hätte keine fachlichen Rechte und keine Admin-Oberfläche.
-- Die produktive Konto-/Mitgliedsbindung, Rollenaktivierung und ein abgesicherter Erst-Admin-/Recovery-Weg sind offen und abnahmepflichtig (#39, #77-prep, #73).
+- Produktive Konto-/Mitgliedsbindung, Rollenaktivierung und Datenschutzprozesse bleiben offen und abnahmepflichtig (#39, #77-prep, #73; G5a).
 - Passwortänderungen für bestehende Konten sind über das Django-Standardkommando `changepassword` möglich (lokal belegt in [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md)); produktiv ist dieses Vorgehen nicht qualifiziert.
 - Kontaktformular, Mitgliedsanträge, Passwort-Reset-Versand und Live-SMTP sind in `config.settings` deaktiviert.
 
@@ -232,7 +188,7 @@ Die Vereinsidentität kann über `CLUB_NAME`, `CLUB_TAGLINE`, `CLUB_HOME_EYEBROW
 
 ### Schritt 10: Backup einrichten
 
-Ein produktives Backup-/Restore-/Verify-Skript ist **nicht vorhanden**. Vor jedem Pilot-/Produktivbetrieb müssen verschlüsselte Offsite-Backups von PostgreSQL und Medien, separate Zugangsdaten, Recovery-Schlüssel-Custody, Retention, Integritätsprüfung und getestete Wiederherstellung nach #73 festgelegt und praktisch geprüft werden. Volumes, Snapshots des Hosters oder ein lokaler Backup-Ordner ersetzen dies nicht. Konzept und Grenzen: [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md).
+`ops.sh backup` erstellt ein verschlüsseltes Offsite-Backup (OpenSSL AES-256-CBC, PBKDF2/HMAC-SHA256, Manifest) aus PostgreSQL, Medien und Caddy-Zustand, verifiziert es und stellt bei Fehler sicher, dass die Writer gestoppt bleiben. Restore/Rollback erfolgen über `ops.sh restore`/`ops.sh rollback` (explizite Bestätigung; nur schema-kompatibler Image-Rollback). Die Skripte sind nur synthetisch validiert. Vor jedem Pilot-/Produktivbetrieb müssen Offsite-Ziel und getrennte Zugangsdaten, Recovery-Schlüssel-Custody (#96), Retention, Integritätsprüfung, Monitoring und ein Restore-Test auf separater Zielumgebung festgelegt und freigegeben werden. Volumes, Snapshots des Hosters oder ein lokaler Backup-Ordner ersetzen dies nicht. Konzept und Grenzen: [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md).
 
 ### Schritt 11: Funktions- und Sicherheitsprüfung
 
@@ -265,9 +221,9 @@ Weitere Prüfungen (Optionals im Arbeitsstand): finanzielle Read-only-Audits `au
 ## 4. Bekannte Lücken und Abhängigkeiten der produktionsnahen Installation
 
 - Keine produktionsfreigegebenen GHCR-Images und keine Git-Tags; die technische Release-Qualifikation und private GHCR-Publikation vom 22.12.2026 (Run 51185397579) sind nachgewiesen, ersetzen aber weder unabhängigen Review noch G4/#141/#73/#96 oder G5a.
-- Kein Produktions-Init/Provisioning, kein Lock-/Schreibpausen-/Upgrade-/Rollback-Runbook (#73).
-- Kein produktives Backup-/Restore-/Verify-/Reconciliation-Verfahren und keine Schlüssel-Custody (#96/#73).
-- Kein Erst-Admin-/Recovery-Provisioning und keine produktive Rollen-/Kontobindung.
+- #73-Skripte für Provisionierung, Lock/Write-Pause, verschlüsseltes Backup, Deploy, Restore, schema-kompatiblen Rollback und Smoke-Tests sind implementiert und nur synthetisch validiert; keinen Lauf auf Ziel-VPS/Produktion durchgeführt.
+- Kein produktiver Offsite-Transport/Retention/Reconciliation-Automatik und keine Schlüssel-Custody (#96/#73).
+- Erst-Admin-Bootstrap ist über `ops.sh bootstrap-admin` interaktiv vorbereitet; produktive Konto-/Mitgliedsbindung, Rollenfreigabe und Datenschutzprozesse bleiben offen (#39/#77-prep).
 - Keine Host-Härtung, Firewall, systemd-/Docker-Autostart-, Logrotations-, Monitoring-/Alerting- oder Swap-Konfiguration im Repository.
 - Keine praktische Last-/Restore-/Browser-Qualifikation auf der Zielumgebung (G4/EPIC-11).
 
