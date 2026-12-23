@@ -27,10 +27,12 @@
     }
     encode zstd gzip
     handle /mail {
-        basic_auth {
-            {env.MAILPIT_USER} {env.MAILPIT_PASSWORD_HASH}
+        route {
+            basic_auth {
+                {env.MAILPIT_USER} {env.MAILPIT_PASSWORD_HASH}
+            }
+            redir * /mail/ 308
         }
-        redir * /mail/ 308
     }
     handle /mail/* {
         basic_auth {

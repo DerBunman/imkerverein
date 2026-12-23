@@ -233,7 +233,7 @@ Bei Abweichungen zwischen diesem Dokument und bestehenden Grundlagen gilt der ta
 
 ## 5. Pilot-Deployment auf eigenem VPS (Owner-Freigabe 2026-12-23)
 
-**Status: technischer Pilot, keine Produktionsfreigabe.** Der Owner hat am 23.12.2026 den Pilotbetrieb auf dem neu angemieteten VPS `iv-brohltal.bunnybase.de` freigegeben und die dafür nötige Ausnahme für den Pilot-Build-/Deploy-Pfad dokumentiert (siehe [`agents/DECISIONS.md`](agents/DECISIONS.md) und [`adr/0024-pilot-vps-deployment.md`](adr/0024-pilot-vps-deployment.md)). Der Pilot läuft mit Mailpit ausschließlich als Testpostfach; es gibt keinen Live-SMTP-Versand, keine echten Zahlungen, keine echten Mitgliederimporte und keine Offsite-Backup-Automatik. G1–G5a/G5b, #141, #182, #96 und der unabhängige Review nach R28 bleiben offen. Die bestehenden Regeln für Produktion, Datenschutz und Release-Gates werden durch diesen Abschnitt nicht abgeschwächt.
+**Status: technischer Pilot, keine Produktionsfreigabe.** Der Owner hat am 23.12.2026 den Pilotbetrieb auf dem neu angemieteten VPS `iv-brohltal.bunnybase.de` freigegeben und die dafür nötige Ausnahme für den Pilot-Build-/Deploy-Pfad dokumentiert (siehe [`agents/DECISIONS.md`](agents/DECISIONS.md) und [`adr/0024-pilot-vps-deployment.md`](adr/0024-pilot-vps-deployment.md)). Der Pilot ist mit Mailpit ausschließlich als Testpostfach konfiguriert; es gibt keinen Live-SMTP-Versand, keine echten Zahlungen, keine echten Mitgliederimporte und keine Offsite-Backup-Automatik. G1–G5a/G5b, #141, #182, #96 und der unabhängige Review nach R28 bleiben offen. Die bestehenden Regeln für Produktion, Datenschutz und Release-Gates werden durch diesen Abschnitt nicht abgeschwächt.
 
 **Zielumgebung:** `iv-brohltal.bunnybase.de`, 1 vCPU / 2 GB RAM / 20 GB SSD, Debian 13 (trixie), AMD64; DNS zeigt auf `153.56.248.221` (nur IPv4). Caddy terminiert HTTPS automatisch per Let's Encrypt (ACME); öffentlich sind nur TCP 22 (SSH; in dieser Anleitung über `ufw` für alle Quellen offen, Quellbeschränkung/Härtung offen), TCP 80/443 und UDP 443 (Caddy). Die Anwendung heißt im Compose-Projekt `app` (nicht `web`); Mailpit ist nicht öffentlich gebunden und nur über `https://iv-brohltal.bunnybase.de/mail/` mit Basic Auth erreichbar. Der erste erfolgreiche Workflow-/ACME-/VPS-Lauf ist nach Merge/Deploy nachzuweisen.
 
@@ -305,6 +305,7 @@ GitHub Secrets (Repository → Settings → Secrets and variables → Actions): 
 Hash erzeugen (Klartext nicht in Shell-Historie oder Logs ausgeben). Das lokale Projekt-Caddy-Image kann auf dem eigenen Rechner genutzt werden; auf dem Server ohne lokales Tag dient nach dem ersten Pull/Deploy der laufende Caddy-Container (`docker compose ... exec -T caddy caddy hash-password`, siehe Änderungsanleitung unten) oder ein passendes Caddy-Image:
 
 ```sh
+umask 077
 read -r -s -p 'Mailpit-Passwort: ' MAILPIT_PW; echo
 printf '%s\n' "$MAILPIT_PW" | docker run --rm -i --entrypoint caddy imkerverein-caddy:pilot hash-password \
   | sed 's/\$/$$/g' > /tmp/mailpit-hash
@@ -320,6 +321,7 @@ Das Passwort wird nur in `/opt/imkerverein/.env` als bcrypt-Hash (`MAILPIT_PASSW
 ```sh
 cd /opt/imkerverein
 set -eu
+umask 077
 read -r -s -p 'Neues Mailpit-Passwort: ' PW; echo
 HASH="$(printf '%s\n' "$PW" | \
   docker compose --project-directory /opt/imkerverein \
@@ -340,7 +342,7 @@ docker compose --project-directory /opt/imkerverein \
   -f compose.pilot.yaml up -d --force-recreate caddy
 ```
 
-Prüfung: `https://iv-brohltal.bunnybase.de/mail/` muss ohne Zugangsdaten `401` liefern; Anmeldung mit Benutzer `imkerverein` und dem neuen Passwort. Bei Problemen die `.env.bak.*`-Sicherung zurückkopieren und Caddy neu erzeugen. Die Root-Datei `/root/imkerverein-pilot-mailpit-password` enthält das ursprüngliche Klartextpasswort und ist nach einer Änderung zu aktualisieren oder zu löschen; `.env`-Backups enthalten den alten Hash und sind nach erfolgreicher Prüfung zu entfernen. `MAILPIT_USER` kann in `.env` ebenfalls geändert werden; die Mailpit-UI erhält dadurch keine eigene Anmeldung (nur Caddy Basic Auth). Keine Passwörter in Git, Tickets, Logs oder Shell-Historien schreiben.
+Prüfung: `https://iv-brohltal.bunnybase.de/mail/` muss ohne Zugangsdaten `401` liefern; Anmeldung mit Benutzer `imkerverein` und dem neuen Passwort. Bei Problemen die `.env.bak.*`-Sicherung zurückkopieren und Caddy neu erzeugen. Die Root-Datei `/root/imkerverein-pilot-mailpit-password` enthält das ursprüngliche Klartextpasswort und sollte nach Übernahme in einen Passwortmanager gelöscht (oder nach einer Änderung aktualisiert) werden; `.env`-Backups enthalten den alten Hash und sind nach erfolgreicher Prüfung zu entfernen. `MAILPIT_USER` kann in `.env` ebenfalls geändert werden; die Mailpit-UI erhält dadurch keine eigene Anmeldung (nur Caddy Basic Auth). Keine Passwörter in Git, Tickets, Logs oder Shell-Historien schreiben.
 
 ### 5.4 Caddy-Konfiguration
 

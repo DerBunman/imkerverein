@@ -41,6 +41,7 @@ class PilotVpsDeploymentTests(unittest.TestCase):
         for required in (
             "{$DOMAIN}",
             "handle /mail {",
+            "route {",
             "redir * /mail/ 308",
             "handle /mail/* {",
             "basic_auth {",
@@ -90,6 +91,7 @@ class PilotVpsDeploymentTests(unittest.TestCase):
             "compose up -d --wait db",
             "compose run --rm --no-deps -T app python src/manage.py migrate --noinput",
             "compose up -d --remove-orphans --wait",
+            "compose up -d --force-recreate --no-deps caddy",
             "https://$VPS_HOST/healthz/",
             "https://$VPS_HOST/readyz/",
             "https://$VPS_HOST/mail/",

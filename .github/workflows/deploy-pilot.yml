@@ -234,6 +234,7 @@ jobs:
           compose up -d --wait db
           compose run --rm --no-deps -T app python src/manage.py migrate --noinput
           compose up -d --remove-orphans --wait
+          compose up -d --force-recreate --no-deps caddy
           compose ps
           REMOTE
           attempt=0
