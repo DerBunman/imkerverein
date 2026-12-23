@@ -37,6 +37,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:?Set dedicated application role}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set application password}
       IMKERVEREIN_INSTANCE_ID: ${IMKERVEREIN_INSTANCE_ID:?Set deployment identity}
+      IMKERVEREIN_OPERATIONS_ENABLED: "${IMKERVEREIN_OPERATIONS_ENABLED:-}"
       MEDIA_ROOT: /app/media/private
       PUBLIC_MEDIA_ROOT: /app/media/public
       CLUB_NAME: "${CLUB_NAME:-Imkerverein Brohltal}"
