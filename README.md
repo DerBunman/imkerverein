@@ -76,9 +76,9 @@ Sicherheitsprobleme bitte vertraulich gemäß [`SECURITY.md`](SECURITY.md) melde
 
 ## Lizenz
 
-Copyright (C) 2026 Lorenz Werner.
+Copyright (C) 2026 Imkerverein Brohltal und Lorenz Werner.
 
-Der Quellcode dieses Projekts steht unter der [GNU Affero General Public License, Version 3 oder später](LICENSE) (**AGPL-3.0-or-later**). Der Quellcode ist öffentlich verfügbar unter https://github.com/DerBunman/imkerverein; die Weboberfläche verlinkt für Nutzer auf Quellcode und Lizenz.
+Der Quellcode dieses Projekts steht unter der [GNU Affero General Public License, Version 3 oder später](LICENSE) (**AGPL-3.0-or-later**). Der Quellcode ist öffentlich verfügbar unter https://github.com/DerBunman/imkerverein; die Lizenz- und Quellcodehinweise bleiben über die Lizenzseite der Anwendung erreichbar.
 
 **Vereinsbezogene Inhalte und Kennzeichen:** Das Logo, die geschützten Kennzeichen sowie die ausdrücklich als vereinseigen gekennzeichneten Grafiken, Fotografien, Texte und sonstigen Inhalte des Imkervereins Brohltal sind nicht Bestandteil der AGPL-Lizenzierung des Softwarecodes, soweit diese Inhalte separat geschützt sind und nicht bereits wirksam unter einer entsprechenden freien Lizenz veröffentlicht wurden. Soweit die entsprechenden Rechte beim Imkerverein Brohltal liegen, bleiben diese Rechte vorbehalten. Eine darüber hinausgehende Nutzung, Vervielfältigung oder Weitergabe dieser Inhalte bedarf einer entsprechenden Berechtigung, sofern sie nicht bereits gesetzlich gestattet ist. Die Lizenzierung des Softwarecodes beinhaltet keine Erlaubnis zur Verwendung geschützter Vereinskennzeichen oder zur Darstellung einer nicht bestehenden organisatorischen Verbindung zum Imkerverein Brohltal. Inhalte Dritter unterliegen den jeweils angegebenen Lizenz- und Nutzungsbedingungen.
 

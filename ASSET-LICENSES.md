@@ -4,7 +4,7 @@ Dieses Dokument ergänzt die Lizenzdatei [`LICENSE`](LICENSE) und trennt den unt
 
 ## Softwarelizenz
 
-Der Quellcode dieses Projekts steht unter der GNU Affero General Public License, Version 3 oder später (**AGPL-3.0-or-later**), gemäß der im Repository enthaltenen Lizenzdatei [`LICENSE`](LICENSE). Copyright (C) 2026 Lorenz Werner. Die vollständige Lizenzdatei wird nicht durch dieses Dokument verändert.
+Der Quellcode dieses Projekts steht unter der GNU Affero General Public License, Version 3 oder später (**AGPL-3.0-or-later**), gemäß der im Repository enthaltenen Lizenzdatei [`LICENSE`](LICENSE). Copyright (C) 2026 Imkerverein Brohltal und Lorenz Werner. Die vollständige Lizenzdatei wird nicht durch dieses Dokument verändert.
 
 Die Software wird primär für die organisatorischen und fachlichen Anforderungen des Imkervereins Brohltal entwickelt. Die Veröffentlichung unter der AGPL-3.0-or-later ermöglicht auch anderen Imkervereinen die eigenständige Nutzung, Anpassung und Weitergabe des Softwarecodes im Rahmen dieser Lizenz.
 

@@ -11,7 +11,7 @@ PREVIEW_KEY = "local_design_preset"
 SOURCE_CODE_URL = "https://github.com/DerBunman/imkerverein"
 LICENSE_NAME = "AGPL-3.0-or-later"
 LICENSE_URL = f"{SOURCE_CODE_URL}/blob/main/LICENSE"
-COPYRIGHT_NOTICE = "© 2026 Lorenz Werner"
+COPYRIGHT_NOTICE = "© 2026 Imkerverein Brohltal und Lorenz Werner"
 
 
 def local_preview_enabled():
