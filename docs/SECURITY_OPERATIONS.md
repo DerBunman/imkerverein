@@ -56,7 +56,7 @@ Zielumgebung (Planung, nicht praktisch validiert): Linux (Debian 13 minimal), 1 
 ## 8. Updates und Abhängigkeiten
 
 - Abhängigkeiten sind gepinnt (uv.lock, Digest-/SHA-Pins), SBOMs/Scans in CI; Renovate nur gehostet für dieses Repository, kein Renovate-/Build-Runner auf dem VPS. Sicherheitsupdates bevorzugen; Automerge ist deaktiviert, bis ein fail-closed Merge-Gate belegt ist ([`adr/0007-low-maintenance-updates.md`](adr/0007-low-maintenance-updates.md)).
-- Release/Produktion sind blockiert: Multi-Arch-CI-Code vorhanden, aber kein nachgewiesener vollständiger Multi-Arch-Lauf/Release/GHCR-Publikation; unabhängige AMD64-/ARM64-Evidenz für App/PostgreSQL/Caddy erforderlich. Owner entscheidet allein über dokumentierte CVE-Restrisiken mit Frist; keine autonome Risikoakzeptanz ([`SECURITY_FINDINGS_REVIEW.md`](SECURITY_FINDINGS_REVIEW.md)).
+- Release/Produktion bleiben freigabepflichtig: Der vollständige Multi-Arch-Lauf, die strenge Qualifikation (`release_ready=true`) und die private GHCR-Publikation der drei Images sind für `main` `fe510e2` am 22.12.2026 technisch nachgewiesen (Run 51185397579, Digests in [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22)); unabhängiger Review, G4/#141/#96, #73, G5a/G5b und Produktionsfreigabe stehen weiterhin aus. Owner entscheidet allein über dokumentierte CVE-Restrisiken mit Frist; keine autonome Risikoakzeptanz ([`SECURITY_FINDINGS_REVIEW.md`](SECURITY_FINDINGS_REVIEW.md)).
 - Updates nur nach Backup, Migrationsprüfung, Review und Gates; keine ungeprüften Major-/Runtime-/DB-Major-Sprünge; keine kostenpflichtigen Dienste/Quoten ohne Freigabe.
 
 ## 9. Umgang mit Sicherheitsmeldungen und Vorfällen

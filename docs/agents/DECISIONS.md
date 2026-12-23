@@ -240,6 +240,8 @@ Release-Qualifikationslauf 51149156006 (2026-12-22): Anwendungs-, Restore- und C
 
 Abweichend von der noch ausstehenden unabhängigen Review-Anforderung (R28/G4) erlaubt der Owner die GHCR-Publikation vor Abschluss des unabhängigen Reviews ausschließlich als technische Artefakte zur Vorbereitung und Qualifikation. Damit sind keine Produktions-, Pilot-, G4- oder G5-Freigabe und kein Issue-/PR-Abschluss verbunden; das OpenAI-Kontingent bleibt für den unabhängigen Review ausstehend, die Images sind als nicht produktionsfreigegeben zu kennzeichnen, und der unabhängige Review bleibt offen. #73 bleibt ein nachfolgender separater Auftrag.
 
+Ergebnis 2026-12-22: Der Release-Workflow-Lauf 51185397579 auf `main` `fe510e2d861a78a29f0a1637c51b28ccfbae43d4` bestand die vollständige strenge Qualifikation (`release_ready=true`) und veröffentlichte die drei privaten GHCR-Multi-Arch-Manifeste mit Tag `sha-fe510e2d861a78a29f0a1637c51b28ccfbae43d4` (App `sha256:6441b461e777a17ca3d27e7cf163fd7fe17d89fef30fc570f80b8171b3a99eb5`, PostgreSQL `sha256:76ea1c456638548f7a13b7ef4275c67659421f6a9b450b59c07513acd99f4330`, Caddy `sha256:d6577d38b2f6c23604e0e12361a94a4fef1a6ae4b82bec1d1b667086eb0d5a62`). Die vorherigen Publish-Versuche waren nach grüner Validierung an intermittierenden GHCR-`unknown blob`-Pushfehlern gescheitert; PR #222 ergänzte eine begrenzte fail-closed Retry-Logik. Die Pakete bleiben privat, die unabhängige Review-Anforderung und alle Produktions-/Pilotgates bleiben offen.
+
 Umfang/Betroffene Regel: Release-/GHCR-Qualifikation #141/#73; [RELEASE_GATES.md](../RELEASE_GATES.md), [CI_SECURITY.md](../CI_SECURITY.md), [OPERATIONS.md](../OPERATIONS.md).
 
 ### 2026-12-22 — Rückwirkende Gültigkeitsdaten für Mitgliedschaftstypregeln

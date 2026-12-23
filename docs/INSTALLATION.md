@@ -1,6 +1,6 @@
 # Installation
 
-Diese Anleitung beschreibt die lokale Installation (praktisch nutzbar mit synthetischen Daten) und die **vorbereitete** produktionsnahe Installation. Der Produktivbetrieb ist bis zu den Freigaben G1–G5b, insbesondere G4/G5a/G5b, gesperrt; siehe [`RELEASE_GATES.md`](RELEASE_GATES.md). Zusätzliche Planung und Kostenfreigaben stehen in [`OPERATIONS.md`](OPERATIONS.md). Es gibt derzeit keinen freigegebenen Release-Stand, keine Git-Tags und keine nachgewiesene GHCR-Publikation produktiver Images.
+Diese Anleitung beschreibt die lokale Installation (praktisch nutzbar mit synthetischen Daten) und die **vorbereitete** produktionsnahe Installation. Der Produktivbetrieb ist bis zu den Freigaben G1–G5b, insbesondere G4/G5a/G5b, gesperrt; siehe [`RELEASE_GATES.md`](RELEASE_GATES.md). Zusätzliche Planung und Kostenfreigaben stehen in [`OPERATIONS.md`](OPERATIONS.md). Es gibt derzeit keinen freigegebenen Produktions-Release-Stand und keine Git-Tags; technisch qualifizierte, private GHCR-Images vom 22.12.2026 sind mit Tag und Digests in [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22) dokumentiert, aber nicht produktionsfreigegeben.
 
 > **Warnung Produktion:** Der aktuelle Stand ist ein technisches Gerüst mit Guards. Es gibt kein Produktions-`init`-, `deploy`-, `backup`-, `restore`- oder `rollback`-Skript. Vor jedem produktionsnahen Schritt sind G5a, #73 (Release-/Recovery-Runbook), #141 (CI-Qualifikation), #96 (Schlüssel-Custody/Wiederherstellung) und die übrigen Gates erforderlich. Keine echten Mitglieds-, Zahlungs- oder Produktionsdaten verwenden.
 
@@ -60,12 +60,12 @@ Die lokale Umgebung verwendet ausschließlich synthetische Daten und `@example.i
 | Lokaler Compose-Stack (`make init/up/test`, Demo-Daten, Mailpit, Offline-Zahlungsmock) | Implementiert; praktische Installation, Backup/Restore und lokale Admin-Befehle wurden in einer isolierten synthetischen Testumgebung validiert (Ergebnisse siehe [`BACKUP_RESTORE.md`](BACKUP_RESTORE.md#64-praktische-lokale-validierung-isoliert-synthetisch) und Abschlussbericht). Zusätzliche Nachweise in [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md) und [`ROADMAP.md`](ROADMAP.md). |
 | Backend-/PostgreSQL-Tests, Migrationen, Django-Check, Ruff, Security-Scans | Lokal über `make check`/`check-all` und als CI-Jobs vorgesehen. |
 | Produktions-Container-Guards (Volumes, Marker, PostgreSQL-System-Identifier) und Compose-Konfiguration | Als Skripte und CI-Assertions vorhanden; CI prüft Fehlerpfade mit temporären synthetischen Volumes. |
-| Native AMD64-/ARM64-Builds, parallele CI-Jobs, Multi-Arch-OCI-Manifeste, Cross-Arch-Restore | Workflow-Code im Arbeitsstand vorhanden (u. a. `.github/workflows/checks.yml`, `infrastructure.yml`, `release.yml`), in [`CI_SECURITY.md`](CI_SECURITY.md) beschrieben. Ein erfolgreicher vollständiger Multi-Arch-Lauf, die Release-Qualifikation und eine GHCR-Publikation sind **nicht nachgewiesen**; Release bleibt bis zu diesen Nachweisen und Reviews blockiert. |
+| Native AMD64-/ARM64-Builds, parallele CI-Jobs, Multi-Arch-OCI-Manifeste, Cross-Arch-Restore | Workflow-Code vorhanden (`.github/workflows/checks.yml`, `infrastructure.yml`, `release.yml`), in [`CI_SECURITY.md`](CI_SECURITY.md) beschrieben. Der Release-Lauf 51185397579 (22.12.2026) hat den vollständigen Multi-Arch-Lauf, die strenge Qualifikation (`release_ready=true`) und die private GHCR-Publikation technisch nachgewiesen; unabhängiger Review, G4/#141 und Produktionsfreigabe bleiben offen. |
 | Produktive Installation auf Ziel-VPS, ACME/TLS, Host-Härtung, Offsite-Backup, Monitoring, Lasttest auf pico | **Offen / gesperrt** (G5a, #73, EPIC-11/12). Es existiert kein Produktivcluster und keine Freigabe. |
 
 ## 3. Produktionsnahe Installation (vorbereitet, derzeit gesperrt)
 
-Die folgenden Schritte beschreiben den **vorhandenen** Stand und die erforderlichen manuellen Vorbereitungen. Sie sind **nicht im Repository automatisiert und nicht praktisch validiert**. Sie dürfen erst nach G5a und im Rahmen des #73-Runbooks mit freigegebenen Images ausgeführt werden. Es existieren **keine** freigegebenen GHCR-Images und keine Produktions-Images mit nachgewiesenem Digest.
+Die folgenden Schritte beschreiben den **vorhandenen** Stand und die erforderlichen manuellen Vorbereitungen. Sie sind **nicht im Repository automatisiert und nicht praktisch validiert**. Sie dürfen erst nach G5a und im Rahmen des #73-Runbooks mit freigegebenen Images ausgeführt werden. Technisch qualifizierte private GHCR-Images mit nachgewiesenem Digest existieren seit dem 22.12.2026 (siehe [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22)); sie sind ausdrücklich nicht produktionsfreigegeben.
 
 ### Schritt 0: Freigaben und Voraussetzungen
 
@@ -172,7 +172,7 @@ Nicht in `compose.production.yaml` durchgereichte, aber in `settings.py` unterst
 
 ### Schritt 5: Images und Digests
 
-Produktions-Compose startet ausschließlich explizit referenzierte, digest-gepinnte GHCR-Images (`ghcr.io/derbunman/imkerverein@sha256:...`, `...-postgres@...`, `...-caddy@...`). `preflight.sh` prüft dieses Format. Es gibt derzeit **keine** veröffentlichten/qualifizierten produktiven Images; der Release-Workflow ist durch Gates und fehlende praktische Nachweise blockiert. Vor einem späteren Betrieb sind die Digests aus einem erfolgreichen, freigegebenen Release zu übernehmen und zu dokumentieren; niemals `latest` oder lokal gebaute Dev-Images verwenden. Der Release-Publish-Pfad sieht Multi-Architektur-Manifeste (AMD64/ARM64) unter dem Tag `sha-<Commit>` vor; dies ist Workflow-Code, keine nachgewiesene Publikation.
+Produktions-Compose startet ausschließlich explizit referenzierte, digest-gepinnte GHCR-Images (`ghcr.io/derbunman/imkerverein@sha256:...`, `...-postgres@...`, `...-caddy@...`). `preflight.sh` prüft dieses Format. Die erste technische GHCR-Publikation (Run 51185397579, `main` `fe510e2`) ist mit Tag `sha-fe510e2...` und drei Multi-Arch-Manifest-Digests in [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22) dokumentiert; die Pakete sind privat und nicht produktionsfreigegeben. Vor einem späteren Betrieb sind die Digests aus einem ausdrücklich freigegebenen Release zu übernehmen und zu dokumentieren; niemals `latest` oder lokal gebaute Dev-Images verwenden. Weitere Release-/Produktions-Gates (#73, #96, G4/G5a, unabhängiger Review) bleiben offen.
 
 ### Schritt 6: Read-only-Preflight und Compose-Prüfung
 
@@ -264,7 +264,7 @@ Weitere Prüfungen (Optionals im Arbeitsstand): finanzielle Read-only-Audits `au
 
 ## 4. Bekannte Lücken und Abhängigkeiten der produktionsnahen Installation
 
-- Keine freigegebenen GHCR-Images, keine Tags, keine nachgewiesene Release-Qualifikation; Multi-Arch-Workflow-Code ohne praktischen Erfolgsnachweis.
+- Keine produktionsfreigegebenen GHCR-Images und keine Git-Tags; die technische Release-Qualifikation und private GHCR-Publikation vom 22.12.2026 (Run 51185397579) sind nachgewiesen, ersetzen aber weder unabhängigen Review noch G4/#141/#73/#96 oder G5a.
 - Kein Produktions-Init/Provisioning, kein Lock-/Schreibpausen-/Upgrade-/Rollback-Runbook (#73).
 - Kein produktives Backup-/Restore-/Verify-/Reconciliation-Verfahren und keine Schlüssel-Custody (#96/#73).
 - Kein Erst-Admin-/Recovery-Provisioning und keine produktive Rollen-/Kontobindung.

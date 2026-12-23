@@ -233,7 +233,7 @@ Für Produktion entsprechend `docker compose --project-directory "$PWD" --env-fi
   docker buildx imagetools inspect <registry>/<image>:<tag>
   docker version
   ```
-  (Die Release-/Multi-Arch-Images sind derzeit nicht freigegeben/veröffentlicht; `buildx`-Prüfung erst nach freigegebenem Release sinnvoll.) Lokal: `make check-images`/`make benchmark-runtime` bauen ausschließlich lokale Tags.
+  (Die Release-/Multi-Arch-Images sind seit dem 22.12.2026 als private technische GHCR-Artefakte veröffentlicht, aber nicht produktionsfreigegeben; Digests in [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22). Lokal: `make check-images`/`make benchmark-runtime` bauen ausschließlich lokale Tags.)
 - **Sichere Lösung:** Passende Images für die Host-Architektur verwenden (Produktion ARM64-Ziel, AMD64 alternativ); keine Architektur-Prüfungen oder CI-Gates umgehen; Cross-Arch-Restore erfolgt über logischen Dump/Restore, **nicht** durch Kopieren des PostgreSQL-Datenverzeichnisses. Workflow-/Runner-Änderungen nicht ohne Freigabe.
 - **Prüfung:** `uname -m` und Image-Architektur passen, Container startet healthy, Restore-Smoke mit synthetischen Daten erfolgreich (Cross-Arch-Restore ist im CI-Code vorgesehen, aber bisher nicht praktisch nachgewiesen).
 
