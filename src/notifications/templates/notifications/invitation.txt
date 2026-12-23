@@ -1,5 +1,5 @@
 {% autoescape off %}Du kannst deinen Zugang zum Mitgliederbereich über diesen Link aktivieren:
 {{ url }}
 
-Der Einladungslink ist sieben Tage gültig. Falls du die Einladung nicht erwartet hast, ignoriere die Nachricht.
+Der Einladungslink ist 30 Tage gültig. Falls du die Einladung nicht erwartet hast, ignoriere die Nachricht.
 {% endautoescape %}

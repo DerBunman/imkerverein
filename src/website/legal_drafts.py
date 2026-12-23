@@ -80,7 +80,7 @@ Diese Informationen gelten für die Website, das Mitgliederportal und die Verein
 
 4.3 Rechtsgrundlage: [[offen (B08) – je Zweck prüfen]].
 
-4.4 Speicherdauer: Session 8 Stunden bzw. bis Browser-/Logout; Einladung 7 Tage; Passwort-Reset 30 Minuten; E-Mail-Wechsel-Token 24 Stunden; MFA-Geheimnis und Wiederherstellungscodes bis Ersetzung. [[Bereinigung von Login-Metadaten, Session-Zeilen, E-Mail-Wechsel-Nachweisen und Audits offen.]]
+4.4 Speicherdauer: Session 8 Stunden bzw. bis Browser-/Logout; Einladung 30 Tage; Passwort-Reset 30 Minuten; E-Mail-Wechsel-Token 24 Stunden; MFA-Geheimnis und Wiederherstellungscodes bis Ersetzung. [[Bereinigung von Login-Metadaten, Session-Zeilen, E-Mail-Wechsel-Nachweisen und Audits offen.]]
 
 4.5 Empfänger: berechtigte Vereinsverwaltung; Mailversand lokal/Test bzw. später freigegebener SMTP-Dienst [[Platzhalter]]; Hosting/Backup [[Platzhalter]].
 

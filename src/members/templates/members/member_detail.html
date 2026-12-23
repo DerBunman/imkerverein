@@ -33,7 +33,7 @@
 {% elif account_control.blocked %}<p class="muted">{{ account_control.blocked }}</p>{% if account_control.recent %}<a class="button secondary icon-label" href="{% url 'accounts:mfa_challenge' %}?next={% url 'member_admin:detail' key=member.pk %}%23member-online-account">{% include "website/components/portal_icon.html" with icon="shield" only %} MFA bestätigen</a>{% endif %}{% endif %}
 {% if not member.user.completed_login_at %}
 {% if can_invite and account_state.action %}<form method="post" action="{% url 'member_admin:invite' key=member.pk %}">{% csrf_token %}<input type="hidden" name="expected_action" value="{{ account_state.action }}"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="mail" only %} {{ account_state.button }}</button></form>
-<p class="muted">{% if account_state.action == "invitation" %}Sieben Tage gültig. Erneuter Versand widerruft den vorherigen Link.{% else %}Anmeldehinweis ohne Aktivierungslink oder Passwortänderung.{% endif %}</p>
+<p class="muted">{% if account_state.action == "invitation" %}30 Tage gültig. Erneuter Versand widerruft den vorherigen Link.{% else %}Anmeldehinweis ohne Aktivierungslink oder Passwortänderung.{% endif %}</p>
 {% elif can_invite and account_state.blocked_reason %}<p class="muted">{{ account_state.blocked_reason }}</p>{% elif not can_invite %}<p class="muted">Für Einladungen und Erinnerungen fehlt „Mitglieder einladen und erinnern“.</p>{% endif %}
 {% endif %}
 {% else %}<p class="muted">Für Kontostatus und Login fehlt „Mitgliederkontostatus lesen“. Für den Versand ist zusätzlich „Mitglieder einladen und erinnern“ erforderlich.</p>{% endif %}

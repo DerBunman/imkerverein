@@ -274,6 +274,12 @@ Owner-Entscheidung 2026-12-23: Da das Projekt nicht live ist und die Pilotdatenb
 
 Umfang/Betroffene Regel: Mitgliedschaftstypen/Autorisierung #89/#76; [PERMISSION_MODEL.md](../PERMISSION_MODEL.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [PFLICHTENHEFT.md](../PFLICHTENHEFT.md), [DATA_MODEL.md](../DATA_MODEL.md), [MEMBERSHIP_FEES.md](../MEMBERSHIP_FEES.md).
 
+### 2026-12-23 — Gültigkeit von Kontoeinladungen auf 30 Tage
+
+Owner-Entscheidung 2026-12-23: Mitgliedsgebundene Einladungslinks zur Kontoaktivierung sind ab Ausstellung 30 Tage (720 Stunden) gültig. Bereits ausgestellte Einladungen behalten ihr gespeichertes Ablaufdatum und werden nicht nachträglich verlängert. Eine erneute Einladung widerruft weiterhin den vorherigen Link und erstellt einen neuen 30-Tage-Link. Die lokale Standalone-Demo (#28) bleibt bei 48 Stunden. E-Mail-Vorlagen, UI-Hinweis und Doku werden angepasst; Einladungstokens bleiben Einmal-Tokens und werden weiterhin nur als Digest gespeichert. Keine Produktionsfreigabe oder Änderung der übrigen Auth-/MFA-Gates.
+
+Umfang/Betroffene Regel: Kontoeinladungen #39; [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [BUSINESS_RULES.md](../BUSINESS_RULES.md), [MEMBER_ADMINISTRATION.md](../MEMBER_ADMINISTRATION.md), [PFLICHTENHEFT.md](../PFLICHTENHEFT.md), [ADR-0012](../adr/0012-account-invitations.md).
+
 ### 2026-12-23 — Copyright-Hinweis und Footer-Links
 
 Owner-Entscheidung 2026-12-23: Der Footer zeigt nur noch „© 2026 Imkerverein Brohltal und Lorenz Werner“; die separaten Links auf Quellcode und Lizenz werden aus dem Footer entfernt. Die Nennung beider Rechteinhaber wird entsprechend in der UI-Lizenzseite, in `README.md` und in [`ASSET-LICENSES.md`](../../ASSET-LICENSES.md) geführt; der Softwarecode bleibt unverändert unter AGPL-3.0-or-later, `LICENSE` bleibt unverändert und die Lizenzseite bleibt direkt erreichbar. Eine etwaige formelle Vereinbarung zur Mitrechteinhaberschaft des Vereins ist davon unabhängig zu dokumentieren.

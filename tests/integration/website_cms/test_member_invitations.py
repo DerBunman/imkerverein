@@ -56,7 +56,7 @@ def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
     obj = member(actor)
     assert manager.post(send_url(obj)).status_code == 302
     first = Invitation.objects.get()
-    assert first.expires_at - first.created_at == timedelta(days=7)
+    assert first.expires_at - first.created_at == timedelta(days=30)
     job = OutboxMessage.objects.get()
     old_path = outbox.decode(job)["context"]["path"]
     scanner = Client()
@@ -67,6 +67,7 @@ def test_member_invitation_reissue_and_accept(local_cms, mailoutbox):
     assert b"nicht verf" in accept(scanner).content
     assert outbox.run_batch() == {"cancelled": 1, "sent": 1}
     assert len(mailoutbox) == 1
+    assert "30 Tage gültig" in mailoutbox[0].body
     link = next(line for line in mailoutbox[0].body.splitlines() if line.startswith("https://"))
     client = Client()
     client.get(link.removeprefix("https://testserver"))
