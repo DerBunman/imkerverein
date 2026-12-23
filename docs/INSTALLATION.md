@@ -311,6 +311,35 @@ unset MAILPIT_PW
 
 In `.env` muss der Hash mit `$$` geschrieben werden; im Caddy-Container kommt nach der Compose-Interpolation einfaches `$` an (`docker compose ... config` bzw. Container-Umgebung prüfen; die App erhält den Hash nicht). Die App-Secrets auf dem Server sind unabhängig von GitHub; die vorhandene `.env` ist vor jedem Deploy zu sichern und darf niemals in Git gelangen. Image-Referenzen stehen nicht in `.env`: der Workflow übergibt sie digest-gepinnt (`APP_IMAGE`, `POSTGRES_IMAGE`, `CADDY_IMAGE`) an den Deploy-Befehl.
 
+#### Mailpit-Passwort später selbst ändern
+
+Das Passwort wird nur in `/opt/imkerverein/.env` als bcrypt-Hash (`MAILPIT_PASSWORD_HASH`) geführt; der Deploy-Workflow überschreibt `.env` nicht. Auf dem Server als `deploy`:
+
+```sh
+cd /opt/imkerverein
+set -eu
+read -r -s -p 'Neues Mailpit-Passwort: ' PW; echo
+HASH="$(printf '%s\n' "$PW" | \
+  docker compose --project-directory /opt/imkerverein \
+    --env-file /opt/imkerverein/.env \
+    -f compose.pilot.yaml exec -T caddy caddy hash-password)"
+unset PW
+ESCAPED="$(printf '%s' "$HASH" | sed 's/\$/$$/g')"
+cp -p .env ".env.bak.$(date +%Y%m%d%H%M%S)"
+awk -v h="$ESCAPED" '
+  /^MAILPIT_PASSWORD_HASH=/ { print "MAILPIT_PASSWORD_HASH=" h; done=1; next }
+  { print }
+  END { if (!done) exit 1 }
+' .env > .env.new
+chmod 600 .env.new
+mv .env.new .env
+docker compose --project-directory /opt/imkerverein \
+  --env-file /opt/imkerverein/.env \
+  -f compose.pilot.yaml up -d --force-recreate caddy
+```
+
+Prüfung: `https://iv-brohltal.bunnybase.de/mail/` muss ohne Zugangsdaten `401` liefern; Anmeldung mit Benutzer `imkerverein` und dem neuen Passwort. Bei Problemen die `.env.bak.*`-Sicherung zurückkopieren und Caddy neu erzeugen. Die Root-Datei `/root/imkerverein-pilot-mailpit-password` enthält das ursprüngliche Klartextpasswort und ist nach einer Änderung zu aktualisieren oder zu löschen; `.env`-Backups enthalten den alten Hash und sind nach erfolgreicher Prüfung zu entfernen. `MAILPIT_USER` kann in `.env` ebenfalls geändert werden; die Mailpit-UI erhält dadurch keine eigene Anmeldung (nur Caddy Basic Auth). Keine Passwörter in Git, Tickets, Logs oder Shell-Historien schreiben.
+
 ### 5.4 Caddy-Konfiguration
 
 [`../deploy/pilot/Caddyfile`](../deploy/pilot/Caddyfile) enthält dieselbe Log-Redaktion wie die Produktions-Caddyfile und ergänzt:

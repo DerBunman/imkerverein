@@ -123,8 +123,11 @@ class PilotVpsDeploymentTests(unittest.TestCase):
             "MP_ALLOWED_HOSTS",
             "Serverwechsel",
             "keine produktive Backup-/Offsite-Lösung",
+            "Mailpit-Passwort später selbst ändern",
+            "/root/imkerverein-pilot-mailpit-password",
         ):
             self.assertIn(required, installation)
+        self.assertIn("Mailpit-Passwort ändern", admin)
 
 
 if __name__ == "__main__":
