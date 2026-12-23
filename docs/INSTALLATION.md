@@ -23,6 +23,8 @@ Diese Anleitung beschreibt die lokale Installation (praktisch nutzbar mit synthe
 | Datenträger | 30 GB SSD | Planungsaufteilung in [`OPERATIONS.md`](OPERATIONS.md#resource-acceptance-and-cost-worksheet-7273); Disk-Warnung 75 %, kritisch 85 % als Planwerte, nicht automatisiert. |
 | Architektur | ARM64 Zielumgebung, AMD64 ebenfalls unterstützt | Cross-Architektur-Restore ist im CI-Workflow-Code vorgesehen, aber nicht praktisch nachgewiesen. |
 
+Ergänzende lokale Messung (2026-12-23, synthetisch, Produktionsprofil, AMD64, 100 Mitglieder/60 Nachrichten): Container-Speicherspitze ca. 340 MiB bei 1 vCPU/1 Sync-Worker, ca. 397 MiB bei 2 vCPU/2 Workern, keine OOMs; 25–30 GB SSD mit Docker-Logrotation ausreichend; empfohlen für ~2-EUR-VPS mindestens 1 vCPU/1,5 GiB (1 Worker, Swap) bzw. 1 vCPU/2 GiB oder 2 vCPU/2 GiB mit 2 Workern und 512 MiB App-Limit. Die schwere Admin-Abfrage und die Sync-Worker-Serialisierung begrenzen die Parallelität; Details: [`HOSTING_VPS_FEASIBILITY.md`](HOSTING_VPS_FEASIBILITY.md).
+
 ### Ports und Dienste
 
 | Umgebung | Veröffentlichte Ports | Hinweise |

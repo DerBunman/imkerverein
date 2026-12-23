@@ -10,6 +10,7 @@
 - Lokale produktionsnahe Pilotinstanz (`compose.pilot.yaml`) mit echten Konten, einmaligem Recovery-Admin-Bootstrap, aktivem lokalem Mailpit, persistenten Volumes sowie portablem Backup-/Restore-Verfahren ergänzt.
 - Optionale Mitteilungskategorien (`Termine`, `News`) sind standardmäßig aktiv; ausdrückliche Abbestellungen bleiben erhalten.
 - Rückwirkende Gültigkeitsdaten für Mitgliedschaftstypregeln in freien historischen Zeiträumen ergänzt; Überschneidungen mit bestehenden freigegebenen Regeln werden abgelehnt.
+- Machbarkeitsbericht für AMD64-Low-Budget-VPS (~2 EUR/Monat) mit gemessenen Ressourcenwerten, Profil-Empfehlung, Bottlenecks und Hosting-Hinweisen ergänzt (`docs/HOSTING_VPS_FEASIBILITY.md`).
 
 ## 0.1.0
 

@@ -21,6 +21,7 @@ Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP
 | Dokument | Inhalt |
 |---|---|
 | [`INSTALLATION.md`](INSTALLATION.md) | Systemvoraussetzungen, lokale Schnellinstallation, praktisch validierter Umfang und vorbereitete (gesperrte) produktionsnahe Installation mit Guards, Volumes, PostgreSQL-Cluster und offenen Lücken. |
+| [`HOSTING_VPS_FEASIBILITY.md`](HOSTING_VPS_FEASIBILITY.md) | Gemessene Machbarkeitsprüfung für AMD64-Low-Budget-VPS (~2 EUR/Monat): RAM/CPU/Disk, Lastprofile, Bottleneck der Admin-Abfrage, empfohlene Gunicorn-/PostgreSQL-Konfiguration und Profil-Empfehlung. |
 | [`PILOT_LOCAL.md`](PILOT_LOCAL.md) | Lokale produktionsnahe Pilotinstanz mit echten Konten und Datenpflege, aktivem Mailpit, erstem Recovery-Administrator, Backup/Restore und Umzug auf einen anderen Server. |
 | [`CONFIGURATION.md`](CONFIGURATION.md) | Vollständige Konfigurationsreferenz: Anwendungs-, Dev-/Test-, Compose-/Deploy- und `CLUB_*`-Variablen mit Defaults, Validierung, Secrets, Wirkung und Neustartbedarf. |
 | [`ADMINISTRATION.md`](ADMINISTRATION.md) | Laufender Betrieb, wiederkehrende Wartung, Benutzer-/Adminverwaltung, Updates/Versionierung, Rollback-Grenzen, Wartungsfenster und Betriebsübergabe-Checkliste. |
