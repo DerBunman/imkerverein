@@ -2,7 +2,7 @@
 
 Dieses Dokument beschreibt das Backup-/Restore-Konzept für den lokalen synthetischen Betrieb und die **vorbereiteten, noch gesperrten** produktiven Anforderungen. Grundlagen: [`OPERATIONS.md`](OPERATIONS.md), [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md), [`RELEASE_GATES.md`](RELEASE_GATES.md), [`adr/0021-calendar-history-and-mail-fence.md`](adr/0021-calendar-history-and-mail-fence.md).
 
-> **Status:** Lokale Backup-/Restore-Werkzeuge sind für **ausschließlich synthetische Daten** implementiert. Es gibt **kein** Produktions-Backup-, -Restore-, -Verify- oder -Reconciliation-Skript. Produktive verschlüsselte Offsite-Backups, Retention, Schlüssel-Custody und Wiederherstellung sind Anforderungen aus #73/#96 und **nicht praktisch validiert**. Volumes oder Host-Snapshots sind **kein** Backup.
+> **Status:** Lokale Backup-/Restore-Werkzeuge sind für **ausschließlich synthetische Daten** implementiert. Für #73 existieren zusätzlich `deploy/production/ops.sh` (verschlüsseltes Backup/Verify/Deploy/Restore/Rollback/Smoke) und `deploy/production/backup_crypto.py` (OpenSSL AES-256-CBC, PBKDF2/HMAC-SHA256, Manifest); sie wurden nur isoliert/synthetisch mit lokalen Test-Images und temporären Volumes geprüft. Produktive Offsite-Transport-/Retention-/Reconciliation-Automatik, Schlüssel-Custody #96 und Zielhost-Restore sind **nicht praktisch validiert** und freigabepflichtig. Volumes oder Host-Snapshots sind **kein** Backup.
 
 ## 1. Welche Daten müssen gesichert werden?
 
@@ -14,7 +14,7 @@ Dieses Dokument beschreibt das Backup-/Restore-Konzept für den lokalen syntheti
 | Caddy-Zustand/Konfiguration | Volumes `imkerverein-prod-caddy-data` (`/data`) und `imkerverein-prod-caddy-config` (`/config`) | **ja** (mindestens ACME-/Zertifikatszustand; Neuausstellung ist möglich, aber rate-limitiert) | `deploy/caddy/Caddyfile` ist codegesteuert im Repo (read-only) und kein Backup-Datenbestand. |
 | Bereitstellungskonfiguration und Secrets | `.env.production` außerhalb Git, Host-/Deployment-Konfiguration, Compose-Dateien/Guards/Images-Referenzen | **ja, getrennt und sicher** | Verschlüsselt und getrennt von den Anwendungsdaten aufbewahren; enthält Secrets. Ohne passende Konfiguration ist ein Restore unvollständig. |
 | HMAC-Schlüsselring (`DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS`) | eigenständiges Secret/Custody | **ja, separat verschlüsselt** | Unabhängig von `SECRET_KEY`, Sessions, MFA und Mailverschlüsselung. Ohne passenden Schlüssel sind #96-Nachweise/ alte Digests nicht prüfbar; kein Ersatzschlüssel, keine Neuberechnung. Custody/Recovery-Verfahren sind laut [`OPERATIONS.md`](OPERATIONS.md) **noch nicht qualifiziert**; Produktion/Restore mit #96-Nachweisen bis Owner-Freigabe gesperrt. |
-| Installationsversion und Metadaten | Git-Commit/Tag, Anwendungsversion (`0.1.0`), Image-Digests, `IMKERVEREIN_INSTANCE_ID`, `POSTGRES_SYSTEM_IDENTIFIER`, PostgreSQL-Major 17 | **ja** | Ermöglicht Zuordnung von Backup zu Code/Schema/Instanz und korrekte Wiederherstellung. Keine Git-Tags/Produktionsimages vorhanden. |
+| Installationsversion und Metadaten | Git-Commit/Tag, Anwendungsversion (`0.1.0`), Image-Digests, `IMKERVEREIN_INSTANCE_ID`, `POSTGRES_SYSTEM_IDENTIFIER`, PostgreSQL-Major 17 | **ja** | Ermöglicht Zuordnung von Backup zu Code/Schema/Instanz und korrekte Wiederherstellung. Keine Git-Tags/Produktionsfreigabe; technische GHCR-Digests siehe [`CI_SECURITY.md`](CI_SECURITY.md#first-successful-technical-publication-2026-12-22). |
 | Nicht sichern (wiederherstellbar/flüchtig) | statische Dateien (`/app/staticfiles`, im Image gebaut), Container-Dateien, Caches, temporäre Uploads/Temp-Verzeichnisse, `local-data/`-Testartefakte (nur lokal, kein Produktivbestand), lokale `backups/` als Produktionsquelle | nein | Images werden aus freigegebenen Digests neu bezogen; Caches/Logs sind keine Autoritätsdaten. |
 
 Datenschutz: Backups können personenbezogene Daten enthalten. Aufbewahrung, Löschung und Zugriff müssen der Datenschutz-/Löschmatrix entsprechen (siehe [`PRIVACY_CONCEPT.md`](PRIVACY_CONCEPT.md) und [`SECURITY_OPERATIONS.md`](SECURITY_OPERATIONS.md)). Keine echten Daten in lokale Testbackups.
@@ -64,18 +64,19 @@ make up
 
 Die Bestätigung gilt nur für die aktuelle Sperre; keine Zeile von Hand erzeugen. Details: [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md#mail-nach-restore-oder-upgrade) und [`adr/0021-calendar-history-and-mail-fence.md`](adr/0021-calendar-history-and-mail-fence.md). Produktiv ist zusätzlich eine externe Reconciliation nach #73 zwingend; bereits an SMTP übergebene Nachrichten sind nicht rückholbar.
 
-## 5. Produktive Sicherung (vorbereitet, gesperrt)
+## 5. Produktive Sicherung (Skripte vorhanden, nur synthetisch validiert, gesperrt)
 
-Da kein Produktions-Backup-Skript existiert, sind mindestens folgende manuelle/organisatorische Schritte vor einer Freigabe festzulegen und zu testen (Teil von #73/#96):
+`deploy/production/ops.sh` implementiert mit exklusivem `flock`, Worker-/App-Stopp als Write-Pause, PostgreSQL-Dump, Medien-/Caddy-Archiv, Manifest und OpenSSL-Verschlüsselung (AES-256-CBC/PBKDF2/HMAC-SHA256) ein verschlüsseltes Backup samt sofortiger HMAC-/Plaintext-Verifikation; `BACKUP_DEST` ist ein separat eingehängtes Offsite-Ziel, `BACKUP_PASSPHRASE_FILE` liegt außerhalb Repo/Backup mit Modus 0400/0600. `ops.sh restore` verifiziert und stellt DB/Medien/Caddy wieder her, prüft Schema/Medien, aktiviert die Mail-Restore-Sperre und startet nur App/Caddy (Worker bleibt gestoppt). `ops.sh rollback` erlaubt nur schema-kompatible Image-Rückkehr; sonst Abbruch. Details und synthetischer Nachweis: [`../deploy/production/README.md`](../deploy/production/README.md).
 
-1. Exklusiven Lock, Worker-Stopp und Schreibpause sicherstellen; Backup-Fenster dokumentieren.
-2. PostgreSQL konsistent sichern (z. B. logischer Dump mit `pg_dump -Fc`; bei sehr großen Beständen/PITR-Anforderung separaten Plan freigeben; kein ungetestetes Dateisystem-Kaltbackup eines laufenden Clusters).
-3. Medienvolumes konsistent sichern (öffentlich/privat), Caddy-Zustand und Deployment-Konfiguration/Secrets getrennt sichern; `audit_cms_media --check` vorher prüfen.
-4. Backup verschlüsseln und an ein genehmigtes Offsite-Ziel mit separaten Credentials übertragen; Integrität prüfen (Prüfsumme, Wiederherstellbarkeit), Ergebnis protokollieren.
-5. Vor jeder Migration: frisches Backup samt erfolgreicher Verifikation; bei Fehler Abbruch. Vor Restore: zu erwartenden Datenverlust und externe Seiteneffekte bewerten.
-6. Regelmäßige Restore-Proben (vor Launch und quartalsweise) auf isolierter Umgebung mit demselben Major/Schema und dokumentiertem Ergebnis.
+Vor einer Freigabe bleiben dennoch mindestens folgende Punkte offen (Teil von #73/#96):
 
-Grenzen: Keine Produktions-Backup-/Restore-Automatik, keine Verschlüsselungs-/Offsite-Integration, kein Lock-/Drain-Wrapper, kein Schlüssel-Custody, kein Monitoring für Backup-Alter/-Fehler. Diese Punkte sind offen und blockieren den Produktionsbetrieb.
+1. Externe Offsite-/Transport-Credentials, Verschlüsselungs-/Recovery-Schlüssel-Custody, Retention/Löschkonzept und getrennte Zugänge festlegen und kostenmäßig freigeben.
+2. Frisches verifiziertes Backup vor jeder Migration erzwingen (`ops.sh deploy` bricht bei Backup-/Verify-Fehler ab); bei sehr großen Beständen/PITR-Anforderung separaten Plan freigeben.
+3. Deployment-Konfiguration/Secrets (`.env.production`, HMAC-Schlüsselring) getrennt und verschlüsselt außerhalb des Servers sichern.
+4. Regelmäßige Restore-Proben (vor Launch und quartalsweise) auf separater Zielumgebung mit demselben Major/Schema und dokumentiertem Ergebnis; zwischenzeitliche Löschungen/Widerrufe und externe Seiteneffekte abgleichen.
+5. Backup-Alter/-Fehler überwachen; kein Monitoring/Alerting im Repository.
+
+Grenzen: Keine produktive Offsite-Transport-/Retention-Automatik, keine Schlüssel-Custody, kein Monitoring für Backup-Alter/-Fehler, kein praktisch validierter Lauf auf Ziel-VPS/Produktion. Diese Punkte bleiben offen und blockieren den Produktionsbetrieb.
 
 ## 6. Wiederherstellung
 
@@ -111,7 +112,7 @@ Nur nach #73-Freigabe und mit freigegebenen Images/Schlüsseln:
 
 | Szenario | Vorgehen (lokal / produktiv) | Offene Punkte / Grenzen |
 |---|---|---|
-| **Serverausfall/-verlust** | Neuen Server aufsetzen, Volumes/Cluster/Konfiguration provisionieren, Backups (DB/Medien/Caddy/Config/Schlüssel) einspielen, Migrationen prüfen, starten, verifizieren. | Produktiv kein automatisiertes Runbook, keine Offsite-Implementierung; RTO 4 h nur Vorschlag, nicht getestet. |
+| **Serverausfall/-verlust** | Neuen Server aufsetzen, Volumes/Cluster/Konfiguration mit `provision.sh` provisionieren, Backups (DB/Medien/Caddy/Config/Schlüssel) einspielen (`ops.sh restore`), Migrationen prüfen, starten, verifizieren. | #73-Skripte nur synthetisch validiert; produktiver Offsite-Transport, Schlüssel-Custody und Zielhost-Restore offen; RTO 4 h nur Vorschlag, nicht getestet. |
 | **Datenbankverlust/-korruption** | Schreibpause, Worker stoppen, aktuellen Zustand nicht überschreiben; letzten verifizierten DB-Dump in passenden Major-Cluster einspielen; Medienstand/Schema abgleichen; Reconciliation nach Backup-Zeitpunkt. | Datenverlust seit letztem Backup; DB/Medien nicht atomar; `uncertain`/`sending`-Mailaufträge nicht automatisch wiederholen. |
 | **Versehentlich gelöschte Daten** | Sofort Schreibzugriffe stoppen, damit keine überschriebenen Seiten/Dateien entstehen; Backup sichern; betroffenen Bestand gezielt wiederherstellen; zwischenzeitliche Änderungen/Löschungen abgleichen und erneut anwenden. | Kein selektives Undo-Werkzeug im Repo; ältere Backups können gelöschte Daten wiederbringen (Datenschutz prüfen); Audit-/Historie erhalten. |
 | **Fehlgeschlagenes Update/Migration** | Dienste sicher halten; vorrangig Forward-Fix. Image-Rollback nur bei kompatibler Konfiguration/Schema; sonst restaurieren nur mit verifiziertem Backup, Schreibpause, Mail-Fence und Reconciliation. | Keine generelle Rückmigrationsgarantie; ADR-0021 sperrt bestimmte Rückmigrationen; keine ungetestete Rollback-Behauptung. |

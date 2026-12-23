@@ -111,6 +111,18 @@ jobs:
           export DOCKER_CONFIG
           trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          retry() {
+            local attempt
+            for attempt in 1 2 3 4 5 6; do
+              if "$@"; then return 0; fi
+              if [ "$attempt" -lt 6 ]; then
+                printf '::warning::Command failed (attempt %s/6); retrying in %ss: %s\n' \
+                  "$attempt" "$((attempt * 10))" "$*" >&2
+                sleep $((attempt * 10))
+              fi
+            done
+            return 1
+          }
           for entry in "app=" "postgres=-postgres" "caddy=-caddy"; do
             role="${entry%%=*}"
             suffix="${entry#*=}"
@@ -119,10 +131,10 @@ jobs:
               source_tag="imkerverein-ci:${role}-${arch}"
               arch_tag="${registry}:${version}-${arch}"
               docker tag "$source_tag" "$arch_tag"
-              docker push "$arch_tag"
+              retry docker push "$arch_tag"
             done
             manifest_tag="${registry}:${version}"
-            docker buildx imagetools create -t "$manifest_tag" "${registry}:${version}-amd64" "${registry}:${version}-arm64"
-            docker buildx imagetools inspect --raw "$manifest_tag" |
-              jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]'
+            retry docker buildx imagetools create -t "$manifest_tag" "${registry}:${version}-amd64" "${registry}:${version}-arm64"
+            retry sh -c 'docker buildx imagetools inspect --raw "$1" > "$2"' sh "$manifest_tag" "$RUNNER_TEMP/manifest.json"
+            jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]' "$RUNNER_TEMP/manifest.json"
           done
