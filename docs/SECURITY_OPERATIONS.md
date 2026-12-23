@@ -2,6 +2,8 @@
 
 Dieses Dokument beschreibt **technische** Sicherheitsmaßnahmen und **betriebliche/organisatorische** Pflichten. Es enthält **keine pauschale DSGVO-Konformitätsbehauptung**. Die Anwendung ist noch nicht für den Produktivbetrieb freigegeben; rechtliche, organisatorische und vertragliche Pflichten (z. B. Verantwortliche Stelle, Verzeichnis der Verarbeitungstätigkeiten, Datenschutzinformationen, AVV, Lösch-/Aufbewahrungsmatrix) sind vor jedem Produktivbetrieb gesondert zu klären und freizugeben; die ungeprüften Entwürfe stehen unter [`rechtstexte/README.md`](rechtstexte/README.md). Grundlagen: [`SECURITY_CONCEPT.md`](SECURITY_CONCEPT.md), [`PRIVACY_CONCEPT.md`](PRIVACY_CONCEPT.md), [`../SECURITY.md`](../SECURITY.md), [`RELEASE_GATES.md`](RELEASE_GATES.md), [`OPERATIONS.md`](OPERATIONS.md).
 
+**Technischer Pilot auf eigenem VPS (Owner-Freigabe 23.12.2026, #76):** Der Pilotstack enthält Mailpit, veröffentlicht es aber nicht öffentlich; die UI ist ausschließlich über `https://iv-brohltal.bunnybase.de/mail/` mit Caddy Basic Auth (Benutzer `imkerverein`) erreichbar, Mailpit erhält `MP_WEBROOT=/mail/` und `MP_ALLOWED_HOSTS=iv-brohltal.bunnybase.de`, der Host-Port bleibt an `127.0.0.1` gebunden. Der Deploy-Workflow nutzt den getrennten `deploy`-Benutzer (Docker-Gruppe), `VPS_KNOWN_HOSTS`/`StrictHostKeyChecking=yes`, kein Root-SSH, kurzlebiges GHCR-`GITHUB_TOKEN` und keine Secrets in Logs; Details in [`INSTALLATION.md`](INSTALLATION.md#5-pilot-deployment-auf-eigenem-vps-owner-freigabe-2026-12-23) und [`ADMINISTRATION.md`](ADMINISTRATION.md#8-pilot-deployment-auf-eigenem-vps). Es bleibt ein technischer Pilot ohne Produktionsfreigabe, Live-SMTP, Zahlungen oder Offsite-Backup; G1–G5a/G5b und unabhängiger Review bleiben offen.
+
 ## 1. Sichere Serverkonfiguration
 
 Zielumgebung (Planung, nicht praktisch validiert): Linux (Debian 13 minimal), 1 vCPU, 1 GiB RAM, 30 GB SSD, netcup VPS pico, deutscher Standort. 1–2 GiB Swap dienen nur als Notreserve, nicht als normale Kapazität.
@@ -78,7 +80,7 @@ Zielumgebung (Planung, nicht praktisch validiert): Linux (Debian 13 minimal), 1 
 - **Gunicorn (Produktion):** Access-Logformat `"%(m)s %(s)s %(L)s"` (Methode, Status, Latenz) ohne Pfad, Query, Header – vermeidet Reset-Token im Log.
 - **Django:** Handler/Filter redigieren Reset-/Einladungs-/Bewerbungs-Tokenpfade, Termin-/Portal-Suchqueries und Kalender-Feed-Tokens; Logger `django.server`, `django.request`, `website.media` konfiguriert.
 - **Caddy:** JSON-Logformat mit Filter für `request>uri` und `request>headers>Referer`; Query-Strings und Token-Pfade werden redigiert; `admin off`.
-- **Worker/Container:** Logs auf stdout/stderr. Keine automatische Logrotation im Repository; Host-/Betriebsrotation und Aufbewahrung sind zu konfigurieren. Keine Ausweitung der Protokollierung von Tokens/Passwörtern/Inhaltsdaten; bei Diagnose nur minimierte/redigierte Ausschnitte teilen.
+- **Worker/Container:** Logs auf stdout/stderr. Im Produktions-/Dev-Compose ist keine automatische Logrotation im Repository konfiguriert; die Pilot-Compose begrenzt `json-file` auf `max-size: 10m`/`max-file: 3`. Host-/Betriebsrotation und Aufbewahrung sind zu konfigurieren. Keine Ausweitung der Protokollierung von Tokens/Passwörtern/Inhaltsdaten; bei Diagnose nur minimierte/redigierte Ausschnitte teilen.
 - Keine Gewähr, dass Logs keinerlei personenbezogene Daten enthalten (z. B. Zugriffszeiten/Metadaten); Zugriff beschränken und Aufbewahrung definieren.
 
 ## 12. Verantwortlichkeiten und technische vs. organisatorische Maßnahmen

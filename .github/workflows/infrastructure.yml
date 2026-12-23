@@ -75,6 +75,7 @@ jobs:
               docker build --no-cache-filter caddy-runtime -f deploy/images/caddy.Dockerfile -t "$IMAGE_TAG" deploy/images
               docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true --entrypoint caddy "$IMAGE_TAG" version
               docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -v "$PWD/deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy "$IMAGE_TAG" validate --config /etc/caddy/Caddyfile --adapter caddyfile
+              docker run --rm --user 10001:10001 --cap-drop ALL --cap-add NET_BIND_SERVICE --security-opt no-new-privileges:true -e DOMAIN=example.invalid -e MAILPIT_USER=imkerverein -e MAILPIT_PASSWORD_HASH='$2a$14$tcakhf2Rmy6tZqS3E/nXG.b5zrqFCX5D07my3UKU/iTcqbN0c3nq.' -v "$PWD/deploy/pilot/Caddyfile:/etc/caddy/Caddyfile:ro" --entrypoint caddy "$IMAGE_TAG" validate --config /etc/caddy/Caddyfile --adapter caddyfile
               CADDY_TEST_IMAGE="$IMAGE_TAG" python3 deploy/ci/test_caddy_logging.py
               ;;
             *) echo "Unknown image role"; exit 1 ;;
