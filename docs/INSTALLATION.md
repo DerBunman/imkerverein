@@ -337,10 +337,16 @@ awk -v h="$ESCAPED" '
 ' .env > .env.new
 chmod 600 .env.new
 mv .env.new .env
+APP_IMAGE="$(docker inspect --format '{{.Config.Image}}' imkerverein-pilot-app-1)"
+POSTGRES_IMAGE="$(docker inspect --format '{{.Config.Image}}' imkerverein-pilot-db-1)"
+CADDY_IMAGE="$(docker inspect --format '{{.Config.Image}}' imkerverein-pilot-caddy-1)"
+export APP_IMAGE POSTGRES_IMAGE CADDY_IMAGE
 docker compose --project-directory /opt/imkerverein \
   --env-file /opt/imkerverein/.env \
-  -f compose.pilot.yaml up -d --force-recreate caddy
+  -f compose.pilot.yaml up -d --force-recreate --no-deps caddy
 ```
+
+Die Image-Variablen müssen gesetzt sein, weil `.env` auf dem VPS keine Image-Referenzen enthält und Compose sonst lokale Build-Tags (`imkerverein-*:pilot`) mit fehlendem Build-Kontext verwenden will. `--no-deps` verhindert, dass App/DB/Worker angefasst werden. Der Ablauf muss als `deploy` laufen; als `root` ausgeführt entsteht sonst eine `root:root`-`.env`, die der nächste Deploy nicht lesen kann.
 
 Prüfung: `https://iv-brohltal.bunnybase.de/mail/` muss ohne Zugangsdaten `401` liefern; Anmeldung mit Benutzer `imkerverein` und dem neuen Passwort. Bei Problemen die `.env.bak.*`-Sicherung zurückkopieren und Caddy neu erzeugen. Die Root-Datei `/root/imkerverein-pilot-mailpit-password` enthält das ursprüngliche Klartextpasswort und sollte nach Übernahme in einen Passwortmanager gelöscht (oder nach einer Änderung aktualisiert) werden; `.env`-Backups enthalten den alten Hash und sind nach erfolgreicher Prüfung zu entfernen. `MAILPIT_USER` kann in `.env` ebenfalls geändert werden; die Mailpit-UI erhält dadurch keine eigene Anmeldung (nur Caddy Basic Auth). Keine Passwörter in Git, Tickets, Logs oder Shell-Historien schreiben.
 
