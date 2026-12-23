@@ -144,16 +144,10 @@ def test_account_identity_in_shared_portal_shell(local_cms):
     assert user.email not in public
 
 
-def test_license_and_source_links_in_user_facing_shells(local_cms):
+def test_copyright_footer_and_license_page(local_cms):
     _, portal = account("legal-footer-portal")
     legal_url = reverse("website:license")
-    expected = (
-        f'href="{legal_url}#quellcode"',
-        f'href="{legal_url}#lizenztext"',
-        "Quellcode",
-        "AGPL-3.0-or-later",
-        "© 2026 Lorenz Werner",
-    )
+    copyright_line = '<span class="legal-footer"><span>© 2026 Imkerverein Brohltal und Lorenz Werner</span></span>'
     for client, target in (
         (Client(), reverse("website:home")),
         (Client(), reverse("accounts:login")),
@@ -162,15 +156,17 @@ def test_license_and_source_links_in_user_facing_shells(local_cms):
         response = client.get(target)
         assert response.status_code == HTTPStatus.OK
         html = response.content.decode()
-        for fragment in expected:
-            assert fragment in html
+        assert copyright_line in html
+        assert f'href="{legal_url}#quellcode"' not in html
+        assert f'href="{legal_url}#lizenztext"' not in html
 
     license_page = Client().get(legal_url)
     assert license_page.status_code == HTTPStatus.OK
     html = license_page.content.decode()
     assert 'href="https://github.com/DerBunman/imkerverein"' in html
     assert 'href="https://github.com/DerBunman/imkerverein/blob/main/LICENSE"' in html
-    assert "AGPL-3.0-or-later" in html and "Lorenz Werner" in html
+    assert "AGPL-3.0-or-later" in html
+    assert "Imkerverein Brohltal und Lorenz Werner" in html
     assert 'rel="noopener"' in html
 
 
