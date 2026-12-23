@@ -29,7 +29,6 @@ from .helpers import account
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 MANAGE = PermissionCode.MEMBERSHIP_TYPES_MANAGE
-APPROVE = PermissionCode.MEMBERSHIP_TYPES_APPROVE
 TYPE_LIST_PAGE_SIZE = 25
 TYPE_LIST_QUERY_BUDGET = 75
 MAX_SEEDED_TYPES = 5
@@ -68,7 +67,6 @@ def test_type_navigation_scope_mfa_and_revocation(ordinary):
     user, scoped = account("types-scoped", MANAGE, scope=("membership_types", ordinary.key))
     _, unverified = account("types-unverified", MANAGE, verified=False)
     _, outsider = account("types-outsider")
-    _, approver = account("types-approve-only", APPROVE)
     for client in (Client(), unverified, outsider):
         assert client.get(index).status_code == HTTPStatus.FORBIDDEN
         assert client.get(detail(ordinary)).status_code == HTTPStatus.FORBIDDEN
@@ -79,16 +77,12 @@ def test_type_navigation_scope_mfa_and_revocation(ordinary):
     assert index.encode() in scoped.get(reverse("accounts:home")).content
     assert scoped.get(reverse("members:type_detail", kwargs={"key": "PASSIVE"})).status_code == HTTPStatus.FORBIDDEN
     assert scoped.post(create, {"name": "Nicht erlaubt"}).status_code == HTTPStatus.FORBIDDEN
-    assert approver.get(index).status_code == HTTPStatus.FORBIDDEN
-    assert approver.get(detail(ordinary)).status_code == HTTPStatus.FORBIDDEN
-    assert approver.post(create, {"name": "Nicht erlaubt"}).status_code == HTTPStatus.FORBIDDEN
-    assert approver.post(detail(ordinary), rule_data(ordinary)).status_code == HTTPStatus.FORBIDDEN
+    with patch("accounts.role_admin.local_enabled", return_value=False):
+        assert scoped.get(index).status_code == HTTPStatus.FORBIDDEN
     grant = DirectPermissionGrant.objects.get(user=user, permission=MANAGE)
     grant.revoked_at = timezone.now()
     grant.save(update_fields=["revoked_at"])
     assert scoped.get(index).status_code == HTTPStatus.FORBIDDEN
-    with patch("accounts.role_admin.local_enabled", return_value=False):
-        assert approver.get(index).status_code == HTTPStatus.FORBIDDEN
 
 
 def test_create_metadata_deactivate_and_stale_token(ordinary):
@@ -304,22 +298,18 @@ def test_editor_saves_directly_and_stale_submission_is_rejected(ordinary):
     assert ordinary.versions.count() == original_count + 2
 
 
-def test_legacy_drafts_and_approval_grants_are_not_tasks_or_write_authority(ordinary):
+def test_legacy_drafts_are_not_tasks_or_write_authority(ordinary):
     _, editor = account("types-task-editor", MANAGE)
-    _, approver = account("types-task-approver", APPROVE, scope=("membership_types", ordinary.key))
     draft = ordinary.versions.create(
         valid_from=timezone.localdate(), **{field: True for field, _ in type_admin.FLAGS},
     )
     home = reverse("accounts:home")
     url = detail(ordinary)
-    for client in (editor, approver):
-        page = client.get(home)
-        assert page.status_code == HTTPStatus.OK
-        assert all(item.title != "Vereinsregeln freigeben" for section in page.context["dashboard_sections"]
-                   for item in section.items)
-        assert "Vereinsregeln freigeben" not in page.content.decode()
-    assert approver.get(url).status_code == HTTPStatus.FORBIDDEN
-    assert approver.post(url, rule_data(ordinary)).status_code == HTTPStatus.FORBIDDEN
+    page = editor.get(home)
+    assert page.status_code == HTTPStatus.OK
+    assert all(item.title != "Vereinsregeln freigeben" for section in page.context["dashboard_sections"]
+               for item in section.items)
+    assert "Vereinsregeln freigeben" not in page.content.decode()
     assert editor.post(url, {"action": "approve", "expected": type_admin.revision_token(ordinary),
                               "version": draft.pk, "confirm": "on"}).status_code == HTTPStatus.FORBIDDEN
     assert "Regeln zur Freigabe" not in editor.get(reverse("members:types")).content.decode()
@@ -352,7 +342,7 @@ def test_policy_list_query_growth_and_future_rules(ordinary):
 
 def test_immediate_policy_preserves_and_can_cancel_future_plan(ordinary):
     _, client = account("types-immediate", MANAGE)
-    _, editor = account("types-cancel-denied", APPROVE)
+    _, editor = account("types-cancel-denied")
     today = timezone.localdate()
     tomorrow = today + timedelta(days=1)
     url = detail(ordinary)
@@ -524,12 +514,12 @@ def test_archive_unused_type_preserves_rules_and_audit(local_cms):
 
 def test_archive_requires_permissions_csrf_and_no_domain_references(local_cms):
     actor, manager = account("types-archive-guard", MANAGE)
-    _, approver = account("types-archive-approve", APPROVE)
+    _, outsider = account("types-archive-outsider")
     _, unverified = account("types-archive-no-mfa", MANAGE, verified=False)
     _, scoped = account("types-archive-scope", MANAGE, scope=("membership_types", "OTHER"))
     kind = MembershipType.objects.create(key="CUSTOM-ARCHIVE-MEMBER", name="Historisch verwendet")
     path = archive_url(kind)
-    for client in (Client(), approver, unverified, scoped):
+    for client in (Client(), outsider, unverified, scoped):
         assert client.get(path).status_code == HTTPStatus.FORBIDDEN
         assert client.post(path, archive_data(kind)).status_code == HTTPStatus.FORBIDDEN
     strict = Client(enforce_csrf_checks=True)

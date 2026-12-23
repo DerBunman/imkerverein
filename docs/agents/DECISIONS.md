@@ -268,6 +268,12 @@ Owner-Entscheidung 2026-12-23: Der neu angemietete VPS `iv-brohltal.bunnybase.de
 
 Umfang/Betroffene Regel: Pilot-VPS #76; [INSTALLATION.md](../INSTALLATION.md), [ADMINISTRATION.md](../ADMINISTRATION.md), [OPERATIONS.md](../OPERATIONS.md), [RELEASE_GATES.md](../RELEASE_GATES.md), [CI_SECURITY.md](../CI_SECURITY.md), [ADR-0024](../adr/0024-pilot-vps-deployment.md), `compose.pilot.yaml`, `deploy/pilot/Caddyfile`, `.github/workflows/deploy-pilot.yml`.
 
+### 2026-12-23 — Altcode `membership_types.approve` vor Go-live entfernt (#76/#89)
+
+Owner-Entscheidung 2026-12-23: Da das Projekt nicht live ist und die Pilotdatenbank frisch migriert ohne Altrollen, Altgrants oder Altauditdaten aufgesetzt wurde, wird der bisher als inaktiv gepflegte Altcode `membership_types.approve` vollständig aus Permission-Katalog, Rollenverwaltung, Datenbankconstraints und Tests entfernt. Migration `accounts.0029_remove_membership_types_approve` entfernt den Code aus den Permission-Check-Constraints, bereinigt etwaige synthetische `RolePermission`-/`DirectPermissionGrant`-Zeilen und veraltete Delegationslisten und erhält `RoleAuditEvent` sowie alle übrigen Rollendaten unverändert; Migration `annualcycle.0004_remove_membership_types_approve` entfernt den Code entsprechend aus den Schrittverantwortlichkeiten (aktive/abgelöste Altpläne oder Entwürfe ohne verantwortliche Rolle mit dem Code würden fail-closed abgelehnt). Die Begründung vom 16.12.2026, bestehende Rollen/Grants/Audit zum Schutz des Altcodes zu erhalten, ist damit für den Vor-Go-live-Stand ausdrücklich überholt; `membership_types.manage` bleibt das einzige operative Recht, ohne automatische Rechteübertragung. G1–G5a/G5b, #141, #182, #96, #71 und der unabhängige Review nach R28 bleiben offen.
+
+Umfang/Betroffene Regel: Mitgliedschaftstypen/Autorisierung #89/#76; [PERMISSION_MODEL.md](../PERMISSION_MODEL.md), [MODULE_CONTRACTS.md](../MODULE_CONTRACTS.md), [PFLICHTENHEFT.md](../PFLICHTENHEFT.md), [DATA_MODEL.md](../DATA_MODEL.md), [MEMBERSHIP_FEES.md](../MEMBERSHIP_FEES.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

@@ -60,6 +60,18 @@ def test_portal_navigation_consistent_and_permission_filtered(local_cms):
     assert both.get(role_url).status_code == 403
 
 
+def test_portal_global_search_has_compact_icon_button(local_cms):
+    _, client = account("search-shell")
+    html = client.get(reverse("accounts:home")).content.decode()
+    search = html.split('class="portal-global-search"', 1)[1].split("</form>", 1)[0]
+    assert 'id="portal-global-search"' in search
+    assert 'aria-label="Portal durchsuchen"' in search
+    assert 'type="submit"' in search
+    assert 'aria-label="Suche starten"' in search
+    assert 'data-portal-icon="search"' in search
+    assert "<span>Suchen</span>" not in search
+
+
 def test_home_membership_link_is_in_contact_section_only(local_cms):
     _, editor = account("join-home", EDIT_CONTENT, PUBLISH_CONTENT)
     assert editor.post(path("edit", "join"), {**page_data(body="Informationen zur Mitgliedschaft"),

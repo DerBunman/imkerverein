@@ -436,12 +436,6 @@ def test_approval_exemption_errors_identify_type_date_and_authorized_links(local
     response = limited_client.get(path)
     assert response.context["error_count"] == 2
     assert all(not entry["url"] and entry["needs_type_permission"] for entry in response.context["error_details"])
-    DirectPermissionGrant.objects.create(
-        user=limited, permission=PermissionCode.MEMBERSHIP_TYPES_APPROVE,
-        scope_resource="membership_types", scope_id=missing.key,
-    )
-    response = limited_client.get(path)
-    assert all(not entry["url"] and entry["needs_type_permission"] for entry in response.context["error_details"])
     assert limited_client.get(missing_url).status_code == 403
     DirectPermissionGrant.objects.create(
         user=limited, permission=PermissionCode.MEMBERSHIP_TYPES_MANAGE,

@@ -92,6 +92,42 @@ def delegate(root_client, user, *, codes=(READ,), manage=True, assign=True, reco
     return root_client.post(url("role_authority"), data)
 
 
+def test_role_form_choices_omit_removed_legacy_membership_approval(root):
+    _, client = root
+    response = client.get(url("role_create"))
+    assert response.status_code == 200
+    choices = dict(response.context["form"].fields["codes"].choices)
+    assert "membership_types.approve" not in choices
+    assert choices["membership_types.manage"] == "Mitgliedschaftstypen pflegen"
+    html = response.content.decode()
+    assert "Mitgliedschaftstypen freigeben" not in html
+    assert "Mitgliedschaftstypen pflegen" in html
+    assert "Eigenes Konto und Profil" in html
+    assert "Mitglieder und Mitgliedschaften" in html
+    assert "Mitgliedschaftstypen und Vereinsregeln" in html
+    assert "Das eigene Profil und die eigenen Kontaktdaten anzeigen." in html
+    assert "Mitgliederliste und Mitgliedsstammdaten im erlaubten Bereich lesen." in html
+    assert "Privilegiert (MFA)" in html
+    assert "Nicht privilegiert" in html
+    assert html.count('class="permission-choice"') == len(choices)
+    assert html.index("Eigenes Konto und Profil") < html.index("Mitglieder und Mitgliedschaften") < html.index("Mitgliedschaftstypen und Vereinsregeln")
+
+
+def test_role_form_groups_permissions_and_marks_privilege(root):
+    _, client = root
+    html = client.get(url("role_create")).content.decode()
+    profile = html.index("Eigenes Konto und Profil")
+    members = html.index("Mitglieder und Mitgliedschaften")
+    profile_block = html[profile:members]
+    assert 'value="profile.read_own"' in profile_block
+    assert "Nicht privilegiert" in profile_block
+    assert "Privilegiert (MFA)" not in profile_block
+    member_block = html[members:html.index("Mitgliedschaftstypen und Vereinsregeln")]
+    assert 'value="members.read"' in member_block
+    assert "Privilegiert (MFA)" in member_block
+    assert "Nicht privilegiert" not in member_block
+
+
 def test_seed_templates_do_not_overwrite():
     migration = import_module("accounts.migrations.0006_role_administration")
     migration.seed_templates(apps, SimpleNamespace(connection=connection))
