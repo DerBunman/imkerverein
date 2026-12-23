@@ -68,7 +68,7 @@ from orders.models import (  # noqa: E402
     Supplier,
     Unit,
 )
-from website import club_identity, cms, media  # noqa: E402
+from website import club_identity, cms, legal_drafts, media  # noqa: E402
 from website.models import Document, MediaAsset  # noqa: E402
 
 BERLIN = ZoneInfo("Europe/Berlin")
@@ -425,6 +425,15 @@ def _published_matches(doc, payload):
         return False
     stored = revision.payload if isinstance(revision.payload, dict) else {}
     return all(stored.get(key) == value for key, value in payload.items())
+
+
+def ensure_legal_draft(request, key):
+    """Prefill restricted legal pages only as drafts; never publish them."""
+    doc = Document.objects.filter(pk=key).select_related("draft", "published").first()
+    if doc is not None and (doc.draft_id or doc.published_id):
+        return "kept"
+    cms.save_draft(request, key, legal_drafts.payload(key), expected=0)
+    return "draft-created"
 
 
 def ensure_page(request, spec):
@@ -874,6 +883,11 @@ def seed(data, credentials):
     for spec in data.get("pages", []):
         page_results[spec["key"]] = ensure_page(request, spec)
     summary["pages"] = page_results
+
+    legal_results = {}
+    for key in legal_drafts.DRAFTS:
+        legal_results[key] = ensure_legal_draft(request, key)
+    summary["legal_drafts"] = legal_results
 
     news_results = {}
     for spec in data.get("news", []):

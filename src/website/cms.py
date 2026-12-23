@@ -20,7 +20,7 @@ from accounts.policy import (
 )
 from accounts.request_cache import read_cached
 
-from . import media, news_projection, richtext
+from . import legal_drafts, media, news_projection, richtext
 from .models import ClubIdentitySnapshot, Document, MediaAsset, Publication, Revision
 from .theme import resolve_theme
 
@@ -374,6 +374,8 @@ def default_payload(key):
         return {"title": "", "body": "", "description": "", "audience": "internal"}
     if is_custom_page(key):
         return {"title": key[5:].replace("-", " "), "body": "", "description": "", "show_in_menu": False}
+    if key in legal_drafts.DRAFTS:
+        return legal_drafts.payload(key)
     return {"title": PAGES[key], "body": "", "description": ""}
 
 
