@@ -1,0 +1,240 @@
+name: Deploy Pilot
+
+# Owner-approved pilot exception (2026-12-23, #76): build and deploy the
+# technical pilot on main pushes. Not a release/production approval; no latest
+# tag, no production secrets, no live SMTP/payments. See docs/adr/0024-pilot-vps-deployment.md.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: deploy-pilot-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  authorize:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require main
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/heads/main"
+  build:
+    needs: authorize
+    uses: ./.github/workflows/infrastructure.yml
+    with:
+      prepare_artifacts: false
+    permissions:
+      actions: read
+      contents: read
+  publish:
+    needs: [build]
+    if: needs.build.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    outputs:
+      app_image: ${{ steps.publish.outputs.app_image }}
+      postgres_image: ${{ steps.publish.outputs.postgres_image }}
+      caddy_image: ${{ steps.publish.outputs.caddy_image }}
+    steps:
+      - name: Restore validated app image (amd64)
+        id: cache-app-amd64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/app-amd64.tar.gz
+          key: ci-image-amd64-app-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated app image (arm64)
+        id: cache-app-arm64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/app-arm64.tar.gz
+          key: ci-image-arm64-app-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated PostgreSQL image (amd64)
+        id: cache-postgres-amd64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/postgres-amd64.tar.gz
+          key: ci-image-amd64-postgres-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated PostgreSQL image (arm64)
+        id: cache-postgres-arm64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/postgres-arm64.tar.gz
+          key: ci-image-arm64-postgres-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated Caddy image (amd64)
+        id: cache-caddy-amd64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/caddy-amd64.tar.gz
+          key: ci-image-amd64-caddy-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Restore validated Caddy image (arm64)
+        id: cache-caddy-arm64
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/images/caddy-arm64.tar.gz
+          key: ci-image-arm64-caddy-${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish immutable pilot images to private GHCR
+        id: publish
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CACHE_APP_AMD64: ${{ steps.cache-app-amd64.outputs.cache-hit }}
+          CACHE_APP_ARM64: ${{ steps.cache-app-arm64.outputs.cache-hit }}
+          CACHE_POSTGRES_AMD64: ${{ steps.cache-postgres-amd64.outputs.cache-hit }}
+          CACHE_POSTGRES_ARM64: ${{ steps.cache-postgres-arm64.outputs.cache-hit }}
+          CACHE_CADDY_AMD64: ${{ steps.cache-caddy-amd64.outputs.cache-hit }}
+          CACHE_CADDY_ARM64: ${{ steps.cache-caddy-arm64.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          for hit in "$CACHE_APP_AMD64" "$CACHE_APP_ARM64" \
+            "$CACHE_POSTGRES_AMD64" "$CACHE_POSTGRES_ARM64" \
+            "$CACHE_CADDY_AMD64" "$CACHE_CADDY_ARM64"; do
+            test "$hit" = true
+          done
+          for role in app postgres caddy; do
+            for arch in amd64 arm64; do
+              test -s "$RUNNER_TEMP/images/${role}-${arch}.tar.gz"
+              docker load -i "$RUNNER_TEMP/images/${role}-${arch}.tar.gz"
+              image="imkerverein-ci:${role}-${arch}"
+              test "$(docker image inspect --format '{{.Architecture}}' "$image")" = "$arch"
+              test "$(docker image inspect --format '{{ index .Config.Labels "org.opencontainers.image.source" }}' "$image")" = "https://github.com/$GITHUB_REPOSITORY"
+            done
+          done
+          version="sha-$GITHUB_SHA"
+          repository="${GITHUB_REPOSITORY,,}"
+          DOCKER_CONFIG="$(mktemp -d)"
+          export DOCKER_CONFIG
+          trap 'docker logout ghcr.io >/dev/null 2>&1 || true; rm -rf "$DOCKER_CONFIG"' EXIT
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          for entry in "app=" "postgres=-postgres" "caddy=-caddy"; do
+            role="${entry%%=*}"
+            suffix="${entry#*=}"
+            registry="ghcr.io/${repository}${suffix}"
+            for arch in amd64 arm64; do
+              source_tag="imkerverein-ci:${role}-${arch}"
+              arch_tag="${registry}:${version}-${arch}"
+              docker tag "$source_tag" "$arch_tag"
+              docker push "$arch_tag"
+            done
+            manifest_tag="${registry}:${version}"
+            docker buildx imagetools create -t "$manifest_tag" "${registry}:${version}-amd64" "${registry}:${version}-arm64"
+            docker buildx imagetools inspect --raw "$manifest_tag" |
+              jq -e '([.manifests[].platform.architecture] | sort) == ["amd64","arm64"]'
+            digest="$(docker buildx imagetools inspect "$manifest_tag" --format '{{.Manifest.Digest}}')"
+            case "$digest" in
+              sha256:????????????????????????????????????????????????????????????????) ;;
+              *) echo "::error::Invalid manifest digest for ${role}"; exit 1 ;;
+            esac
+            case "$role" in
+              app) echo "app_image=${registry}@${digest}" >> "$GITHUB_OUTPUT" ;;
+              postgres) echo "postgres_image=${registry}@${digest}" >> "$GITHUB_OUTPUT" ;;
+              caddy) echo "caddy_image=${registry}@${digest}" >> "$GITHUB_OUTPUT" ;;
+            esac
+          done
+  deploy:
+    needs: publish
+    if: needs.publish.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      VPS_HOST: ${{ secrets.VPS_HOST }}
+      VPS_USER: ${{ secrets.VPS_USER }}
+      VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+      VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+      APP_IMAGE: ${{ needs.publish.outputs.app_image }}
+      POSTGRES_IMAGE: ${{ needs.publish.outputs.postgres_image }}
+      CADDY_IMAGE: ${{ needs.publish.outputs.caddy_image }}
+      GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 1
+      - name: Deploy pilot over SSH and verify HTTPS
+        shell: bash
+        run: |
+          set -euo pipefail
+          for value in "$VPS_HOST" "$VPS_USER" "$VPS_SSH_KEY" "$VPS_KNOWN_HOSTS" "$APP_IMAGE" "$POSTGRES_IMAGE" "$CADDY_IMAGE" "$GHCR_TOKEN"; do
+            test -n "$value"
+          done
+          if [[ ! "$VPS_HOST" =~ ^[A-Za-z0-9.-]+$ ]] || [[ ! "$VPS_USER" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+            echo "::error::Invalid VPS_HOST or VPS_USER secret format"
+            exit 1
+          fi
+          if [ "$VPS_USER" = "root" ]; then
+            echo "::error::Refusing root deployment; configure the dedicated deploy user"
+            exit 1
+          fi
+          if [[ ! "$APP_IMAGE" =~ ^ghcr\.io/derbunman/imkerverein@sha256:[0-9a-f]{64}$ ]] ||
+             [[ ! "$POSTGRES_IMAGE" =~ ^ghcr\.io/derbunman/imkerverein-postgres@sha256:[0-9a-f]{64}$ ]] ||
+             [[ ! "$CADDY_IMAGE" =~ ^ghcr\.io/derbunman/imkerverein-caddy@sha256:[0-9a-f]{64}$ ]]; then
+            echo "::error::Refusing non-digest-pinned image reference"
+            exit 1
+          fi
+          umask 077
+          ssh_dir="$(mktemp -d)"
+          ssh_opts=(-F /dev/null -o BatchMode=yes -o ConnectTimeout=15 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$ssh_dir/known_hosts" -i "$ssh_dir/deploy_key")
+          cleanup() {
+            ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" 'docker logout ghcr.io >/dev/null 2>&1 || true' >/dev/null 2>&1 || true
+            rm -rf "$ssh_dir"
+          }
+          trap cleanup EXIT
+          printf '%s\n' "$VPS_SSH_KEY" > "$ssh_dir/deploy_key"
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          chmod 600 "$ssh_dir/deploy_key" "$ssh_dir/known_hosts"
+          test -s "$ssh_dir/deploy_key"
+          test -s "$ssh_dir/known_hosts"
+          ssh-keygen -F "$VPS_HOST" -f "$ssh_dir/known_hosts" >/dev/null
+          ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" 'set -e; test "$(id -u)" -ne 0; command -v docker >/dev/null; docker compose version >/dev/null; test -d /opt/imkerverein'
+          ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" 'set -e; install -d -m 755 /opt/imkerverein/deploy/pilot'
+          tar -C "$PWD" -cf - compose.pilot.yaml deploy/pilot/Caddyfile |
+            ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" 'set -e; tar -C /opt/imkerverein --no-same-owner -xf -'
+          ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" 'set -e; test -f /opt/imkerverein/.env; test ! -L /opt/imkerverein/.env; test "$(stat -c "%a" /opt/imkerverein/.env)" = "600"'
+          if ! printf '%s\n' "$GHCR_TOKEN" | ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" "docker login ghcr.io -u '$GITHUB_ACTOR' --password-stdin" >/dev/null; then
+            echo "::error::GHCR login for pilot deployment failed"
+            exit 1
+          fi
+          ssh "${ssh_opts[@]}" "$VPS_USER@$VPS_HOST" env \
+            APP_IMAGE="$APP_IMAGE" POSTGRES_IMAGE="$POSTGRES_IMAGE" CADDY_IMAGE="$CADDY_IMAGE" \
+            sh -s <<'REMOTE'
+          set -eu
+          umask 022
+          cd /opt/imkerverein
+          test -f .env
+          test ! -L .env
+          test "$(stat -c '%a' .env)" = "600"
+          compose() { docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f /opt/imkerverein/compose.pilot.yaml "$@"; }
+          compose config --quiet
+          compose pull
+          compose up -d --wait db
+          compose run --rm --no-deps -T app python src/manage.py migrate --noinput
+          compose up -d --remove-orphans --wait
+          compose ps
+          REMOTE
+          attempt=0
+          until curl -fsS --max-time 10 "https://$VPS_HOST/healthz/" >/dev/null 2>&1 &&
+                curl -fsS --max-time 10 "https://$VPS_HOST/readyz/" >/dev/null 2>&1; do
+            attempt=$((attempt + 1))
+            if [ "$attempt" -ge 30 ]; then
+              echo "::error::Pilot health check failed at https://$VPS_HOST"
+              exit 1
+            fi
+            sleep 5
+          done
+          mail_code="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "https://$VPS_HOST/mail/")"
+          if [ "$mail_code" != "401" ]; then
+            echo "::error::/mail did not require Basic Auth (HTTP $mail_code)"
+            exit 1
+          fi
+          echo "Pilot deployment verified: https://$VPS_HOST (commit $GITHUB_SHA)"

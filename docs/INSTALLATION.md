@@ -230,3 +230,138 @@ Weitere Prüfungen (Optionals im Arbeitsstand): finanzielle Read-only-Audits `au
 - Keine praktische Last-/Restore-/Browser-Qualifikation auf der Zielumgebung (G4/EPIC-11).
 
 Bei Abweichungen zwischen diesem Dokument und bestehenden Grundlagen gilt der tatsächliche Code-/Skriptstand; Widersprüche werden in [`TROUBLESHOOTING.md`](TROUBLESHOOTING.md) und [`index.md`](index.md) benannt.
+
+## 5. Pilot-Deployment auf eigenem VPS (Owner-Freigabe 2026-12-23)
+
+**Status: technischer Pilot, keine Produktionsfreigabe.** Der Owner hat am 23.12.2026 den Pilotbetrieb auf dem neu angemieteten VPS `iv-brohltal.bunnybase.de` freigegeben und die dafür nötige Ausnahme für den Pilot-Build-/Deploy-Pfad dokumentiert (siehe [`agents/DECISIONS.md`](agents/DECISIONS.md) und [`adr/0024-pilot-vps-deployment.md`](adr/0024-pilot-vps-deployment.md)). Der Pilot läuft mit Mailpit ausschließlich als Testpostfach; es gibt keinen Live-SMTP-Versand, keine echten Zahlungen, keine echten Mitgliederimporte und keine Offsite-Backup-Automatik. G1–G5a/G5b, #141, #182, #96 und der unabhängige Review nach R28 bleiben offen. Die bestehenden Regeln für Produktion, Datenschutz und Release-Gates werden durch diesen Abschnitt nicht abgeschwächt.
+
+**Zielumgebung:** `iv-brohltal.bunnybase.de`, 1 vCPU / 2 GB RAM / 20 GB SSD, Debian 13 (trixie), AMD64; DNS zeigt auf `153.56.248.221` (nur IPv4). Caddy terminiert HTTPS automatisch per Let's Encrypt (ACME); öffentlich sind nur TCP 22 (SSH, eingeschränkt), TCP 80/443 und UDP 443 (Caddy). Die Anwendung heißt im Compose-Projekt `app` (nicht `web`); Mailpit ist nicht öffentlich gebunden und nur über `https://iv-brohltal.bunnybase.de/mail/` mit Basic Auth erreichbar.
+
+### 5.1 Grundinstallation auf dem Server (Debian 13)
+
+Als root per SSH (nur für die Einrichtung; danach wird der getrennte Deploy-Benutzer verwendet):
+
+```sh
+apt-get update
+apt-get install -y --no-install-recommends ca-certificates curl gnupg ufw
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/debian/gpg -o /etc/apt/keyrings/docker.asc
+chmod a+r /etc/apt/keyrings/docker.asc
+. /etc/os-release
+printf 'deb [arch=%s signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian %s stable\n' "$(dpkg --print-architecture)" "$VERSION_CODENAME" > /etc/apt/sources.list.d/docker.list
+apt-get update
+apt-get install -y --no-install-recommends docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+ufw default deny incoming
+ufw default allow outgoing
+ufw allow OpenSSH
+ufw allow 80/tcp
+ufw allow 443/tcp
+ufw allow 443/udp
+ufw --force enable
+# 1 GB Swap als Notreserve (nicht als normale Kapazität)
+fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+printf '/swapfile none swap sw 0 0\n' >> /etc/fstab
+```
+
+Git ist auf dem Server nicht erforderlich: der Deploy-Workflow synchronisiert `compose.pilot.yaml` und `deploy/pilot/Caddyfile` per SSH. Docker-Logs werden im Compose-Projekt auf `json-file` mit `max-size: 10m` und `max-file: 3` begrenzt; zusätzlich sind Host-/Journald-Grenzen zu prüfen.
+
+### 5.2 Deploy-Benutzer und separater Schlüssel
+
+Der private Nutzer-Schlüssel (`~/.ssh/id_ed25519`, aktuell für root) wird **nicht** für das Deployment verwendet. Es wird ein eigener Deploy-Schlüssel `~/.ssh/id_ed25519_imkerverein_deploy` und der Benutzer `deploy` verwendet:
+
+```sh
+useradd -m -s /bin/bash deploy
+usermod -aG docker deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
+# Öffentlichen Deploy-Schlüssel (id_ed25519_imkerverein_deploy.pub) eintragen:
+install -m 600 -o deploy -g deploy /tmp/imkerverein-deploy.pub /home/deploy/.ssh/authorized_keys
+install -d -m 755 -o deploy -g deploy /opt/imkerverein /opt/imkerverein/deploy/pilot
+```
+
+Der private Deploy-Schlüssel wird ausschließlich als GitHub Secret `VPS_SSH_KEY` hinterlegt; niemals im Repository, in Logs oder in Tickets. Der Deploy-Benutzer ist nicht root, hat aber Docker-Gruppenrechte (Docker-Zugriff ist root-äquivalent; Zugriff entsprechend schützen). Der Root-Schlüssel bleibt für die erstmalige Einrichtung unverändert; nach Möglichkeit sollte später auch der Root-SSH-Zugang eingeschränkt werden.
+
+GitHub Secrets (Repository → Settings → Secrets and variables → Actions): `VPS_HOST` (`iv-brohltal.bunnybase.de`), `VPS_USER` (`deploy`), `VPS_SSH_KEY` (privater Deploy-Schlüssel, vollständiger PEM-Inhalt) und `VPS_KNOWN_HOSTS` (Ausgabe von `ssh-keyscan -H iv-brohltal.bunnybase.de`). Die GitHub Actions verwenden für GHCR ausschließlich das kurzlebige Repository-`GITHUB_TOKEN` (`packages: read` für den Deploy-Job, `packages: write` nur im Publish-Job); es werden keine dauerhaften Registry-Passwörter auf dem Server gespeichert.
+
+### 5.3 Projektverzeichnis und `.env` auf dem Server
+
+`/opt/imkerverein/.env` wird **einmalig** auf dem Server vorprovisioniert, gehört `deploy:deploy`, hat `chmod 600` und wird nicht aus Git oder durch den Workflow erzeugt/überschrieben. Pflichtwerte:
+
+| Variable | Inhalt / Hinweis |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER` | `imkerverein_pilot` (für die Pilot-Datenbank) |
+| `POSTGRES_PASSWORD` | zufälliges Secret, z. B. `openssl rand -hex 32` |
+| `DJANGO_SECRET_KEY` | zufälliges Secret, z. B. `openssl rand -hex 32` |
+| `DJANGO_MEMBERSHIP_REPORT_HMAC_KEYS` | `pilot:<64-stelliger-kleinhex>`; getrennt sichern, nicht bei jedem Deploy rotieren |
+| `DOMAIN` | `iv-brohltal.bunnybase.de` |
+| `DEFAULT_FROM_EMAIL` | z. B. `pilot@iv-brohltal.bunnybase.de` (Versand bleibt Mailpit) |
+| `CADDY_BIND_IP`, `CADDYFILE` | `0.0.0.0`, `deploy/pilot/Caddyfile` |
+| `MAILPIT_USER`, `MAILPIT_PASSWORD_HASH` | Basic-Auth-Benutzer `imkerverein` und bcrypt-Hash; in `.env` jedes `$` als `$$` schreiben (Docker-Compose-Interpolation) |
+| `MAILPIT_WEBROOT`, `MAILPIT_ALLOWED_HOSTS` | `/mail/`, `iv-brohltal.bunnybase.de` |
+| `CLUB_NAME`, `CLUB_TAGLINE`, `CLUB_HOME_EYEBROW` | optional; Defaults entsprechen dem Verein |
+
+Hash erzeugen (Beispiel mit dem Projekt-Caddy-Image; Klartext nicht in Shell-Historie oder Logs ausgeben):
+
+```sh
+read -r -s -p 'Mailpit-Passwort: ' MAILPIT_PW; echo
+printf '%s\n' "$MAILPIT_PW" | docker run --rm -i --entrypoint caddy imkerverein-caddy:pilot hash-password \
+  | sed 's/\$/$$/g' > /tmp/mailpit-hash
+unset MAILPIT_PW
+```
+
+In `.env` muss der Hash mit `$$` geschrieben werden; im Caddy-Container kommt nach der Compose-Interpolation einfaches `$` an (`docker compose ... config` bzw. Container-Umgebung prüfen; die App erhält den Hash nicht). Die App-Secrets auf dem Server sind unabhängig von GitHub; die vorhandene `.env` ist vor jedem Deploy zu sichern und darf niemals in Git gelangen. Image-Referenzen stehen nicht in `.env`: der Workflow übergibt sie digest-gepinnt (`APP_IMAGE`, `POSTGRES_IMAGE`, `CADDY_IMAGE`) an den Deploy-Befehl.
+
+### 5.4 Caddy-Konfiguration
+
+[`../deploy/pilot/Caddyfile`](../deploy/pilot/Caddyfile) enthält dieselbe Log-Redaktion wie die Produktions-Caddyfile und ergänzt:
+
+- Site `{$DOMAIN}` mit automatischem HTTPS/ACME (Let's Encrypt); HTTP wird automatisch auf HTTPS umgeleitet.
+- `/mail` → Weiterleitung auf `/mail/`; `/mail/*` → `reverse_proxy mailpit:8025` mit `basic_auth` aus `{env.MAILPIT_USER}` und `{env.MAILPIT_PASSWORD_HASH}`.
+- Standardpfad → `reverse_proxy app:8000` (Service heißt im Repository `app`; die Bezeichnung `web` aus dem Handoff ist nicht der Compose-Service-Name).
+- Mailpit erhält `MP_WEBROOT=/mail/` (damit UI/API unter dem Subpfad funktionieren) und `MP_ALLOWED_HOSTS=iv-brohltal.bunnybase.de`; Port 8025 wird nicht öffentlich veröffentlicht.
+
+### 5.5 Ressourcenoptimierung für 2 GB RAM
+
+- Gunicorn: **1 Sync-Worker** (1 vCPU; 2 Worker nur bei 2 vCPU und erhöhtem App-Limit; vgl. [`HOSTING_VPS_FEASIBILITY.md`](HOSTING_VPS_FEASIBILITY.md)).
+- PostgreSQL: `shared_buffers=128MB`, `work_mem=4MB`, `max_connections=20`, `maintenance_work_mem=32MB`; `mem_limit` 320 MiB.
+- App `mem_limit` 384 MiB, Worker/Caddy/Mailpit jeweils 128 MiB; Docker-Logrotation `max-size: 10m`, `max-file: 3`; 1 GiB Swap als Notreserve.
+- Keine Dienste zusätzlich zu Caddy, App, Worker, PostgreSQL und Mailpit; keine Builds auf dem VPS (Images kommen aus GHCR).
+
+### 5.6 Erster Start und manuelle Verifikation
+
+Normalerweise übernimmt [`../.github/workflows/deploy-pilot.yml`](../.github/workflows/deploy-pilot.yml) den Start (siehe Abschnitt 5.7). Manuell auf dem Server (als `deploy`):
+
+```sh
+cd /opt/imkerverein
+docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f compose.pilot.yaml config --quiet
+docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f compose.pilot.yaml up -d --wait db
+docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f compose.pilot.yaml run --rm --no-deps -T app python src/manage.py migrate --noinput
+docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f compose.pilot.yaml up -d --remove-orphans --wait
+```
+
+Verifikation: `https://iv-brohltal.bunnybase.de/healthz/` und `/readyz/` antworten erfolgreich; `https://iv-brohltal.bunnybase.de/mail/` ohne Zugangsdaten antwortet mit **401**; der `deploy`-Benutzer kann `docker compose ... ps` und Logs lesen. Der erste Recovery-Administrator wird **manuell und interaktiv** auf dem Server angelegt (kein Passwort in Argumenten/Logs):
+
+```sh
+docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/.env -f compose.pilot.yaml exec app python src/manage.py bootstrap_recovery_admin <kontaktadresse>
+```
+
+Danach im Browser anmelden und MFA einrichten; der Bootstrap ist einmalig.
+
+### 5.7 GitHub Actions: Build, GHCR und SSH-Deploy
+
+[`../.github/workflows/deploy-pilot.yml`](../.github/workflows/deploy-pilot.yml) läuft bei `push` auf `main` und per `workflow_dispatch` (nur `refs/heads/main`). Er ist eine ausdrückliche, eng begrenzte **Pilot-Ausnahme** zur bestehenden Regel „keine GHCR-Pushes bei normalen main-Commits“:
+
+1. **Build/Scan:** ruft das bestehende `infrastructure.yml` mit `prepare_artifacts: false` auf und baut `app`, `postgres`, `caddy` nativ für AMD64/ARM64; SBOM/Trivy-Scans und Development-Gates laufen wie im CI-Standard (gültige CVE-Warnungen bleiben sichtbar; dies ist **keine** Release-Qualifikation).
+2. **Publish:** veröffentlicht ausschließlich private GHCR-Images mit dem unveränderlichen Tag `sha-<commit>` (kein `latest`) als Multi-Arch-Manifest; der Deploy-Job verwendet die daraus ermittelten Digests (`ghcr.io/...@sha256:...`).
+3. **Deploy:** verbindet sich per SSH als `deploy` mit `VPS_KNOWN_HOSTS`/`StrictHostKeyChecking=yes`, synchronisiert `compose.pilot.yaml` und `deploy/pilot/Caddyfile`, prüft `.env` (Existenz, kein Symlink, Rechte 600), meldet sich nur kurzlebig mit `GITHUB_TOKEN` an GHCR an, führt `compose pull`, Migration und `up -d --remove-orphans --wait` aus und prüft `/healthz/`, `/readyz/` sowie `/mail/` (401). Danach wird `docker logout ghcr.io` ausgeführt; Secrets werden nicht ausgegeben.
+
+Der Workflow hat keinen `latest`-Tag, keine PR-Ausführung, keine Root-SSH-Nutzung, keine Secrets in Logs und keine automatische Datenlöschung. Rollback ist **nicht automatisch**: bei Bedarf den vorherigen Digest manuell mit denselben Compose-Befehlen einsetzen (nur schema-kompatibel) und die Mail-/Reconcile-Hinweise beachten.
+
+### 5.8 Serverwechsel
+
+1. Neuen Server nach 5.1–5.5 vorbereiten (`deploy`-Benutzer, separater Deploy-Key, Docker/Compose, Firewall, Swap, `/opt/imkerverein`, `.env` sicher vom alten Server übertragen oder neu setzen).
+2. DNS auf die neue IP umstellen; `VPS_HOST` und `VPS_KNOWN_HOSTS` (sowie ggf. `VPS_SSH_KEY`/`VPS_USER`) in GitHub Secrets aktualisieren.
+3. Datenübernahme nur über ein freigegebenes, geprüftes Backup-/Restore-Verfahren (Portabilität von DB/Medien siehe [`PILOT_LOCAL.md`](PILOT_LOCAL.md) und [`../deploy/pilot/`](../deploy/pilot/)); der Pilot hat derzeit **keine** produktive Offsite-Backup-Automatik.
+4. `deploy-pilot.yml` per `workflow_dispatch` auf `main` auslösen, Healthchecks und `/mail`-401 abwarten; alten Server erst nach erfolgreicher Verifikation abschalten.
+
+**Offener Punkt Backup:** Der VPS-Pilot kann echte Daten enthalten; es gibt derzeit keine produktive Backup-/Offsite-Lösung (nur lokale/synthetische Pilotbackups in `deploy/pilot/pilot.sh`). Vor der Eingabe echter Daten ist eine freigegebene Backup-/Restore-Lösung mit getrennten Schlüsseln und Retention zu klären (#71/#73/#96).

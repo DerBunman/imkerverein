@@ -2,6 +2,8 @@
 
 Diese Anleitung beschreibt die **lokale, produktionsnahe Pilotinstanz** auf dem eigenen Rechner. Sie nutzt echte Konten und kann echte Vereinsdaten aufnehmen, bleibt aber bewusst auf `localhost` beschränkt und ist **keine öffentliche Produktionsfreigabe**. Die formalen Gates G1–G5, die Release-Qualifikation (#141), der unabhängige Review (R28) und die Datenschutz-/Betriebsfreigaben bleiben eigenständig zu dokumentieren.
 
+**Abgrenzung zum VPS-Pilot:** Dieselbe `compose.pilot.yaml` wird seit der Owner-Freigabe vom 23.12.2026 auch für den technischen Pilot auf `iv-brohltal.bunnybase.de` verwendet; dort werden Caddy-Bindung, Caddyfile, Mailpit-Webroot/Hosts und Images per Variablen umgestellt. Die lokalen Defaults (`127.0.0.1`, `deploy/caddy/Caddyfile`, `.env.pilot`, Build der Pilot-Images) bleiben unverändert. VPS-Einrichtung, Secrets, `deploy-pilot.yml` und Serverwechsel stehen in [`INSTALLATION.md`](INSTALLATION.md#5-pilot-deployment-auf-eigenem-vps-owner-freigabe-2026-12-23) und [`ADMINISTRATION.md`](ADMINISTRATION.md#8-pilot-deployment-auf-eigenem-vps).
+
 ## Zweck und Abgrenzung
 
 - Eigene Compose-Konfiguration `compose.pilot.yaml` mit `DEBUG=0`, eigener PostgreSQL-Datenbank und persistenten Volumes.
