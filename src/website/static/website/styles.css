@@ -154,6 +154,21 @@ img,svg { max-width:100%; }
 .admin-form { max-width:64rem; }
 .admin-form .card { margin-block:1rem; }
 .admin-form fieldset > div { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr)); gap:.25rem .8rem; }
+.admin-form fieldset > .permission-choice-groups { grid-template-columns:minmax(0,1fr); gap:1rem; }
+.admin-form .permission-choice-group { margin:0; padding:.6rem .9rem; border:1px solid var(--line); border-radius:var(--radius); }
+.admin-form .permission-choice-group legend { padding-inline:.25rem; }
+.admin-form fieldset > .permission-choice-list { grid-template-columns:minmax(0,1fr); gap:0; }
+.admin-form .permission-choice { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:start; column-gap:.6rem; padding:.55rem 0; border-bottom:1px solid var(--line); min-height:44px; }
+.admin-form .permission-choice:last-child { border-bottom:0; }
+.admin-form .permission-choice > input { margin:.2em 0 0; }
+.admin-form .permission-choice-copy { display:grid; gap:.15rem; min-width:0; }
+.admin-form .permission-choice-title { display:flex; flex-wrap:wrap; align-items:center; gap:.4rem; font-weight:650; }
+.admin-form .permission-badge { display:inline-block; font-size:.75rem; font-weight:700; line-height:1.5; padding:.05rem .45rem; border:1px solid var(--line); border-radius:1rem; color:var(--muted); white-space:nowrap; }
+.admin-form .permission-badge.privileged { border-color:var(--primary); color:var(--primary); }
+.admin-form .permission-choice-description { color:var(--muted); font-size:.88rem; line-height:1.4; overflow-wrap:anywhere; }
+.base-role-status { margin-top:.2rem; }
+.base-role-status .status-inline { align-items:center; font-size:.92rem; }
+.base-role-status .status-inline > .portal-icon { width:1.25rem; height:1.25rem; margin-top:0; }
 .admin-form input[type=checkbox] { justify-self:start; }
 @media(max-width:1100px) { .admin-columns { grid-template-columns:minmax(0,1fr); } }
 @media(max-width:520px) { .wrap { padding-inline:1rem; } .role-grid { grid-template-columns:minmax(0,1fr); } .admin-heading .admin-actions { width:100%; } .admin-heading .admin-actions .button { flex:1 1 auto; } .portal-main > .admin-section { margin-block:1.5rem; } }

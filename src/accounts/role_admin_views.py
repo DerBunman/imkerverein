@@ -26,14 +26,14 @@ from .models import (
     User,
 )
 from .permissions import PermissionCode
+from .widgets import PermissionCheckboxSelect
 
 PAGE_SIZE = 50
 
 
 def choices(authority):
     return [
-        (code, "Mitgliedschaftstypen freigeben (veraltet, ohne Funktion)"
-         if code == PermissionCode.MEMBERSHIP_TYPES_APPROVE else label)
+        (code, label)
         for code, label in PermissionCode.choices if code in role_admin.envelope(authority)
     ]
 
@@ -65,12 +65,17 @@ class RoleForm(forms.Form):
     office_hint = forms.CharField(label="Vereinsfunktion (Hinweis)", max_length=120, required=False)
     active = forms.BooleanField(label="Aktiv", required=False, initial=True)
     codes = forms.MultipleChoiceField(
-        label="Berechtigungen", required=False, widget=forms.CheckboxSelectMultiple,
+        label="Berechtigungen", required=False, widget=PermissionCheckboxSelect,
     )
 
     def __init__(self, authority, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields["codes"].choices = choices(authority)
+        self.fields["codes"].help_text = (
+            "Nicht privilegierte Mitgliedsrechte sind normale Mitgliedsfunktionen ohne MFA und können in der "
+            "automatischen Grundrolle verwendet werden. Privilegierte Rechte erfordern MFA und ggf. Objekt-Scope; "
+            "sie werden separat vergeben."
+        )
 
 
 def member_identities(request, user_ids):
@@ -105,7 +110,7 @@ class GrantForm(forms.Form):
     user = IdentityChoiceField(label="Mitglied / Benutzerkonto", queryset=User.objects.none())
     role = forms.ChoiceField(label="Rolle", required=False)
     permissions = forms.MultipleChoiceField(
-        label="Einzelrechte", required=False, widget=forms.CheckboxSelectMultiple,
+        label="Einzelrechte", required=False, widget=PermissionCheckboxSelect,
     )
     valid_until = forms.DateTimeField(
         label="Gültig bis (optional, Ortszeit)", required=False,
@@ -139,7 +144,7 @@ class AuthorityForm(forms.Form):
     can_manage = forms.BooleanField(label="Rollen pflegen", required=False)
     can_assign = forms.BooleanField(label="Rollen und Einzelrechte zuweisen", required=False)
     codes = forms.MultipleChoiceField(
-        label="Ausdrücklich delegierbare Rechte", required=False, widget=forms.CheckboxSelectMultiple,
+        label="Ausdrücklich delegierbare Rechte", required=False, widget=PermissionCheckboxSelect,
     )
 
     def __init__(self, authority, *args, request=None, **kwargs):
@@ -405,6 +410,7 @@ def base_role_edit(request):
     return render(request, "accounts/role_admin_form.html", {
         "form": form, "heading": "Automatische Grundrolle festlegen", "recovery_business_grants": True,
         "base_role_options": member_base_role.role_options(), "show_base_role_options": True,
+        "safe_permission_labels": member_base_role.safe_permission_labels(),
     })
 
 

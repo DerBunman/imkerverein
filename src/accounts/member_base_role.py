@@ -6,10 +6,14 @@ from django.utils import timezone
 
 from . import invitations, role_admin
 from .models import Role, RoleAssignment, RoleControl
-from .permissions import CATALOG
+from .permissions import CATALOG, PermissionCode
 
 MAX_SYNC = 10000
 SAFE_CODES = frozenset(code for code, rule in CATALOG.items() if not rule.privileged)
+
+
+def safe_permission_labels():
+    return [label for code, label in PermissionCode.choices if code in SAFE_CODES]
 
 
 def role_options():

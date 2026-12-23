@@ -69,11 +69,22 @@ def local_member_control():
 
 def test_base_role_exclusion_is_explained(local_member_control):
     _, client = local_member_control
+    eligible = Role.objects.create(name="Geeignete Testrolle")
+    RolePermission.objects.create(role=eligible, permission=PermissionCode.CONTENT_READ_INTERNAL)
     role = Role.objects.create(name="Gemischte Testrolle")
     RolePermission.objects.create(role=role, permission=PermissionCode.CONTENT_READ_INTERNAL)
     RolePermission.objects.create(role=role, permission=PermissionCode.MEMBERS_MANAGE)
     response = client.get(reverse("accounts:role_base"))
     assert response.status_code == 200
-    assert b"Gemischte Testrolle" in response.content
-    assert b"Privilegierte Rechte: Mitglieder verwalten" in response.content
+    html = response.content.decode()
+    assert "Gemischte Testrolle" in html
+    assert "Privilegierte Rechte: Mitglieder verwalten" in html
+    assert "Nicht privilegiert und damit für eine Grundrolle zulässig" in html
+    for label in ("Eigenes Profil lesen", "Eigenes Profil bearbeiten", "Interne Nachrichten lesen", "Mitgliedertermine lesen"):
+        assert label in html
+    assert "Mitgliedschaftstypen pflegen" not in html
+    assert 'data-tone="success"' in html and 'data-portal-icon="check-circle"' in html
+    assert 'data-tone="error"' in html and 'data-portal-icon="x-circle"' in html
+    assert "Als Grundrolle auswählbar" in html
     assert str(role.pk) not in dict(response.context["form"].fields["role"].choices)
+    assert str(eligible.pk) in dict(response.context["form"].fields["role"].choices)
