@@ -7,6 +7,8 @@
 !tests/**
 !devtools/
 !devtools/**
+!deploy/
+!deploy/**
 !AGENTS.md
 !ASSET-LICENSES.md
 !LICENSE
