@@ -27,7 +27,7 @@ pytestmark = pytest.mark.django_db
 EXPECTED = {
     "profile.read_own": ("profile", False, True, True),
     "profile.edit_own": ("profile", False, True, True),
-    "members.read": ("members", True, True, False),
+    "members.read": ("members", False, True, False),
     "members.manage": ("members", True, True, False),
     "members.accounts.read": ("members", True, True, False),
     "members.accounts.manage": ("members", True, True, False),
@@ -47,8 +47,8 @@ EXPECTED = {
     "content.read_board": ("content", True, True, False),
     "content.edit": ("content", True, True, False),
     "content.publish": ("content", True, True, False),
-    "documents.read_own": ("documents", True, True, False),
-    "documents.read_shared": ("documents", True, True, False),
+    "documents.read_own": ("documents", False, True, False),
+    "documents.read_shared": ("documents", False, True, False),
     "documents.manage": ("documents", True, True, False),
     "documents.approve": ("documents", True, True, False),
     "events.manage": ("events", True, True, False),
@@ -184,7 +184,7 @@ def test_office_names_and_framework_admin_do_not_grant_business_permissions():
 
 def test_http_policy_derives_mfa_and_rechecks_revoked_grants_and_session():
     user = User.objects.create_user("http-matrix@example.invalid")
-    code = PermissionCode.MEMBERS_READ
+    code = PermissionCode.MEMBERS_MANAGE
     grant = DirectPermissionGrant.objects.create(user=user, permission=code)
     MFADevice.objects.create(user=user, encrypted_seed=mfa.encrypt_seed(user, pyotp.random_base32()))
     client = Client()

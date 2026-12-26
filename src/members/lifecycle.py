@@ -499,7 +499,7 @@ def _change_type(member, day, new_type, snapshot):
         raise ValidationError("Aktive Mitgliedschaft erforderlich.")
     old_class = membership.membership_type.statutory_class
     if old_class == MembershipType.StatutoryClass.HONORARY:
-        raise ValidationError("Eine bestehende Ehrenmitgliedschaft kann erst gemäß bestätigter B01-Regel geändert werden.")
+        raise ValidationError("Eine bestehende Ehrenmitgliedschaft kann im Portal noch nicht regulär geändert werden.")
     # An unresolved legacy/custom assignment may be explicitly resolved for
     # this member. Do not classify the source type or infer honorary status.
     if old_class not in {MembershipType.StatutoryClass.ORDINARY, MembershipType.StatutoryClass.PASSIVE,

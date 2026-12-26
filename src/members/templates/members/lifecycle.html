@@ -12,8 +12,8 @@
 <section class="card"><h2>2. {{ current.label|default:"Vorgang auswählen" }}</h2>
 {% if honorary %}
 <p>{% include "website/components/status_inline.html" with tone="warning" icon="info" label="Noch nicht freigegeben" only %}</p>
-<p>Eine Ehrenmitgliedschaft wird auf Vorschlag des Vorstands durch die Hauptversammlung verliehen. Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit.</p>
-<p>Der Verein muss noch festlegen, ob die Ehrenmitgliedschaft den bisherigen Mitgliedschaftstyp ersetzt oder zusätzlich als Auszeichnung geführt wird. Bis zur Klärung dieser Regel (B01) ist die Verleihung hier gesperrt. Es werden keine Mitgliedsdaten oder Beitragsregeln geändert.</p>
+<p>Eine Ehrenmitgliedschaft wird auf Vorschlag des Vorstands durch die Hauptversammlung verliehen. Sie ist eine rein lokale Ehrenmitgliedschaft des Imkervereins Brohltal und begründet keinen IVR- oder DIB-Ehrenstatus. Ehrenmitglieder sind vom Ortsvereinsbeitrag befreit.</p>
+<p>Die Ehrenmitgliedschaft wird als eigener Mitgliedschaftstyp geführt: aktiv mit Bienen (Ehrenmitglied mit Bienen) oder passiv ohne Bienen (Ehrenmitglied ohne Bienen). Die Verleihung über das Portal ist noch nicht freigegeben. Es werden keine Mitgliedsdaten oder Beitragsregeln geändert.</p>
 {% elif selected == "event_correct" %}
 {% if correction_event %}
 <p>{% include "website/components/status_inline.html" with tone="warning" icon="undo" label="Letzter nicht korrigierter Vorgang" only %}</p>
@@ -37,7 +37,7 @@
 {% else %}
 <p>{{ current.description }}</p>
 {% if selected == "type_change" and snapshot.membership %}
-{% if snapshot.membership.membership_type.statutory_class == "unclassified" %}<p class="notice">Der bisherige Typ „{{ snapshot.membership.membership_type.name }}“ hat noch keine Satzungszuordnung. Du kannst diesem Mitglied ausdrücklich einen ordentlichen oder fördernden Typ zuordnen. Der alte Typ, andere Mitglieder und bestehende Ehrenauszeichnungen bleiben unverändert.</p>{% elif snapshot.membership.membership_type.statutory_class == "honorary" %}<p class="notice">Die bestehende Ehrenmitgliedschaft ist bis zur Entscheidung über B01 vor einem regulären Typwechsel geschützt.</p>{% endif %}
+{% if snapshot.membership.membership_type.statutory_class == "unclassified" %}<p class="notice">Der bisherige Typ „{{ snapshot.membership.membership_type.name }}“ hat noch keine Satzungszuordnung. Du kannst diesem Mitglied ausdrücklich einen ordentlichen oder fördernden Typ zuordnen. Der alte Typ, andere Mitglieder und bestehende Ehrenauszeichnungen bleiben unverändert.</p>{% elif snapshot.membership.membership_type.statutory_class == "honorary" %}<p class="notice">Die bestehende Ehrenmitgliedschaft ist vor einem regulären Typwechsel geschützt, solange der Wechselvorgang im Portal nicht freigegeben ist.</p>{% endif %}
 <p class="muted">Der neue Typ kann ab Beginn der aktuellen Typzuordnung ({{ snapshot.membership.valid_from|date:"d.m.Y" }}) bis einschließlich heute wirksam werden. Auch am selben Tag ist ein Wechsel möglich; frühere Zuordnungen bleiben im Verlauf erhalten.</p>
 {% elif selected == "resign" %}
 <p class="muted">Kündigungen bis einschließlich 30. September wirken zum Jahresende; spätere Kündigungen zum Ende des nächsten Jahres. Der Zugang bleibt bis zum Wirksamkeitsdatum bestehen. Danach wird das Onlinekonto deaktiviert.</p>
