@@ -620,7 +620,7 @@ def order_detail(request, order_id):
     forms = _initial_order_forms(order, items, credits)
     error_message = ""
     shortfall_preview = None
-    shortfall_release_token = ""
+    shortfall_release_token = ""  # nosec B105 - signed preview, not a password
     status_code = 200
     if request.method == "POST":
         action_name = request.POST.get("action")
@@ -856,11 +856,11 @@ def _offline_cart(request, campaign, products):
         "products": products,
         "form": form,
         "preview": selectors.preview_for_campaign(campaign, products, {}),
-        "preview_token": "",
+        "preview_token": "",  # nosec B105 - signed preview, not a password
     }
 
 
-def _preview_response(preview, preview_token=""):
+def _preview_response(preview, preview_token=""):  # nosec B107 - signed preview, not a password
     response = JsonResponse(_preview_json(preview, preview_token))
     response["X-Order-Preview"] = "1"
     response["Cache-Control"] = "private, no-store"
@@ -938,7 +938,7 @@ def order_create(request):
     )
     form = None
     preview = None
-    preview_token = ""
+    preview_token = ""  # nosec B105 - signed preview, not a password
     if campaign and member:
         products = selectors.decorate_campaign_products(
             campaign, list(selectors.campaign_products(campaign)),
@@ -958,7 +958,7 @@ def order_create(request):
         if not selectors.member_scope_has_any(member_scopes):
             return render(request, "orders/admin_order_create.html", {
                 "campaigns": [], "campaign": campaign, "member": None,
-                "form": None, "preview": None, "preview_token": "",
+                "form": None, "preview": None, "preview_token": "",  # nosec B105 - signed preview, not a password
                 "error_message": error_message, "members": None,
             }, status=status_code)
         return _render_offline_members(request, campaign, campaign_page, error_message, status_code)

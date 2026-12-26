@@ -39,7 +39,7 @@ def _member_replay_order(request, campaign_id):
         return None
 
 
-def _preview_json(preview, preview_token=""):
+def _preview_json(preview, preview_token=""):  # nosec B107 - signed preview, not a password
     return {
         "rows": [
             {
@@ -128,7 +128,7 @@ def campaign_detail(request, campaign_id):
     can_order = orderable and eligibility["eligible"] and existing_order is None
     form = OrderCreateForm(campaign, products, initial={"submission_id": uuid4()}, auto_id="order-form-%s")
     preview = selectors.preview_for_campaign(campaign, products, {})
-    preview_token = ""
+    preview_token = ""  # nosec B105 - signed preview, not a password
     error_message = ""
     status_code = 200
     if request.method == "POST":

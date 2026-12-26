@@ -1080,7 +1080,7 @@ def _verify_finalization_token(token, snapshot):
 
 
 @transaction.atomic
-def finalize_campaign_prices(request, campaign_id, expected, preview_token=""):
+def finalize_campaign_prices(request, campaign_id, expected, preview_token=""):  # nosec B107 - signed preview, not a password
     actor = _lock_actor(request)
     key = _uuid(campaign_id)
     campaign = Campaign.objects.select_for_update().filter(pk=key).first() if key else None
@@ -1640,7 +1640,7 @@ def replay_offline_order(request, campaign_id, member_id, quantities, submission
 
 
 @transaction.atomic
-def create_own_order(request, campaign_id, quantities, submission_id=None, preview_token=""):
+def create_own_order(request, campaign_id, quantities, submission_id=None, preview_token=""):  # nosec B107 - signed preview, not a password
     actor = _lock_actor(request)
     member = Member.objects.filter(user_id=actor.pk).first()
     key = _uuid(campaign_id)
@@ -1801,7 +1801,7 @@ def order_amendment_preview(request, order_id, expected, quantities, *, admin=Fa
 
 
 @transaction.atomic
-def update_own_order(request, order_id, expected, quantities, reason="", preview_token=""):
+def update_own_order(request, order_id, expected, quantities, reason="", preview_token=""):  # nosec B107 - signed preview, not a password
     actor = _lock_actor(request)
     member_current = Member.objects.filter(user_id=actor.pk).first()
     if member_current is None or not active_member(member_current, timezone.localdate()):
@@ -2144,7 +2144,7 @@ def _apply_confirmed_correction(
 
 
 def _update_confirmed_fixed_order(
-    actor, order, campaign, member, expected, quantities, reason, preview_token="",
+    actor, order, campaign, member, expected, quantities, reason, preview_token="",  # nosec B107 - signed preview, not a password
 ):
     if campaign.price_mode != "fixed":
         raise ValidationError(
@@ -2158,7 +2158,7 @@ def _update_confirmed_fixed_order(
 
 
 @transaction.atomic
-def update_offline_order(request, order_id, expected, quantities, reason, preview_token=""):
+def update_offline_order(request, order_id, expected, quantities, reason, preview_token=""):  # nosec B107 - signed preview, not a password
     actor = _lock_actor(request)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
     _require_member_scope(request, member)
@@ -2186,7 +2186,7 @@ def update_offline_order(request, order_id, expected, quantities, reason, previe
 
 
 def _update_confirmed_variable_order(
-    actor, order, campaign, member, expected, quantities, reason, preview_token="",
+    actor, order, campaign, member, expected, quantities, reason, preview_token="",  # nosec B107 - signed preview, not a password
 ):
     return _apply_confirmed_correction(
         actor, order, campaign, member, expected, quantities, reason,
@@ -2782,7 +2782,8 @@ def shortfall_credit_preview(
     if existing is not None:
         return {
             "existing": existing, "release_plan": [], "total_cents": existing.total_cents,
-            "release_token": "", "positions": existing.positions,
+            "release_token": "",  # nosec B105 - signed preview, not a password
+            "positions": existing.positions,
         }
     token = _shortfall_release_token(prepared["identity"])
     plan_rows = []
@@ -2838,7 +2839,7 @@ def shortfall_credit_preview(
 
 @transaction.atomic
 def credit_shortfall(
-    request, order_id, expected, quantities, submission_id, reason, release_token="",
+    request, order_id, expected, quantities, submission_id, reason, release_token="",  # nosec B107 - signed preview, not a password
     short_delivery_reference="", final_short_delivery_confirmed=False,
 ):
     actor = _lock_actor(request)
