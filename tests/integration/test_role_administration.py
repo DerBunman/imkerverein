@@ -124,8 +124,9 @@ def test_role_form_groups_permissions_and_marks_privilege(root):
     assert "Privilegiert (MFA)" not in profile_block
     member_block = html[members:html.index("Mitgliedschaftstypen und Vereinsregeln")]
     assert 'value="members.read"' in member_block
+    assert 'value="members.manage"' in member_block
     assert "Privilegiert (MFA)" in member_block
-    assert "Nicht privilegiert" not in member_block
+    assert "Nicht privilegiert" in member_block
 
 
 def test_seed_templates_do_not_overwrite():

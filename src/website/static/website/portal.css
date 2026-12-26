@@ -206,9 +206,9 @@
   grid-template-columns:repeat(auto-fill,minmax(min(100%,max(27rem,calc((100% - 1rem) / 2))),1fr));
 }
 .portal-detail-grid--management #member-rights .admin-columns { grid-template-columns:minmax(0,1fr); }
-.member-contact-form { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.65rem .85rem; }
-.member-contact-form > p { margin:0; min-width:0; }
-.member-contact-form > p:has(#id_street),.member-contact-form > p:has(#id_contact_email),.member-contact-form > .errorlist { grid-column:1/-1; }
+.member-contact-form { display:grid; grid-template-columns:minmax(0,1fr); gap:.85rem; }
+.member-contact-form > .portal-form-fields { min-width:0; grid-column:1/-1; }
+.member-contact-form .portal-form-field:has(#id_street),.member-contact-form .portal-form-field:has(#id_contact_email) { grid-column:1/-1; }
 .member-contact-form > button { grid-column:1/-1; justify-self:start; }
 /* Account access actions retain native details/summary keyboard behavior. */
 .account-access-action { margin-block:.85rem; min-width:0; }

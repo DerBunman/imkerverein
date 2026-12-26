@@ -8,7 +8,7 @@ ACTIONS = (
     ("type_change", "Mitgliedschaftstyp ändern", "Zwischen ordentlicher und fördernder Mitgliedschaft wechseln."),
     ("resign", "Kündigung erfassen", "Regulären Austritt zum satzungsgemäßen Jahresende vormerken."),
     ("rejoin", "Mitglied wieder aufnehmen", "Eine beendete Mitgliedschaft erneut beginnen."),
-    ("honorary", "Ehrenmitgliedschaft", "Verleihung durch die Hauptversammlung; fachliche Regel noch offen."),
+    ("honorary", "Ehrenmitgliedschaft", "Rein lokale Ehrenmitgliedschaft (mit oder ohne Bienen); Verleihung durch die Hauptversammlung, im Portal noch nicht freigegeben."),
     ("exclude", "Ausschluss dokumentieren", "Einen beschlossenen Ausschluss erfassen."),
     ("appeal", "Berufung dokumentieren", "Eine Berufung gegen einen Ausschluss erfassen."),
     ("death", "Todesfall erfassen", "Mitgliedschaft und Onlinezugang beenden."),

@@ -80,7 +80,11 @@ def test_base_role_exclusion_is_explained(local_member_control):
     assert "Gemischte Testrolle" in html
     assert "Privilegierte Rechte: Mitglieder verwalten" in html
     assert "Nicht privilegiert und damit für eine Grundrolle zulässig" in html
-    for label in ("Eigenes Profil lesen", "Eigenes Profil bearbeiten", "Interne Nachrichten lesen", "Mitgliedertermine lesen"):
+    for label in (
+        "Eigenes Profil lesen", "Eigenes Profil bearbeiten", "Interne Nachrichten lesen",
+        "Mitgliedertermine lesen", "Mitglieder lesen", "Eigene geschützte Dokumente lesen",
+        "Gemeinschaftliche geschützte Dokumente lesen",
+    ):
         assert label in html
     assert "Mitgliedschaftstypen pflegen" not in html
     assert 'data-tone="success"' in html and 'data-portal-icon="check-circle"' in html
