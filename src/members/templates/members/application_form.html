@@ -5,7 +5,7 @@
 <section class="section"><div class="wrap"><article class="card content-detail">
 <h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="file" only %}<span>Mitgliedsantrag stellen</span></h1>
 <p>Fülle den Antrag aus und bestätige anschließend deine E-Mail-Adresse. Der Vorstand entscheidet über Aufnahme und Mitgliedschaftstyp. Die E-Mail-Bestätigung bedeutet noch keine Mitgliedschaft.</p>
-<p class="notice">Lokales Testformular. Bitte ausschließlich synthetische Daten und Testadressen verwenden.</p>
+<p class="notice">Testformular. Bitte ausschließlich synthetische Daten und @example.invalid-Testadressen verwenden. Bestätigungsmails werden nicht extern zugestellt.</p>
 <form method="post" class="admin-form" data-membership-fields>{% csrf_token %}{{ form.non_field_errors }}
 <p class="muted">Alle nicht als optional gekennzeichneten Angaben sind erforderlich. Organisationsname und Völkerzahl nur bei zutreffender Auswahl.</p>
 {% include "members/application_fields.html" %}

@@ -33,7 +33,7 @@ Ergänzende lokale Messung (2026-12-23, synthetisch, Produktionsprofil, AMD64, 1
 | Lokale Entwicklung | App `127.0.0.1:${DEV_PORT:-8000}`, Mailpit `127.0.0.1:${MAILPIT_PORT:-8025}` | PostgreSQL ohne Host-Port; Test-Stack vollständig intern. |
 | Test | keine Host-Ports | Eigene Compose-Datei `compose.test.yaml` mit tmpfs-PostgreSQL und internem Netz. |
 
-**E-Mail:** Es sind **keine** SMTP-Variablen, kein SMTP-Port und kein produktiver Mailversand implementiert oder freigegeben. Lokal wird ausschließlich Mailpit (`mailpit:1025` intern, Weboberfläche `127.0.0.1:8025`) verwendet. In Produktion sind `CONTACT_FORM_ENABLED`, `MEMBER_APPLICATIONS_ENABLED`, `AUTH_RESET_EMAIL_ENABLED` deaktiviert; Live-SMTP ist gesperrt. Weitere Dienste (Redis, Celery, Monitoring-Stack, Zahlungs-Provider) sind nicht Teil des Stacks.
+**E-Mail:** Es sind **keine** SMTP-Variablen, kein SMTP-Port und kein produktiver Mailversand implementiert oder freigegeben. Lokal wird ausschließlich Mailpit (`mailpit:1025` intern, Weboberfläche `127.0.0.1:8025`) verwendet. In Produktion sind `CONTACT_FORM_ENABLED`, `MEMBER_APPLICATIONS_ENABLED`, `AUTH_RESET_EMAIL_ENABLED` deaktiviert; Live-SMTP ist gesperrt. Im explizit aktivierten Pilot-Mailpit-Modus (`IMKERVEREIN_OPERATIONS_ENABLED=1`, `IMKERVEREIN_MAILPIT=1`) ist der Mitgliedsantrag ausschließlich für synthetische `@example.invalid`-Testadressen freigeschaltet; Bestätigungsmails landen ausschließlich in Mailpit. Weitere Dienste (Redis, Celery, Monitoring-Stack, Zahlungs-Provider) sind nicht Teil des Stacks.
 
 **Domain/DNS/TLS:** In Produktion terminiert Caddy HTTPS für `DOMAIN` (Caddyfile `deploy/caddy/Caddyfile`, automatische Zertifikatsverwaltung durch Caddy, ACME-Zustand in den Caddy-Volumes). DNS-Einträge, Firewall und Zertifikatsbezug sind Host-/Betriebsaufgaben und im Repository nicht praktisch validiert.
 
@@ -385,6 +385,8 @@ docker compose --project-directory /opt/imkerverein --env-file /opt/imkerverein/
 ```
 
 Danach im Browser anmelden und MFA einrichten; der Bootstrap ist einmalig.
+
+Mitgliedsanträge sind im Pilot-Mailpit-Modus ausschließlich für synthetische `@example.invalid`-Adressen freigeschaltet; die Bestätigungsmail liegt ausschließlich im geschützten Mailpit unter `/mail/`. Schritte und Berechtigungen stehen in [`PILOT_LOCAL.md`](PILOT_LOCAL.md#mitgliedsanträge-im-pilot-testen).
 
 ### 5.7 GitHub Actions: Build, GHCR und SSH-Deploy
 

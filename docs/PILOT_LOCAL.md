@@ -45,6 +45,18 @@ Danach:
 - Finanzielle Echtbuchungen und Live-Zahlungen bleiben bis #182, G3 und ausdrücklicher Freigabe gesperrt. Die Pilotinstanz dient zunächst der Mitglieder-, Inhalts- und Ablaufprüfung.
 - Echte E-Mail-Zustellung an Mitglieder ist nicht aktiviert; Einladungen und Passwort-Resets landen ausschließlich in Mailpit. Für echten Versand ist eine separate SMTP-Freigabe erforderlich.
 
+## Mitgliedsanträge im Pilot testen
+
+Im Pilot-Mailpit-Modus ist die öffentliche Seite „Mitglied werden“ (`/mitglied-werden/`, erreichbar über den CTA auf der Startseite; auf einer veröffentlichten CMS-Seite „Mitglied werden“ zusätzlich über `/verein/join/`) für synthetische Testanträge freigeschaltet. Formular und Annahme akzeptieren ausschließlich `@example.invalid`-Adressen; echte Antragsdaten sind nicht zulässig. Die Bestätigungsmail wird ausschließlich in Mailpit gesammelt und nicht extern zugestellt.
+
+1. Auf der Startseite „Mitgliedsantrag stellen“ oder direkt `/mitglied-werden/` öffnen.
+2. Synthetische Daten und eine `@example.invalid`-Adresse verwenden und den Antrag absenden.
+3. Im Mailpit-Postfach (lokal `http://127.0.0.1:8026`, auf dem VPS `/mail/` mit Basic Auth) die Bestätigungsmail öffnen und den Link bestätigen.
+4. Für die Antragsübersicht unter „Vereinsverwaltung → Mitgliedsanträge“ (`/verwaltung/mitgliedsantraege/`) benötigt ein berechtigtes Verwaltungskonto das globale, MFA-geschützte Recht „Mitgliedsanträge einsehen“; für Entscheidungen zusätzlich „Mitglieder verwalten“.
+5. Ein Antrag ist keine Mitgliedschaft und erzeugt kein Konto; die Aufnahmeentscheidung bleibt ein getrennter, ausdrücklich bestätigter Vorgang.
+
+Die Freischaltung gilt ausschließlich bei explizit aktivem Pilot-Mailpit-Modus (`IMKERVEREIN_OPERATIONS_ENABLED=1` und `IMKERVEREIN_MAILPIT=1`). Ohne diesen Modus und in der Produktion bleibt der Mitgliedsantrag deaktiviert. Produktive Datenschutz-/Aufbewahrungsregeln, Formwirksamkeit sowie G1/G2/G5a bleiben offen.
+
 ## Betrieb
 
 ```sh
