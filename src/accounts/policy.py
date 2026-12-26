@@ -1,7 +1,7 @@
 """Read-only authorization policy; never derive trust from request fields."""
 from dataclasses import dataclass, replace
 
-from django.db.models import Q
+from django.db.models import BooleanField, Q, Value
 from django.utils import timezone
 
 from members.selectors import bound_account_allows, bound_account_state
@@ -182,10 +182,33 @@ def local_object_scopes_batch_request(request, permissions, *, resource, require
     # A present marker still requires the complete fresh account/MFA checks.
     if (require_mfa or all(rule.privileged for rule in rules.values())) and not mfa.verification_marker(request):
         return denied
+    # A password-only session is eligible for newly non-privileged read codes.
+    # Skip account/membership/MFA loading when no matching grant exists at all;
+    # a present grant still takes the complete fresh policy path below.
+    if not require_mfa and not mfa.verification_marker(request) and not _has_active_object_grant(
+        request, tuple(rules), resource,
+    ):
+        return denied
     user = _local_read_account(request)
     if user is None:
         return denied
     return _project_object_scopes(request, user, denied, rules, resource, require_mfa=require_mfa)
+
+
+def _has_active_object_grant(request, codes, resource):
+    user = getattr(request, "user", None)
+    if user is None or not getattr(user, "is_authenticated", False) or not getattr(user, "pk", None):
+        return False
+    eligible = _active_object_grants(resource, timezone.now())
+    return (
+        RoleAssignment.objects.filter(
+            eligible, user_id=user.pk, role__is_active=True,
+            role__permissions__permission__in=codes,
+        ).exists()
+        or DirectPermissionGrant.objects.filter(
+            eligible, user_id=user.pk, permission__in=codes,
+        ).exists()
+    )
 
 
 def _local_read_account(request):
@@ -212,11 +235,9 @@ def _project_object_scopes(request, user, denied, rules, resource, *, require_mf
     now = timezone.now()
     # Privileged codes can never come from the automatic member base role.
     privileged = tuple(code for code, rule in rules.items() if rule.privileged and verified)
-    if privileged:
-        denied.update(_privileged_object_scopes(user, privileged, resource, now))
     ordinary = tuple(code for code, rule in rules.items() if not rule.privileged)
-    if ordinary:
-        denied.update(_ordinary_object_scopes(user, ordinary, resource, now))
+    if privileged or ordinary:
+        denied.update(_object_scopes(user, privileged, ordinary, resource, now))
     return denied
 
 
@@ -364,44 +385,36 @@ def _active_object_grants(resource, now):
     return _active_grants(now) & (Q(scope_resource="", scope_id="") | Q(scope_resource=resource))
 
 
-def _privileged_object_scopes(user, codes, resource, now):
-    """Two grant queries for explicitly grouped privileged object permissions."""
-    eligible = _active_object_grants(resource, now)
-    roles = RoleAssignment.objects.filter(
-        eligible, user_id=user.pk, automatic_member_role=False, role__is_active=True,
-        role__permissions__permission__in=codes,
-    ).values_list("role__permissions__permission", "scope_resource", "scope_id")
-    direct = DirectPermissionGrant.objects.filter(
-        eligible, user_id=user.pk, permission__in=codes,
-    ).values_list("permission", "scope_resource", "scope_id")
-    grants = {code: set() for code in codes}
-    for code, scope_resource, key in roles.iterator():
-        if code in grants:
-            grants[code].add((scope_resource, key))
-    for code, scope_resource, key in direct.iterator():
-        grants[code].add((scope_resource, key))
-    return {code: _scope_result(values, resource) for code, values in grants.items()}
+def _object_scopes(user, privileged_codes, ordinary_codes, resource, now):
+    """Two grant queries for mixed privileged/ordinary object scopes.
 
-
-def _ordinary_object_scopes(user, codes, resource, now):
-    """Batch safe non-owner object scopes; preserve automatic-role provenance."""
+    Manual roles and direct grants apply to both groups. Automatic member base
+    role grants remain limited to explicitly safe, non-privileged codes.
+    """
+    codes = (*privileged_codes, *ordinary_codes)
+    if not codes:
+        return {}
     eligible = _active_object_grants(resource, now)
     roles = RoleAssignment.objects.filter(
         eligible, user_id=user.pk, role__is_active=True,
         role__permissions__permission__in=codes,
+    ).values_list(
+        "role__permissions__permission", "scope_resource", "scope_id", "automatic_member_role",
     )
     direct = DirectPermissionGrant.objects.filter(
         eligible, user_id=user.pk, permission__in=codes,
-    ).values_list("permission", "scope_resource", "scope_id")
+    ).annotate(
+        automatic=Value(False, output_field=BooleanField()),
+    ).values_list("permission", "scope_resource", "scope_id", "automatic")
     grants = {code: set() for code in codes}
-    for code, scope_resource, key in direct.iterator():
-        grants[code].add((scope_resource, key))
+    ordinary_set = set(ordinary_codes)
     automatic = set()
-    for code, scope_resource, key, auto in roles.values_list(
-        "role__permissions__permission", "scope_resource", "scope_id", "automatic_member_role",
-    ).iterator():
+    # One UNION ALL query keeps mixed role/direct projections to one statement.
+    for code, scope_resource, key, auto in roles.union(direct, all=True).iterator():
+        if code not in grants:
+            continue
         if auto:
-            if code in member_base_role.SAFE_CODES:
+            if code in ordinary_set and code in member_base_role.SAFE_CODES:
                 automatic.add(code)
         else:
             grants[code].add((scope_resource, key))

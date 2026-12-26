@@ -185,7 +185,7 @@ img,svg { max-width:100%; }
 .cms-editor .admin-actions { margin-top:1rem; }
 
 .brand-logo { width:52px; max-height:52px; object-fit:contain; }
-.scene img { width:100%; height:100%; object-fit:cover; }
+.scene img { width:100%; height:100%; object-fit:contain; }
 /* News: two prominent stories, compact older stories, and one-column archive. */
 .news-featured,.news-list { display:grid; grid-template-columns:minmax(0,1fr); gap:1rem; margin-block:1.25rem; }
 .news-teaser,.news-detail { display:grid; align-content:start; gap:.85rem; min-width:0; }

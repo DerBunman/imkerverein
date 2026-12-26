@@ -10,7 +10,8 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts.models import DirectPermissionGrant
+from accounts import mfa
+from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from members import lifecycle
 from members.models import (
@@ -156,6 +157,28 @@ def test_shared_acl_scope_mfa_and_validation(local_cms):
     strict = Client(enforce_csrf_checks=True)
     strict.cookies = manager.cookies
     assert strict.post(route("detail", doc), approval(doc)).status_code == 403
+
+
+def test_document_readers_do_not_require_mfa(local_cms):
+    _, manager = account("doc-no-mfa-manager", MANAGE, APPROVE)
+    doc = create(manager, "Vereinsprotokoll ohne MFA")
+    publish(manager, doc)
+    user = User.objects.create_user("doc-reader-no-mfa@example.invalid",
+                                    password="Synthetic document reader passphrase 39!")
+    member = Member.objects.create(member_number="IV-doc-no-mfa", given_names="Demo",
+                                   family_name="Leser", user=user)
+    day = timezone.localdate()
+    Membership.objects.create(member=member, membership_type=MembershipType.objects.get(key="ORDINARY"),
+                              valid_from=day, recorded_by=user)
+    MembershipStatusPeriod.objects.create(member=member, status="active", valid_from=day, recorded_by=user)
+    DirectPermissionGrant.objects.create(user=user, permission=SHARED)
+    DirectPermissionGrant.objects.create(user=user, permission=OWN)
+    assert not mfa.requires_mfa(user)
+    client = Client()
+    client.force_login(user)
+    assert client.get(route("shared")).status_code == 200
+    assert client.get(route("download", doc)).status_code == 200
+    assert client.get(route("own")).status_code == 200
 
 
 def test_shared_document_denied_at_resignation_before_cleanup(local_cms):

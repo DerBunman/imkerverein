@@ -287,7 +287,7 @@ def test_local_object_scope_projection_preserves_adapter_guards(local_cms, verif
 
 
 def test_privileged_read_projections_without_mfa_marker_do_not_query(local_cms):
-    code = PermissionCode.MEMBERS_READ
+    code = PermissionCode.MEMBER_ACCOUNTS_READ
     _, client = account("no-marker-projection", code)
     request = client.get(reverse("accounts:home")).wsgi_request
     marker = request.session.pop(mfa.MARKER)

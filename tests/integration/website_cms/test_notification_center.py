@@ -271,7 +271,7 @@ def test_center_page_own_rows_pagination_filter_and_get_is_readonly(local_cms):
     alice, alice_client, alice_rows, _bob, bob_client, bob_row = center_rows()
     assert Client().get(CENTER_URL).status_code == HTTPStatus.FOUND
     assert Client().post(CENTER_URL, {"action": "mark_all_read"}).status_code == HTTPStatus.FOUND
-    _mfa_user, mfa_client = account("inbox-center-mfa", PermissionCode.MEMBERS_READ, verified=False)
+    _mfa_user, mfa_client = account("inbox-center-mfa", PermissionCode.MEMBERS_MANAGE, verified=False)
     challenge = mfa_client.get(CENTER_URL)
     assert challenge.status_code == HTTPStatus.FOUND and "mfa" in challenge.url
 

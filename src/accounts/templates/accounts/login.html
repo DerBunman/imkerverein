@@ -2,6 +2,7 @@
 {% block title %}Anmelden{% endblock %}
 {% block content %}
 <h1>Anmelden</h1>
+{% if messages %}{% for message in messages %}<p class="notice" role="status">{% include "website/components/status_inline.html" with icon="clock" tone="warning" label=message only %}</p>{% endfor %}{% endif %}
 <p>Mit deiner E-Mail-Adresse und deinem Passwort anmelden.</p>
 <form method="post">
   {% csrf_token %}

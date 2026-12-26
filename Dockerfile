@@ -43,6 +43,7 @@ ENV UV_CACHE_DIR=/tmp/uv-cache \
 COPY --chown=10001:10001 src/ src/
 COPY --chown=10001:10001 tests/ tests/
 COPY --chown=10001:10001 devtools/ devtools/
+COPY --chown=10001:10001 deploy/ deploy/
 COPY --chown=10001:10001 AGENTS.md AGENTS.md
 COPY --chown=10001:10001 ASSET-LICENSES.md ASSET-LICENSES.md
 COPY --chown=10001:10001 LICENSE LICENSE

@@ -51,6 +51,6 @@
     "Local fee exemption for honorary members confirmed by project owner 2026-12-14; does not exempt external fees.",
     "Null flags require explicit policy decision. No automatic authorization, public visibility or voting rights.",
     "Editable records; seed only absent keys, never overwrite admin changes. Approved effective dates and policies versioned.",
-    "Migration 0031 preserves existing customized names and memberships. HONORARY_NO_BEES defaults to no colony reporting and local fee exemption; the four-type draft is not proof of IVR recognition or the unresolved B01 decisions. Other null values in this catalog denote draft policy, not the current effective version of an individual database record."
+    "Migration 0031 preserves existing customized names and memberships. Owner clarification 2026-12-26: HONORARY (Ehrenmitglied mit Bienen, active) and HONORARY_NO_BEES (Ehrenmitglied ohne Bienen, passive) map the purely local club honorary membership; it is neither IVR nor DIB honorary status and grants no automatic association fee exemption. External association tariffs remain open. Other null values in this catalog denote draft policy, not the current effective version of an individual database record."
   ]
 }

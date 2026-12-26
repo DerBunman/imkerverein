@@ -148,3 +148,6 @@ def test_static_css_is_served_by_the_application(client):
         assert b"{%" not in content
         if path.endswith("portal.css"):
             assert b"--paper:#f5f7f6" in content
+        else:
+            scene_rule = content.decode().split(".scene img {", 1)[1].split("}", 1)[0]
+            assert "object-fit:contain" in scene_rule.replace(" ", "")

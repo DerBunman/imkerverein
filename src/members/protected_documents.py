@@ -34,7 +34,7 @@ def context(actor, key=""):
 def scopes(request):
     def load():
         if request.method in {"GET", "HEAD"}:
-            return policy.local_object_scopes_batch_request(request, CODES, resource="documents", require_mfa=True)
+            return policy.local_object_scopes_batch_request(request, CODES, resource="documents")
         actor = member_admin.actor_for(request)
         if actor is None:
             return dict.fromkeys(CODES, frozenset())

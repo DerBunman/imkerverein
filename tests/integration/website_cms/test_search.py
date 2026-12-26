@@ -131,7 +131,7 @@ def test_search_requires_login_mfa_validation_get_only_no_store_and_no_logging(l
     anonymous = Client()
     assert anonymous.get(SEARCH_URL, {"q": "Demo"}).status_code == HTTPStatus.FOUND
     assert anonymous.get(SEARCH_URL, {"q": "Demo", "format": "json"}).status_code == HTTPStatus.FOUND
-    _, no_mfa = account("search-mfa-less", PermissionCode.MEMBERS_READ, verified=False)
+    _, no_mfa = account("search-mfa-less", PermissionCode.MEMBERS_MANAGE, verified=False)
     challenge = no_mfa.get(SEARCH_URL, {"q": "Demo"})
     assert challenge.status_code == HTTPStatus.FOUND and "mfa" in challenge.url
     assert no_mfa.post(SEARCH_URL, {"q": "Demo"}).status_code == HTTPStatus.METHOD_NOT_ALLOWED

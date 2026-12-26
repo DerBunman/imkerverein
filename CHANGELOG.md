@@ -11,6 +11,7 @@
 - Optionale Mitteilungskategorien (`Termine`, `News`) sind standardmäßig aktiv; ausdrückliche Abbestellungen bleiben erhalten.
 - Rückwirkende Gültigkeitsdaten für Mitgliedschaftstypregeln in freien historischen Zeiträumen ergänzt; Überschneidungen mit bestehenden freigegebenen Regeln werden abgelehnt.
 - Machbarkeitsbericht für AMD64-Low-Budget-VPS (~2 EUR/Monat) mit gemessenen Ressourcenwerten, Profil-Empfehlung, Bottlenecks und Hosting-Hinweisen ergänzt (`docs/HOSTING_VPS_FEASIBILITY.md`).
+- Mitgliedsanträge sind im explizit aktivierten Pilot-Mailpit-Modus für synthetische `@example.invalid`-Testanträge freigeschaltet; Formularhinweis und Validierung nennen den Testbetrieb statt „lokal“, Produktion bleibt deaktiviert.
 
 ## 0.1.0
 

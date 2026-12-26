@@ -84,7 +84,7 @@ CATALOG = MappingProxyType({
         "Das eigene Profil und die eigenen Kontaktdaten bearbeiten.",
     ),
     PermissionCode.MEMBERS_READ: PermissionRule(
-        "members", True, True,
+        "members", False, True,
         description="Mitgliederliste und Mitgliedsstammdaten im erlaubten Bereich lesen.",
     ),
     PermissionCode.MEMBERS_MANAGE: PermissionRule(
@@ -164,11 +164,11 @@ CATALOG = MappingProxyType({
         description="Inhalte und Nachrichten veröffentlichen.",
     ),
     PermissionCode.DOCUMENTS_READ_OWN: PermissionRule(
-        "documents", True, True,
+        "documents", False, True,
         description="Eigene persönliche geschützte Dokumente lesen.",
     ),
     PermissionCode.DOCUMENTS_READ_SHARED: PermissionRule(
-        "documents", True, True,
+        "documents", False, True,
         description="Gemeinschaftliche geschützte Dokumente lesen.",
     ),
     PermissionCode.DOCUMENTS_MANAGE: PermissionRule(

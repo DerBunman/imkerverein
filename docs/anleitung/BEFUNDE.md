@@ -11,11 +11,11 @@ Sicherheits- und rechtebezogene Beobachtungen stehen ausschließlich in `local-d
 - **Bewertung:** Der Altbestand ist durch den lokalen Reset nicht mehr reproduzierbar; die Ursache der damaligen ungültigen Referenz wurde nicht abschließend geklärt. Vor Etappe 2 sollte ein Backup/Restore-Test mit der frisch geseedeten Instanz eingeplant werden. Kein Fix in `src/`.
 - **Nachtrag 22.12.2026:** Der lokale synthetische Backup-/Restore-Drill auf der frisch geseedeten Instanz war erfolgreich (Details und Grenzen in [LOCAL_DEVELOPMENT.md](../LOCAL_DEVELOPMENT.md#lokaler-backup-restore-drill-72)). Marker-Daten und -Medien wurden entfernt, DB-/Medienbestand und Mail-Sperre korrekt wiederhergestellt; die damalige Altbestandsursache bleibt historisch offen.
 
-## B2 – Ehrenmitgliedschaft ist im UI gesperrt (offene B01-Regel)
+## B2 – Ehrenmitgliedschaft ist im UI gesperrt (Portal-Verleihvorgang noch nicht freigegeben)
 
-- **Beobachtung:** Der Menüpunkt „Ehrenmitgliedschaft verleihen“ im Mitgliedschaftslebenszyklus zeigt den Status „Noch nicht freigegeben“ und den Hinweis auf die offene B01-Regel (ersetzt die Ehrenmitgliedschaft den bisherigen Typ oder ist sie eine zusätzliche Auszeichnung?). `member_admin.admit_manually` akzeptiert außerdem nur die Satzungsklassen `ordinary` und `passive`.
+- **Beobachtung:** Der Menüpunkt „Ehrenmitgliedschaft verleihen“ im Mitgliedschaftslebenszyklus zeigt den Status „Noch nicht freigegeben“ und erklärt die rein lokale Ehrenmitgliedschaft (kein IVR-/DIB-Ehrenstatus) mit den Typen `HONORARY` (mit Bienen, aktiv) und `HONORARY_NO_BEES` (ohne Bienen, passiv). `member_admin.admit_manually` akzeptiert außerdem nur die Satzungsklassen `ordinary` und `passive`.
 - **Konsequenz für die Demo:** Die Regelversionen für `ORDINARY`, `PASSIVE`, `HONORARY` und `HONORARY_NO_BEES` sind genehmigt; Mitglieder werden aber nur `ORDINARY` oder `PASSIVE` zugeordnet. Es wurden bewusst keine Ehrenmitgliedschaften an der Produktoberfläche vorbei angelegt.
-- **Bewertung:** Kein Fehler der Demo, sondern eine offene fachliche Regel. In der Anleitung werden keine Ehrenmitgliedschafts-Funktionen beschrieben.
+- **Bewertung:** Kein Fehler der Demo, sondern ein noch nicht freigegebener Verwaltungsvorgang; die fachliche Definition ist durch Owner-Präzisierung 26.12.2026 geklärt. In der Anleitung werden keine Ehrenmitgliedschafts-Funktionen beschrieben.
 
 ## B3 – Schmale Spalten in den Portaltabellen brechen Status/Aktion um
 

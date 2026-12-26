@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -156,7 +157,7 @@ def test_enrollment_expires_and_cannot_cross_accounts(client, account):
 
 
 def test_privileged_permission_cannot_use_unverified_session(client, account):
-    DirectPermissionGrant.objects.create(user=account, permission=PermissionCode.MEMBERS_READ)
+    DirectPermissionGrant.objects.create(user=account, permission=PermissionCode.MEMBERS_MANAGE)
     assert login(client).url == url("mfa_setup")
     response = client.get(url("home"))
     assert response.url == url("mfa_setup")
@@ -165,12 +166,19 @@ def test_privileged_permission_cannot_use_unverified_session(client, account):
         resource="members", object_id="42", object_allowed=True,
     )
     assert not allows_request(
-        response.wsgi_request, PermissionCode.MEMBERS_READ, context=ctx
+        response.wsgi_request, PermissionCode.MEMBERS_MANAGE, context=ctx
     )
     enroll(client, account)
     response = client.get(url("home"))
-    assert allows_request(response.wsgi_request, PermissionCode.MEMBERS_READ, context=ctx)
-    assert not allows_request(response.wsgi_request, PermissionCode.MEMBERS_MANAGE, context=ctx)
+    assert allows_request(response.wsgi_request, PermissionCode.MEMBERS_MANAGE, context=ctx)
+    assert not allows_request(response.wsgi_request, PermissionCode.MEMBERS_EXPORT, context=replace(ctx, resource="", object_id="", object_allowed=False))
+
+
+def test_read_only_member_permission_does_not_require_mfa(client, account):
+    DirectPermissionGrant.objects.create(user=account, permission=PermissionCode.MEMBERS_READ)
+    assert not mfa.requires_mfa(account)
+    assert login(client).url == url("home")
+    assert client.get(url("home")).status_code == 200
 
 
 def test_staff_password_only_must_enroll(client):

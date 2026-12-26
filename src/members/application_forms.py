@@ -48,7 +48,7 @@ class ApplicationForm(forms.Form):
     def clean_email(self):
         value = self.cleaned_data["email"].lower()
         if value and not mail.synthetic_address(value):
-            raise forms.ValidationError("Im lokalen Test sind nur @example.invalid-Adressen zulässig.")
+            raise forms.ValidationError("Im Testbetrieb sind nur @example.invalid-Adressen zulässig.")
         return value
 
     def clean_birth_date(self):

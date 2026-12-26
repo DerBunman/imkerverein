@@ -81,6 +81,7 @@ MIDDLEWARE = [
     "django.contrib.auth.middleware.AuthenticationMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "accounts.middleware.ExpiredSessionRedirectMiddleware",
 ]
 
 ROOT_URLCONF = "config.urls"
@@ -133,6 +134,7 @@ LOGIN_REDIRECT_URL = "accounts:home"
 LOGOUT_REDIRECT_URL = "accounts:login"
 PASSWORD_RESET_TIMEOUT = 1800
 SESSION_COOKIE_AGE = 8 * 60 * 60
+SESSION_SAVE_EVERY_REQUEST = True  # refresh the 8-hour inactivity window on activity
 SESSION_EXPIRE_AT_BROWSER_CLOSE = True
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
@@ -227,4 +229,6 @@ CONTACT_RECIPIENT = ""
 
 NOTIFICATION_ORIGIN = os.environ.get("DJANGO_NOTIFICATION_ORIGIN", "")
 
-MEMBER_APPLICATIONS_ENABLED = False
+# Pilot Mailpit enables membership applications for synthetic test addresses only.
+# Form and submission still accept only @example.invalid; production stays disabled.
+MEMBER_APPLICATIONS_ENABLED = PILOT_MAILPIT_ENABLED
