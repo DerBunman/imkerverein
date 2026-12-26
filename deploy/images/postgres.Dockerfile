@@ -1,5 +1,5 @@
 # Use the official PostgreSQL startup binary; only distribution maintenance below.
-FROM postgres:17-trixie@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a
+FROM postgres:17-trixie@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
 LABEL org.opencontainers.image.source="https://github.com/DerBunman/imkerverein"
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
