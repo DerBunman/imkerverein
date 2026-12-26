@@ -1,6 +1,7 @@
 from django import forms
 from django.utils import timezone
 
+from . import entry_rules
 from .models import MemberLifecycleEvent, MembershipType
 
 # Navigation and labels are presentation only; lifecycle.apply remains authoritative.
@@ -32,6 +33,13 @@ class LifecycleForm(forms.Form):
     confirm = forms.BooleanField(label="Ich bestätige die dokumentierte Änderung.")
     reactivate_account = forms.BooleanField(label="Auch das zuvor gesperrte Onlinekonto entsperren", required=False,
                                              help_text="Nur nach Identitätsprüfung durch Recovery-Administration; alte Rechte und Sitzungen bleiben widerrufen.")
+    late_entry_exception = forms.BooleanField(
+        label=entry_rules.REJOIN_LATE_ENTRY_LABEL, required=False, help_text=entry_rules.REJOIN_LATE_ENTRY_HELP,
+    )
+    late_entry_reason = forms.CharField(
+        label=entry_rules.LATE_ENTRY_REASON_LABEL, max_length=entry_rules.MAX_LATE_ENTRY_REASON,
+        required=False, help_text=entry_rules.LATE_ENTRY_REASON_HELP,
+    )
 
     def __init__(self, *args, can_reactivate=False, **kwargs):
         super().__init__(*args, **kwargs)
@@ -68,6 +76,9 @@ class LifecycleForm(forms.Form):
                 is_active=True, statutory_class__in=("ordinary", "passive"),
             ).order_by("name")
             field.label_from_instance = lambda membership_type: membership_type.name
+        if kind != "rejoin":
+            del self.fields["late_entry_exception"]
+            del self.fields["late_entry_reason"]
 
     def _configure_reference(self, kind):
         if kind == "event_correct":
@@ -92,4 +103,9 @@ class LifecycleForm(forms.Form):
         for name in ("effective_date", "notice_date"):
             if data.get(name) and data[name] > timezone.localdate():
                 self.add_error(name, "Das Datum darf nicht in der Zukunft liegen.")
+        if data.get("kind") == "rejoin" and data.get("effective_date") and entry_rules.late_entry(data["effective_date"]):
+            if not data.get("late_entry_exception"):
+                self.add_error("late_entry_exception", entry_rules.REJOIN_LATE_ENTRY_ERROR)
+            if not (data.get("late_entry_reason") or "").strip():
+                self.add_error("late_entry_reason", entry_rules.LATE_ENTRY_REASON_ERROR)
         return data

@@ -1,6 +1,10 @@
 """Allowlisted member audit deltas and German presentation."""
 from datetime import date
 
+from django.db.models import Case, IntegerField, Q, Value, When
+from django.db.models.fields.json import KeyTextTransform, KeyTransform
+from django.db.models.functions import Cast
+
 from . import import_csv
 from .models import PERSON_KINDS, MemberLifecycleEvent, MembershipStatusPeriod
 
@@ -31,6 +35,8 @@ ACTION_LABELS = {
     "email_changed": "Login- und Kontakt-E-Mail bestätigt geändert",
     "account_locked": "Onlinekonto gesperrt",
     "account_unlocked": "Onlinekonto entsperrt",
+    "rights_suspended": "Mitgliedsrechte ruhen lassen",
+    "rights_restored": "Ruhen der Mitgliedsrechte aufgehoben",
     "lifecycle": "Mitgliedschaft geändert",
     "lifecycle_access_revoked": "Mitgliedschaftsgebundene Zugriffe entzogen",
 }
@@ -46,6 +52,230 @@ def field_changes(member, values, fields):
         for field in sorted(fields)
         if field in FIELD_LABELS and getattr(member, field) != values[field]
     }
+
+
+EARLIER_HISTORY_ACTIONS = frozenset({"admission", "manual_admission", "import_create", "first_entry_corrected"})
+EARLIER_HISTORY_FIELDS = frozenset({"first_entry_date", "first_entry_year"})
+
+
+def _parse_iso_date(value):
+    if not isinstance(value, str) or len(value) < 10:
+        return None
+    try:
+        return date.fromisoformat(value[:10])
+    except ValueError:
+        return None
+
+
+def _parse_year_date(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        year = value
+    elif isinstance(value, str) and value.strip().isdigit():
+        year = int(value.strip())
+    else:
+        return None
+    return date(year, 1, 1) if 1 <= year <= 9999 else None
+
+
+def _historical_value_hidden(value, date_hidden):
+    day = _parse_iso_date(value) or _parse_year_date(value)
+    if day is None:
+        # A year-only or incomplete value must never fall back to the capture date.
+        return True
+    return bool(date_hidden(day))
+
+
+def _historical_field_hidden(field, change, date_hidden):
+    if field not in EARLIER_HISTORY_FIELDS:
+        return False
+    if isinstance(change, dict):
+        values = [value for value in (change.get("before"), change.get("after"))
+                  if value not in (None, "")]
+    else:
+        values = [change] if change not in (None, "") else []
+    return not values or any(_historical_value_hidden(value, date_hidden) for value in values)
+
+
+def _redact_historical_fields(details, date_hidden):
+    """Filter historical fields individually and return (sanitized_details, hide_entry)."""
+    if date_hidden is None:
+        return details, False
+    fields = list(details.get("fields") or [])
+    changes = dict(details.get("changes") or {})
+    kept_fields = []
+    kept_changes = {}
+    for field in fields:
+        change = changes.get(field)
+        if _historical_field_hidden(field, change, date_hidden):
+            continue
+        kept_fields.append(field)
+        if field in changes:
+            kept_changes[field] = changes[field]
+    for field, change in changes.items():
+        if field in kept_fields or _historical_field_hidden(field, change, date_hidden):
+            continue
+        kept_fields.append(field)
+        kept_changes[field] = change
+    sanitized = dict(details)
+    sanitized["fields"] = kept_fields
+    sanitized["changes"] = kept_changes
+    if "period_changes" in details:
+        kept_periods = {}
+        for key, value in (details.get("period_changes") or {}).items():
+            if key in {"membership_start", "status_start"} and isinstance(value, dict):
+                if any(_historical_value_hidden(value.get(part), date_hidden)
+                       for part in ("before", "after") if value.get(part) not in (None, "")):
+                    continue
+            elif key in {"historical_membership", "historical_status"} and isinstance(value, dict):
+                if any(_historical_value_hidden(value.get(part), date_hidden)
+                       for part in ("from", "until") if value.get(part) not in (None, "")):
+                    continue
+            kept_periods[key] = value
+        sanitized["period_changes"] = kept_periods
+        hide_entry = not kept_fields and not kept_periods
+    else:
+        hide_entry = not kept_fields
+    return sanitized, hide_entry
+
+
+ISO_DATE_PATTERN = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+YEAR_PATTERN = r"^[0-9]{1,4}$"
+HISTORY_DATE_PATHS = (
+    ("changes", "first_entry_date", "before"),
+    ("changes", "first_entry_date", "after"),
+    ("period_changes", "membership_start", "before"),
+    ("period_changes", "membership_start", "after"),
+    ("period_changes", "status_start", "before"),
+    ("period_changes", "status_start", "after"),
+    ("period_changes", "historical_membership", "from"),
+    ("period_changes", "historical_membership", "until"),
+    ("period_changes", "historical_status", "from"),
+    ("period_changes", "historical_status", "until"),
+)
+HISTORY_YEAR_PATHS = (
+    ("changes", "first_entry_year", "before"),
+    ("changes", "first_entry_year", "after"),
+)
+
+
+def _json_text_path(*parts):
+    expression = "details"
+    for part in parts[:-1]:
+        expression = KeyTransform(part, expression)
+    return KeyTextTransform(parts[-1], expression)
+
+
+def _history_alias(parts):
+    return "_history_" + "_".join(parts)
+
+
+def filter_historical_audit(queryset, cutoff):
+    """Exclude pure old-entry correction/import rows in SQL before pagination.
+
+    Mixed rows with at least one still-visible field stay in the queryset and are
+    redacted field-wise by ``member_entries``. Whole old lifecycle/admission rows
+    are already excluded by the caller; this function handles sanitizable
+    ``first_entry_corrected``/``import_update`` events.
+    """
+    if cutoff is None:
+        return queryset
+    cutoff_iso = cutoff.isoformat()
+    text_annotations = {
+        _history_alias(parts): _json_text_path(*parts)
+        for parts in (*HISTORY_DATE_PATHS, *HISTORY_YEAR_PATHS)
+    }
+    queryset = queryset.annotate(**text_annotations)
+    year_annotations = {
+        _history_alias(parts) + "_int": Case(
+            When(**{_history_alias(parts) + "__regex": YEAR_PATTERN,
+                    "then": Cast(_history_alias(parts), IntegerField())}),
+            default=Value(None), output_field=IntegerField(),
+        )
+        for parts in HISTORY_YEAR_PATHS
+    }
+    queryset = queryset.annotate(**year_annotations)
+
+    def nonempty(alias):
+        return Q(**{f"{alias}__isnull": False}) & ~Q(**{alias: ""})
+
+    def date_visible_value(alias):
+        return nonempty(alias) & Q(**{
+            f"{alias}__regex": ISO_DATE_PATTERN,
+            f"{alias}__gt": cutoff_iso,
+        })
+
+    def year_visible_value(text_alias):
+        alias = text_alias + "_int"
+        return nonempty(text_alias) & Q(**{f"{alias}__isnull": False}) & Q(**{f"{alias}__gt": cutoff.year})
+
+    def pair_visible(first_alias, second_alias, visible_fn):
+        first_nonempty = nonempty(first_alias)
+        second_nonempty = nonempty(second_alias)
+        return (
+            (visible_fn(first_alias) | ~first_nonempty)
+            & (visible_fn(second_alias) | ~second_nonempty)
+            & (first_nonempty | second_nonempty)
+        )
+
+    date_pairs = (
+        (("changes", "first_entry_date", "before"), ("changes", "first_entry_date", "after")),
+        (("period_changes", "membership_start", "before"), ("period_changes", "membership_start", "after")),
+        (("period_changes", "status_start", "before"), ("period_changes", "status_start", "after")),
+        (("period_changes", "historical_membership", "from"), ("period_changes", "historical_membership", "until")),
+        (("period_changes", "historical_status", "from"), ("period_changes", "historical_status", "until")),
+    )
+    year_pair = (
+        _history_alias(("changes", "first_entry_year", "before")),
+        _history_alias(("changes", "first_entry_year", "after")),
+    )
+    visible_conditions = [
+        pair_visible(_history_alias(first), _history_alias(second), date_visible_value)
+        for first, second in date_pairs
+    ]
+    visible_conditions.append(pair_visible(year_pair[0], year_pair[1], year_visible_value))
+    visible_history = visible_conditions[0]
+    for condition in visible_conditions[1:]:
+        visible_history |= condition
+    old_field_only = (
+        Q(action__in=("first_entry_corrected", "import_update"))
+        & Q(details__has_key="fields")
+        & Q(details__fields__contained_by=sorted(EARLIER_HISTORY_FIELDS))
+    )
+    return queryset.exclude(old_field_only & ~visible_history)
+
+
+def earlier_history_hidden(event, cutoff=None, *, hidden_lifecycle_ids=(), date_hidden=None):
+    """Whether a regular audit entry exposes earlier membership history after its display window."""
+    if cutoff is None and date_hidden is None:
+        return False
+    details = event.details or {}
+
+    def hidden_day(day):
+        if day is None:
+            return cutoff is not None
+        if date_hidden is not None:
+            return bool(date_hidden(day))
+        return day <= cutoff
+
+    fallback = event.created_at.date() if event.created_at else None
+    if event.action in {"first_entry_corrected", "import_update"}:
+        if event.action == "import_update":
+            fields = set(details.get("fields") or ()) | set((details.get("changes") or {}).keys())
+            if not (fields & EARLIER_HISTORY_FIELDS):
+                return False
+        _, hide_entry = _redact_historical_fields(details, hidden_day)
+        return hide_entry
+    if event.action in {"admission", "manual_admission", "import_create"}:
+        day = _parse_iso_date(details.get("date"))
+        return hidden_day(day if day is not None else fallback)
+    if event.action == "lifecycle":
+        day = _parse_iso_date(details.get("date"))
+        return hidden_day(day if day is not None else fallback)
+    if event.action == "lifecycle_access_revoked":
+        return details.get("event") in hidden_lifecycle_ids
+    return False
 
 
 def display_value(value):
@@ -108,6 +338,12 @@ def _admission_notes(entry, member, event, editable):
     status = details.get("status")
     if status:
         _note(entry, "Status", STATUS_LABELS.get(status, status))
+    if "late_entry_exception" in details:
+        late = bool(details["late_entry_exception"])
+        _note(entry, "Später Eintritt (nach 30.09.)",
+              "Ausdrücklich als Ausnahme bestätigt" if late else "Nicht erforderlich")
+        if late:
+            _note(entry, "Begründung der Ausnahme", details.get("late_entry_reason") or "Nicht dokumentiert")
     if editable:
         decision = getattr(member, "admission_decision", None) if event.action == "admission" else None
         _note(entry, "Beschlussdatum", details.get("decision_date") or (decision.decision_date if decision else None))
@@ -144,6 +380,12 @@ def _lifecycle_changes(entry, details, lifecycle_by_id, *, editable, account_rea
     if "old_status" in details and "new_status" in details:
         _delta(entry, "Mitgliedschaftsstatus", STATUS_LABELS.get(details["old_status"], details["old_status"]),
               STATUS_LABELS.get(details["new_status"], details["new_status"]))
+    if details.get("kind") == "rejoin" and "late_entry_exception" in details:
+        late = bool(details["late_entry_exception"])
+        _note(entry, "Später Eintritt (nach 30.09.)",
+              "Ausdrücklich als Ausnahme bestätigt" if late else "Nicht erforderlich")
+        if late:
+            _note(entry, "Begründung der Ausnahme", details.get("late_entry_reason") or "Nicht dokumentiert")
     if details.get("kind") == "resign_correct":
         _note(entry, "Ergebnis", "Irrtümlich vorgemerktes Ende aufgehoben; keine Konto- oder Rechteänderung.")
     if details.get("corrected_kind"):
@@ -191,10 +433,21 @@ def _account_changes(entry, event):
         _note(entry, "Versand", "Beauftragt; keine Zustellbestätigung")
 
 
-def member_entries(member, events, labels, *, editable, account_read, lifecycle_by_id):
+def member_entries(member, events, labels, *, editable, account_read, lifecycle_by_id, date_hidden=None):
     entries = []
     for event in events:
-        details = event.details
+        details = event.details or {}
+        if date_hidden is not None:
+            if event.action in {"first_entry_corrected", "import_update"}:
+                details, hide_entry = _redact_historical_fields(details, date_hidden)
+                if hide_entry:
+                    continue
+            elif event.action in {"admission", "manual_admission", "import_create", "lifecycle"}:
+                day = _parse_iso_date(details.get("date"))
+                if day is None:
+                    day = event.created_at.date() if event.created_at else None
+                if date_hidden(day):
+                    continue
         title = ACTION_LABELS.get(event.action, f"Vorgang: {event.action}")
         entry = {
             "title": title, "created_at": event.created_at,
@@ -228,6 +481,15 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _note(entry, "Revision", details.get("revision"))
             _delta(entry, "Völkerzahl", details.get("before"), details.get("after"))
             _note(entry, "Herkunft", "Verwaltung" if details.get("source") == "administration" else "Mitglied")
+            if details.get("late_report_exception"):
+                _note(entry, "Späte Neuaufnahme/Erhöhung (nach 30.09. bzw. Meldefrist)",
+                      "Ausdrücklich als Ausnahme bestätigt")
+                _note(entry, "Begründung der Ausnahme", details.get("late_report_reason") or "Nicht dokumentiert")
+            elif details.get("late_report_increase") is False and (
+                details.get("late_report_after_cutoff") or details.get("late_report_after_deadline")
+            ):
+                _note(entry, "Interne 30.09.-Warnregel (Neuaufnahme/Erhöhung)",
+                      "Nicht betroffen (keine Neuaufnahme/Erhöhung)")
             if editable:
                 _note(entry, "Grund", details.get("reason"))
         elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected",
@@ -249,6 +511,15 @@ def member_entries(member, events, labels, *, editable, account_read, lifecycle_
             _lifecycle_changes(entry, details, lifecycle_by_id, editable=editable, account_read=account_read)
         elif event.action == "lifecycle_access_revoked":
             _revoked_access(entry, details)
+        elif event.action in {"rights_suspended", "rights_restored"}:
+            before = details.get("before")
+            after = details.get("after")
+            if before is None or after is None:
+                before, after = event.action == "rights_restored", event.action == "rights_suspended"
+            _delta(entry, "Mitgliedsrechte", "Aktiv" if not before else "Ruhend",
+                   "Aktiv" if not after else "Ruhend")
+            if editable:
+                _note(entry, "Grund", details.get("reason"))
         else:
             _account_changes(entry, event)
         entries.append(entry)

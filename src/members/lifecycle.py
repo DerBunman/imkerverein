@@ -9,7 +9,7 @@ from accounts import invitations, member_base_role, mfa, role_admin
 from accounts.models import DirectPermissionGrant, RoleAdministration, RoleAssignment, User
 from accounts.permissions import PermissionCode
 
-from . import import_service, member_admin, member_invites
+from . import entry_rules, import_service, member_admin, member_invites
 from .models import (
     Member,
     MemberChange,
@@ -556,6 +556,11 @@ def _assign_membership_type(member, actor, reference, data, today):
     ).first()
     if new_type is None:
         raise ValidationError("Ordentlichen oder fördernden Mitgliedschaftstyp wählen.")
+    late_details = {}
+    if kind == "rejoin":
+        late_details = entry_rules.validate_late_entry_exception(
+            day, data.get("late_entry_exception"), data.get("late_entry_reason"),
+        )
     if kind == "type_change" and membership and day < membership.valid_from:
         raise ValidationError("Datum liegt vor der aktuellen Typzuordnung. Spätere Typwechsel zuerst klären.")
     later_types = memberships.filter(valid_from__gte=day)
@@ -570,6 +575,7 @@ def _assign_membership_type(member, actor, reference, data, today):
     opened_membership = Membership.objects.create(member=member, membership_type=new_type, valid_from=day,
                                                   recorded_by=actor)
     details["opened_membership"] = opened_membership.pk
+    details.update(late_details)
     event = record(member, actor, kind, day, reference, details=details)
     return event
 

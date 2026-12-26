@@ -282,6 +282,8 @@ def test_application_intake_fields_and_admission(enabled, local_cms):
     assert board.post(url, {
         "outcome": "approved", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
         "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+        "late_entry_exception": "on",
+        "late_entry_reason": "Synthetischer Ausnahmegrund",
         "resolution_reference": "Vorstand Test", "confirm": "on",
     }).status_code == 302
     member = Member.objects.get()

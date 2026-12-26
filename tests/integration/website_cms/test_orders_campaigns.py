@@ -34,10 +34,12 @@ from .orders_helpers import (
     ORDERS_MANAGE,
     approve_orders,
     ensure_types,
+    finalization_preview_token,
     make_campaign,
     make_catalog,
     make_member,
     make_member_for_existing_user,
+    order_preview_token,
     request_for,
 )
 
@@ -180,23 +182,30 @@ def _assert_pickup_state_machine(request, first):
     assert balances.outstanding(first.payment_receivable) == first.total_cents
 
 
-def _assert_variable_campaign_cancellation(manager, client, request, user, member_client):
-    # Dedicated variable campaign for reservation cancellation.
+def _assert_variable_campaign_cancellation(manager, client, request, user, member, member_client):
+    # Variable orders are binding from submission, so campaign cancellation is blocked
+    # while an active order exists; authorized management cancels the order individually.
     _, _, _, vproduct = make_catalog(manager, client, suffix="-boundary-var")
     variable = make_campaign(
         manager, client, title="Storno Grenzen", product=vproduct, price_mode="variable",
         tiers=((1, 100),),
     )
     vrow = CampaignProduct.objects.get(campaign=variable)
-    reservation = services.create_own_order(
+    binding_order = services.create_own_order(
         request_for(user, member_client), variable.pk, {str(vrow.pk): 2}, submission_id=uuid4(),
+        preview_token=order_preview_token(variable, member, {str(vrow.pk): 2}),
     )
     variable.refresh_from_db()
+    with pytest.raises(ValidationError, match="verbindlichen Bestellungen"):
+        services.cancel_campaign(request, variable.pk, variable.revision, "Abgesagt")
+    cancelled_order = services.cancel_offline_order(
+        request, binding_order.pk, binding_order.revision, "Verwaltung nach Wunsch",
+    )
+    assert cancelled_order.status == "cancelled"
+    assert OrderAudit.objects.filter(order=binding_order, action="order_cancelled").count() == 1
+    variable.refresh_from_db()
     cancelled = services.cancel_campaign(request, variable.pk, variable.revision, "Abgesagt")
-    reservation.refresh_from_db()
     assert cancelled.status == "cancelled"
-    assert reservation.status == "cancelled" and "Abgesagt" in reservation.cancellation_reason
-    assert OrderAudit.objects.filter(order=reservation, action="order_cancelled").count() == 1
     assert OrderAudit.objects.filter(campaign=variable, action="campaign_cancelled").count() == 1
     with pytest.raises(ValidationError, match="nicht mehr storniert"):
         services.cancel_campaign(request, variable.pk, cancelled.revision, "Nochmal")
@@ -428,7 +437,10 @@ def test_variable_campaign_product_validation_and_finalization_rules(local_cms):
     campaign.refresh_from_db()
     with pytest.raises(ValidationError, match="Endpreise"):
         services.start_fulfilling(request, campaign.pk, campaign.revision)
-    finalized = services.finalize_campaign_prices(request, campaign.pk, campaign.revision)
+    finalized = services.finalize_campaign_prices(
+        request, campaign.pk, campaign.revision,
+        preview_token=finalization_preview_token(request, campaign),
+    )
     assert finalized.prices_finalized_at is not None
     row = CampaignProduct.objects.get(campaign=campaign)
     assert row.final_unit_price_cents == FIRST_TIER_PRICE_CENTS and row.final_total_quantity == 0
@@ -450,8 +462,11 @@ def test_eligibility_all_types_null_false_inactive_archived_and_offline_scope(lo
     archived = make_member("orders-elig-archived")[1]
     archived.archived_at = timezone.now()
     archived.save(update_fields=["archived_at"])
+    suspended = make_member("orders-elig-suspended", rights_suspended=True)[1]
     assert not eligibility.member_orders_eligible(inactive, timezone.localdate())
     assert not eligibility.member_orders_eligible(archived, timezone.localdate())
+    assert not eligibility.member_orders_eligible(suspended, timezone.localdate())
+    assert eligibility.eligibility_reason(suspended, timezone.localdate()) == "Mitgliedsrechte ruhen derzeit."
     approve_orders("PASSIVE", False, actor=manager)
     approve_orders("HONORARY", None, actor=manager)
     assert not eligibility.member_orders_eligible(members["PASSIVE"], timezone.localdate())
@@ -504,6 +519,16 @@ def test_eligibility_all_types_null_false_inactive_archived_and_offline_scope(lo
             {str(row.pk): 1}, reason="Nicht berechtigt",
         )
 
+    # Suspended member rights also block offline capture with the German reason.
+    suspended_offline = make_member("orders-elig-suspended-offline", online=False, rights_suspended=True)[1]
+    suspended_scoped, suspended_client = account(
+        "orders-offline-suspended", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE,
+    )
+    with pytest.raises(ValidationError, match="Mitgliedsrechte ruhen derzeit"):
+        services.create_offline_order(
+            request_for(suspended_scoped, suspended_client), campaign.pk, suspended_offline.pk,
+            {str(row.pk): 1}, reason="Ruhende Rechte",
+        )
     # Board-visibility campaign is hidden from the member portal but usable for offline capture.
     board_campaign = make_campaign(
         manager, client, title="Nur Verwaltung", product=row.product, fixed_price_cents=400,
@@ -596,8 +621,43 @@ def test_deadline_boundaries_campaign_cancel_and_audit_immutability(local_cms):
     first = _assert_deadline_boundaries(campaign, row, user, member_client, (opens, closes))
     _assert_pickup_state_machine(request, first)
     # Campaign cancellation cancels only unconfirmed reservations; binding orders block it.
+    campaign.refresh_from_db()
     with pytest.raises(ValidationError, match="verbindlichen Bestellungen"):
         services.cancel_campaign(request, campaign.pk, campaign.revision, "Nicht erlaubt")
-    _assert_variable_campaign_cancellation(manager, client, request, user, member_client)
+    _assert_variable_campaign_cancellation(manager, client, request, user, member, member_client)
     _assert_inactive_product_campaign_rules(request, product)
     _assert_order_audit_immutable(first)
+
+
+def test_suspended_member_rights_keep_portal_access_but_block_orders(local_cms):
+    manager, client = account(
+        "orders-suspended-http", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE,
+    )
+    approve_orders("ORDINARY", True, actor=manager)
+    member_user, member, member_client = make_member(
+        "orders-suspended-http-member", rights_suspended=True,
+    )
+    campaign = make_campaign(manager, client, title="Ruhende Rechte", fixed_price_cents=500)
+    row = CampaignProduct.objects.get(campaign=campaign)
+    assert member_client.get(reverse("accounts:home")).status_code == HTTPStatus.OK
+    assert member_client.get(reverse("orders:my_orders")).status_code == HTTPStatus.OK
+    listing = member_client.get(reverse("orders:index"))
+    assert listing.status_code == HTTPStatus.OK
+    listing_html = listing.content.decode()
+    assert "Mitgliedsrechte ruhen derzeit." in listing_html
+    assert campaign.title not in listing_html
+    detail_url = reverse("orders:campaign_detail", kwargs={"campaign_id": campaign.pk})
+    assert member_client.get(detail_url).status_code == HTTPStatus.FORBIDDEN
+    forbidden_post = member_client.post(detail_url, {
+        "action": "order", "submission_id": str(uuid4()), f"qty_{row.pk.hex}": "1",
+    })
+    assert forbidden_post.status_code == HTTPStatus.FORBIDDEN
+    with pytest.raises(ValidationError, match="Mitgliedsrechte ruhen derzeit"):
+        services.create_own_order(
+            request_for(member_user, member_client), campaign.pk, {str(row.pk): 1},
+            submission_id=uuid4(),
+        )
+    offline_url = reverse("orders_admin:order_create")
+    offline_response = client.get(offline_url, {"campaign": campaign.pk, "member": member.pk})
+    assert offline_response.status_code == HTTPStatus.BAD_REQUEST
+    assert "Mitgliedsrechte ruhen derzeit." in offline_response.content.decode()

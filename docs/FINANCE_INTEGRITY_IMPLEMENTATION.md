@@ -3,8 +3,10 @@
 Stand: 2026-12-21 auf Branch `feature/182-finance-integrity-close` (Basis `origin/main` 45a990b,
 Commit `a6903ca`).
 Dieser Stand ist ein synthetischer Entwicklungs- und Testnachweis. Keine Produktions-,
-Zahlungs-, Bank-, PayPal- oder Anbieterfreigabe; B01–B09, G3/G4 und #68 bleiben fachlich
-und freigabeseitig offen. #182 ist nicht allein durch diese Implementierung abgeschlossen.
+Zahlungs-, Bank-, PayPal- oder Anbieterfreigabe; G3/G4 und #68 bleiben fachlich
+und freigabeseitig offen. B01–B08 sind durch die Auftraggeberfestlegungen vom 26.12.2026
+fachlich geklärt; B03/B04/B05/B06/B07 und die B08-Portal-Mitgliederübersicht sind am 26.12.2026 umgesetzt, B08-Löschung #71 und formale Prüfungen bleiben offen; B09 ist derzeit nicht softwarerelevant
+(bestehende manuelle Kassen-/Bankfunktionen unverändert). #182 ist nicht allein durch diese Implementierung abgeschlossen.
 FIN-11 bleibt als bekannte offene fachliche Grenze bestehen und wird nicht als behoben
 behauptet.
 
@@ -467,19 +469,15 @@ Zusätzlich im selben E2E-Modul:
   Test durch den neuen Bindungsnachweis ersetzt werden.
 
 Nicht behauptet: formale Prüfungsbestätigung/Signatur durch zwei Rechnungsprüfer
-(B09 bleibt ausdrücklich offen), FIN-11-Behebung, produktive Zustellung oder Zahlung,
+(B09 ist nicht softwarerelevant, bestehende manuelle Kassen-/Bankfunktionen unverändert), FIN-11-Behebung, produktive Zustellung oder Zahlung,
 Restore-Freigabe. Ein manueller Restore-Nachweis über `make backup`/`make restore` ist
 nicht Teil dieses pytest-Laufs und bleibt als offener Nachweis dokumentiert; es wird
 keine Restore-Freigabe behauptet.
 
 ## 5. Abgrenzung B01–B09, G3/G4 und #68
 
-- **B01–B08:** unverändert offen; diese Arbeit trifft keine fachlichen
-  Vorstandsentscheidungen und ändert keine Ehren-, Völker-, Versicherungs-,
-  Kassen-, Erlass- oder Vier-Augen-Regeln.
-- **B09:** Formale Jahresrechnung, Prüfung und Signatur durch zwei Rechnungsprüfer
-  sowie die praktische Kassenführung bleiben fachlich offen. Die technische
-  Nur-Lese-Rolle und getrennte Konten ersetzen keine Prüferbestätigung.
+- **B01–B08:** Durch die Auftraggeberfestlegungen vom 26.12.2026 fachlich geklärt (u. a. B03 Ruhen-Flag, B05 verbindliche variable Bestellungen/Preisspanne, B06 Weiterverleihung/Transparenz, B07 Wiedereintritts-Anzeige, B08 Aufbewahrung/Fotos/Mitgliederübersicht); B03/B04/B05/B06/B07 und die B08-Portal-Mitgliederübersicht sind am 26.12.2026 umgesetzt, die technische B08-Löschung #71 und formale Prüfungen bleiben offen. Diese Arbeit trifft keine neuen fachlichen Vorstandsentscheidungen und ändert keine Ehren-, Völker-, Versicherungs-, Kassen-, Erlass- oder Vier-Augen-Regeln.
+- **B09:** Durch die Auftraggeberfestlegung vom 26.12.2026 derzeit nicht softwarerelevant; bestehende manuelle Kassen-/Bankfunktionen bleiben unverändert. Formale Jahresrechnung, Prüfung und Signatur durch zwei Rechnungsprüfer sowie die praktische Kassenführung bleiben außerhalb der Software in Verantwortung von Kassenwart/Kassenprüfern. Die technische Nur-Lese-Rolle und getrennte Konten ersetzen keine Prüferbestätigung.
 - **FIN-11:** bleibt als offene P2-Grenze bestehen (Abführungsnachweis bindet den
   geprüften Finanzstand nicht; `record_evidence` berechnet `snapshot=summarize(year)`
   erst beim POST). Der E2E-Test pinnt diesen Grenzpfad ausdrücklich; es wird keine

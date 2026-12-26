@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ document_label }} {{ order.order_number }}</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 2rem; color: #1f2933; }
+    header { border-bottom: 1px solid #cbd2d9; margin-bottom: 1.5rem; padding-bottom: 1rem; }
+    h2 { margin-top: 1.75rem; }
+    table { width: 100%; border-collapse: collapse; margin: 1rem 0; }
+    th, td { border-bottom: 1px solid #e4e7eb; padding: .5rem; text-align: left; vertical-align: top; }
+    .amount { text-align: right; white-space: nowrap; }
+    .meta { display: grid; grid-template-columns: max-content 1fr; gap: .25rem 1rem; }
+    .total { font-size: 1.2rem; font-weight: 700; text-align: right; }
+    .status { border: 1px solid #cbd2d9; border-radius: .4rem; padding: .6rem .8rem; margin: 1rem 0; }
+    @media print { body { margin: 0; } .no-print { display: none; } }
+  </style>
+</head>
+<body>
+  <header>
+    <p class="no-print"><a href="{% if admin_view %}{% url 'orders_admin:order_detail' order.pk %}{% else %}{% url 'orders:order_detail' order.pk %}{% endif %}">Zurück zur Bestellung</a></p>
+    <h1>{{ document_label }} {{ order.order_number }}</h1>
+    <p class="status"><strong>Status:</strong> {{ status_label }}</p>
+    <p>Bestell- und Abrechnungsbeleg aus den unveränderlichen Bestell-Snapshots; Korrekturen und Gutschriften werden getrennt ausgewiesen.</p>
+  </header>
+  <section class="meta" aria-label="Rechnungsangaben">
+    <div><strong>Bestellnummer</strong></div><div>{{ order.order_number }}</div>
+    <div><strong>Mitglied</strong></div><div>{{ member.display_name }} ({{ member.member_number }})</div>
+    <div><strong>Kampagne</strong></div><div>{{ campaign_title }}</div>
+    <div><strong>Bestätigt</strong></div><div>{{ confirmed_label }}</div>
+    {% if liability_cents > 0 and outstanding_cents > 0 and status_key != "cancelled" %}<div><strong>Ursprüngliche Zahlungsfälligkeit (Bestätigung)</strong></div><div>{{ due_on_label }}</div>{% endif %}
+    <div><strong>Aktuelle Zahlungsfälligkeit</strong></div><div>{{ current_due_label }}</div>
+    <div><strong>Stand</strong></div><div>{{ revision_label }}</div>
+  </section>
+
+  <h2>Ursprungsbeleg (unveränderlicher Stand zum Bestätigungszeitpunkt)</h2>
+  <table>
+    <thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col" class="amount">Menge</th><th scope="col" class="amount">Endpreis je Einheit</th><th scope="col" class="amount">Betrag</th></tr></thead>
+    <tbody>
+      {% for item in original_items %}<tr>
+        <th scope="row">{{ item.product_name }}</th>
+        <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
+        <td class="amount">{{ item.quantity }}</td>
+        <td class="amount">{{ item.unit_price_label }}</td>
+        <td class="amount">{{ item.line_total_label }}</td>
+      </tr>{% empty %}<tr><td colspan="5">Keine Ursprungspositionen.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="total">Ursprünglicher Rechnungsbetrag: {{ original_total_label }}</p>
+
+  {% if amendments %}
+  <h2>Korrekturen / Nachtrag (aktueller Bestellstand)</h2>
+  {% for amendment in amendments %}
+  <h3>Korrektur vom {{ amendment.created_at|date:"d.m.Y H:i" }} · {{ amendment.source }} · {{ amendment.reason }}</h3>
+  <p>{{ amendment.total_before_label }} → {{ amendment.total_after_label }} (Delta {{ amendment.delta_label }})</p>
+  <table>
+    <thead><tr><th scope="col">Produkt</th><th scope="col" class="amount">Mengendelta</th><th scope="col" class="amount">Vorher / Nachher</th><th scope="col" class="amount">Endpreis je Einheit</th><th scope="col" class="amount">Betragsdeltas</th></tr></thead>
+    <tbody>
+      {% for row in amendment.corrections %}<tr>
+        <th scope="row">{{ row.product_name }}</th>
+        <td class="amount">{% if row.quantity_delta > 0 %}+{% endif %}{{ row.quantity_delta }}</td>
+        <td class="amount">{{ row.before_quantity }} / {{ row.after_quantity }}</td>
+        <td class="amount">{{ row.unit_price_label }}</td>
+        <td class="amount">{{ row.amount_delta_label }}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table>
+  {% endfor %}
+  <h3>Aktueller Bestellstand nach Korrekturen</h3>
+  <table>
+    <thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col" class="amount">Menge</th><th scope="col" class="amount">Endpreis je Einheit</th><th scope="col" class="amount">Betrag</th></tr></thead>
+    <tbody>
+      {% for item in items %}<tr>
+        <th scope="row">{{ item.product_name }}{% if item.correction_quantity %}<small> (ursprünglich {{ item.original_quantity }}, Korrektur {{ item.correction_quantity }})</small>{% endif %}</th>
+        <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
+        <td class="amount">{{ item.quantity }}</td>
+        <td class="amount">{{ item.unit_price_label }}</td>
+        <td class="amount">{{ item.line_total_label }}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="total">Bestellbetrag nach Korrekturen: {{ total_label }}</p>
+  {% else %}
+  <h2>Aktueller Bestellstand</h2>
+  <table>
+    <thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col" class="amount">Menge</th><th scope="col" class="amount">Endpreis je Einheit</th><th scope="col" class="amount">Betrag</th></tr></thead>
+    <tbody>
+      {% for item in items %}<tr>
+        <th scope="row">{{ item.product_name }}</th>
+        <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
+        <td class="amount">{{ item.quantity }}</td>
+        <td class="amount">{{ item.unit_price_label }}</td>
+        <td class="amount">{{ item.line_total_label }}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="total">Bestellbetrag: {{ total_label }}</p>
+  {% endif %}
+
+  {% if shortfall_credits %}
+  <h2>Gutschriften / Fehlmengen</h2>
+  {% for credit in shortfall_credits %}
+  <h3>Gutschrift vom {{ credit.created_at|date:"d.m.Y H:i" }} · {{ credit.reason }}{% if credit.short_delivery_reference %} · Nachweis {{ credit.short_delivery_reference }}{% endif %}{% if credit.legacy_without_evidence %} · Bestand ohne historischen Nachweis{% endif %}</h3>
+  <table>
+    <thead><tr><th scope="col">Produkt</th><th scope="col" class="amount">Fehlmenge</th><th scope="col" class="amount">Einzelpreis</th><th scope="col" class="amount">Betrag</th></tr></thead>
+    <tbody>
+      {% for row in credit.position_rows %}<tr>
+        <th scope="row">{{ row.product_name }} · {{ row.unit_name }}{% if row.unit_abbreviation %} ({{ row.unit_abbreviation }}){% endif %}</th>
+        <td class="amount">{{ row.quantity }}</td>
+        <td class="amount">{{ row.unit_price_label }}</td>
+        <td class="amount">{{ row.amount_label }}</td>
+      </tr>{% endfor %}
+    </tbody>
+  </table>
+  <p class="total">Gutschrift: -{{ credit.total_label }}</p>
+  {% endfor %}
+  <p class="total">Gutschriften gesamt: -{{ credits_total_label }}</p>
+  {% endif %}
+
+  <h2>Forderungs- und Zahlungsstand (Ledger)</h2>
+  <dl class="meta">
+    <div><strong>Ursprünglicher Rechnungsbetrag</strong></div><div>{{ original_total_label }}</div>
+    <div><strong>Korrekturen / Nachtrag</strong></div><div>{% if amendments_delta_cents > 0 %}+{% endif %}{{ amendments_delta_label }}</div>
+    <div><strong>Gutschriften gesamt</strong></div><div>{% if credits_total_cents %}-{% endif %}{{ credits_total_label }}</div>
+    {% if other_adjustment_cents %}
+    <div><strong>Weitere Forderungsanpassung (z. B. Storno)</strong></div><div>{% if other_adjustment_cents > 0 %}+{% endif %}{{ other_adjustment_label }}</div>
+    {% endif %}
+    <div><strong>Aktueller Forderungsbetrag (Ledger)</strong></div><div>{{ liability_label }}</div>
+    <div><strong>Zugeordnete Zahlungen</strong></div><div>{{ assigned_label }}</div>
+    <div><strong>Aktueller offener Betrag (Ledger)</strong></div><div>{{ outstanding_label }}</div>
+    <div><strong>Aktuelle Zahlungsfälligkeit</strong></div><div>{{ current_due_label }}</div>
+  </dl>
+  <p>Dieser Beleg weist den unveränderlichen Ursprungsstand zum Bestätigungszeitpunkt sowie spätere Korrekturen, Gutschriften und den aktuellen Ledger-Stand getrennt aus; keine steuerliche Sonderregelung.</p>
+</body>
+</html>

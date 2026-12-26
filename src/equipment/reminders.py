@@ -48,8 +48,8 @@ def schedule_one(loan_id):
         scheduled_for = loan.due_at - lead
         action = "due_soon_reminder"
         exists = EquipmentNotice.objects.filter(
-            loan=loan, kind=kind, reminder_due_at=loan.due_at,
-        ).exists()
+            loan=loan, member=loan.member, kind=kind, reminder_due_at=loan.due_at,
+        ).exclude(state="superseded").exists()
     else:
         repeat = timedelta(days=config.overdue_repeat_days)
         elapsed = int((now - loan.due_at).total_seconds())
@@ -58,9 +58,9 @@ def schedule_one(loan_id):
         kind = "loan_overdue"
         action = "overdue_reminder"
         exists = EquipmentNotice.objects.filter(
-            loan=loan, kind=kind, reminder_due_at=loan.due_at,
+            loan=loan, member=loan.member, kind=kind, reminder_due_at=loan.due_at,
             reminder_scheduled_for=scheduled_for,
-        ).exists()
+        ).exclude(state="superseded").exists()
     if exists:
         return False
     try:
@@ -79,7 +79,8 @@ def schedule_one(loan_id):
         details={
             "due_at": loan.due_at.isoformat(), "scheduled_for": scheduled_for.isoformat(),
             "notice_id": str(notice.pk), "mail": notice.mail_event is not None,
-            "automatic": True,
+            "automatic": True, "member_id": str(loan.member_id),
+            "member_name": loan.member.display_name,
         },
     )
     event.full_clean()
@@ -91,12 +92,13 @@ def _due_candidates(now, config):
     lead = timedelta(hours=config.due_soon_hours)
     repeat = timedelta(days=config.overdue_repeat_days)
     due_soon_exists = EquipmentNotice.objects.filter(
-        loan_id=OuterRef("pk"), kind="loan_due_soon", reminder_due_at=OuterRef("due_at"),
-    )
+        loan_id=OuterRef("pk"), member_id=OuterRef("member_id"), kind="loan_due_soon",
+        reminder_due_at=OuterRef("due_at"),
+    ).exclude(state="superseded")
     overdue_recent = EquipmentNotice.objects.filter(
-        loan_id=OuterRef("pk"), kind="loan_overdue", reminder_due_at=OuterRef("due_at"),
-        reminder_scheduled_for__gt=now - repeat,
-    )
+        loan_id=OuterRef("pk"), member_id=OuterRef("member_id"), kind="loan_overdue",
+        reminder_due_at=OuterRef("due_at"), reminder_scheduled_for__gt=now - repeat,
+    ).exclude(state="superseded")
     return (
         Loan.objects.filter(status="active")
         .filter(

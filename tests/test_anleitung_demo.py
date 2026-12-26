@@ -164,6 +164,7 @@ def test_latex_scope_function_pdfs_and_style_contract():
         "08-nachrichten.tex",
         "09-dokumente.tex",
         "10-suche-benachrichtigungen.tex",
+        "11-mitgliederuebersicht.tex",
     ]
     function_files = sorted((ANLEITUNG / "funktionen").glob("*.tex"))
     assert [path.name for path in function_files] == [
@@ -195,13 +196,13 @@ def test_latex_scope_function_pdfs_and_style_contract():
     assert not (ANLEITUNG / "rollen.json").exists()
     config = json.loads((ANLEITUNG / "funktionen.json").read_text(encoding="utf-8"))
     chapter_keys = [chapter["slug"] for chapter in config["chapters"]]
-    for key in chapter_keys[:10]:
+    for key in chapter_keys[:11]:
         assert f"\\input{{kapitel/{key}}}" in main
     assert len(config["chapters"]) >= 22
     assert len(config["documents"]) == 13
     member = next(doc for doc in config["documents"] if doc.get("main"))
     assert member["output"] == "mitglied"
-    assert member["chapters"] == chapter_keys[:10]
+    assert member["chapters"] == chapter_keys[:11]
     function_keys = {doc["slug"] for doc in config["documents"] if not doc.get("main")}
     assert function_keys == {
         "geraeteverwaltung", "sammelbestellungen", "redaktion", "termine",

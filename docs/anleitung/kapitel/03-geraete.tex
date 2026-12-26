@@ -1,18 +1,20 @@
 \section{Gerät ausleihen und reservieren}\label{sec:geraete}
 
-Der Verein stellt seinen Mitgliedern Geräte für die Imkerei zur Verfügung. Im Mitgliederbereich siehst Du den Bestand, kannst Verfügbarkeiten prüfen, Reservierungen anfragen und Deine Ausleihen verwalten.
+Der Verein stellt seinen Mitgliedern Geräte für die Imkerei zur Verfügung. Im Mitgliederbereich siehst Du den Bestand, kannst Verfügbarkeiten prüfen, Reservierungen anfragen und Deine Ausleihen und Weiterverleihungen verwalten.
 
 \subsection{Gerätekatalog öffnen}
 
-Öffne in der Seitenleiste unter \menue{Mitgliederbereich} den Punkt \menue{Geräte}. Oben auf der Seite findest Du die Schaltflächen \schaltflaeche{Meine Reservierungen}, \schaltflaeche{Meine Ausleihen} und \schaltflaeche{Bestandsänderungen}; die Detail- und Anfragefunktionen sind nur für teilnahmeberechtigte Mitglieder verfügbar.
+Öffne in der Seitenleiste unter \menue{Mitgliederbereich} den Punkt \menue{Geräte}. Oben auf der Seite findest Du die Schaltflächen \schaltflaeche{Meine Reservierungen}, \schaltflaeche{Meine Ausleihen}, \schaltflaeche{Weiterverleihungen} und \schaltflaeche{Bestandsänderungen}; die Detail- und Anfragefunktionen sind nur für teilnahmeberechtigte Mitglieder verfügbar.
 
 \screenshot[0.78]{10-geraetekatalog.png}{Gerätekatalog mit Status, Zubehör, Höchstleihdauer und der Möglichkeit, die Verfügbarkeit eines Geräts zu öffnen.}
 
 Jede Karte zeigt den Gerätetyp mit Inventarnummer, eine Beschreibung, den Status, das Zubehör und die Höchstleihdauer. Bei verfügbaren Geräten werden außerdem die belegten Zeiträume angezeigt, soweit vorhanden. Geräte im Status \glqq In Wartung\grqq{} oder \glqq Ausgemustert\grqq{} können nicht angefragt werden.
 
+Für angemeldete aktive Mitglieder zeigt der Katalog bei ausgeliehenen Geräten außerdem den aktuellen Ausleiher mit Name, Anschrift, Wohnort und Kontaktdaten; bei zurückgegebenen Geräten erscheint entsprechend der letzte Ausleiher. Bestätigte aktuelle und zukünftige Reservierungen werden mit Name, Kontaktdaten und Zeitraum angezeigt. Abgelaufene Reservierungen sowie ausgeschiedene oder archivierte Mitglieder erscheinen ohne volle Kontaktdaten (\glqq Kontaktdaten nicht freigegeben\grqq); fehlende Kontaktdaten werden als nicht gepflegt gekennzeichnet. Ist ein \glqq Öffentlicher Standort\grqq{} vom Gerätewart ausdrücklich freigegeben und eingetragen, wird nur dieser angezeigt; private Standort- und Verbleibsfreitexte sowie Ausgabedetails bleiben Mitgliedern verborgen. Diese Angaben sind nur für eingeloggte aktive Mitglieder sichtbar und nicht für die Weitergabe an Dritte bestimmt.
+
 \subsection{Verfügbarkeit prüfen und Reservierung anfragen}
 
-Klicke bei einem verfügbaren Gerät auf \schaltflaeche{Verfügbarkeit und Anfrage}. Auf der Detailseite siehst Du die belegten Zeiträume und das Formular \glqq Reservierung anfragen\grqq.
+Klicke bei einem verfügbaren Gerät auf \schaltflaeche{Verfügbarkeit und Anfrage}. Auf der Detailseite siehst Du die belegten Zeiträume, die bestätigten Reservierungen sowie den aktuellen beziehungsweise letzten Ausleiher mit den freigegebenen Kontaktdaten, gegebenenfalls den Bereich \glqq Öffentlicher Standort\grqq{} und das Formular \glqq Reservierung anfragen\grqq.
 
 \screenshot[0.78]{11-geraetedetail.png}{Detailseite am Beispiel der Honigschleuder HS-2024-01 mit Belegungsübersicht und Reservierungsformular.}
 
@@ -41,7 +43,7 @@ Klicke auf \schaltflaeche{Ansehen}, um eine Reservierung im Detail zu öffnen.
 
 \subsection{Meine Ausleihen}
 
-Unter \menue{Geräte} \(\rightarrow\) \schaltflaeche{Meine Ausleihen} findest Du aktive, überfällige und zurückgegebene Ausleihen mit Ausgabe-, Fälligkeits- und Rückgabedatum.
+Unter \menue{Geräte} \(\rightarrow\) \schaltflaeche{Meine Ausleihen} findest Du aktive, überfällige und zurückgegebene Ausleihen mit Ausgabe-, Fälligkeits- und Rückgabedatum. Über \schaltflaeche{Weiterverleihungen} erreichst Du die offenen Weiterverleihungen an Dich.
 
 \screenshot[0.78]{14-meine-ausleihen.png}{Eigene Ausleihen mit einer aktiven Ausleihe des Refraktometers RF-2025-01.}
 
@@ -49,7 +51,31 @@ Klicke bei einer Ausleihe auf \schaltflaeche{Ansehen / verlängern}, um die Deta
 
 \screenshot[0.78]{15-ausleihdetail.png}{Ausleihdetail mit Ausgabezustand, Zubehör, Notiz und Formular zur Verlängerung.}
 
-Auf der Detailseite siehst Du den Zustand und das Zubehör bei der Ausgabe sowie die Fälligkeit. Für eine Verlängerung wählst Du ein neues Fälligkeitsdatum, das nach der aktuellen Fälligkeit liegt und die geltende Höchstleihdauer einhält, und klickst auf \schaltflaeche{Verlängerung beantragen}. Der Gerätewart entscheidet auch hier über die Anfrage. Die Rückgabe wird durch den Gerätewart erfasst; wende Dich für die Rückgabe an ihn.
+Auf der Detailseite siehst Du die Fälligkeit sowie – sofern Du der damalige Ausleiher bist – Zustand, Zubehör und Notiz bei der Ausgabe. Für andere Mitglieder werden diese historischen Freitexte mit dem Hinweis \glqq Historische Freitexte nur für den damaligen Ausleiher sichtbar.\grqq{} ausgeblendet. Für eine Verlängerung wählst Du ein neues Fälligkeitsdatum, das nach der aktuellen Fälligkeit liegt und die geltende Höchstleihdauer einhält, und klickst auf \schaltflaeche{Verlängerung beantragen}. Der Gerätewart entscheidet auch hier über die Anfrage. Die Rückgabe wird durch den Gerätewart erfasst; wende Dich für die Rückgabe an ihn.
+
+Wurde eine Weiterverleihung vom Gerätewart bestätigt, siehst Du als bisheriger Ausleiher in \menue{Meine Ausleihen} den Status \glqq Entlastet (weiterverliehen)\grqq{} und über \schaltflaeche{Entlastungsnachweis ansehen} den Bereich \glqq Entlastungsnachweis\grqq. Dort stehen die Angaben zur bestätigten Weiterverleihung; spätere Ereignisse des neuen Ausleihers werden Dir nicht angezeigt. Als neuer Ausleiher siehst Du bei einer Weiterverleihung nur die eigenen Beteiligungen; frühere Transferversuche oder Notizen anderer Mitglieder bleiben ausgeblendet. Auch bei einer späteren Rück-Weiterverleihung bleiben die Verantwortungszeiträume der Beteiligten getrennt; frühere Ereignisse des jeweils anderen Verantwortlichen bleiben unsichtbar.
+
+\subsection{Weiterverleihung melden und bestätigen}
+
+Du kannst ein ausgeliehenes Gerät an ein anderes aktives, ausleihberechtigtes Mitglied weiterverleihen. Die Meldung an den Gerätewart ist dabei Pflicht. Die Weiterverleihung kann über die Website gemeldet oder vom Gerätewart nach einer telefonischen Meldung erfasst werden.
+
+Gehe bei einer Website-Meldung so vor:
+\begin{enumerate}
+  \item Öffne Deine aktive Ausleihe über \schaltflaeche{Meine Ausleihen} \(\rightarrow\) \schaltflaeche{Ansehen / verlängern}.
+  \item Suche im Bereich \glqq Weiterverleihung melden\grqq{} nach dem Namen des Zielmitglieds und klicke auf \schaltflaeche{Suchen}.
+  \item Wähle das neue Mitglied aus, ergänze bei Bedarf eine Notiz und setze das Häkchen bei \glqq Weiterverleihung ausdrücklich melden\grqq.
+  \item Klicke auf \schaltflaeche{Weiterverleihung melden}.
+\end{enumerate}
+
+Das Zielmitglied sieht die offene Weiterverleihung im Mitgliederbereich unter \menue{Geräte} \(\rightarrow\) \schaltflaeche{Weiterverleihungen}. Dort kann es die Übernahme mit \schaltflaeche{Übernahme bestätigen} annehmen oder mit \schaltflaeche{Ablehnen} und einem optionalen Grund ablehnen; dazu ist jeweils das Häkchen \glqq Aktion ausdrücklich bestätigen\grqq{} erforderlich. Nach der Bestätigung durch das Zielmitglied (oder der Offline-Dokumentation der Übernahme durch den Gerätewart) prüft der Gerätewart die Weiterverleihung und bestätigt die Entlastung oder lehnt mit Grund ab.
+
+Bis zur Bestätigung durch den Gerätewart bleibst Du als bisheriger Ausleiher verantwortlich. Erst danach geht die Verantwortung auf das neue Mitglied über. Die Rückgabefrist bleibt unverändert; Erinnerungen richten sich nach der Bestätigung an den neuen Ausleiher. Deine Bestätigung der Übernahme ist an die aktuelle Ausleihe und Rückgabefrist gebunden. Wird die Frist durch eine genehmigte Verlängerung geändert, wird eine bereits bestätigte oder offene Übernahme zurückgesetzt und muss erneut bestätigt werden. Eine offene Weiterverleihung kannst Du auf der Ausleihdetailseite über \schaltflaeche{Weiterverleihung abbrechen} zurückziehen.
+
+Offene Übernahmen an Dich erscheinen auch auf dem Dashboard als Aufgabe \glqq Offene Geräteübernahmen\grqq{} mit Link auf \schaltflaeche{Weiterverleihungen}.
+
+Bei einer telefonischen Meldung erfasst der Gerätewart die Weiterverleihung in der Geräteverwaltung. Auch in diesem Fall muss das neue Mitglied die Übernahme bestätigen und der Gerätewart anschließend die Entlastung bestätigen. Kann das neue Mitglied nicht online bestätigen (zum Beispiel als Offline-Mitglied ohne Konto), kann der Gerätewart die tatsächlich erklärte Übernahme mit einem Pflicht-Nachweis dokumentieren; die separate Bestätigung der Entlastung durch den Gerätewart bleibt danach erforderlich.
+
+Erinnerungen zur Rückgabe richten sich immer an den aktuellen Ausleiher. Erst mit der Bestätigung der Entlastung durch den Gerätewart geht die Verantwortung auf das neue Mitglied über; offene Erinnerungen und Verlängerungsanfragen des bisherigen Ausleihers werden dabei überholt.
 
 \subsection{Nutzung auf dem Smartphone}
 

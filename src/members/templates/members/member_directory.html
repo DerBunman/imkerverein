@@ -1,0 +1,29 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Mitgliederübersicht{% endblock %}
+{% block content %}
+<header class="admin-heading"><div><p class="eyebrow muted">Mitgliederbereich</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="member" only %} Mitgliederübersicht</h1><p class="muted">Kontaktdaten der aktiven Mitglieder des Vereins. Nur für eingeloggte aktive Mitglieder; nicht an Dritte weitergeben.</p></div></header>
+<section class="card portal-table-card">
+<h2>{% include "website/components/portal_icon.html" with icon="member" only %} Aktive Mitglieder</h2>
+{% if page_obj %}
+<p class="muted">{{ page_obj.paginator.count }} aktive Mitglied{{ page_obj.paginator.count|pluralize:"er" }} · Seite {{ page_obj.number }} von {{ page_obj.paginator.num_pages }}</p>
+<div class="portal-table-wrap" tabindex="0" role="region" aria-label="Mitgliederübersicht">
+<table class="portal-table">
+<thead><tr><th scope="col">Name</th><th scope="col">Anschrift</th><th scope="col">Telefon / Mobil</th><th scope="col">E-Mail</th></tr></thead>
+<tbody>
+{% for member in page_obj %}
+<tr>
+<th scope="row">{% if member.person_kind == "legal" %}{{ member.organization_name }}{% else %}{{ member.given_names }} {{ member.family_name }}{% endif %}</th>
+<td>{% if member.street or member.postal_code or member.locality %}{{ member.street }}{% if member.street %}<br>{% endif %}{{ member.postal_code }} {{ member.locality }}{% else %}<span class="muted">Nicht angegeben</span>{% endif %}</td>
+<td>{% if member.phone or member.mobile %}{% if member.phone %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="phone" only %}<span>{{ member.phone }}</span></span>{% endif %}{% if member.phone and member.mobile %}<br>{% endif %}{% if member.mobile %}<span class="icon-label">{% include "website/components/portal_icon.html" with icon="phone" only %}<span>{{ member.mobile }}</span></span>{% endif %}{% else %}<span class="muted">Nicht angegeben</span>{% endif %}</td>
+<td>{% include "website/components/email_inline.html" with email=member.contact_email only %}</td>
+</tr>
+{% endfor %}
+</tbody>
+</table>
+</div>
+{% include "website/components/portal_pagination.html" with page=page_obj page_param="page" label="Mitgliederübersicht" only %}
+{% else %}
+{% include "website/components/empty_state.html" with icon="member" title="Keine aktiven Mitglieder vorhanden." description="Sobald aktive Mitgliedschaften dokumentiert sind, erscheinen sie hier." only %}
+{% endif %}
+</section>
+{% endblock %}

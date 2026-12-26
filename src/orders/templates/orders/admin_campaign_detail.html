@@ -32,7 +32,23 @@
     <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="close"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p><label><input type="checkbox" id="close-confirm" name="confirm" required> Bestellschluss ausdrücklich setzen</label></p><button type="submit">Bestellschluss setzen</button></form>
     {% endif %}
     {% if can_finalize %}
-    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="finalize"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p class="muted">Berechnet je Produkt die Staffel über die Gesamtmenge aller nicht stornierten Reservierungen. Die Ergebnisse sind danach unveränderlich.</p><p><label><input type="checkbox" id="finalize-confirm" name="confirm" required> Endpreise ausdrücklich feststellen</label></p><button type="submit">Endpreise feststellen</button></form>
+    {% if finalization_preview %}
+    <div class="card" aria-label="Vorschau der Endpreise">
+      <h3>Vorschau Endpreise und Forderungen</h3>
+      <div class="portal-table-wrap" tabindex="0" aria-label="Endpreise je Produkt"><table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col" class="portal-amount">Gesamtmenge</th><th scope="col" class="portal-amount">Endpreis je Einheit</th></tr></thead>
+        <tbody>{% for row in finalization_preview.product_rows %}<tr><th scope="row">{{ row.product_name }}</th><td class="portal-amount">{{ row.total_quantity }}</td><td class="portal-amount">{{ row.unit_price_label }}</td></tr>{% empty %}<tr><td colspan="3">Keine Produkte.</td></tr>{% endfor %}</tbody></table></div>
+      {% if finalization_preview.orders %}
+      <div class="portal-table-wrap" tabindex="0" aria-label="Zu bestätigende Bestellungen"><table class="portal-table"><thead><tr><th scope="col">Bestellung</th><th scope="col">Mitglied</th><th scope="col" class="portal-amount">Forderung</th><th scope="col">Fälligkeit</th></tr></thead>
+        <tbody>{% for row in finalization_preview.orders %}<tr><th scope="row">{{ row.order_number }}</th><td>{{ row.member_name }}</td><td class="portal-amount">{{ row.total_label }}</td><td>{{ row.due_on_label }}</td></tr>{% endfor %}</tbody></table></div>
+      <p class="portal-review-total"><span>Summe der automatisch zu bestätigenden Forderungen</span><strong>{{ finalization_preview.total_receivable_label }}</strong></p>
+      {% if finalization_preview.orders_truncated %}<p class="muted" role="status">Angezeigt werden die ersten {{ finalization_preview.orders|length }} von {{ finalization_preview.orders_total_count }} Bestellungen; die Bestätigung bindet den vollständigen Stand. <a href="{% url 'orders_admin:campaign_finalization_preview' campaign.pk %}?expected={{ campaign.revision }}">Vollständige Vorschau anzeigen</a> · <a href="{% url 'orders_admin:campaign_finalization_preview' campaign.pk %}?expected={{ campaign.revision }}&amp;format=csv">Vollständige CSV-Vorschau</a></p>{% else %}<p class="muted"><a href="{% url 'orders_admin:campaign_finalization_preview' campaign.pk %}?expected={{ campaign.revision }}">Vollständige Vorschau anzeigen</a> · <a href="{% url 'orders_admin:campaign_finalization_preview' campaign.pk %}?expected={{ campaign.revision }}&amp;format=csv">CSV-Vorschau</a></p>{% endif %}
+      {% else %}<p class="muted">Keine neuen verbindlichen Bestellungen automatisch zu bestätigen; Altbestellungen werden danach ausdrücklich bestätigt.</p>{% endif %}
+      <p class="muted">Berechnet je Produkt die Staffel über die Gesamtmenge aller nicht stornierten Bestellungen. Danach werden alle offenen neuen Bestellungen automatisch bestätigt und Forderungen im Finanzledger erzeugt. Vorschau an Revision, Mengen, Preise, Forderungen, Fälligkeiten und Tagesdatum gebunden; bei Abweichung bitte Seite neu laden. Die Ergebnisse sind unveränderlich.</p>
+    </div>
+    <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="finalize"><input type="hidden" name="expected" value="{{ campaign.revision }}"><input type="hidden" name="preview_token" value="{{ finalization_preview.preview_token }}"><p><label><input type="checkbox" id="finalize-confirm" name="confirm" required> Endpreise ausdrücklich feststellen</label></p><button type="submit">Endpreise feststellen</button></form>
+    {% else %}
+    <p class="muted" role="status">{% include "website/components/status_inline.html" with icon="info" tone="warning" label="Vorschau nicht verfügbar" only %} {{ finalization_error|default:"Bitte Vorschau neu laden." }}</p>
+    {% endif %}
     {% endif %}
     {% if can_start_fulfilling %}
     <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="fulfilling"><input type="hidden" name="expected" value="{{ campaign.revision }}"><p><label><input type="checkbox" id="fulfilling-confirm" name="confirm" required> Abwicklung starten</label></p><button type="submit">Abwicklung starten</button></form>
@@ -43,7 +59,7 @@
     {% if can_cancel %}
     <details class="account-access-action"><summary class="button secondary icon-label">{% include "website/components/portal_icon.html" with icon="ban" only %} Kampagne stornieren</summary>
       <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="cancel"><input type="hidden" name="expected" value="{{ campaign.revision }}">
-        <p class="muted">Storniert nur unverbindliche Reservierungen. Kampagnen mit verbindlichen Bestellungen können nicht pauschal storniert werden; bitte Bestellungen einzeln stornieren.</p>
+        <p class="muted">Storniert nur Kampagnen ohne Bestellungen. Kampagnen mit verbindlichen Bestellungen können nicht pauschal storniert werden; bitte Bestellungen einzeln stornieren.</p>
         <label for="campaign-cancel-reason">Grund</label><textarea id="campaign-cancel-reason" name="reason" maxlength="300" rows="2" required></textarea>
         <p><label><input type="checkbox" id="campaign-cancel-confirm" name="confirm" required> Kampagnenstornierung ausdrücklich bestätigen</label></p>
         <button type="submit" class="button secondary">Kampagne stornieren</button>

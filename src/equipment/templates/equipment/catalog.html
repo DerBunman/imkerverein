@@ -5,6 +5,7 @@
   <div><p class="eyebrow muted">Mitgliederbereich</p><h1>Geräte</h1><p class="muted">Gerätebestand und Verfügbarkeit. Reservierungsanfragen werden vom Gerätewart geprüft.</p></div>
   <a class="button secondary" href="{% url 'equipment:my_reservations' %}">Meine Reservierungen</a>
   <a class="button secondary" href="{% url 'equipment:my_loans' %}">Meine Ausleihen</a>
+  <a class="button secondary" href="{% url 'equipment:my_transfers' %}">Weiterverleihungen</a>
   <a class="button secondary" href="{% url 'equipment:inventory_changes' %}">Bestandsänderungen</a>
 </header>
 {% if not eligible %}
@@ -18,7 +19,22 @@
     <div><dt>Status</dt><dd>{% if row.active_loan %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label="Ausgeliehen" only %}{% elif row.asset.status == "available" %}{% include "website/components/status_inline.html" with icon="check-circle" tone="success" label=row.asset.get_status_display only %}{% else %}{% include "website/components/status_inline.html" with icon="alert-circle" tone="warning" label=row.asset.get_status_display only %}{% endif %}</dd></div>
     <div><dt>Zubehör</dt><dd>{{ row.asset.accessories|default:"Nicht angegeben" }}</dd></div>
     <div><dt>Höchstleihdauer</dt><dd>{% if row.max_loan_days %}{{ row.max_loan_days }} Tage{% else %}Keine Begrenzung{% endif %}</dd></div>
+    {% if row.public_location %}<div><dt>Öffentlicher Standort</dt><dd>{{ row.public_location }}</dd></div>{% endif %}
   </dl>
+  {% if row.current_loan %}
+  <h3>Aktuell ausgeliehen an</h3>
+  {% include "equipment/_member_contact.html" with contact=row.current_loan.member only %}
+  <p class="muted">Ausgabe {{ row.current_loan.issued_at|date:"d.m.Y H:i" }} Uhr · Fälligkeit {{ row.current_loan.due_at|date:"d.m.Y H:i" }} Uhr</p>
+  {% elif row.last_borrower %}
+  <h3>Letzter Ausleiher</h3>
+  {% include "equipment/_member_contact.html" with contact=row.last_borrower.member only %}
+  <p class="muted">Zurückgegeben {{ row.last_borrower.returned_at|date:"d.m.Y H:i" }} Uhr</p>
+  {% endif %}
+  {% if row.reservations %}
+  <h3>Bestätigte Reservierungen</h3>
+  <ul>{% for item in row.reservations %}<li><strong>{{ item.member.name|default:"Mitglied" }}</strong>: {{ item.starts_at|date:"d.m.Y H:i" }} – {{ item.ends_at|date:"d.m.Y H:i" }} Uhr{% if item.member and not item.member.contact_restricted %}<details><summary>Kontaktdaten</summary>{% include "equipment/_member_contact.html" with contact=item.member only %}</details>{% elif item.member %}<span class="muted"> · Kontaktdaten nicht freigegeben</span>{% endif %}</li>{% endfor %}</ul>
+  {% endif %}
+
   {% if row.asset.status == "available" %}
   <h3>Belegte Zeiträume</h3>
   {% if row.blocked %}<ul>{% for start, end, kind in row.blocked %}<li>{% if kind == "loan" %}Ausgeliehen{% else %}Reserviert{% endif %}: {{ start|date:"d.m.Y H:i" }} – {{ end|date:"d.m.Y H:i" }} Uhr</li>{% endfor %}</ul>{% else %}<p class="muted">Derzeit sind keine Zeiträume belegt.</p>{% endif %}

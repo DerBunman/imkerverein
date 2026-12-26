@@ -1152,12 +1152,15 @@ def test_member_http_views_extension_and_privacy(local_cms):
     catalog = member_client.get(reverse("equipment:catalog"))
     assert catalog.status_code == HTTPStatus.OK
     assert b"Ausgeliehen" in catalog.content or b"ausgeliehen" in catalog.content
-    assert other_member.display_name.encode() not in catalog.content
+    # B06: active members see current borrowers and their contact data.
+    assert other_member.display_name.encode() in catalog.content
+    assert other_member.contact_email.encode() in catalog.content
     assert b"geheim" not in catalog.content and b"Interne Notiz" not in catalog.content
     asset_path = reverse("equipment:asset_detail", args=[asset.pk])
     asset_page = member_client.get(asset_path)
     assert asset_page.status_code == HTTPStatus.OK
     assert b"Ausgeliehen" in asset_page.content
+    assert member.display_name.encode() in asset_page.content
     assert other_member.display_name.encode() not in asset_page.content
 
     proposed = loan.due_at + timedelta(days=2)

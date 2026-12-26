@@ -2,7 +2,7 @@
 {% block title %}Meine Bestellungen{% endblock %}
 {% block content %}
 <header class="admin-heading">
-  <div><p class="eyebrow muted">Mitgliederbereich · Sammelbestellungen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Meine Bestellungen</h1><p class="muted">Eigene Bestellungen, Reservierungen, Zahlungsstatus und Fälligkeit. Fremde Bestellungen sind nicht sichtbar.</p></div>
+  <div><p class="eyebrow muted">Mitgliederbereich · Sammelbestellungen</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="tag" only %} Meine Bestellungen</h1><p class="muted">Eigene Bestellungen, Zahlungsstatus und Fälligkeit. Fremde Bestellungen sind nicht sichtbar.</p></div>
   <a class="button secondary" href="{% url 'orders:index' %}">Offene Kampagnen</a>
 </header>
 <form method="get" class="admin-form card" aria-label="Eigene Bestellungen filtern">

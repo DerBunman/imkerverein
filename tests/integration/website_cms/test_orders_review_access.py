@@ -27,10 +27,12 @@ from .orders_helpers import (
     MEMBERS_READ,
     ORDERS_MANAGE,
     approve_orders,
+    finalization_preview_token,
     make_campaign,
     make_catalog,
     make_member,
     make_member_for_existing_user,
+    order_preview_token,
     request_for,
 )
 
@@ -241,7 +243,7 @@ def test_catalog_http_search_maps_fields_per_kind(local_cms):
 def test_confirmed_snapshots_and_finalized_campaign_products_are_model_protected(local_cms):
     manager, client = account("orders-review-immutable", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE)
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("orders-review-immutable-member")
+    user, member, member_client = make_member("orders-review-immutable-member")
     campaign = make_campaign(manager, client, title="Fix unveränderlich", fixed_price_cents=500)
     row = CampaignProduct.objects.get(campaign=campaign)
     order = services.create_own_order(
@@ -253,27 +255,35 @@ def test_confirmed_snapshots_and_finalized_campaign_products_are_model_protected
         manager, client, title="Variabel unveränderlich", price_mode="variable", tiers=((1, 500),),
     )
     vrow = CampaignProduct.objects.get(campaign=variable)
-    services.create_own_order(
+    variable_order = services.create_own_order(
         request_for(user, member_client), variable.pk, {str(vrow.pk): 1}, submission_id=uuid4(),
+        preview_token=order_preview_token(variable, member, {str(vrow.pk): 1}),
     )
     variable.refresh_from_db()
     services.close_campaign(request_for(manager, client), variable.pk, variable.revision)
     variable.refresh_from_db()
-    services.finalize_campaign_prices(request_for(manager, client), variable.pk, variable.revision)
+    services.finalize_campaign_prices(
+        request_for(manager, client), variable.pk, variable.revision,
+        preview_token=finalization_preview_token(request_for(manager, client), variable),
+    )
     vrow.refresh_from_db()
+    variable_order.refresh_from_db()
+    assert variable_order.status == "confirmed"
+    _assert_order_model_protection(variable_order, variable_order.items.get())
     _assert_campaign_product_final_protection(vrow)
 
 
 def test_idempotent_submission_replay_survives_close_status_and_eligibility(local_cms):
     manager, client = account("orders-review-replay", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE)
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("orders-review-replay-member")
+    user, member, member_client = make_member("orders-review-replay-member")
     other_user, _, other_client = make_member("orders-review-replay-other")
     campaign = make_campaign(manager, client, title="Replay", price_mode="variable", tiers=((1, 500),))
     row = CampaignProduct.objects.get(campaign=campaign)
     submission = uuid4()
     original = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=submission,
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 2}),
     )
     campaign.refresh_from_db()
     services.close_campaign(request_for(manager, client), campaign.pk, campaign.revision)
@@ -296,8 +306,10 @@ def test_idempotent_submission_replay_survives_close_status_and_eligibility(loca
         )
     assert Order.objects.count() == 1
     approve_orders("ORDINARY", True, actor=manager)
-    campaign.refresh_from_db()
-    services.cancel_campaign(request_for(manager, client), campaign.pk, campaign.revision, "Storniert")
+    original.refresh_from_db()
+    services.cancel_offline_order(
+        request_for(manager, client), original.pk, original.revision, "Verwaltung storniert",
+    )
     replay_cancelled = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=submission,
     )
@@ -330,11 +342,12 @@ def test_idempotent_submission_replay_survives_expired_deadline(local_cms):
 def test_member_actions_stop_at_deadline_while_admin_cancel_audits(local_cms):
     manager, client = account("orders-review-policy", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE)
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("orders-review-policy-member")
+    user, member, member_client = make_member("orders-review-policy-member")
     campaign = make_campaign(manager, client, title="Policy", price_mode="variable", tiers=((1, 500),))
     row = CampaignProduct.objects.get(campaign=campaign)
     order = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 2}),
     )
     Campaign.objects.filter(pk=campaign.pk).update(order_closes_at=timezone.now() - timedelta(minutes=1))
     order_url = reverse("orders:order_detail", kwargs={"order_id": order.pk})

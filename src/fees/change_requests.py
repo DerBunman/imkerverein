@@ -72,7 +72,7 @@ def describe(item, current_cents, option_labels):
     item.delta_label = presentation.money(item.proposed_cents - current_cents)
 
 
-def accept_colonies(actor, member, campaign, item):
+def accept_colonies(actor, member, campaign, item, *, decision_reason=""):
     blocker = approval_blocker(item)
     if blocker:
         raise ValidationError(blocker)
@@ -98,8 +98,11 @@ def accept_colonies(actor, member, campaign, item):
     if sum(value for _, value in annual.calculate(data, item.proposed_count, item.proposed_items)) != item.proposed_cents:
         raise ValidationError("Beitragsvorschau inzwischen geändert.")
     reason = item.reason
-    revision = colonies.persist_revision(actor, member, campaign, item.base_revision_id or 0,
-                                         item.proposed_count, reason, administrator=True)
+    revision = colonies.persist_revision(
+        actor, member, campaign, item.base_revision_id or 0, item.proposed_count, reason,
+        administrator=True, late_report_exception=True,
+        late_report_reason=decision_reason or reason,
+    )
     AnnualSelection.objects.create(
         member=member, campaign=campaign, schedule=schedule, type_version=version,
         colony_revision=revision, number=selection.number + 1 if selection else 1,
@@ -129,7 +132,7 @@ def decide(request, member, campaign, *, key, outcome, reason):
             return item
         raise ValidationError("Antrag bereits entschieden.")
     if outcome == "approved":
-        item.approved_revision = accept_colonies(actor, member, campaign, item)
+        item.approved_revision = accept_colonies(actor, member, campaign, item, decision_reason=reason)
     item.status = outcome
     item.decided_by = actor
     item.decided_at = timezone.now()

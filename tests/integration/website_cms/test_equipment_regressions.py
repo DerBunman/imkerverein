@@ -256,13 +256,21 @@ def test_member_navigation_catalog_privacy_pagination_and_cms(scenario):
     _, _, reader = make_member("review-reader")
     catalog = reverse("equipment:catalog")
     assert catalog.encode() in reader.get(reverse("accounts:home")).content
-    EquipmentAsset.objects.filter(pk=asset.pk).update(storage_location=member.display_name,
-                                                      condition=member.display_name)
+    EquipmentAsset.objects.filter(pk=asset.pk).update(storage_location="Privatort-XY",
+                                                      condition="Interner Zustand")
     path = reverse("equipment:asset_detail", args=[asset.pk])
     for url in (path, catalog, reverse("equipment:inventory_changes")):
         response = reader.get(url)
-        assert response.status_code == HTTPStatus.OK and member.display_name.encode() not in response.content
+        assert response.status_code == HTTPStatus.OK
+        assert b"Privatort-XY" not in response.content and b"Lagerstandort" not in response.content
+        assert "Interner Zustand".encode() not in response.content
         assert b"Stammdaten" not in response.content
+    # B06 replaces the old anonymity rule with active-member transparency.
+    for url in (path, catalog):
+        assert member.display_name.encode() in reader.get(url).content
+    assert member.display_name.encode() not in reader.get(
+        reverse("equipment:inventory_changes"),
+    ).content
     assert b'name="start_date"' in reader.get(path).content
     assert timezone.localtime(row.starts_at).strftime("%d.%m.%Y %H:%M").encode() in reader.get(path).content
     Reservation.objects.bulk_create([

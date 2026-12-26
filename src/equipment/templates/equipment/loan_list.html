@@ -11,19 +11,21 @@
     <option value="overdue"{% if status == "overdue" %} selected{% endif %}>Überfällig</option>
     <option value="returned"{% if status == "returned" %} selected{% endif %}>Zurückgegeben</option>
   </select>
-  <label><input type="checkbox" name="verlaengerungen" value="1"{% if extensions_only %} checked{% endif %}> Nur offene Verlängerungen</label>
+  <label><input id="verlaengerungen" type="checkbox" name="verlaengerungen" value="1"{% if extensions_only %} checked{% endif %}> Nur offene Verlängerungen</label>
+  <label><input id="weiterverleihungen" type="checkbox" name="weiterverleihungen" value="1"{% if transfers_only %} checked{% endif %}> Nur entscheidbare Weiterverleihungen</label>
   <button type="submit">Filtern</button><a href="{% url 'equipment_admin:loan_list' %}">Zurücksetzen</a>
 </form>
 <section class="card portal-table-wrap" tabindex="0" aria-label="Ausleihen">
-  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Mitglied</th><th scope="col">Ausgabe / Fälligkeit</th><th scope="col">Status</th><th scope="col">Verlängerung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
+  <table class="portal-table"><thead><tr><th scope="col">Gerät</th><th scope="col">Mitglied</th><th scope="col">Ausgabe / Fälligkeit</th><th scope="col">Status</th><th scope="col">Verlängerung</th><th scope="col">Weiterverleihung</th><th scope="col" class="table-action">Aktion</th></tr></thead>
   <tbody>{% for loan in page %}<tr>
     <th scope="row">{{ loan.asset.equipment_type.name }} · {{ loan.asset.inventory_number }}</th>
     <td>{{ loan.member.display_name }}</td>
     <td>Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr<br>Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.returned_at %}<br>Zurück {{ loan.returned_at|date:"d.m.Y H:i" }} Uhr{% endif %}</td>
     <td>{% include "equipment/_loan_status.html" with loan=loan only %}</td>
     <td>{% if loan.has_open_extension %}Offen{% else %}–{% endif %}</td>
+    <td>{% if loan.has_open_transfer %}Offen{% else %}–{% endif %}</td>
     <td class="table-action"><a class="button secondary" href="{% url 'equipment_admin:loan_detail' loan.pk %}">Bearbeiten</a></td>
-  </tr>{% empty %}<tr><td colspan="6">Keine Ausleihen vorhanden.</td></tr>{% endfor %}</tbody></table>
+  </tr>{% empty %}<tr><td colspan="7">Keine Ausleihen vorhanden.</td></tr>{% endfor %}</tbody></table>
 </section>
 {% include "website/components/portal_pagination.html" with page=page page_param="page" query_params=query label="Ausleihen" only %}
 {% endblock %}

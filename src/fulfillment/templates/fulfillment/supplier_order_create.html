@@ -3,7 +3,7 @@
 {% block content %}
 <p><a class="icon-label" href="{% url 'fulfillment_admin:index' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Bestellabwicklung</a></p>
 <header class="admin-heading">
-  <div><p class="eyebrow muted">Vereinsverwaltung · Bestellabwicklung</p><h1>Lieferantenbestellung bestätigen</h1><p class="muted">Aggregiert bestätigte Bestellmengen (einschließlich offener Zahlungen, konservative B05-Annahme) je Lieferant, Produkt und Einheit aus historischen Bestell-Snapshots. Nach Bestätigung unveränderlich; Änderungen nur als neue Version mit Grund oder Korrektur.</p></div>
+  <div><p class="eyebrow muted">Vereinsverwaltung · Bestellabwicklung</p><h1>Lieferantenbestellung bestätigen</h1><p class="muted">Aggregiert bestätigte Bestellmengen (einschließlich offener Zahlungen) je Lieferant, Produkt und Einheit aus historischen Bestell-Snapshots. Nach Bestätigung unveränderlich; Änderungen nur als neue Version mit Grund oder Korrektur.</p></div>
 </header>
 {% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
 <section class="card">
@@ -45,7 +45,7 @@
 {% if selected_lines %}
 <section class="card portal-table-card">
   <h2>Vorschau · {{ supplier_name }} ({{ totals.line_count }} Positionen)</h2>
-  <p class="muted">Bestellt gesamt: {{ totals.ordered_quantity }} · davon bezahlt: {{ totals.paid_quantity }} · davon offen/unbezahlt: {{ totals.unpaid_quantity }}. B05 ist offen; offene Zahlungen werden nicht abgezogen, sondern transparent ausgewiesen.</p>
+  <p class="muted">Bestellt gesamt: {{ totals.ordered_quantity }} · davon bezahlt: {{ totals.paid_quantity }} · davon offen/unbezahlt: {{ totals.unpaid_quantity }}. Offene Zahlungen werden nicht abgezogen, sondern transparent ausgewiesen.</p>
   <div class="portal-table-wrap" tabindex="0" aria-label="Vorschau der Lieferantenbestellpositionen">
     <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Kategorie / Einheit</th><th scope="col">Bestellt</th><th scope="col">Davon bezahlt</th><th scope="col">Davon offen/unbezahlt</th></tr></thead>
     <tbody>{% for line in selected_lines %}<tr>

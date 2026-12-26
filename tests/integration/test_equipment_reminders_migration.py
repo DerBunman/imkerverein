@@ -8,14 +8,11 @@ from django.utils import timezone
 
 from accounts.models import User
 from equipment.models import (
-    EquipmentAsset,
     EquipmentAudit,
-    EquipmentNotice,
     EquipmentReminderSettings,
     EquipmentReminderSettingsAudit,
     EquipmentType,
     Loan,
-    LoanEvent,
 )
 from members.models import Member
 
@@ -74,7 +71,8 @@ def seed_87_data():
             "loan": loan, "audit": audit, "notice": notice}
 
 
-def assert_settings_and_slot_constraints(seeded, loan):
+def assert_settings_and_slot_constraints(seeded, loan, Notice, LoanAtReminders):
+    loan = LoanAtReminders.objects.get(pk=loan.pk)
     with pytest.raises(IntegrityError), transaction.atomic():
         EquipmentReminderSettings.objects.create(
             pk=1, due_soon_hours=0, overdue_repeat_days=7, updated_by=seeded["user"],
@@ -91,23 +89,23 @@ def assert_settings_and_slot_constraints(seeded, loan):
         after={"due_soon_hours": 12}, changed_fields=["due_soon_hours"],
     )
     with pytest.raises(IntegrityError), transaction.atomic():
-        EquipmentNotice.objects.create(
+        Notice.objects.create(
             loan=loan, decision=None, decision_revision=0, kind="loan_overdue",
             recipient_kind="member", reminder_due_at=loan.due_at,
             reminder_scheduled_for=loan.due_at,
         )
-    second = EquipmentNotice.objects.create(
+    second = Notice.objects.create(
         loan=loan, decision=None, decision_revision=0, kind="loan_overdue",
         recipient_kind="member", reminder_due_at=loan.due_at,
         reminder_scheduled_for=loan.due_at + timedelta(days=7),
     )
-    due_soon = EquipmentNotice.objects.create(
+    due_soon = Notice.objects.create(
         loan=loan, decision=None, decision_revision=0, kind="loan_due_soon",
         recipient_kind="member", reminder_due_at=loan.due_at,
         reminder_scheduled_for=loan.due_at - timedelta(hours=24),
     )
     with pytest.raises(IntegrityError), transaction.atomic():
-        EquipmentNotice.objects.create(
+        Notice.objects.create(
             loan=loan, decision=None, decision_revision=0, kind="loan_due_soon",
             recipient_kind="member", reminder_due_at=loan.due_at,
             reminder_scheduled_for=loan.due_at - timedelta(hours=24),
@@ -115,17 +113,18 @@ def assert_settings_and_slot_constraints(seeded, loan):
     return settings_row, audit, second, due_soon
 
 
-def assert_new_88_reminder_guard(seeded):
-    asset = EquipmentAsset.objects.create(
+def assert_new_88_reminder_guard(seeded, Notice, LoanAtReminders, EventAtReminders):
+    AssetAtReminders = models_at(REMINDERS, "EquipmentAsset")[0]
+    asset = AssetAtReminders.objects.create(
         equipment_type_id=seeded["type"].pk, inventory_number="MIG-REM-2",
     )
     now = timezone.now()
-    loan = Loan.objects.create(
+    loan = LoanAtReminders.objects.create(
         asset_id=asset.pk, member_id=seeded["member"].pk,
         issued_at=now - timedelta(days=2), due_at=now - timedelta(hours=1),
         issued_by_id=seeded["user"].pk, status="active",
     )
-    notice = EquipmentNotice.objects.create(
+    notice = Notice.objects.create(
         loan=loan, decision=None, decision_revision=0, kind="loan_overdue",
         recipient_kind="member", reminder_due_at=loan.due_at,
         reminder_scheduled_for=loan.due_at,
@@ -134,7 +133,7 @@ def assert_new_88_reminder_guard(seeded):
     with pytest.raises(RuntimeError, match="#88 reminder"):
         migrate(PREVIOUS)
     assert applied_contains(REMINDERS)
-    event = LoanEvent.objects.create(
+    event = EventAtReminders.objects.create(
         loan=loan, actor=None, action="due_soon_reminder",
         details={"due_at": loan.due_at.isoformat(),
                  "scheduled_for": (loan.due_at - timedelta(hours=24)).isoformat()},
@@ -167,7 +166,10 @@ def test_reminder_migration_backfills_constraints_and_guards_reverse():
         assert "equipment_notice_one_due_soon_per_cycle" in constraints
         assert "equipment_notice_reminder_fields_pair" in constraints
         assert "equipment_notice_one_overdue_per_loan" not in constraints
-        notice = EquipmentNotice.objects.get(pk=seeded["notice"].pk)
+        Notice, LoanAtReminders, EventAtReminders = models_at(
+            REMINDERS, "EquipmentNotice", "Loan", "LoanEvent",
+        )
+        notice = Notice.objects.get(pk=seeded["notice"].pk)
         loan = Loan.objects.get(pk=seeded["loan"].pk)
         assert notice.reminder_due_at == loan.due_at
         assert notice.reminder_scheduled_for == loan.due_at
@@ -175,7 +177,7 @@ def test_reminder_migration_backfills_constraints_and_guards_reverse():
         assert EquipmentType.objects.filter(pk=seeded["type"].pk).exists()
         assert EquipmentAudit.objects.filter(pk=seeded["audit"].pk).exists()
         settings_row, audit, second, due_soon = assert_settings_and_slot_constraints(
-            seeded, loan,
+            seeded, loan, Notice, LoanAtReminders,
         )
         assert second.legacy_reminder is False and due_soon.legacy_reminder is False
         with pytest.raises(RuntimeError, match="reminder"):
@@ -186,7 +188,9 @@ def test_reminder_migration_backfills_constraints_and_guards_reverse():
         second.delete()
         audit.delete()
         settings_row.delete()
-        new_notice_id = assert_new_88_reminder_guard(seeded)
+        new_notice_id = assert_new_88_reminder_guard(
+            seeded, Notice, LoanAtReminders, EventAtReminders,
+        )
         migrate(PREVIOUS)
         assert not applied_contains(REMINDERS)
         assert "equipment_equipmentremindersettings" not in connection.introspection.table_names()
@@ -194,10 +198,11 @@ def test_reminder_migration_backfills_constraints_and_guards_reverse():
         assert OldNotice.objects.get(pk=seeded["notice"].pk).loan_id == loan.pk
         migrate(REMINDERS)
         assert applied_contains(REMINDERS)
-        notice = EquipmentNotice.objects.get(pk=seeded["notice"].pk)
+        NoteAtReminders = models_at(REMINDERS, "EquipmentNotice")[0]
+        notice = NoteAtReminders.objects.get(pk=seeded["notice"].pk)
         assert notice.reminder_due_at == loan.due_at
         assert notice.reminder_scheduled_for == loan.due_at
         assert notice.legacy_reminder is True
-        assert not EquipmentNotice.objects.filter(pk=new_notice_id).exists()
+        assert not NoteAtReminders.objects.filter(pk=new_notice_id).exists()
     finally:
         migrate(*latest)

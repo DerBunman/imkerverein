@@ -22,9 +22,11 @@ ACTION_LABELS = {
     "campaign_completed": "Kampagne abgeschlossen",
     "campaign_cancelled": "Kampagne storniert",
     "order_created": "Bestellung erfasst",
-    "order_updated": "Reservierung geändert",
+    "order_updated": "Bestellung geändert",
     "order_amended": "Bestellung geändert",
     "order_confirmed": "Bestellung bestätigt",
+    "order_shortfall_credited": "Fehlmengen-Gutschrift erfasst",
+    "order_shortfall_settled": "Fehlmenge ausgeglichen",
     "order_cancelled": "Bestellung storniert",
     "order_pickup_ready": "Abholung als bereit markiert",
     "order_partial_pickup": "Teilabholung dokumentiert",
@@ -55,13 +57,20 @@ VISIBILITY_LABELS = dict(
     (value, label) for value, label in (("members", "Teilnahmeberechtigte Mitglieder"), ("board", "Nur Verwaltung"))
 )
 PRICE_MODE_LABELS = dict((value, label) for value, label in (
-    ("fixed", "Fixpreis"), ("variable", "Variables Preismodell"),
+    ("fixed", "Fixpreis"), ("variable", "Variables Preismodell (verbindlich)"),
 ))
+ORDER_STATUS_LABELS = {
+    "reserved": "Verbindlich bestellt (Preis ausstehend)",
+    "confirmed": "Bestätigt",
+    "fulfilled": "Abgeholt",
+    "cancelled": "Storniert",
+}
 DUE_MODE_LABELS = dict((value, label) for value, label in (
     ("fixed_date", "Festes Datum"), ("days_after_confirmation", "Frist nach Bestätigung"),
 ))
 SOURCE_LABELS = {"member": "Mitglied", "offline": "Offline erfasst", "verwaltung": "Verwaltung",
-                 "campaign_cancelled": "Kampagnenstornierung"}
+                 "campaign_cancelled": "Kampagnenstornierung",
+                 "finalization": "Preisfeststellung (automatisch)"}
 NOTICE_RECIPIENT_LABELS = {"member": "Mitglied", "manager": "Bestellwart"}
 
 
@@ -166,7 +175,7 @@ def _order_notes(entry, action, details, *, member_view=False):
     if action == "order_created":
         _note(entry, "Bestellnummer", details.get("order_number"))
         _note(entry, "Positionen", _items_summary(details))
-        _note(entry, "Gesamtbetrag", _money(details.get("total_cents")) if details.get("total_cents") is not None else "Wird nach Bestellschluss festgelegt")
+        _note(entry, "Gesamtbetrag", _money(details.get("total_cents")) if details.get("total_cents") is not None else "Preis ausstehend (Feststellung nach Bestellschluss)")
         _note(entry, "Zahlungsfälligkeit", details.get("due_on"))
         if details.get("reason"):
             _note(entry, "Grund", details.get("reason"))
@@ -189,9 +198,26 @@ def _order_notes(entry, action, details, *, member_view=False):
         _note(entry, "Forderungsreferenz", details.get("receivable_reference"))
         if details.get("reason"):
             _note(entry, "Grund", details.get("reason"))
+    elif action == "order_shortfall_credited":
+        _note(entry, "Bestellnummer", details.get("order_number"))
+        _note(entry, "Positionen", _items_summary({"items": details.get("positions")}))
+        _note(entry, "Gutschriftbetrag", _money(details.get("total_cents")))
+        _note(entry, "Grund", details.get("reason"))
+        _note(entry, "Nachweisreferenz", details.get("short_delivery_reference"))
+        _note(entry, "Endgültige Minderlieferung bestätigt", "Ja" if details.get("final_short_delivery_confirmed") else None)
+        _note(entry, "Forderungskorrektur", _money(details.get("adjustment_cents")))
+        _note(entry, "Forderungsreferenz", details.get("receivable_reference"))
+        if details.get("release_cents"):
+            _note(entry, "Freigegebene Zuordnungen", _money(details.get("release_cents")))
+    elif action == "order_shortfall_settled":
+        _note(entry, "Bestellnummer", details.get("order_number"))
+        _note(entry, "Status", "Fehlmenge ausgeglichen")
+        _note(entry, "Abschlusszeitpunkt", details.get("fulfilled_at"))
+        if not member_view:
+            _note(entry, "Notiz", details.get("note"))
     elif action == "order_cancelled":
         _note(entry, "Bestellnummer", details.get("order_number"))
-        _note(entry, "Bisheriger Status", details.get("previous_status"))
+        _note(entry, "Bisheriger Status", ORDER_STATUS_LABELS.get(details.get("previous_status"), details.get("previous_status")))
         _note(entry, "Grund", details.get("reason"))
         if details.get("adjustment_cents") is not None:
             _note(entry, "Forderungskorrektur", _money(details.get("adjustment_cents")))
@@ -210,7 +236,7 @@ def _order_collected_notes(entry, details, *, member_view):
 
 
 def _pickup_notes(entry, action, details, *, member_view=False):
-    if action == "order_collected":
+    if action in {"order_collected", "order_shortfall_settled"}:
         _note(entry, "Positionen", _pickup_items_summary(details))
     elif action == "order_partial_pickup":
         _note(entry, "Bestellnummer", details.get("order_number"))
@@ -269,6 +295,10 @@ def _campaign_finalized_notes(entry, details):
                     f"{row.get('total_quantity')} {unit} · "
                     f"{_money(row.get('unit_price_cents'))} je Einheit",
                 )
+    if details.get("confirmed_orders") is not None:
+        _note(entry, "Automatisch bestätigte Bestellungen", details.get("confirmed_orders"))
+    if details.get("legacy_open_orders") is not None:
+        _note(entry, "Unverbindliche Altreservierungen", details.get("legacy_open_orders"))
 
 
 def _tier_text(tiers):
@@ -327,7 +357,11 @@ def _campaign_notes(entry, action, details):
         _campaign_published_notes(entry, details)
     elif action == "campaign_closed":
         _note(entry, "Status", "Bestellschluss")
-        _note(entry, "Unbestätigte Reservierungen", details.get("reserved_orders"))
+        _note(
+            entry, "Offene verbindliche Bestellungen",
+            details.get("binding_orders", details.get("reserved_orders")),
+        )
+        _note(entry, "Unverbindliche Altreservierungen", details.get("legacy_open_orders"))
     elif action == "campaign_prices_finalized":
         _campaign_finalized_notes(entry, details)
     elif action in {"campaign_fulfilling", "campaign_completed", "campaign_cancelled"}:

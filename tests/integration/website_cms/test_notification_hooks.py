@@ -168,7 +168,8 @@ def test_profile_lifecycle_and_unbound_application_hooks(local_cms):
         "resolution_reference": "Synthetischer Beschluss", "person_kind": "adult",
         "organization_name": "", "representation_reference": "",
         "membership_type": MembershipType.objects.get(key="ORDINARY"),
-        "entry_date": timezone.localdate(),
+        "entry_date": timezone.localdate(), "late_entry_exception": True,
+        "late_entry_reason": "Synthetischer Ausnahmegrund",
     })
     assert decision.member is not None and decision.member.user_id is None
     assert InAppNotification.objects.count() == before

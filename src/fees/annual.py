@@ -10,7 +10,7 @@ from django.db import transaction
 
 from accounts import mfa, role_admin
 from accounts.permissions import PermissionCode
-from members import colonies, member_admin, profile, reporting_clock, selectors
+from members import colonies, entry_rules, member_admin, profile, reporting_clock, selectors
 from members.models import ColonyCountRevision, ColonyReportingYear, Member, MembershipTypeVersion
 from payments import credit, ledger
 
@@ -165,6 +165,7 @@ def record(request, member, campaign, *, administrator, submission):
     if schedule.pk != schedule_id:
         raise ValidationError("Der Jahrestarif wurde geändert. Bitte neu laden.")
     revision, previous = current_data(member, campaign)
+    previous_count = revision.count if revision else None
     if (previous.pk if previous else 0) != expected_selection:
         raise ValidationError("Die Jahresmeldung wurde inzwischen geändert. Bitte neu laden.")
     if (revision.pk if revision else 0) != expected:
@@ -180,6 +181,17 @@ def record(request, member, campaign, *, administrator, submission):
             "count": count, "items": items, "reason": reason, "submission_id": submission["submission_id"],
         }
         return submit_change(actor, assessment, data, revision, previous, proposal)
+    if (
+        not administrator
+        and entry_rules.colony_report_increase(previous_count, count)
+        and entry_rules.report_after_cutoff(campaign.pk, reporting_clock.today())
+    ):
+        raise ValidationError(entry_rules.COLONY_LATE_INCREASE_ADMIN_REQUIRED)
+    if colonies.own_editing_closed(campaign, reporting_clock.today()) and not administrator:
+        raise ValidationError(
+            "Die Meldefrist ist abgelaufen. Eigene Bearbeitung ist nur in der offenen Frist möglich; "
+            "bitte eine begründete Nachmeldung über die Mitgliederverwaltung beantragen."
+        )
     if reporting_clock.today() > campaign.closes_on and not administrator and items != (
         previous.items if previous else []
     ):
@@ -189,10 +201,18 @@ def record(request, member, campaign, *, administrator, submission):
     effective_count = count if count is not None else (revision.count if revision else None)
     calculate(data, effective_count, items)
     if count is not None:
-        revision = colonies.record(request, year=campaign.pk, expected=expected, count=count, reason=reason,
-                                   member_id=member.pk if administrator else None)
+        revision = colonies.record(
+            request, year=campaign.pk, expected=expected, count=count, reason=reason,
+            member_id=member.pk if administrator else None,
+            late_report_exception=submission.get("late_report_exception"),
+        )
     if matching_selection(previous, data, revision) and previous.items == items:
         return previous
+    entry_rules.validate_late_report_exception(
+        campaign.pk, campaign.closes_on, reporting_clock.today(),
+        submission.get("late_report_exception"), reason,
+        is_increase=entry_rules.colony_report_increase(previous_count, count),
+    )
     if (administrator or previous) and not reason.strip():
         raise ValidationError("Bitte Grund der Erfassung oder Änderung angeben.")
     return AnnualSelection.objects.create(

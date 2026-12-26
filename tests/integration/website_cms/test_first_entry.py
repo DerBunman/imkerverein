@@ -131,7 +131,10 @@ def test_backfill_preserves_later_type_change_and_allows_historical_reporting(lo
     assert historical.membership_type == ordinary and historical.valid_until == today
     assert member.status_periods.get(valid_from=day).valid_until == today
     assert manager.get(report_url).context["report_form"] is not None
-    assert manager.post(report_url, {"count": 5, "expected": 0, "reason": "Altmeldung"}).status_code == 302
+    assert manager.post(
+        report_url,
+        {"count": 5, "expected": 0, "reason": "Altmeldung", "late_report_exception": "on"},
+    ).status_code == 302
     event = member.changes.get(action="first_entry_corrected")
     assert event.details["period_changes"]["historical_membership"]["from"] == day.isoformat()
 

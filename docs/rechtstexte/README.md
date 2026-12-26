@@ -1,6 +1,6 @@
 # Rechtstexte und Datenschutzdokumente – Entwürfe
 
-**Status: ungeprüfte Entwürfe, Stand 23.12.2026.** Es liegt keine rechtliche Freigabe vor. Die offenen Vorstandsentscheidungen B08 (Datenschutz, Einwilligungen, Inhaltsrechte), die Freigaben G1 (öffentliche Inhalte, Rechte, Rechtstexte) und G2 (Mitgliedschaft, Datenschutz, Datenmigration) bleiben offen (siehe [`RELEASE_GATES.md`](../RELEASE_GATES.md) und [`vorstand.tex`](../anleitung/entscheidungen/vorstand.tex)). Keine Veröffentlichung, kein Produktivbetrieb und keine echten Daten.
+**Status: ungeprüfte Entwürfe, Stand 23.12.2026, fachlich aktualisiert am 26.12.2026.** Es liegt keine rechtliche Freigabe vor. B08 (Datenschutz, Einwilligungen, Inhaltsrechte) ist durch die Auftraggeberfestlegung vom 26.12.2026 fachlich abschließend erledigt; die Rechtstexte bleiben jedoch ungeprüfte Entwürfe. Die Freigaben G1 (öffentliche Inhalte, Rechte, Rechtstexte) und G2 (Mitgliedschaft, Datenschutz, Datenmigration) bleiben offen (siehe [`RELEASE_GATES.md`](../RELEASE_GATES.md) und [`vorstand.tex`](../anleitung/entscheidungen/vorstand.tex)). Keine Veröffentlichung, kein Produktivbetrieb und keine echten Daten.
 
 ## Grundlagen
 
@@ -31,6 +31,21 @@
 - **Datenschutzbeauftragter/Aufsichtsbehörde:** kein eigener Datenschutzbeauftragter benannt; Datenschutzkontakt über den Vorstand; Aufsichtsbehörde ist der Landesbeauftragte für Datenschutz und die Informationsfreiheit Rheinland-Pfalz (offizielle Kontaktdaten geprüft: Hintere Bleiche 34, 55116 Mainz, https://www.datenschutz.rlp.de/).
 - **Kennzeichnung:** alle Dokumente sind Entwurf; Vorstandsbeschluss und rechtliche Prüfung stehen aus.
 
+## Auftraggeberfestlegung 26.12.2026 zu B08 (fachlich abschließend)
+
+Quelle: Owner-Angabe vom 26.12.2026 (Grill), Auftraggeberfestlegung – kein behaupteter formaler Vorstandsbeschluss. Grundlage ist das von der Auftraggeberin verlinkte Dokument „Informationspflichten nach Artikel 13 und 14 DSGVO“ (Stand Januar 2019); echte Kontaktdaten und Personennamen daraus werden nicht in das Repository übernommen (R10).
+
+- **Zwecke:** Mitgliedschaftsverwaltung, Versammlungen, Veranstaltungen, Protokolle, Informationen, Beiträge, Ehrungen.
+- **Datenkategorien:** Kontakt, Geburtsjahr/Alter, Völkerzahl, Fotos, ggf. Bankdaten.
+- **Rechtsgrundlagen:** Art. 6 Abs. 1 lit. b DSGVO (Mitgliedschaftsverhältnis), lit. a für nicht erforderliche Daten, lit. f für Veröffentlichungen/Vereinschronik.
+- **Empfänger:** IVR Rheinland, Kreisimkerverband Ahrweiler, DIB (Gewährverschlüsse), einziehende Bank; Kontaktdaten als Gesamtmitgliederübersicht an alle Mitglieder; externe Kontaktaufnahme nur mit Einwilligung.
+- **Aufbewahrung:** alle Mitgliedsdaten 10 Jahre nach Ende der Mitgliedschaft (eingeschränkte Verarbeitung), dann Löschung; Chronikdaten (Vorname, Nachname, Wohnort, Ehrungen, ggf. Vorstandstätigkeit) unbefristet aus berechtigtem Interesse. Der Widerspruch in den alten Hinweisen ist damit aufgelöst; so bestätigt.
+- **Gesamtmitgliederübersicht:** bleibt erhalten, seit 26.12.2026 im Portal für eingeloggte aktive gebundene Mitglieder mit den festgelegten Kontaktfeldern aller aktiven, nicht archivierten Mitglieder umgesetzt (Name/Organisation, Anschrift, Telefon/Mobil, E-Mail).
+- **Fotos/Veranstaltungsberichte:** künftig auf Basis berechtigten Interesses (Art. 6 Abs. 1 lit. f DSGVO); öffentliche Profile bleiben freiwilliges Opt-in.
+- **Verantwortlichen-Daten:** echte Anschrift/Vertretung/E-Mail nur in der Instanz konfigurieren, im öffentlichen Repository Platzhalter.
+- **Technische Umsetzung:** Die 10-Jahres-Löschung folgt erst in einem späteren Paket #71 (R6: keine destruktive Löschung ohne Freigabe); die Portal-Mitgliederübersicht ist seit 26.12.2026 umgesetzt.
+- **Abgrenzung:** Formale Release-Gates G1/G2, die Kennzeichnung als noch nicht rechtsgeprüfte Entwürfe und anbieter-/instanzbezogene Platzhalter (z. B. AVV/Hosting) bleiben unberührt und werden nicht erfunden.
+
 ## Umsetzung in den CMS-Seiten
 
 - Die CMS-Seiten `imprint` und `privacy` sind als `RESTRICTED` geschützt; eine Veröffentlichung ist im CMS bis zur Klärung von #39/#74 gesperrt.
@@ -40,8 +55,8 @@
 
 ## Offene Punkte vor jeder Veröffentlichung
 
-1. Vorstandsbeschluss zu B08 und rechtliche Prüfung der Texte (insbesondere Rechtsgrundlagen, Fotos/Verzeichnis, Widerspruch bei den Mitgliederfristen, Impressumspflichten).
-2. Konkrete Angaben zu Verantwortlichen, Vertretung, Anschrift, Kontakt, Registereintrag und ggf. Umsatzsteuer-Identifikationsnummer. Das Kontaktformular ist produktiv bis zur Freigabe (#45/#47) deaktiviert; vor Veröffentlichung muss eine erreichbare elektronische Kontaktmöglichkeit (Formular oder E-Mail) und eine Postanschrift bestehen.
-3. Hosting-/Backup-/SMTP-/Zahlungsdienstleister, Standort, Drittlandtransfer und abgeschlossene AVV nach Art. 28 DSGVO; AVV-Muster in [`AVV.md`](AVV.md).
-4. Verbindliche Löschfristen für alle offenen Kategorien und ein dokumentierter Auskunfts-/Löschprozess einschließlich Dateien, Backups und Restore-Reconciliation (#71).
+1. Rechtliche Prüfung der Texte (B08 ist fachlich durch Auftraggeberfestlegung 26.12.2026 abgeschlossen; Rechtsgrundlagen, Fotos/Verzeichnis und Aufbewahrung sind darin bestätigt; offen bleiben formale Rechtsprüfung und Impressumspflichten).
+2. Konkrete Angaben zu Verantwortlichen, Vertretung, Anschrift, Kontakt, Registereintrag und ggf. Umsatzsteuer-Identifikationsnummer (nur in der Instanz konfigurieren, im Repository Platzhalter). Das Kontaktformular ist produktiv bis zur Freigabe (#45/#47) deaktiviert; vor Veröffentlichung muss eine erreichbare elektronische Kontaktmöglichkeit (Formular oder E-Mail) und eine Postanschrift bestehen.
+3. Hosting-/Backup-/SMTP-/Zahlungsdienstleister, Standort, Drittlandtransfer und abgeschlossene AVV nach Art. 28 DSGVO; AVV-Muster in [`AVV.md`](AVV.md); keine Anbieternamen oder Vertragsdaten erfinden.
+4. Verbindliche Löschfristen für die von B08 nicht erfassten offenen Kategorien und ein dokumentierter Auskunfts-/Löschprozess einschließlich Dateien, Backups und Restore-Reconciliation (#71); technische 10-Jahres-Löschung der Mitgliedsdaten #71.
 5. G1-/G2-Freigabe; unabhängige Prüfung nach R28, soweit erforderlich. Bis dahin keine Veröffentlichung und kein Produktivbetrieb.

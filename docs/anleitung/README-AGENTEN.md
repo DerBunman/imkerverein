@@ -4,8 +4,8 @@ Diese Datei ist der verbindliche Arbeitsvertrag für die Mitgliederanleitung und
 
 ## Umfang
 
-- **Mitglieder-PDF (`ausgaben/mitglied.pdf`):** einzige vollständige Benutzeranleitung für normale Mitglieder mit allen normalen Mitgliedsfunktionen (Kapitel 1–10): Einladung/Anmeldung/Passwort, Dashboard und Mein Konto, Geräte, Sammelbestellungen, Termine, Völker und Jahresmeldungen, Meine Beiträge, Nachrichten, Dokumente sowie Suche/Benachrichtigungszentrale.
-- **Entscheidungsvorlage (`ausgaben/vorstandsentscheidungen.pdf`):** sammelt die noch offenen Entscheidungen des Vorstands und der zuständigen Vereinsorgane (B01–B09 sowie weitere organisatorische, rechtliche und finanzielle Entscheidungen und formale Freigaben). Grundlage sind die gepflegten Fachregeln, das Lastenheft und die Release-Freigaben; die Vorlage ersetzt keinen Beschluss.
+- **Mitglieder-PDF (`ausgaben/mitglied.pdf`):** einzige vollständige Benutzeranleitung für normale Mitglieder mit allen normalen Mitgliedsfunktionen (Kapitel 1–11): Einladung/Anmeldung/Passwort, Dashboard und Mein Konto, Geräte, Sammelbestellungen, Termine, Völker und Jahresmeldungen, Meine Beiträge, Nachrichten, Dokumente, Suche/Benachrichtigungszentrale sowie Mitgliederübersicht.
+- **Entscheidungsvorlage (`ausgaben/vorstandsentscheidungen.pdf`):** sammelt die Auftraggeberfestlegungen vom 26.12.2026 zu B01–B09, die noch offenen Entscheidungen des Vorstands und der zuständigen Vereinsorgane sowie weitere organisatorische, rechtliche und finanzielle Entscheidungen und formale Freigaben. Grundlage sind die gepflegten Fachregeln, das Lastenheft und die Release-Freigaben; die Vorlage ersetzt keinen Beschluss.
 - **Geschlossene Funktions-PDFs (`ausgaben/funktionen/`):** je eine in sich geschlossene Anleitung für eine Website-Funktion, unabhängig von Rollennamen:
   - `geraeteverwaltung.pdf` – Bestand, Typen, Geräte, Reservierungen, Ausleihen, Rückgaben, Erinnerungen
   - `sammelbestellungen.pdf` – Katalog, Kampagnen, Bestellungen, Abwicklung, Auswertung
@@ -24,7 +24,7 @@ Diese Datei ist der verbindliche Arbeitsvertrag für die Mitgliederanleitung und
 
 ## Aufbau
 
-- **LaTeX-Quellen:** `main.tex` (Mitglieder-PDF), `preamble.tex`, `makros.tex`, `kapitel/*.tex` (Mitgliederkapitel 1–10), `funktionen/*.tex` (elf geschlossene Funktionskapitel).
+- **LaTeX-Quellen:** `main.tex` (Mitglieder-PDF), `preamble.tex`, `makros.tex`, `kapitel/*.tex` (Mitgliederkapitel 1–11), `funktionen/*.tex` (elf geschlossene Funktionskapitel).
 - **Funktionsmatrix:** `funktionen.json`. Sie ordnet Kapitel den Dokumenten zu: ein Hauptdokument `mitglied`, elf Funktionen und die Entscheidungsvorlage `vorstandsentscheidungen` (`entscheidungen/vorstand.tex`). Jedes Kapitel muss mindestens einem Dokument zugeordnet sein; jede Funktion referenziert bekannte Kapitel.
 - **Ausgaben:**
   - `main.pdf` und `ausgaben/mitglied.pdf` – vollständige Mitgliederanleitung (identischer Inhalt).

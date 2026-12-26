@@ -18,10 +18,13 @@ from .orders_helpers import (
     MEMBERS_MANAGE,
     MEMBERS_READ,
     ORDERS_MANAGE,
+    amendment_preview_token,
     approve_orders,
+    finalization_preview_token,
     make_campaign,
     make_catalog,
     make_member,
+    order_preview_token,
     request_for,
 )
 
@@ -115,7 +118,7 @@ def test_confirmation_preview_uses_order_item_snapshot(local_cms):
     approve_orders("ORDINARY", True, actor=manager)
     request = request_for(manager, client)
     category, unit, supplier, product = make_catalog(manager, client, suffix="-snap")
-    user, _, member_client = make_member("orders-review-snapshot-member")
+    user, member, member_client = make_member("orders-review-snapshot-member")
     campaign = make_campaign(
         manager, client, title="Snapshot", product=product, price_mode="variable",
         tiers=((1, 1000),),
@@ -123,6 +126,7 @@ def test_confirmation_preview_uses_order_item_snapshot(local_cms):
     row = CampaignProduct.objects.get(campaign=campaign)
     order = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): TWO_ITEMS}, submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, member, {str(row.pk): TWO_ITEMS}),
     )
     services.update_catalog(request, "category", category.pk, 0, {
         "name": "Neue Kategorie", "description": "", "is_active": True,
@@ -137,22 +141,36 @@ def test_confirmation_preview_uses_order_item_snapshot(local_cms):
         "name": "Neuer Katalogname", "description": "", "category": category,
         "unit": unit, "supplier": supplier, "is_active": True,
     })
-    campaign.refresh_from_db()
-    services.close_campaign(request, campaign.pk, campaign.revision)
-    campaign.refresh_from_db()
-    services.finalize_campaign_prices(request, campaign.pk, campaign.revision)
     projection = selectors.member_order_projection(
         request_for(user, member_client, method="get"), order.pk,
     )
-    preview = projection["confirmation_preview"]
+    preview = projection["price_preview"]
     preview_row = preview["rows"][0]
     assert preview_row["product"].name == product.name
     assert preview_row["product"].supplier.name == supplier.name
     assert preview_row["product"].unit.name == unit.name
     assert preview_row["quantity"] == TWO_ITEMS
-    assert preview["total_cents"] == TWO_ITEMS * 1000
+    assert preview["variable_pending"] is True
+    assert preview["total_min_cents"] == TWO_ITEMS * 1000
+    assert preview["total_max_cents"] == TWO_ITEMS * 1000
+    assert preview["total_label"] == "von 20,00 € bis 20,00 €"
+    campaign.refresh_from_db()
+    services.close_campaign(request, campaign.pk, campaign.revision)
+    campaign.refresh_from_db()
+    services.finalize_campaign_prices(
+        request, campaign.pk, campaign.revision,
+        preview_token=finalization_preview_token(request, campaign),
+    )
+    order.refresh_from_db()
+    assert order.status == "confirmed" and order.total_cents == TWO_ITEMS * 1000
+    projection = selectors.member_order_projection(
+        request_for(user, member_client, method="get"), order.pk,
+    )
+    assert projection["price_preview"] is None
+    assert projection["can_confirm"] is False and projection["confirmation_preview"] is None
     detail = member_client.get(reverse("orders:order_detail", kwargs={"order_id": order.pk}))
     assert b"Neuer Katalogname" not in detail.content
+    assert "20,00 €".encode() in detail.content
 
 
 def test_finalize_and_removed_product_audit_are_readable(local_cms):
@@ -167,7 +185,10 @@ def test_finalize_and_removed_product_audit_are_readable(local_cms):
     variable.refresh_from_db()
     services.close_campaign(request, variable.pk, variable.revision)
     variable.refresh_from_db()
-    services.finalize_campaign_prices(request, variable.pk, variable.revision)
+    services.finalize_campaign_prices(
+        request, variable.pk, variable.revision,
+        preview_token=finalization_preview_token(request, variable),
+    )
     final_audit = OrderAudit.objects.get(campaign=variable, action="campaign_prices_finalized")
     assert final_audit.details["products"][0]["unit_name"] == unit.name
     final_entry = audit_history.order_entries([final_audit])[0]
@@ -234,19 +255,23 @@ def test_catalog_admin_titles_and_empty_colspans_match_kind(local_cms):
 def test_order_and_campaign_templates_show_snapshot_and_finalization_only_when_applicable(local_cms):
     manager, client = account("orders-review-templates-orders", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE)
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("orders-review-template-member")
+    user, member, member_client = make_member("orders-review-template-member")
     variable = make_campaign(
         manager, client, title="Vorlage Variabel", price_mode="variable", tiers=((1, 500),),
     )
     row = CampaignProduct.objects.get(campaign=variable)
     reserved = services.create_own_order(
         request_for(user, member_client), variable.pk, {str(row.pk): 1}, submission_id=uuid4(),
+        preview_token=order_preview_token(variable, member, {str(row.pk): 1}),
     )
     reserved_html = client.get(
         reverse("orders_admin:order_detail", kwargs={"order_id": reserved.pk}),
     ).content
     assert b"Forderungsreferenz" not in reserved_html
     assert b"Snapshot" not in reserved_html
+    assert "Verbindlich bestellt (Preis ausstehend)".encode() in reserved_html
+    assert "Voraussichtlicher Rechnungsbetrag".encode() in reserved_html
+    assert "von 5,00 € bis 5,00 €".encode() in reserved_html
     fixed = make_campaign(manager, client, title="Vorlage Fix", fixed_price_cents=500)
     fixed_row = CampaignProduct.objects.get(campaign=fixed)
     confirmed = services.create_own_order(
@@ -346,6 +371,7 @@ def test_admin_order_list_payment_filters(local_cms):
     reserved_row = CampaignProduct.objects.get(campaign=reserved_campaign)
     reserved_order = services.create_own_order(
         request_for(user, member_client), reserved_campaign.pk, {str(reserved_row.pk): 1}, submission_id=uuid4(),
+        preview_token=order_preview_token(reserved_campaign, member, {str(reserved_row.pk): 1}),
     )
     url = reverse("orders_admin:order_list")
     assert _page_order_numbers(client.get(url, {"payment": "paid"})) == {paid_order.order_number}
@@ -364,11 +390,12 @@ def test_admin_order_list_payment_filters(local_cms):
 def test_two_client_stale_order_edit_post(local_cms):
     manager, client = account("orders-review-stale", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE)
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("orders-review-stale-member")
+    user, member, member_client = make_member("orders-review-stale-member")
     campaign = make_campaign(manager, client, title="Stale", price_mode="variable", tiers=((1, 500),))
     row = CampaignProduct.objects.get(campaign=campaign)
     order = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): 1}, submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 1}),
     )
     edit_url = reverse("orders:order_edit", kwargs={"order_id": order.pk})
     first_client, second_client = Client(), Client()
@@ -376,8 +403,13 @@ def test_two_client_stale_order_edit_post(local_cms):
     second_client.force_login(user)
     assert first_client.get(edit_url).status_code == HTTPStatus.OK
     assert second_client.get(edit_url).status_code == HTTPStatus.OK
+    first_quantities = {str(row.pk): str(QUANTITY_AFTER_FIRST_EDIT)}
+    first_token = amendment_preview_token(
+        request_for(user, member_client), order, first_quantities,
+    )
     first = first_client.post(edit_url, {
         "expected": 0, f"qty_{row.pk.hex}": str(QUANTITY_AFTER_FIRST_EDIT), "reason": "Erste Änderung",
+        "preview_token": first_token,
     })
     assert first.status_code == HTTPStatus.FOUND
     second = second_client.post(edit_url, {

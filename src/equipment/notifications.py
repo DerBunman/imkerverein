@@ -86,6 +86,7 @@ def current_loan_notices():
     now = timezone.now()
     return EquipmentNotice.objects.filter(
         loan__isnull=False, state="pending",
+        member_id=F("loan__member_id"),
         mail_state__in=("", "cancelled", "expired", "dead", "uncertain"),
     ).filter(
         Q(kind="loan_due_soon", decision__isnull=True, loan__status="active",
@@ -344,7 +345,8 @@ def notify_member(reservation, audit, kind, *, extension=None):
     """
     notice = EquipmentNotice.objects.create(
         decision=audit, extension=extension, decision_revision=reservation.revision,
-        reservation=reservation, kind=NOTICE_KIND[kind], recipient_kind="member",
+        reservation=reservation, member=reservation.member,
+        kind=NOTICE_KIND[kind], recipient_kind="member",
         mail_event=uuid4() if recipient_allowed(reservation.member) else None,
     )
     in_app_kind = RESERVATION_INBOX_KINDS.get(kind)
@@ -370,7 +372,7 @@ def notify_loan_member(loan, audit, kind, *, extension=None):
     if kind not in LOAN_NOTICE_KIND or kind in REMINDER_KINDS:
         raise ValidationError("Ungültige Leihbenachrichtigung.")
     notice = EquipmentNotice.objects.create(
-        decision=audit, loan=loan, loan_extension=extension,
+        decision=audit, loan=loan, loan_extension=extension, member=loan.member,
         decision_revision=loan.revision, reservation=None, extension=None,
         kind=LOAN_NOTICE_KIND[kind], recipient_kind="member",
         mail_event=uuid4() if recipient_allowed(loan.member) else None,
@@ -400,7 +402,7 @@ def create_loan_reminder(loan, kind, *, scheduled_for):
     can_mail = bool(recipient_allowed(loan.member) and mail.transport_ready())
     notice = EquipmentNotice(
         decision=None, loan=loan, loan_extension=None, reservation=None, extension=None,
-        decision_revision=loan.revision, reminder_due_at=loan.due_at,
+        member=loan.member, decision_revision=loan.revision, reminder_due_at=loan.due_at,
         reminder_scheduled_for=scheduled_for, kind=kind, recipient_kind="member",
         mail_event=uuid4() if can_mail else None,
     )
@@ -411,7 +413,7 @@ def create_loan_reminder(loan, kind, *, scheduled_for):
     inbox.notify_member(
         loan.member, REMINDER_INBOX_KINDS[kind], target_id=str(loan.pk),
         event_key=(
-            f"equipment-loan-reminder:{loan.pk}:{kind}:"
+            f"equipment-loan-reminder:{loan.pk}:{loan.member_id}:{kind}:"
             f"{loan.due_at.isoformat()}:{scheduled_for.isoformat()}"
         ),
     )
@@ -438,7 +440,7 @@ def steward_cancellation_notice(reservation, audit):
     """Steward task after a member cancels a confirmed reservation."""
     return EquipmentNotice.objects.create(
         reservation=reservation, decision=audit, decision_revision=reservation.revision,
-        kind="cancellation", recipient_kind="steward",
+        member=reservation.member, kind="cancellation", recipient_kind="steward",
     )
 
 

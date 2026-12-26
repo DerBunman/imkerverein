@@ -18,9 +18,13 @@
     {% if loan.returned_at %}<div><dt>Rückgabe</dt><dd>{{ loan.returned_at|date:"d.m.Y H:i" }} Uhr · {{ returned_by_label }}</dd></div>{% endif %}
     <div><dt>Fälligkeit</dt><dd>{{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.is_overdue %} · überfällig{% endif %}</dd></div>
     {% if loan.reservation_id %}<div><dt>Reservierung</dt><dd>{% if can_view_reservation %}<a href="{% url 'equipment_admin:reservation_detail' loan.reservation_id %}">{{ loan.reservation.starts_at|date:"d.m.Y H:i" }}–{{ loan.reservation.ends_at|date:"d.m.Y H:i" }} Uhr</a>{% else %}Verknüpfte Reservierung (nur mit Reservierungsberechtigung sichtbar){% endif %}</dd></div>{% endif %}
+    {% if issue_free_text_visible %}
     <div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.issue_condition|default:"Nicht angegeben" }}</dd></div>
     <div><dt>Zubehör bei Ausgabe</dt><dd>{{ loan.issue_accessories|default:"Nicht angegeben" }}</dd></div>
     {% if loan.issue_note %}<div><dt>Notiz bei Ausgabe</dt><dd>{{ loan.issue_note }}</dd></div>{% endif %}
+    {% else %}
+    <div><dt>Ausgabedetails</dt><dd>Historische Freitexte nur im Mitglieds-Scope des damaligen Ausleihers sichtbar.</dd></div>
+    {% endif %}
     {% if loan.status == "returned" %}
     <div><dt>Zustand bei Rückgabe</dt><dd>{{ loan.return_condition|default:"Nicht angegeben" }}</dd></div>
     <div><dt>Zubehör bei Rückgabe</dt><dd>{{ loan.return_accessories|default:"Nicht angegeben" }}</dd></div>
@@ -29,6 +33,74 @@
     {% endif %}
   </dl>
 </section>
+{% if open_transfer %}
+<section class="card">
+  <h2>Offene Weiterverleihung</h2>
+  <dl class="portal-fields">
+    <div><dt>Status</dt><dd>{{ open_transfer.get_status_display }}</dd></div>
+    <div><dt>Bisheriger Ausleiher</dt><dd>{{ open_transfer.from_member.display_name }}</dd></div>
+    <div><dt>Neuer Ausleiher</dt><dd>{{ open_transfer.to_member.display_name }}</dd></div>
+    <div><dt>Herkunft</dt><dd>{{ open_transfer.get_source_display }}</dd></div>
+    {% if open_transfer.confirmed_offline %}<div><dt>Bestätigungsweg</dt><dd>Offline durch Gerätewart dokumentiert</dd></div>{% endif %}
+    {% if open_transfer.confirmation_note %}<div><dt>Bestätigungsnachweis</dt><dd>{{ open_transfer.confirmation_note }}</dd></div>{% endif %}
+    {% if open_transfer.note %}<div><dt>Notiz</dt><dd>{{ open_transfer.note }}</dd></div>{% endif %}
+  </dl>
+  <p>Die Rückgabefrist bleibt unverändert bei {{ loan.due_at|date:"d.m.Y H:i" }} Uhr. Bis zur Bestätigung durch den Gerätewart bleibt {{ open_transfer.from_member.display_name }} verantwortlich.</p>
+  {% if open_transfer.status == "pending" %}<p role="status">Der neue Ausleiher muss die Übernahme zuerst bestätigen; eine Bestätigung ist derzeit nicht möglich. Eine Ablehnung bleibt möglich. Kann das neue Mitglied nicht online bestätigen, dokumentiert der Gerätewart die tatsächlich erklärte Übernahme mit Nachweis; die anschließende Entlastungsentscheidung bleibt erforderlich.</p>{% endif %}
+  {% if can_confirm_transfer_offline %}
+  <details>
+    <summary>Offline-Übernahme durch Gerätewart dokumentieren</summary>
+    <form method="post" class="admin-form">{% csrf_token %}
+      <input type="hidden" name="action" value="transfer_offline_confirm">
+      {% include "website/components/form_fields.html" with form=transfer_offline_form only %}
+      <button type="submit">Offline-Übernahme dokumentieren</button>
+    </form>
+  </details>
+  {% endif %}
+  {% if can_decide_transfer %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="transfer_decision">
+    {% include "website/components/form_fields.html" with form=transfer_decision_form only %}
+    <button type="submit">Entscheidung speichern</button>
+  </form>
+  {% endif %}
+</section>
+{% elif hidden_open_transfer %}
+<section class="card">
+  <h2>Offene Weiterverleihung</h2>
+  <p role="status">Eine offene Weiterverleihung liegt außerhalb des Mitglieds-Berechtigungs-Scopes und kann hier nicht angezeigt oder entschieden werden.</p>
+</section>
+{% endif %}
+{% if can_manage_loan_transfer and loan.status == "active" and not open_transfer %}
+<section class="card">
+  <h2>Telefonische Weiterverleihung dokumentieren</h2>
+  <p>Dokumentiere eine telefonische Meldung des bisherigen Ausleihers. Der neue Ausleiher bestätigt die Übernahme; kann oder will er nicht online bestätigen, dokumentiert der Gerätewart die Übernahme mit Nachweis. Danach entscheidet der Gerätewart über die Entlastung.</p>
+  <form method="get" class="admin-form">
+    <label for="transfer_phone_q">Zielmitglied suchen</label>
+    <input id="transfer_phone_q" name="q" type="search" value="{{ member_search }}" maxlength="120" placeholder="Vor- oder Nachname">
+    <button type="submit">Suchen</button>
+  </form>
+  {% if transfer_targets %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="transfer_phone">
+    {% include "website/components/form_fields.html" with form=transfer_phone_form only %}
+    <button type="submit">Telefonische Meldung dokumentieren</button>
+  </form>
+  {% elif member_search %}
+  <p role="status">Keine passenden aktiven, ausleihberechtigten Mitglieder im Mitglieds-Scope gefunden.</p>
+  {% else %}
+  <p class="muted">Bitte zuerst nach dem Zielmitglied suchen.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% if transfers %}
+<section class="card">
+  <h2>Weiterverleihungen</h2>
+  <ul>{% for transfer in transfers %}
+    <li>{{ transfer.from_member.display_name }} → {{ transfer.to_member.display_name }} · {{ transfer.get_status_display }} · {{ transfer.get_source_display }}{% if transfer.confirmed_offline %} · offline durch Gerätewart dokumentiert{% endif %}{% if transfer.decision_reason %} – {{ transfer.decision_reason }}{% endif %}{% if transfer.cancellation_reason %} – {{ transfer.cancellation_reason }}{% endif %}{% if transfer.confirmation_note %} · Nachweis: {{ transfer.confirmation_note }}{% endif %}</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
 {% if can_return %}
 <section class="card">
   <h2>Rückgabe dokumentieren</h2>
@@ -46,7 +118,7 @@
   {% if can_extend %}<details><summary>Verlängerungsantrag für das Mitglied erfassen</summary>
   <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extend">{% include "website/components/form_fields.html" with form=extension_form only %}<button type="submit">Antrag erfassen</button></form></details>{% endif %}
   {% if extensions %}<ul>{% for extension in extensions %}<li>
-    Vorgeschlagen bis {{ extension.proposed_due_at|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason %} – {{ extension.decision_reason }}{% endif %}
+    Vorgeschlagen bis {{ extension.proposed_due_at|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason and extension.member_visible %} – {{ extension.decision_reason }}{% endif %}
     {% if extension.status == "requested" and can_decide_extension %}
     <form method="post" class="admin-form">{% csrf_token %}<input type="hidden" name="action" value="extension"><input type="hidden" name="extension" value="{{ extension.pk }}"><input type="hidden" name="expected" value="{{ loan.revision }}">{% include "website/components/form_field.html" with field=extension_decision_form.reason only %}{% if can_approve_extension %}<button type="submit" name="outcome" value="approve">Genehmigen</button>{% endif %} <button type="submit" name="outcome" value="reject">Ablehnen</button></form>
     {% endif %}

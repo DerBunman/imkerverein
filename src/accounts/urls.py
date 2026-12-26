@@ -2,7 +2,7 @@ from django.contrib.auth.views import PasswordResetCompleteView, PasswordResetDo
 from django.urls import path
 
 from fees import account_views
-from members import colony_views, public_profile_views
+from members import colony_views, member_directory_views, public_profile_views
 from notifications import views as notification_views
 from website import search_views
 
@@ -18,6 +18,7 @@ from .views import (
 app_name = "accounts"
 urlpatterns = [
     path("", home, name="home"),
+    path("mitglieder/", member_directory_views.index, name="member_directory"),
     path("profil/", home, {"section": "profile"}, name="profile"),
     path("profil/oeffentlich/", public_profile_views.settings, name="public_profile"),
     path("profil/oeffentlich/widerrufen/", public_profile_views.withdraw, name="public_profile_withdraw"),

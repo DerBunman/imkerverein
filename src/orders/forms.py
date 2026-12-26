@@ -2,6 +2,7 @@
 import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
+from uuid import uuid4
 
 from django import forms
 from django.db.models import Q
@@ -359,7 +360,8 @@ class OrderEditForm(forms.Form):
     reason = forms.CharField(label="Grund der Korrektur", required=False, max_length=300,
                              widget=forms.Textarea(attrs={"rows": 2}))
 
-    def __init__(self, campaign, products, *args, initial_quantities=None, require_reason=False, **kwargs):
+    def __init__(self, campaign, products, *args, initial_quantities=None, require_reason=False,
+                 allow_zero=False, **kwargs):
         super().__init__(*args, **kwargs)
         self.campaign = campaign
         self.products = list(products)
@@ -370,7 +372,7 @@ class OrderEditForm(forms.Form):
             max_value = row.max_quantity or MAX_QUANTITY
             field = forms.IntegerField(
                 label=f"{row.product.name} ({row.product.unit.name})",
-                min_value=1, max_value=max_value, required=False,
+                min_value=0 if allow_zero else 1, max_value=max_value, required=False,
                 widget=forms.NumberInput(attrs={"inputmode": "numeric", "step": "1"}),
                 help_text=(f"Mindestens {row.min_quantity}" if row.min_quantity > 1 else "")
                 + (f", höchstens {max_value}" if row.max_quantity else ""),
@@ -383,12 +385,10 @@ class OrderEditForm(forms.Form):
             self.fields["reason"].required = False
 
     def quantities(self):
-        result = {}
-        for row, _field in self.quantity_fields:
-            value = self.cleaned_data.get(f"qty_{row.pk.hex}")
-            if value is not None:
-                result[str(row.pk)] = value
-        return result
+        return {
+            str(row.pk): self.cleaned_data.get(f"qty_{row.pk.hex}")
+            for row, _field in self.quantity_fields
+        }
 
 
 class AdminOrderEditForm(OrderEditForm):
@@ -416,6 +416,91 @@ class OrderConfirmForm(forms.Form):
     confirm = forms.BooleanField(
         label="Verbindlichen Endpreis und Mengen ausdrücklich bestätigen",
     )
+
+
+class OrderShortfallCreditForm(forms.Form):
+    expected = forms.IntegerField(widget=forms.HiddenInput, min_value=0)
+    submission_id = forms.UUIDField(widget=forms.HiddenInput, required=True)
+    reason = forms.CharField(
+        label="Grund der Fehlmengen-Gutschrift", required=True, max_length=300,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    short_delivery_reference = forms.CharField(
+        label="Nachweisreferenz der endgültigen Minderlieferung", required=True, max_length=160,
+        help_text="z. B. Lieferschein-, Wareneingangs- oder Übergabereferenz.",
+    )
+    final_short_delivery_confirmed = forms.BooleanField(
+        label="Endgültige Minderlieferung ausdrücklich bestätigt", required=False,
+    )
+    confirm = forms.BooleanField(
+        label="Fehlmengen-Gutschrift ausdrücklich bestätigen", required=False,
+    )
+
+    def __init__(self, items, *args, credited_quantities=None, prepared_quantities=None,
+                 open_quantities=None, **kwargs):
+        kwargs.setdefault("auto_id", "admin-shortfall-%s")
+        super().__init__(*args, **kwargs)
+        self.items = list(items)
+        credited_quantities = credited_quantities or {}
+        prepared_quantities = prepared_quantities or {}
+        open_quantities = open_quantities or {}
+        self.quantity_fields = []
+        self.credit_rows = []
+        for item in self.items:
+            key = str(item.campaign_product_id)
+            credited = credited_quantities.get(key, 0)
+            effective = getattr(item, "effective_quantity", item.quantity)
+            remaining = open_quantities.get(key, max(effective - credited, 0))
+            unit = item.unit_name + (f" ({item.unit_abbreviation})" if item.unit_abbreviation else "")
+            name = f"shortfall_{item.campaign_product_id.hex}"
+            field = forms.IntegerField(
+                label=f"Fehlmenge {item.product_name} ({unit})",
+                required=False, min_value=1, max_value=max(effective, 1),
+                widget=forms.NumberInput(attrs={"inputmode": "numeric", "step": "1"}),
+                help_text=(
+                    f"Bestellt {effective}, bereits gutgeschrieben {credited}, verfügbar {remaining}."
+                ),
+            )
+            self.fields[name] = field
+            bound = self[name]
+            self.quantity_fields.append((item, bound))
+            if key in prepared_quantities and not self.is_bound:
+                self.initial[name] = prepared_quantities[key]
+            self.credit_rows.append({
+                "item": item, "remaining": remaining, "credited": credited,
+                "field": bound if remaining > 0 else None,
+            })
+        if not self.is_bound and not self.initial.get("submission_id"):
+            self.initial["submission_id"] = uuid4()
+
+    def quantities(self):
+        result = {}
+        for item, field in self.quantity_fields:
+            value = self.cleaned_data.get(field.name)
+            if value is not None:
+                result[str(item.campaign_product_id)] = value
+        return result
+
+    def clean(self):
+        data = super().clean()
+        if self.is_bound:
+            reference = (data.get("short_delivery_reference") or "").strip()
+            if not reference and "short_delivery_reference" not in self.errors:
+                self.add_error(
+                    "short_delivery_reference",
+                    "Bitte eine Nachweisreferenz für die endgültige Minderlieferung angeben.",
+                )
+            if not data.get("final_short_delivery_confirmed") and (
+                "final_short_delivery_confirmed" not in self.errors
+            ):
+                self.add_error(
+                    "final_short_delivery_confirmed",
+                    "Bitte die endgültige Minderlieferung ausdrücklich bestätigen.",
+                )
+            invalid = any(field.name in self.errors for _item, field in self.quantity_fields)
+            if not invalid and not self.quantities():
+                self.add_error(None, "Bitte mindestens eine Fehlmenge größer als 0 angeben.")
+        return data
 
 
 class OrderCancelForm(forms.Form):

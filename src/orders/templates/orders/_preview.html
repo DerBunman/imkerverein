@@ -1,5 +1,5 @@
 <div data-order-preview-fragment>
-  {% if preview.variable_pending %}<p class="muted" data-order-preview-note>Unverbindliche Reservierung: Der endgültige Staffelpreis wird nach Bestellschluss über die Gesamtmenge der Kampagne pro Produkt festgelegt. Vorher entsteht keine Forderung.</p>
+  {% if preview.variable_pending %}<p class="muted" data-order-preview-note>Verbindliche Bestellung: Der endgültige Staffelpreis wird nach Bestellschluss über die Gesamtmenge der Kampagne pro Produkt festgelegt. Die angezeigte Spanne „von–bis“ ist der voraussichtliche Rechnungsbetrag (günstigste bis teuerste mögliche Staffelstufe). Eine Forderung entsteht erst mit der Preisfeststellung.</p>
   {% elif preview.all_priced %}<p class="muted" data-order-preview-note>Serverberechnete Vorschau aus den eingegebenen Mengen. Verbindlich ist die Prüfung beim Abschluss.</p>{% endif %}
   {% if preview.errors %}<div role="alert" data-order-preview-errors><p>{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label="Bitte Mengen prüfen" only %}</p><ul>{% for message in preview.errors %}<li>{{ message }}</li>{% endfor %}</ul></div>{% endif %}
   {% if preview.rows %}
@@ -15,5 +15,5 @@
     </table>
   </div>
   {% else %}<p class="muted" data-order-preview-empty>Noch keine Menge ausgewählt.</p>{% endif %}
-  <div class="portal-review-total"><span>Voraussichtliche Gesamtsumme</span><strong data-order-preview-total>{{ preview.total_label }}</strong></div>
+  <div class="portal-review-total"><span>{% if preview.variable_pending %}Voraussichtlicher Rechnungsbetrag (von–bis){% else %}Voraussichtliche Gesamtsumme{% endif %}</span><strong data-order-preview-total>{{ preview.total_label }}</strong></div>
 </div>

@@ -9,4 +9,5 @@ urlpatterns = [
     path("meine/", views.my_orders, name="my_orders"),
     path("bestellung/<uuid:order_id>/", views.order_detail, name="order_detail"),
     path("bestellung/<uuid:order_id>/bearbeiten/", views.order_edit, name="order_edit"),
+    path("bestellung/<uuid:order_id>/rechnung/", views.invoice, name="invoice"),
 ]

@@ -27,6 +27,7 @@
 </section>
 <form class="card admin-form" method="post" action="{% url 'orders_admin:order_create' %}?campaign={{ campaign.pk }}&member={{ member.pk }}" data-order-preview-form>
   {% csrf_token %}{{ form.submission_id }}{{ form.submission_id.errors }}{{ form.non_field_errors }}
+  <input type="hidden" name="preview_token" value="{{ preview_token }}">
   <div class="portal-table-wrap" tabindex="0">
     <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Preis</th><th scope="col">Menge</th></tr></thead>
     <tbody>{% for row, field in form.quantity_fields %}<tr>

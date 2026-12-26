@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, timedelta
 
 import pytest
 from django.db import connection
@@ -30,6 +30,15 @@ from .test_own_profile import create_profile
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
 READ = PermissionCode.PROFILE_READ_OWN
+
+
+@pytest.fixture(autouse=True)
+def fixed_colony_clock(monkeypatch):
+    """Keep normal self-reporting cases inside the open deadline before 30.09."""
+    day = date(2026, 6, 1)
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: day)
+
+
 EDIT = PermissionCode.PROFILE_EDIT_OWN
 MANAGE = PermissionCode.MEMBERS_MANAGE
 
@@ -54,7 +63,8 @@ def own_path(year):
 
 
 def data(count, expected=0, reason="", **extra):
-    return {"count": count, "expected": expected, "reason": reason, **extra}
+    return {"count": count, "expected": expected, "reason": reason,
+            "late_report_exception": "on", **extra}
 
 
 def test_own_zero_report_revision_history_and_task(local_cms):
@@ -81,7 +91,7 @@ def test_own_zero_report_revision_history_and_task(local_cms):
     assert client.get(reverse("accounts:colonies")).context["year"].pk == year.pk
     assert client.post(path, data(-1)).status_code == 400
     assert not ColonyCount.objects.exists()
-    assert client.post(path, data(0, member=other.pk)).status_code == 302
+    assert client.post(path, data(0, member=other.pk, reason="Synthetische Nullmeldung")).status_code == 302
     report = ColonyCount.objects.get(member=member, reporting_year=year)
     first = report.current_revision
     assert first.count == 0 and first.number == 1
@@ -123,7 +133,9 @@ def test_admin_offline_scope_and_late_recording(local_cms):
     assert manager.post(index, {"year": reference.year, "reference_date": reference.isoformat(),
                                 "opens_on": reference.isoformat(), "closes_on": reference.isoformat()}).status_code == 302
     year = ColonyReportingYear.objects.get(pk=reference.year)
-    assert client.get(own_path(year)).context["report_form"] is not None
+    own_page = client.get(own_path(year))
+    assert own_page.context["report_form"] is None
+    assert "Eigene Bearbeitung ist nur in der offenen Frist möglich".encode() in own_page.content
     assert client.get(reverse("accounts:home")).context["colony_task_count"] == 1
     page = manager.get(index, {"jahr": year.pk})
     assert page.status_code == 200
@@ -150,7 +162,11 @@ def test_admin_offline_scope_and_late_recording(local_cms):
     assert stats["total"] == 0 and stats["reported"] == 1 and stats["missing_required"] == 1
     missing = manager.get(index, {"jahr": year.pk, "status": "fehlend"})
     assert [item.pk for item in missing.context["page_obj"]] == [online.pk]
-    assert client.post(own_path(year), data(0)).status_code == 302
+    assert client.post(own_path(year), data(0, reason="Synthetische Mitgliedsmeldung")).status_code == 403
+    assert not ColonyCount.objects.filter(member=online).exists()
+    online_path = reverse("member_admin:colony_member", args=[online.pk]) + f"?jahr={year.pk}"
+    assert manager.post(online_path, data(0, reason="Nachmeldung Verwaltung")).status_code == 302
+    assert ColonyCount.objects.filter(member=online).exists()
     home = manager.get(reverse("accounts:home"))
     assert not any(item.title == "Überfällige Völkermeldungen"
                    for section in home.context["dashboard_sections"] for item in section.items)
@@ -168,7 +184,7 @@ def test_unconfirmed_policy_does_not_create_task_and_queries_are_bounded(local_c
     assert info.items[0].status == "Meldepflicht ungeklärt"
     assert info.items[0].url == own_path(year)
     assert client.get(own_path(year)).context["reporting_rule"] is None
-    assert client.post(own_path(year), data(7)).status_code == 302
+    assert client.post(own_path(year), data(7, reason="Synthetische Mitgliedsmeldung")).status_code == 302
     assert not any(section.title == "Völkermeldungen" for section in client.get(home).context["dashboard_sections"])
     _, manager = account("colony-query-manager", MANAGE)
     index = reverse("member_admin:colony_index") + f"?jahr={year.pk}"
@@ -212,7 +228,7 @@ def test_colony_navigation_follows_ordinary_role_and_explicit_optional_policy(lo
     assert report.context["reporting_rule"] is False
     assert report.context["report_form"] is not None
     assert client.get(reverse("member_admin:colony_index")).status_code == 403
-    assert client.post(own_path(year), data(0)).status_code == 302
+    assert client.post(own_path(year), data(0, reason="Synthetische Mitgliedsmeldung")).status_code == 302
     RolePermission.objects.filter(role=role, permission=READ).delete()
     page = client.get(home)
     assert not any(item["url"] == reverse("accounts:colonies") for group in page.context["portal_groups"]
@@ -220,7 +236,7 @@ def test_colony_navigation_follows_ordinary_role_and_explicit_optional_policy(lo
     assert client.get(own_path(year)).status_code == 403
 
 
-def test_seeded_reporting_defaults_and_late_self_submission(local_cms):
+def test_seeded_reporting_defaults_and_expired_self_reporting_blocked(local_cms):
     assert dict(MembershipType.objects.filter(key__in=["ORDINARY", "PASSIVE", "HONORARY", "HONORARY_NO_BEES"]).values_list(
         "key", "colony_reporting_default",
     )) == {"ORDINARY": True, "PASSIVE": False, "HONORARY": True, "HONORARY_NO_BEES": False}
@@ -235,8 +251,16 @@ def test_seeded_reporting_defaults_and_late_self_submission(local_cms):
     )
     home = reverse("accounts:home")
     assert client.get(home).context["colony_task_count"] == 1
-    assert client.post(own_path(year), data(0)).status_code == 302
-    assert client.get(home).context["colony_task_count"] == 0
+    page = client.get(own_path(year))
+    assert page.status_code == 200
+    assert page.context["report_form"] is None
+    assert "Eigene Bearbeitung ist nur in der offenen Frist möglich".encode() in page.content
+    assert client.post(
+        own_path(year),
+        data(0, reason="Synthetische Mitgliedsmeldung", late_report_exception="on"),
+    ).status_code == 403
+    assert not ColonyCount.objects.exists()
+    assert client.get(home).context["colony_task_count"] == 1
 
 
 def test_year_edit_preserves_reports_audits_changes_and_checks_scope(local_cms):
@@ -264,7 +288,7 @@ def test_year_edit_preserves_reports_audits_changes_and_checks_scope(local_cms):
     assert change.before["reminder_days"] == 7 and change.after["reminder_days"] == 5
     assert year.closes_on == deadline
     assert manager.post(path, payload).status_code == 400
-    assert client.post(own_path(year), data(0)).status_code == 302
+    assert client.post(own_path(year), data(0, reason="Synthetische Mitgliedsmeldung")).status_code == 302
     report = ColonyCount.objects.get(member=member, reporting_year=year)
     assert manager.get(path).context["form"].fields["reference_date"].disabled
     assert manager.post(path, {**payload, "expected": change.pk,

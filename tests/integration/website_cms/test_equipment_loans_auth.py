@@ -29,6 +29,7 @@ def test_loan_endpoints_require_authentication_and_mfa(local_cms, settings):
     ]
     member_paths = [
         reverse("equipment:my_loans"),
+        reverse("equipment:my_transfers"),
         reverse("equipment:member_loan_detail", args=[loan.pk]),
     ]
     anonymous = Client()

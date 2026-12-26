@@ -1,0 +1,25 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Vollständige Historie (Archiv) – {{ member.display_name }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'member_admin:detail' key=member.pk %}#member-history">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Mitgliedsdetail</a></p>
+<header class="admin-heading"><div><p class="eyebrow muted">Geschützte Archivansicht</p><h1 class="icon-label">{% include "website/components/portal_icon.html" with icon="archive" only %} Vollständige Mitgliedschaftshistorie</h1><p class="muted">{{ member.display_name }} · {{ member.member_number }}</p></div></header>
+<section class="card" id="member-history-archive-full">
+  <p role="status">{% include "website/components/status_inline.html" with tone="warning" icon="archive" label="Geschützte Archivansicht nur für berechtigte Verwaltung" only %}</p>
+  <p class="muted">Diese Ansicht enthält die vollständige gespeicherte Mitgliedschafts-, Status- und Audit-Historie auch außerhalb des 10-Jahres-Anzeigefensters. Es werden keine Daten gelöscht oder verändert.</p>
+  <dl class="portal-fields"><div><dt>Ersteintritt</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% elif member.first_entry_year %}{{ member.first_entry_year }}{% else %}Ungeklärt{% endif %}</dd></div></dl>
+  <h2>Lebenszyklusereignisse</h2>
+  {% for event in lifecycle_events %}<p>{{ event.get_kind_display }}{% if event.corrected %} · Fehleintrag – korrigiert{% endif %}{% if event.kind == "death_correct" or event.kind == "resign_correct" or event.kind == "event_correct" %} (Korrektur des Eintrags #{{ event.related_event_id }}){% endif %} · wirksam {{ event.effective_date|date:"d.m.Y" }} · erfasst {{ event.created_at|date:"d.m.Y H:i:s" }} durch {{ event.audit_actor }}{% if event.notice_date %} · Eingang {{ event.notice_date|date:"d.m.Y" }}{% endif %}{% if event.reference %} · Nachweis: {{ event.reference }}{% endif %}</p>{% empty %}<p class="muted">Keine Lebenszyklusereignisse.</p>{% endfor %}
+  <h2>Typzuordnungen</h2>
+  {% for period in types %}<p>{{ period.membership_type.name }} · {% if period.superseded %}{{ period.valid_from|date:"d.m.Y" }} – am selben Wirksamkeitstag ersetzt (nur Historie){% else %}{{ period.valid_from|date:"d.m.Y" }} bis {{ period.valid_until|date:"d.m.Y"|default:"offen" }} (exklusiv){% endif %} · erfasst {{ period.created_at|date:"d.m.Y H:i:s" }} durch {{ period.audit_actor }}</p>{% empty %}<p class="muted">Keine Typzuordnungen.</p>{% endfor %}
+  <h2>Statusverlauf</h2>
+  {% for period in statuses %}<p>{% if period.superseded %}{{ period.get_status_display }} – ersetzt (nur Historie){% else %}{{ period.get_status_display }}{% endif %} · {% if period.superseded %}{{ period.valid_from|date:"d.m.Y" }} bis {{ period.valid_until|date:"d.m.Y" }}{% else %}{{ period.valid_from|date:"d.m.Y" }} bis {{ period.valid_until|date:"d.m.Y"|default:"offen" }} (exklusiv){% endif %} · erfasst {{ period.created_at|date:"d.m.Y H:i:s" }} durch {{ period.audit_actor }}</p>{% empty %}<p class="muted">Kein Status erfasst.</p>{% endfor %}
+</section>
+<section class="card" id="member-audit-archive"><h2>Vollständiges Änderungsprotokoll</h2>
+{% include "website/components/audit_entries.html" with entries=audit only %}
+{% if audit_page.paginator.num_pages > 1 %}<nav class="admin-actions" aria-label="Änderungsprotokoll blättern">
+{% if audit_page.has_previous %}<a class="button secondary" href="?audit_page={{ audit_page.previous_page_number }}#member-audit-archive">Neuere</a>{% endif %}
+<span>Seite {{ audit_page.number }} von {{ audit_page.paginator.num_pages }}</span>
+{% if audit_page.has_next %}<a class="button secondary" href="?audit_page={{ audit_page.next_page_number }}#member-audit-archive">Ältere</a>{% endif %}
+</nav>{% endif %}
+</section>
+{% endblock %}

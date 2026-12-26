@@ -1217,3 +1217,78 @@ def test_reminder_worklist_counts_have_bounded_query_growth(annual_setup):
     with CaptureQueriesContext(connection) as grown:
         assert reminders.count() == 6
     assert len(grown) == len(initial) <= 3
+
+
+def test_admin_insurance_only_change_after_cutoff_needs_no_late_report_exception(annual_setup, monkeypatch):
+    _, _, schedule, campaign = annual_setup
+    member, own = member_for("annual-late-insurance", campaign)
+    initial = report(member, own, schedule, campaign, 10)
+    selection = AnnualSelection.objects.filter(member=member, campaign=campaign).order_by("-number").first()
+    assert selection is not None and selection.items == []
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: date(2027, 10, 1))
+    option = FeeItem.objects.get(key="IGV_EXTRA_450")
+    _, manager = account("annual-late-insurance-admin", PermissionCode.MEMBERS_MANAGE)
+    url = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={campaign.pk}"
+    data = {
+        "action": "save", "count": 10, "expected": initial.pk,
+        "expected_selection": selection.pk, "schedule_id": schedule.pk,
+        "reason": "Synthetischer Versicherungswechsel", "options": [option.pk],
+    }
+    assert manager.post(url, data).status_code == 302
+    latest = AnnualSelection.objects.filter(member=member, campaign=campaign).order_by("-number").first()
+    assert latest.items == [option.pk] and latest.number == 2
+    assert ColonyCount.objects.get(member=member, reporting_year=campaign).current_revision_id == initial.pk
+    # Existing external deadline for normal members remains in force.
+    own_url = reverse("accounts:colonies") + f"?jahr={campaign.pk}"
+    denied = own.post(own_url, {
+        "action": "save", "count": 10, "expected": initial.pk,
+        "expected_selection": latest.pk, "schedule_id": schedule.pk,
+        "reason": "Synthetischer Versicherungswechsel Mitglied", "options": [],
+    })
+    assert denied.status_code == 403
+    assert AnnualSelection.objects.filter(member=member, campaign=campaign).count() == 2
+
+
+def test_member_after_deadline_creates_change_request_and_admin_decides(annual_setup, monkeypatch):
+    _, reviewer, schedule, campaign = annual_setup
+    member, own = member_for("annual-late-member-request", campaign)
+    initial = report(member, own, schedule, campaign, 10)
+    token = token_for(reviewer, campaign)
+    assert confirm(reviewer, campaign, token).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member, campaign=campaign)
+    selection = AnnualSelection.objects.get(member=member, campaign=campaign)
+    monkeypatch.setattr(timezone, "localdate", lambda *args, **kwargs: date(2027, 1, 20))
+    assert reporting_clock.today() > campaign.closes_on
+    url = reverse("accounts:colonies") + f"?jahr={campaign.pk}"
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={campaign.pk}"
+    page = own.get(url + "&aenderung=1")
+    assert page.status_code == 200
+    form = page.context["report_form"]
+    assert form is not None
+    data = {
+        "action": "request", "count": 12, "expected": initial.pk,
+        "expected_selection": selection.pk, "schedule_id": schedule.pk,
+        "reason": "Begründete Nachmeldung nach Fristende",
+        "submission_id": form["submission_id"].value(),
+    }
+    assert own.post(url, data | {"action": "save"}).status_code == 403
+    assert own.post(url, data).status_code == 302
+    assert ColonyCount.objects.get(member=member, reporting_year=campaign).current_revision_id == initial.pk
+    item = AnnualChangeRequest.objects.get(assessment=assessment, status="pending")
+    assert item.proposed_count == 12 and item.actor_id == member.user_id
+    assert own.get(url).context["pending_change"] is not None
+    decision = {
+        "action": "decide_change", "key": item.pk, "outcome": "approved",
+        "reason": "Begründete Ausnahme geprüft", "confirm": "on",
+    }
+    assert reviewer.post(detail, decision).status_code == 302
+    item.refresh_from_db()
+    assert item.status == "approved"
+    assert item.decision_reason == "Begründete Ausnahme geprüft"
+    assert item.approved_revision is not None
+    latest = ColonyCount.objects.get(member=member, reporting_year=campaign).current_revision
+    assert latest.count == 12 and latest.pk == item.approved_revision_id
+    change = member.changes.filter(action="colony_report").order_by("-pk").first()
+    assert change.details["source"] == "administration"
+    assert change.details["late_report_exception"] is True
+    assert change.details["late_report_reason"] == "Begründete Ausnahme geprüft"

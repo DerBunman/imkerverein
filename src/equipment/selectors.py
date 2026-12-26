@@ -1,13 +1,15 @@
 """Bounded read projections for equipment inventory, reservations and loans (#78/#87).
 
-Privacy invariant: member-facing projections never expose another borrower's
-identity. Availability is expressed only as blocked intervals and asset status.
+B06 transparency: active bound members see confirmed reservations and the
+current/last borrower including address, locality and contact data in the
+member catalog and asset detail. Otherwise scoped administrative views keep
+their member object scopes; no birth dates, member numbers, bank data or login
+metadata are projected.
 """
 from urllib.parse import quote
 from uuid import UUID
 
 from django.contrib.postgres.expressions import ArraySubquery
-from django.contrib.postgres.fields import ArrayField
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db.models import (
@@ -15,17 +17,18 @@ from django.db.models import (
     Case,
     CharField,
     Count,
-    DateTimeField,
     Exists,
-    Func,
+    F,
     OuterRef,
     Q,
     Value,
     When,
 )
+from django.db.models.functions import Cast
 from django.utils import timezone
 
 from members import member_admin
+from members.models import Member, Membership, MembershipStatusPeriod
 
 from . import access, notifications
 from .eligibility import eligibility_reason, member_loans_eligible
@@ -37,6 +40,7 @@ from .models import (
     Loan,
     LoanEvent,
     LoanExtension,
+    LoanTransfer,
     Reservation,
     ReservationExtension,
 )
@@ -84,37 +88,52 @@ def scoped_assets(request, code):
     return EquipmentAsset.objects.filter(asset_scope_filter(scope))
 
 
-def blocked_intervals():
+def blocked_intervals(now=None):
+    now = now or timezone.now()
     return Reservation.objects.filter(
-        status="confirmed", ends_at__gt=timezone.now(),
+        status="confirmed", ends_at__gt=now,
     ).order_by("starts_at", "pk")
 
 
-def _blocked_intervals_batch(asset_ids):
-    """Limit each indexed lookup in SQL, including one sentinel for more."""
-    intervals = blocked_intervals().filter(asset_id=OuterRef("pk")).annotate(
-        span=Func("starts_at", "ends_at", template="ARRAY[%(expressions)s]",
-                  output_field=ArrayField(DateTimeField())),
-    ).values("span")[:INTERVAL_LIMIT + 1]
+def _confirmed_reservation_ids_batch(asset_ids, now=None):
+    """SQL-bounded reservation ids in stable period order, including one sentinel."""
+    now = now or timezone.now()
+    rows = Reservation.objects.filter(
+        asset_id=OuterRef("pk"), status="confirmed", ends_at__gt=now,
+    ).order_by("starts_at", "pk").annotate(
+        reservation_key=Cast("pk", output_field=CharField()),
+    ).values("reservation_key")[:INTERVAL_LIMIT + 1]
     return dict(EquipmentAsset.objects.filter(pk__in=asset_ids).annotate(
-        blocked=ArraySubquery(intervals),
-    ).values_list("pk", "blocked"))
+        reservation_ids=ArraySubquery(rows),
+    ).values_list("pk", "reservation_ids"))
 
 
-def _active_loan_intervals_batch(asset_ids):
-    """Active loan periods without borrower data, bounded per asset in SQL."""
-    intervals = Loan.objects.filter(status="active", asset_id=OuterRef("pk")).annotate(
-        span=Func("issued_at", "due_at", template="ARRAY[%(expressions)s]",
-                  output_field=ArrayField(DateTimeField())),
-    ).values("span")[:INTERVAL_LIMIT + 1]
-    return dict(EquipmentAsset.objects.filter(pk__in=asset_ids).annotate(
-        blocked=ArraySubquery(intervals),
-    ).values_list("pk", "blocked"))
+def _active_loans_batch(asset_ids):
+    rows = (
+        Loan.objects.filter(asset_id__in=asset_ids, status="active")
+        .select_related("member").order_by("asset_id", "due_at", "pk")
+    )
+    result = {}
+    for loan in rows:
+        result.setdefault(loan.asset_id, loan)
+    return result
+
+
+def _last_returned_loans_batch(asset_ids):
+    if not asset_ids:
+        return {}
+    rows = (
+        Loan.objects.filter(asset_id__in=asset_ids, status="returned")
+        .select_related("member")
+        .order_by("asset_id", "-returned_at", "-created_at", "-pk")
+        .distinct("asset_id")
+    )
+    return {loan.asset_id: loan for loan in rows}
 
 
 def _merged_blocked(reservations, loans):
-    entries = [(row[0], row[1], "reservation") for row in reservations or ()]
-    entries.extend((row[0], row[1], "loan") for row in loans or ())
+    entries = list(reservations)
+    entries.extend(loans)
     entries.sort(key=lambda item: (item[0], item[1], item[2]))
     return entries[:INTERVAL_LIMIT], len(entries) > INTERVAL_LIMIT
 
@@ -169,28 +188,106 @@ def catalog_assets():
     return (
         EquipmentAsset.objects.select_related("equipment_type").exclude(status="retired")
         .only("equipment_type__name", "equipment_type__max_loan_days", "inventory_number",
-              "description", "accessories", "status", "max_loan_days")
+              "description", "accessories", "public_location", "status", "max_loan_days")
         .order_by("equipment_type__name", "inventory_number", "pk")
     )
 
 
+def _reservations_by_asset(asset_ids, reservation_ids, now):
+    """Load selected confirmed reservations with member in one stable query."""
+    wanted = {
+        parsed for keys in reservation_ids.values() for parsed in
+        (_member_key(key) for key in keys or ()) if parsed is not None
+    }
+    grouped = {asset_id: [] for asset_id in asset_ids}
+    if not wanted:
+        return grouped
+    reservations = (
+        Reservation.objects.filter(
+            pk__in=wanted, asset_id__in=asset_ids, status="confirmed", ends_at__gt=now,
+        )
+        .select_related("member").order_by("asset_id", "starts_at", "pk")
+    )
+    for reservation in reservations:
+        grouped[reservation.asset_id].append(reservation)
+    return grouped
+
+
+def _catalog_reservations(reservation_ids, loaded):
+    """Keep the SQL-selected ids and order; no positional list pairing."""
+    results = []
+    for key in reservation_ids or ():
+        parsed = _member_key(key)
+        if parsed is None:
+            continue
+        reservation = loaded.get(parsed)
+        if reservation is not None:
+            results.append(reservation)
+    return results
+
+
 def catalog_projection(request):
-    """Member catalog: non-retired assets with status and blocked intervals."""
+    """Member catalog with status, occupancy and B06 borrower transparency."""
     projection = catalog_access(request)
     page = Paginator(catalog_assets(), PAGE_SIZE).get_page(request.GET.get("page"))
     assets = list(page)
     asset_ids = [asset.pk for asset in assets]
-    blocked = _blocked_intervals_batch(asset_ids)
-    active_loans = _active_loan_intervals_batch(asset_ids)
+    now = timezone.now()
+    day = timezone.localdate()
+    selected_ids = _confirmed_reservation_ids_batch(asset_ids, now)
+    grouped = _reservations_by_asset(asset_ids, selected_ids, now)
+    active_loans = _active_loans_batch(asset_ids)
+    last_loans = _last_returned_loans_batch(asset_ids)
+    member_ids = set()
+    for asset_id in asset_ids:
+        member_ids.update(row.member_id for row in grouped[asset_id])
+    member_ids.update(loan.member_id for loan in active_loans.values())
+    member_ids.update(loan.member_id for loan in last_loans.values())
+    members = _transparency_members(member_ids, day)
+    active_ids = {member_id for member_id, member in members.items() if _member_active(member)}
     rows = []
     for asset in assets:
-        entries, more = _merged_blocked(blocked.get(asset.pk, []), active_loans.get(asset.pk, []))
+        loaded = {reservation.pk: reservation for reservation in grouped[asset.pk]}
+        selected = _catalog_reservations(selected_ids.get(asset.pk), loaded)
+        display_reservations = selected[:INTERVAL_LIMIT]
+        more_reservations = len(selected) > INTERVAL_LIMIT or len(
+            selected_ids.get(asset.pk) or (),
+        ) > INTERVAL_LIMIT
+        reservations = []
+        for reservation in display_reservations:
+            member = members.get(reservation.member_id)
+            reservations.append({
+                "starts_at": reservation.starts_at,
+                "ends_at": reservation.ends_at,
+                "member": _public_contact(
+                    member, allow_contact=reservation.member_id in active_ids,
+                ),
+            })
+        active_loan = active_loans.get(asset.pk)
+        reservation_spans = [
+            (reservation.starts_at, reservation.ends_at, "reservation")
+            for reservation in display_reservations
+        ]
+        loan_spans = []
+        if active_loan is not None:
+            loan_spans.append((active_loan.issued_at, active_loan.due_at, "loan"))
+        entries, merged_more = _merged_blocked(reservation_spans, loan_spans)
+        last_loan = last_loans.get(asset.pk)
+        last_visible = (
+            None if active_loan is not None or last_loan is None
+            or last_loan.member_id not in active_ids
+            else _loan_transparency(last_loan, active_ids)
+        )
         rows.append({
             "asset": asset,
             "max_loan_days": effective_max_loan_days(asset),
+            "public_location": (asset.public_location or "").strip(),
             "blocked": entries,
-            "more": more,
-            "active_loan": bool(active_loans.get(asset.pk)),
+            "more": more_reservations or merged_more,
+            "active_loan": bool(active_loan),
+            "reservations": reservations,
+            "current_loan": _loan_transparency(active_loan, active_ids),
+            "last_borrower": last_visible,
         })
     return {**projection, "page": page, "assets": rows}
 
@@ -233,18 +330,50 @@ def own_reservation(request, reservation_id):
     return reservation
 
 
+def _open_transfer_exists(member=None):
+    queryset = LoanTransfer.objects.filter(
+        loan_id=OuterRef("pk"), status__in=("pending", "accepted"),
+    )
+    if member is not None:
+        queryset = queryset.filter(Q(from_member=member) | Q(to_member=member))
+    return Exists(queryset)
+
+
+def _member_loan_filter(member):
+    former_ids = LoanTransfer.objects.filter(
+        from_member=member, status="approved",
+    ).values("loan_id")
+    return Q(member=member) | Q(pk__in=former_ids)
+
+
+def member_loan_role(loan, member):
+    if loan.member_id == member.pk:
+        return "current"
+    if LoanTransfer.objects.filter(
+        loan_id=loan.pk, from_member=member, status="approved",
+    ).exists():
+        return "former"
+    return None
+
+
 def own_loans(request):
     member = access.current_member(request)
     if member is None:
         raise PermissionDenied
     return (
-        Loan.objects.filter(member=member)
+        Loan.objects.filter(_member_loan_filter(member))
         .select_related("asset", "asset__equipment_type")
         .annotate(
             has_open_extension=Exists(
                 LoanExtension.objects.filter(loan_id=OuterRef("pk"), status="requested")
             ),
+            has_open_transfer=_open_transfer_exists(member),
+            former_borrower=Case(
+                When(member_id=member.pk, then=Value(False)),
+                default=Value(True), output_field=BooleanField(),
+            ),
         )
+        .distinct()
         .order_by("-issued_at", "-created_at", "pk")
     )
 
@@ -259,12 +388,223 @@ def own_loan(request, loan_id):
             has_open_extension=Exists(
                 LoanExtension.objects.filter(loan_id=OuterRef("pk"), status="requested")
             ),
+            has_open_transfer=_open_transfer_exists(member),
         )
-        .filter(pk=loan_id, member=member).first()
+        .filter(pk=loan_id).first()
     )
-    if loan is None:
+    if loan is None or member_loan_role(loan, member) is None:
         raise PermissionDenied
     return loan
+
+
+def loan_transfers(loan):
+    return (
+        LoanTransfer.objects.filter(loan=loan)
+        .select_related("from_member", "to_member", "reported_by", "confirmed_by", "decided_by")
+        .order_by("-created_at", "pk")
+    )
+
+
+def loan_transfers_for_member(loan, member):
+    return loan_transfers(loan).filter(
+        Q(from_member=member) | Q(to_member=member),
+    )
+
+
+def open_loan_transfer(loan):
+    return (
+        LoanTransfer.objects.filter(loan=loan, status__in=("pending", "accepted"))
+        .select_related("from_member", "to_member", "reported_by")
+        .order_by("-created_at", "pk").first()
+    )
+
+
+def _actionable_member_transfer_queryset(member_ref):
+    day = timezone.localdate()
+    active_membership, active_status = _eligible_member_filter(
+        day, member_ref=member_ref,
+    )
+    return (
+        LoanTransfer.objects.filter(
+            status="pending", loan__status="active",
+            loan__member_id=F("from_member_id"),
+            due_at=F("loan__due_at"),
+            to_member__archived_at__isnull=True,
+            to_member__rights_suspended=False,
+        )
+        .filter(active_membership).filter(active_status)
+    )
+
+
+def pending_member_transfer_count(member):
+    if member is None:
+        return 0
+    return _actionable_member_transfer_queryset("to_member_id").filter(
+        to_member=member,
+    ).count()
+
+
+def pending_member_transfer_count_for_user(user):
+    if user is None or not getattr(user, "is_authenticated", False) or user.pk is None:
+        return 0
+    return _actionable_member_transfer_queryset("to_member_id").filter(
+        to_member__user_id=user.pk,
+    ).count()
+
+
+def open_loan_transfer_for_member(loan, member):
+    return (
+        LoanTransfer.objects.filter(loan=loan, status__in=("pending", "accepted"))
+        .filter(Q(from_member=member) | Q(to_member=member))
+        .select_related("from_member", "to_member", "reported_by")
+        .order_by("-created_at", "pk").first()
+    )
+
+
+def loan_events_for_member(loan, member, original_member_id=None):
+    """Events visible to a participating member within their responsibility."""
+    return loan_events(loan, member=member, original_member_id=original_member_id)
+
+
+def loan_original_borrower_id(loan):
+    first = (
+        LoanTransfer.objects.filter(loan=loan).order_by("created_at", "pk")
+        .values_list("from_member_id", flat=True).first()
+    )
+    return first or loan.member_id
+
+
+def loan_approved_transfers(loan):
+    return list(
+        LoanTransfer.objects.filter(loan=loan, status="approved")
+        .order_by("decided_at", "created_at", "pk"),
+    )
+
+
+def member_responsibility_intervals(loan, member, approved_transfers=None):
+    """Chronological non-overlapping responsibility intervals for one member."""
+    if approved_transfers is None:
+        approved_transfers = loan_approved_transfers(loan)
+    current_member_id = (
+        approved_transfers[0].from_member_id if approved_transfers else loan.member_id
+    )
+    start = loan.issued_at
+    intervals = []
+    for transfer in approved_transfers:
+        boundary = transfer.decided_at
+        if boundary is None:
+            continue
+        if current_member_id == member.pk:
+            intervals.append((start, boundary))
+        current_member_id = transfer.to_member_id
+        start = boundary
+    if current_member_id == member.pk:
+        intervals.append((start, None))
+    return intervals
+
+
+def member_responsibility_window(loan, member, transfers=None):
+    """Latest (preferably still open) responsibility interval for compatibility."""
+    approved = (
+        [transfer for transfer in transfers if transfer.status == "approved"]
+        if transfers is not None else None
+    )
+    intervals = member_responsibility_intervals(loan, member, approved)
+    if not intervals:
+        return (None, None)
+    for start, end in intervals:
+        if end is None:
+            return (start, end)
+    return intervals[-1]
+
+
+def member_loan_extensions(loan, member, approved_transfers=None):
+    intervals = member_responsibility_intervals(loan, member, approved_transfers)
+    queryset = loan.extensions.order_by("-created_at", "pk")
+    if not intervals:
+        return queryset.none()
+    condition = Q(pk__in=[])
+    for start, end in intervals:
+        window = Q(created_at__gte=start)
+        if end is not None:
+            window &= Q(created_at__lt=end)
+        condition |= window
+    return queryset.filter(condition)
+
+
+def incoming_transfers(request):
+    member = access.current_member(request)
+    if member is None:
+        raise PermissionDenied
+    return (
+        LoanTransfer.objects.filter(to_member=member, status__in=("pending", "accepted"))
+        .select_related(
+            "loan", "loan__asset", "loan__asset__equipment_type", "from_member", "to_member",
+        )
+        .order_by("status", "created_at", "pk")
+    )
+
+
+def member_transfer(request, transfer_id):
+    member = access.current_member(request)
+    if member is None:
+        raise PermissionDenied
+    transfer = (
+        LoanTransfer.objects.select_related(
+            "loan", "loan__asset", "loan__asset__equipment_type", "from_member", "to_member",
+        )
+        .filter(pk=transfer_id, to_member=member, status__in=("pending", "accepted"))
+        .first()
+    )
+    if transfer is None:
+        raise PermissionDenied
+    return transfer
+
+
+def _eligible_member_filter(day, member_ref="pk"):
+    """SQL eligibility matching active, approved, non-suspended loan eligibility."""
+    effective = Q(valid_until__isnull=True) | Q(valid_until__gt=day)
+    effective_version = (
+        Q(membership_type__versions__approved_at__isnull=False)
+        & Q(membership_type__versions__valid_from__lte=day)
+        & Q(membership_type__versions__superseded=False)
+        & Q(membership_type__versions__equipment_loans_eligible=True)
+        & (
+            Q(membership_type__versions__valid_until__isnull=True)
+            | Q(membership_type__versions__valid_until__gt=day)
+        )
+    )
+    active_membership = Exists(
+        Membership.objects.filter(
+            member_id=OuterRef(member_ref), valid_from__lte=day, superseded=False,
+        ).filter(effective).filter(effective_version),
+    )
+    active_status = Exists(
+        MembershipStatusPeriod.objects.filter(
+            member_id=OuterRef(member_ref), status="active", valid_from__lte=day,
+            superseded=False,
+        ).filter(effective),
+    )
+    return active_membership, active_status
+
+
+def eligible_transfer_targets(queryset, *, exclude_member, search="", limit=20):
+    """Bounded active, loan-eligible target members for transfer forms."""
+    if not search:
+        return []
+    day = timezone.localdate()
+    active_membership, active_status = _eligible_member_filter(day)
+    search_filter = (
+        Q(given_names__icontains=search)
+        | Q(family_name__icontains=search)
+        | Q(organization_name__icontains=search)
+    )
+    queryset = (
+        queryset.exclude(pk=exclude_member.pk)
+        .filter(archived_at__isnull=True, rights_suspended=False)
+        .filter(search_filter).filter(active_membership).filter(active_status)
+    )
+    return list(queryset.order_by("family_name", "given_names", "pk")[:limit])
 
 
 def member_can_extend_loan(loan, *, eligible=None):
@@ -364,47 +704,73 @@ def _loan_asset_filter(issue_scope, return_scope):
     return Q(asset_id__in=keys) | Q(asset__equipment_type_id__in=keys)
 
 
+def _transfer_member_scope_filter(member_scopes):
+    if member_scopes is None:
+        return Q()
+    read = member_scopes[member_admin.READ]
+    manage = member_scopes[member_admin.MANAGE]
+    if read is None or manage is None:
+        return Q()
+    visible_members = member_admin.visible_from_scopes(read, manage)
+    return Q(from_member__in=visible_members) & Q(to_member__in=visible_members)
+
+
+def _actionable_transfer_exists(member_scopes):
+    return Exists(
+        LoanTransfer.objects.filter(loan_id=OuterRef("pk"), status="accepted")
+        .filter(_transfer_member_scope_filter(member_scopes)),
+    )
+
+
 def _loan_manage_scope(request):
     scopes = access.loan_scopes(request)
     issue_scope, return_scope = scopes[access.LOAN_ISSUE], scopes[access.LOAN_RETURN]
     if not ((issue_scope is None or bool(issue_scope))
             or (return_scope is None or bool(return_scope))):
         raise PermissionDenied
-    return issue_scope, return_scope, _member_scope(request)
+    member_scopes = member_admin.scopes_many(request, member_admin.READ, member_admin.MANAGE)
+    return (
+        issue_scope, return_scope, _member_scope(request, member_scopes), member_scopes,
+    )
 
 
-def _admin_loan_queryset(issue_scope, return_scope, member_scope):
+def _admin_loan_queryset(issue_scope, return_scope, member_scope, member_scopes):
     return (
         Loan.objects.select_related(
-            "asset", "asset__equipment_type", "member", "reservation", "issued_by", "returned_by",
+            "asset", "asset__equipment_type", "member", "reservation",
+            "reservation__member", "issued_by", "returned_by",
         )
         .filter(_loan_asset_filter(issue_scope, return_scope), member_scope)
         .annotate(
             has_open_extension=Exists(LoanExtension.objects.filter(
                 loan_id=OuterRef("pk"), status="requested",
             )),
+            has_open_transfer=_open_transfer_exists(),
+            has_actionable_transfer=_actionable_transfer_exists(member_scopes),
         )
     )
 
 
 def admin_loans(request):
     """Steward loan worklist: managed assets for visible members, no foreign borrowers."""
-    issue_scope, return_scope, member_scope = _loan_manage_scope(request)
-    return _admin_loan_queryset(issue_scope, return_scope, member_scope)
+    issue_scope, return_scope, member_scope, member_scopes = _loan_manage_scope(request)
+    return _admin_loan_queryset(issue_scope, return_scope, member_scope, member_scopes)
 
 
 def admin_loans_for_list(request):
     """Loan worklist plus fresh issue capability for the list rendering."""
-    issue_scope, return_scope, member_scope = _loan_manage_scope(request)
+    issue_scope, return_scope, member_scope, member_scopes = _loan_manage_scope(request)
     return (
-        _admin_loan_queryset(issue_scope, return_scope, member_scope),
+        _admin_loan_queryset(issue_scope, return_scope, member_scope, member_scopes),
         issue_scope is None or bool(issue_scope),
     )
 
 
 def admin_loan(request, loan_id):
-    issue_scope, return_scope, member_scope = _loan_manage_scope(request)
-    loan = _admin_loan_queryset(issue_scope, return_scope, member_scope).filter(pk=loan_id).first()
+    issue_scope, return_scope, member_scope, member_scopes = _loan_manage_scope(request)
+    loan = _admin_loan_queryset(
+        issue_scope, return_scope, member_scope, member_scopes,
+    ).filter(pk=loan_id).first()
     if loan is None:
         raise PermissionDenied
     return loan
@@ -412,8 +778,10 @@ def admin_loan(request, loan_id):
 
 def admin_loan_context(request, loan_id):
     """One fresh loan plus its resolved issue/return scopes for display flags."""
-    issue_scope, return_scope, member_scope = _loan_manage_scope(request)
-    loan = _admin_loan_queryset(issue_scope, return_scope, member_scope).filter(pk=loan_id).first()
+    issue_scope, return_scope, member_scope, member_scopes = _loan_manage_scope(request)
+    loan = _admin_loan_queryset(
+        issue_scope, return_scope, member_scope, member_scopes,
+    ).filter(pk=loan_id).first()
     if loan is None:
         raise PermissionDenied
     return loan, issue_scope, return_scope
@@ -526,7 +894,7 @@ def audit_queryset(request, *, type_=None, asset=None, reservation=None, loan=No
         "loan", "loan__asset", "loan__member",
     )
     if loan is not None:
-        issue_scope, return_scope, member_scope = _loan_manage_scope(request)
+        issue_scope, return_scope, member_scope, _member_scopes = _loan_manage_scope(request)
         allowed = Loan.objects.filter(
             _loan_asset_filter(issue_scope, return_scope), member_scope,
         )
@@ -551,8 +919,28 @@ def audit_queryset(request, *, type_=None, asset=None, reservation=None, loan=No
     return base.filter(_inventory_audit_filter(scope))
 
 
-def loan_events(loan):
-    return LoanEvent.objects.filter(loan=loan).select_related("actor").order_by("created_at", "pk")
+def loan_events(loan, member=None, original_member_id=None):
+    queryset = (
+        LoanEvent.objects.filter(loan=loan).select_related("actor").order_by("created_at", "pk")
+    )
+    if member is None:
+        return queryset
+    viewer = str(member.pk)
+    if original_member_id is None:
+        first_transfer = (
+            loan.transfers.order_by("created_at", "pk")
+            .values_list("from_member_id", flat=True).first()
+        )
+        original_member_id = first_transfer or loan.member_id
+    transfers = Q(action__startswith="transfer_")
+    other_actions = ~Q(action__startswith="transfer_")
+    transfer_filter = transfers & (
+        Q(details__from_member_id=viewer) | Q(details__to_member_id=viewer)
+    )
+    member_filter = other_actions & Q(details__member_id=viewer)
+    if original_member_id == member.pk:
+        member_filter |= other_actions & Q(details__member_id__isnull=True)
+    return queryset.filter(transfer_filter | member_filter)
 
 
 def _notice_scope_parts(request):
@@ -663,6 +1051,7 @@ def pending_cancellation_count(request):
 
 OLD_COUNT_KEYS = ("requests", "extensions", "notices", "inventory")
 LOAN_COUNT_KEYS = ("loan_overdue", "loan_extensions", "loan_notices")
+LOAN_TRANSFER_COUNT_KEY = "loan_transfers"
 
 
 def _pending_equipment_counts(
@@ -670,6 +1059,7 @@ def _pending_equipment_counts(
     counts = {key: 0 for key in OLD_COUNT_KEYS}
     if include_loans:
         counts.update({key: 0 for key in LOAN_COUNT_KEYS})
+        counts[LOAN_TRANSFER_COUNT_KEY] = 0
     if not known_grant and not access.has_any_grant(request, *access.EQUIPMENT_CODES):
         return counts
     if scopes is None:
@@ -686,6 +1076,8 @@ def _pending_equipment_counts(
     )
     if not reservation_allowed and not loan_allowed:
         return counts
+    if member_scopes is None:
+        member_scopes = member_admin.scopes_many(request, member_admin.READ, member_admin.MANAGE)
     member_scope = _member_scope(request, member_scopes)
     if reservation_allowed:
         assets = scoped_assets_qs(reservation_scope)
@@ -724,6 +1116,9 @@ def _pending_equipment_counts(
         counts["loan_notices"] = (
             notifications.manual_notices().filter(loan__in=visible_loans).count()
         )
+        counts[LOAN_TRANSFER_COUNT_KEY] = visible_loans.filter(
+            status="active",
+        ).filter(_actionable_transfer_exists(member_scopes)).count()
     return counts
 
 
@@ -854,6 +1249,151 @@ def _contact_for(member):
         "phone_href": _tel_href(member.phone),
         "mobile": member.mobile.strip(),
         "mobile_href": _tel_href(member.mobile),
+    }
+
+
+def _member_key(value):
+    try:
+        return UUID(str(value))
+    except (ValueError, TypeError, AttributeError):
+        return None
+
+
+def _transparency_members(member_ids, day=None):
+    """Batch contact projection with a single bounded active-member check."""
+    if not member_ids:
+        return {}
+    day = day or timezone.localdate()
+    effective = Q(valid_until__isnull=True) | Q(valid_until__gt=day)
+    has_membership = Exists(
+        Membership.objects.filter(
+            member_id=OuterRef("pk"), valid_from__lte=day,
+        ).filter(effective)
+    )
+    has_active_status = Exists(
+        MembershipStatusPeriod.objects.filter(
+            member_id=OuterRef("pk"), status="active", valid_from__lte=day,
+        ).filter(effective)
+    )
+    return {
+        member.pk: member
+        for member in Member.objects.filter(pk__in=member_ids).only(
+            "id", "given_names", "family_name", "organization_name", "person_kind",
+            "street", "postal_code", "locality", "phone", "mobile", "contact_email",
+            "archived_at",
+        ).annotate(
+            transparency_has_membership=has_membership,
+            transparency_has_active_status=has_active_status,
+        )
+    }
+
+
+def _member_active(member):
+    return bool(
+        member is not None and member.archived_at is None
+        and getattr(member, "transparency_has_membership", False)
+        and getattr(member, "transparency_has_active_status", False)
+    )
+
+
+def _public_contact(member, *, allow_contact=True):
+    """B06 allowed contact projection; never birth data, number or login metadata."""
+    if member is None:
+        return None
+    if not allow_contact:
+        return {
+            "name": member.display_name,
+            "street": "", "postal_code": "", "locality": "",
+            "phone": "", "phone_href": "", "mobile": "", "mobile_href": "",
+            "email": "", "email_href": "", "contact_restricted": True,
+        }
+    return {
+        "name": member.display_name,
+        "street": member.street.strip(),
+        "postal_code": member.postal_code.strip(),
+        "locality": member.locality.strip(),
+        "phone": member.phone.strip(),
+        "phone_href": _tel_href(member.phone),
+        "mobile": member.mobile.strip(),
+        "mobile_href": _tel_href(member.mobile),
+        "email": member.contact_email.strip(),
+        "email_href": _mail_href(member.contact_email),
+        "contact_restricted": False,
+    }
+
+
+def _loan_transparency(loan, active_ids):
+    if loan is None:
+        return None
+    return {
+        "member": _public_contact(
+            loan.member, allow_contact=loan.member_id in active_ids,
+        ),
+        "issued_at": loan.issued_at,
+        "due_at": loan.due_at,
+        "returned_at": loan.returned_at,
+    }
+
+
+def asset_confirmed_reservations(asset):
+    return (
+        Reservation.objects.filter(asset=asset, status="confirmed")
+        .select_related("member").order_by("starts_at", "pk")
+    )
+
+
+def asset_transparency(asset, *, reservations=None):
+    """B06 detail projection: confirmed reservations and current/last borrower.
+
+    ``reservations`` may be a paginated slice of
+    :func:`asset_confirmed_reservations`; the member contact is loaded with the
+    reservation row in one stable query, never paired positionally with spans.
+    """
+    day = timezone.localdate()
+    now = timezone.now()
+    loaded_reservations = (
+        list(reservations) if reservations is not None
+        else list(asset_confirmed_reservations(asset))
+    )
+    active = (
+        Loan.objects.filter(asset=asset, status="active")
+        .select_related("member").order_by("due_at", "pk").first()
+    )
+    last = None
+    if active is None:
+        last = (
+            Loan.objects.filter(asset=asset, status="returned")
+            .select_related("member")
+            .order_by("-returned_at", "-created_at", "-pk").first()
+        )
+    member_ids = {reservation.member_id for reservation in loaded_reservations}
+    for loan in (active, last):
+        if loan is not None:
+            member_ids.add(loan.member_id)
+    members = _transparency_members(member_ids, day)
+    active_ids = {member_id for member_id, member in members.items() if _member_active(member)}
+    reservation_details = [
+        {
+            "starts_at": reservation.starts_at,
+            "ends_at": reservation.ends_at,
+            "member": _public_contact(
+                reservation.member,
+                allow_contact=(
+                    reservation.member_id in active_ids and reservation.ends_at > now
+                ),
+            ),
+        }
+        for reservation in loaded_reservations
+    ]
+    last_visible = (
+        _loan_transparency(last, active_ids)
+        if last is not None and last.member_id in active_ids
+        else None
+    )
+    return {
+        "reservation_details": reservation_details,
+        "current_loan": _loan_transparency(active, active_ids),
+        "last_borrower": last_visible,
     }
 
 

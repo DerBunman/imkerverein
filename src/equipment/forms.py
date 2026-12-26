@@ -48,6 +48,9 @@ class AssetForm(forms.Form):
     condition = forms.CharField(label="Zustand", required=False, max_length=300)
     accessories = forms.CharField(label="Zubehör", required=False, widget=forms.Textarea(attrs={"rows": 2}))
     storage_location = forms.CharField(label="Standort (nur Inventarverwaltung)", required=False, max_length=200)
+    public_location = forms.CharField(
+        label="Öffentlicher Standort (Mitgliederansicht, optional)", required=False, max_length=200,
+    )
     max_loan_days = forms.IntegerField(
         label="Höchstleihdauer in Tagen (leer: Typwert)", required=False, min_value=1, max_value=3650,
     )
@@ -167,6 +170,64 @@ class ReturnLoanForm(RevisionForm):
                            widget=forms.Textarea(attrs={"rows": 2}))
     location = forms.CharField(label="Standort / Verbleib (Freitext, optional)", required=False,
                                max_length=200)
+
+
+class LoanTransferForm(RevisionForm):
+    to_member = forms.UUIDField(label="Neues Mitglied", widget=forms.Select())
+    note = forms.CharField(
+        label="Notiz (optional)", required=False, max_length=300,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    confirm = forms.BooleanField(label="Weiterverleihung ausdrücklich melden")
+
+    def __init__(self, *args, target_choices=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["to_member"].widget.choices = target_choices
+
+
+class LoanTransferPhoneForm(RevisionForm):
+    to_member = forms.UUIDField(label="Neues Mitglied", widget=forms.Select())
+    note = forms.CharField(
+        label="Notiz zur telefonischen Meldung (optional)", required=False, max_length=300,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    confirm = forms.BooleanField(label="Telefonische Meldung ausdrücklich dokumentieren")
+
+    def __init__(self, *args, target_choices=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["to_member"].widget.choices = target_choices
+
+
+class LoanTransferOfflineConfirmForm(RevisionForm):
+    transfer = forms.UUIDField(widget=forms.HiddenInput)
+    note = forms.CharField(
+        label="Nachweis der Übernahme (z. B. Telefonat, Rückruf, Zustimmung)",
+        max_length=300, widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    confirm = forms.BooleanField(
+        label="Offline-Übernahme ausdrücklich dokumentieren",
+    )
+
+
+class LoanTransferDecisionForm(RevisionForm):
+    transfer = forms.UUIDField(widget=forms.HiddenInput)
+    outcome = forms.ChoiceField(
+        label="Entscheidung", choices=(("approve", "Bestätigen"), ("reject", "Ablehnen")),
+    )
+    reason = forms.CharField(
+        label="Grund (bei Ablehnung erforderlich)", required=False, max_length=300,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    confirm = forms.BooleanField(label="Entscheidung ausdrücklich bestätigen")
+
+
+class LoanTransferCancelForm(RevisionForm):
+    transfer = forms.UUIDField(widget=forms.HiddenInput)
+    reason = forms.CharField(
+        label="Grund (optional)", required=False, max_length=300,
+        widget=forms.Textarea(attrs={"rows": 2}),
+    )
+    confirm = forms.BooleanField(label="Abbruch ausdrücklich bestätigen")
 
 
 class ReminderSettingsForm(forms.Form):

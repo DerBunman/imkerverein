@@ -152,6 +152,11 @@ def can_manage_loan_notice_for(request, user, asset):
     )
 
 
+def can_manage_loan_transfer_for(request, user, asset):
+    """Telephone reports and steward decisions use either operational loan scope."""
+    return can_manage_loan_notice_for(request, user, asset)
+
+
 def can_issue(request):
     allowed = scopes(request, LOAN_ISSUE)
     return allowed is None or bool(allowed)

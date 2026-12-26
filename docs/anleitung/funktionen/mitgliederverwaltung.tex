@@ -10,7 +10,7 @@ Diese Anleitung beschreibt Mitgliederliste, Aufnahme, Anträge, Kontozugang, Leb
 
 \subsection{Mitgliedsdetail}
 
-Im Mitgliedsdetail siehst Du Mitgliedschaft, Onlinekonto, Stammdaten, Kontaktdaten, Rollen und Verlauf getrennt. Über die Schaltflächen oben erreichst Du unter anderem:
+Im Mitgliedsdetail siehst Du Mitgliedschaft, Mitgliedsrechte, Onlinekonto, Stammdaten, Kontaktdaten, Rollen und Verlauf getrennt. Über die Schaltflächen oben erreichst Du unter anderem:
 
 \begin{itemize}
   \item \textbf{Kontaktdaten bearbeiten:} Ändere Kontaktdaten und speichere sie; Änderungen werden protokolliert. E-Mail-Adressen eines gebundenen Kontos werden nur über den gesicherten Kontowechsel geändert.
@@ -24,12 +24,31 @@ Im Mitgliedsdetail siehst Du Mitgliedschaft, Onlinekonto, Stammdaten, Kontaktdat
 
 \screenshot[0.78]{37-mitglied-detail.png}{Mitgliedsdetail mit Mitgliedschaftsangaben, Konto und Aktionen.}
 
+\subsection{Mitgliedsrechte ruhen lassen und wieder aktivieren}
+
+In der Karte \menue{Mitgliedsrechte} siehst Du den Status \glqq Mitgliedsrechte aktiv\grqq{} oder \glqq Mitgliedsrechte ruhen\grqq. Das Ruhen ist ein eigenes manuelles Flag unabhängig vom Mitgliedschaftsstatus und von der Kontosperre.
+
+\begin{enumerate}
+  \item Öffne bei einem nicht archivierten Mitglied in der Karte \menue{Mitgliedsrechte} die Aktion \schaltflaeche{Rechte ruhen lassen} bzw. \schaltflaeche{Ruhen aufheben}.
+  \item Gib im Feld \textbf{Grund der Änderung} einen Grund ein (höchstens 300 Zeichen) und setze das Häkchen \glqq Ich bestätige die Änderung des Ruhen-Flags\grqq.
+  \item Klicke auf die Schaltfläche zur Bestätigung. Die Änderung wird mit Grund im Änderungsprotokoll dokumentiert.
+\end{enumerate}
+
+Bei ruhenden Rechten bleiben der Portalzugang, eigene Daten und die Völkermeldung möglich. Sammelbestellungen, Geräteausleihe und Veranstaltungsanmeldungen sind gesperrt; Wahlen sind derzeit kein eigenes Softwaremodul. Eine automatische Änderung bei Zahlungseingang gibt es nicht; das Ruhen wird ausschließlich manuell aufgehoben. Das Aufheben weist Rollen und Rechte nicht neu zu.
+
+\subsection{Frühere Mitgliedschaftszeiträume nach Wiedereintritt}
+
+Nach einer Wiederaufnahme zeigt der Bereich \menue{Mitgliedschaftsverlauf} im Mitgliedsdetail den Block \menue{Frühere Mitgliedschaftszeiträume}. Dort stehen das Wiedereintrittsdatum, der Zeitraum der Anzeige und die früheren Mitgliedschaftszeiten als \glqq Mitglied von \ldots{} bis \ldots\grqq{} mit dem damaligen Mitgliedschaftstyp. Zusammenhängende Typwechsel werden als ein Zeitraum mit Typfolge angezeigt, echte Austritte und Wiedereintritte erscheinen getrennt. Jeder frühere Zeitraum wird bis zehn Jahre nach dem unmittelbar folgenden Wiedereintritt angezeigt (bis zum angegebenen Datum exklusiv); spätere Wiedereintritte reaktivieren einen bereits abgelaufenen älteren Zeitraum nicht. Nach Ablauf werden die betroffenen früheren Zeiträume sowie ggf. \glqq Mitglied seit\grqq{} bzw. der Ersteintritt mit dem Hinweis \glqq Ausgeblendet (10 Jahre nach Wiedereintritt abgelaufen)\grqq{} ausgeblendet. Die Historie und das Änderungsprotokoll bleiben dauerhaft gespeichert; die Anzeige erscheint ebenso im persönlichen Profil des Mitglieds.
+
+Das reguläre Mitgliedsdetail enthält kein eingebettetes Archiv. Sind Zeiträume ausgeblendet, erscheint für berechtigte Verwaltung mit Mitgliederverwaltungsberechtigung der Link \schaltflaeche{Vollständige Historie (Archiv)} zur geschützten Archivansicht. Diese Ansicht zeigt ausschließlich berechtigter Verwaltung die vollständige Lebenszyklus-, Typ-, Status- und Änderungshistorie auch außerhalb des Zehn-Jahres-Fensters; gespeicherte Daten werden dabei nicht gelöscht oder verändert. Mitglieder ohne diese Berechtigung sehen den Link nicht und können die Archivansicht nicht öffnen.
+
 \subsection{Ein Mitglied manuell aufnehmen}
 
 \begin{enumerate}
   \item Klicke in der Mitgliederliste auf \schaltflaeche{Manuell aufnehmen}.
   \item Wähle die Personenart (erwachsene Person, minderjährige Person oder juristische Person), trage Name, Anrede, Geburtsdatum und Kontaktdaten ein.
   \item Trage Eintrittsdatum, Entscheidungsdatum, Beschlussnachweis und Papiernachweis ein und bestätige, dass der schriftliche Antrag und die Vorstandsentscheidung vorliegen.
+  \item Beachte den Hinweis zum spätesten unterjährigen Eintritt am 30.09.: Liegt das Eintrittsdatum ab dem 01.10., setze zusätzlich das Häkchen \glqq Eintritt nach dem 30.09. als Ausnahme bestätigen\grqq{} und trage im Feld \textbf{Begründung der Ausnahme} eine Begründung ein (maximal 300 Zeichen). Ohne ausdrückliche Bestätigung und Begründung wird die Aufnahme abgelehnt; Ausnahme und Begründung werden im Änderungsprotokoll dokumentiert. Die Hauptmeldung zum 01.01. und die Zahlungsfrist zum 31.03. bleiben unberührt.
   \item Wähle den Mitgliedschaftstyp und bestätige die Aufnahme. Die Aufnahme wird als dokumentierte Offline-Aufnahme gespeichert; sie täuscht keine E-Mail-Verifizierung vor.
 \end{enumerate}
 
@@ -38,9 +57,11 @@ Im Mitgliedsdetail siehst Du Mitgliedschaft, Onlinekonto, Stammdaten, Kontaktdat
 \subsection{Mitgliedsanträge und Änderungswünsche}
 
 \begin{itemize}
-  \item \textbf{Mitgliedsanträge:} Unter \menue{Mitgliedsanträge} siehst Du eingegangene Anträge. Öffne einen Antrag, prüfe die Angaben, trifft die Entscheidung mit Begründung und sende bei Bedarf die Bestätigung erneut.
+  \item \textbf{Mitgliedsanträge:} Unter \menue{Mitgliedsanträge} siehst Du eingegangene Anträge. Öffne einen Antrag, prüfe die Angaben und triff die Entscheidung mit Begründung; sende bei Bedarf die Bestätigung erneut. Bei einer Aufnahme ab dem 01.10. sind das Häkchen \glqq Eintritt nach dem 30.09. als Ausnahme bestätigen\grqq{} und das Feld \textbf{Begründung der Ausnahme} (maximal 300 Zeichen) erforderlich; ohne Bestätigung und Begründung wird die Entscheidung abgelehnt. Ausnahme und Begründung werden auditiert.
   \item \textbf{Änderungswünsche:} Unter \menue{Änderungswünsche} bearbeitest Du Anträge auf Änderung stabiler Stammdaten. Prüfe den gewünschten Wert und die Begründung, entscheide mit Nachweis und speichere die Entscheidung. Der Mitgliederbereich zeigt dem Mitglied den Stand an.
 \end{itemize}
+
+Die 30.09.-Ausnahme bei Aufnahme, Antragsentscheidung und Wiedereintritt entscheidest Du als Verwaltung; Mitglieder haben keinen eigenen Ausnahmeweg.
 
 \screenshot[0.78]{73-mitgliedsantraege.png}{Übersicht der Mitgliedsanträge.}
 
@@ -50,9 +71,9 @@ Im Mitgliedsdetail siehst Du Mitgliedschaft, Onlinekonto, Stammdaten, Kontaktdat
 
 Öffne im Mitgliedsdetail \schaltflaeche{Mitgliedschaft ändern}. Wähle den passenden Vorgang:
 \begin{itemize}
-  \item \textbf{Typwechsel:} Wechsle den Mitgliedschaftstyp ab dem zulässigen Beginn; die Historie bleibt erhalten.
+  \item \textbf{Typwechsel:} Wechsle den Mitgliedschaftstyp ab dem zulässigen Beginn; die Historie bleibt erhalten. In den früheren Mitgliedschaftszeiträumen nach einem Wiedereintritt werden zusammenhängende Typwechsel zu einem Zeitraum mit Typfolge zusammengefasst; echte Austritte und Wiedereintritte bleiben getrennt.
   \item \textbf{Kündigung / Austritt:} Erfasse Eingang und Wirksamkeitsdatum mit den geltenden Fristen; der Zugang bleibt bis zum Wirksamkeitsdatum bestehen.
-  \item \textbf{Wiederaufnahme:} Dokumentiere die Wiederaufnahme; Rollen und Sitzungen werden nicht automatisch wiederbelebt.
+  \item \textbf{Wiederaufnahme:} Dokumentiere die Wiederaufnahme; Rollen und Sitzungen werden nicht automatisch wiederbelebt. Bei einem Wiedereintrittsdatum ab dem 01.10. sind zusätzlich das Häkchen \glqq Wiedereintritt nach dem 30.09. als Ausnahme bestätigen\grqq{} und das Feld \textbf{Begründung der Ausnahme} (maximal 300 Zeichen) erforderlich; ohne beides wird der Vorgang abgelehnt. Ausnahme und Begründung werden im Änderungsprotokoll dokumentiert.
   \item \textbf{Ausschluss / Todesfall / Auflösung:} Dokumentiere Wirksamkeitsdatum und Nachweis; das Konto wird deaktiviert. Bestehende Forderungen und Historie bleiben erhalten.
   \item \textbf{Archivierung:} Archiviere das Mitglied; die Historie bleibt erhalten, das Konto wird nicht stillschweigend gelöscht.
 \end{itemize}
@@ -87,3 +108,7 @@ Unter \menue{Mitgliedschaftstypen} pflegst Du die verfügbaren Typen.
 \subsection{Einladungen sammeln versenden}
 
 Unter \menue{Mitglieder} \(\rightarrow\) \schaltflaeche{Einladungen und Erinnerungen} wählst Du geeignete Mitglieder aus, prüfst die Vorschau und sendest die Einladungen bzw. Erinnerungen bestätigt über die Warteschlange. Mitglieder ohne passende eigene E-Mail bleiben offline.
+
+\subsection{Mitgliederübersicht im Mitgliederbereich}
+
+Eingeloggte aktive gebundene Mitglieder sehen im Mitgliederbereich unter \menue{Mitgliederübersicht} die Kontaktdaten aller aktiven, nicht archivierten Mitglieder (Name beziehungsweise Organisation, Anschrift, Telefon/Mobil und E-Mail). Die Ansicht enthält keine Geburtsdaten, Bankdaten, Mitgliedsnummern oder Loginmetadaten und ist nur für die interne Vereinskommunikation bestimmt. Näheres steht im Mitglieder-PDF.

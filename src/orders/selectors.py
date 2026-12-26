@@ -1,8 +1,10 @@
 """Bounded read projections for collective orders (#53-#57)."""
+from contextlib import contextmanager
 from types import SimpleNamespace
 from uuid import UUID
 
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.db import connection, transaction
 from django.db.models import (
     BigIntegerField,
     Case,
@@ -20,6 +22,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from members import member_admin
+from members.selectors import member_rights_suspended
 from payments import balances
 from payments.models import Receivable
 
@@ -31,10 +34,13 @@ from .models import (
     Order,
     OrderAudit,
     OrderItem,
+    OrderItemCorrection,
+    OrderShortfallCredit,
     Product,
     ProductCategory,
     Supplier,
     Unit,
+    apply_effective_quantities,
 )
 
 PAGE_SIZE = 25
@@ -107,7 +113,7 @@ def effective_payment_status(order):
         )
         return _payment_state(key, label)
     if order.status == "reserved":
-        return _payment_state("reserved", "Keine Forderung (unverbindlich)")
+        return _payment_state("reserved", "Keine Forderung (Preis ausstehend)")
     open_cents = getattr(order, "payment_open_cents", None)
     if open_cents is None:
         key, label, tone, overdue = "unknown", "Unbekannt", "neutral", False
@@ -252,6 +258,8 @@ def member_order_editable(order, member, now=None, *, eligible=None):
     """Whether the member may change this order in the open ordering phase."""
     if member is None or order.member_id != member.pk:
         return False
+    if member_rights_suspended(member):
+        return False
     editable_status = order.status == "reserved" or (
         order.status == "confirmed"
         and order.campaign.price_mode == "fixed"
@@ -262,6 +270,22 @@ def member_order_editable(order, member, now=None, *, eligible=None):
     if eligible is None:
         eligible = member_orders_eligible(order.member, timezone.localdate())
     return bool(eligible)
+
+
+def member_order_cancellable(order, member, now=None):
+    """Whether the member may cancel this binding order in the open ordering phase."""
+    if member is None or order.member_id != member.pk:
+        return False
+    if member_rights_suspended(member) or not member_orders_eligible(order.member, timezone.localdate()):
+        return False
+    allowed_status = order.status == "reserved" or (
+        order.status == "confirmed"
+        and order.campaign.price_mode == "fixed"
+        and order.pickup_status == "not_ready"
+    )
+    if not allowed_status:
+        return False
+    return campaign_is_orderable(order.campaign, now or timezone.now())
 
 
 def active_member_order(member, campaign):
@@ -311,75 +335,164 @@ def _preview_unit_price(campaign, product_row):
     return None
 
 
-def _preview_line(campaign, product_row, quantity):
-    error = _preview_quantity_error(product_row, quantity)
-    if error:
-        return error, None, None
+def _empty_preview_row(product_row, quantity, error):
+    return {
+        "campaign_product": product_row,
+        "product": product_row.product,
+        "quantity": quantity,
+        "unit_price_cents": None,
+        "unit_price_min_cents": None,
+        "unit_price_max_cents": None,
+        "unit_price_label": "—",
+        "line_total_cents": None,
+        "line_total_min_cents": None,
+        "line_total_max_cents": None,
+        "line_total_label": "—",
+        "error": error,
+    }
+
+
+def _exact_preview_row(product_row, quantity, unit_price, line_total):
+    label = pricing.money(unit_price)
+    return {
+        "campaign_product": product_row,
+        "product": product_row.product,
+        "quantity": quantity,
+        "unit_price_cents": unit_price,
+        "unit_price_min_cents": unit_price,
+        "unit_price_max_cents": unit_price,
+        "unit_price_label": label,
+        "line_total_cents": line_total,
+        "line_total_min_cents": line_total,
+        "line_total_max_cents": line_total,
+        "line_total_label": pricing.money(line_total),
+        "error": "",
+    }
+
+
+def _range_preview_row(product_row, quantity, unit_range, total_range):
+    low_unit, high_unit = unit_range
+    low_total, high_total = total_range
+    return {
+        "campaign_product": product_row,
+        "product": product_row.product,
+        "quantity": quantity,
+        "unit_price_cents": None,
+        "unit_price_min_cents": low_unit,
+        "unit_price_max_cents": high_unit,
+        "unit_price_label": pricing.money_range(low_unit, high_unit),
+        "line_total_cents": None,
+        "line_total_min_cents": low_total,
+        "line_total_max_cents": high_total,
+        "line_total_label": pricing.money_range(low_total, high_total),
+        "error": "",
+    }
+
+
+def _preview_exact_line(campaign, product_row, quantity):
     unit_price = _preview_unit_price(campaign, product_row)
     if unit_price is None:
-        return "", None, None
+        return "Preis für dieses Produkt fehlt.", None
     try:
         line_total = pricing.validate_line(quantity, unit_price)
     except ValidationError as exc:
-        return " ".join(exc.messages), unit_price, None
-    return "", unit_price, line_total
+        return " ".join(exc.messages), None
+    return "", _exact_preview_row(product_row, quantity, unit_price, line_total)
 
 
-def _preview_total(all_priced, priced_lines, errors):
-    if not all_priced:
-        return None
-    if not priced_lines:
-        return 0
+def _preview_range_line(product_row, quantity):
     try:
-        return pricing.exact_total(priced_lines)
+        low_unit, high_unit = pricing.price_range_for_quantity(product_row, quantity)
+        low_total = pricing.validate_line(quantity, low_unit)
+        high_total = pricing.validate_line(quantity, high_unit)
     except ValidationError as exc:
-        errors.append(" ".join(exc.messages))
-        return None
+        return " ".join(exc.messages), None
+    return "", _range_preview_row(
+        product_row, quantity, (low_unit, high_unit), (low_total, high_total),
+    )
 
 
-def preview_for_campaign(campaign, product_rows, quantities):
-    """Server-side live preview. Empty selection is allowed (zero rows)."""
+def _collect_preview_rows(campaign, product_rows, quantities, variable_pending):
     rows = []
     errors = []
-    priced_lines = []
-    all_priced = True
+    exact_lines = []
+    low_total = 0
+    high_total = 0
+    all_exact = True
     for product_row in product_rows:
         selected, quantity = _preview_quantity(quantities.get(str(product_row.pk)))
         if not selected:
             continue
-        error, unit_price, line_total = _preview_line(campaign, product_row, quantity)
+        error = _preview_quantity_error(product_row, quantity)
+        row = None
+        if not error:
+            if variable_pending:
+                error, row = _preview_range_line(product_row, quantity)
+            else:
+                error, row = _preview_exact_line(campaign, product_row, quantity)
         if error:
             errors.append(error)
-            all_priced = False
-        elif unit_price is None:
-            all_priced = False
+            all_exact = False
+            rows.append(_empty_preview_row(product_row, quantity, error))
+            continue
+        if variable_pending:
+            low_total += row["line_total_min_cents"]
+            high_total += row["line_total_max_cents"]
         else:
-            priced_lines.append((quantity, unit_price))
-        rows.append({
-            "campaign_product": product_row,
-            "product": product_row.product,
-            "quantity": quantity,
-            "unit_price_cents": unit_price,
-            "unit_price_label": pricing.money(unit_price) if unit_price is not None else "Staffelpreis nach Bestellschluss",
-            "line_total_cents": line_total,
-            "line_total_label": pricing.money(line_total) if line_total is not None else "—",
-            "error": error,
-        })
-    total_cents = _preview_total(all_priced, priced_lines, errors)
-    all_priced = total_cents is not None or not priced_lines and not errors and all_priced
+            exact_lines.append((quantity, row["unit_price_cents"]))
+        rows.append(row)
+    return rows, errors, exact_lines, low_total, high_total, all_exact
+
+
+def _variable_preview_totals(rows, errors, low_total, high_total):
+    if errors:
+        return errors, None, None, "Bitte Eingaben prüfen"
+    if not rows:
+        return errors, None, None, "Noch keine Menge ausgewählt."
+    if low_total > pricing.MAX_CENTS or high_total > pricing.MAX_CENTS:
+        errors.append("Gesamtbetrag überschreitet das zulässige Limit.")
+        return errors, None, None, "Bitte Eingaben prüfen"
+    return errors, low_total, high_total, pricing.money_range(low_total, high_total)
+
+
+def _exact_preview_totals(exact_lines, errors, all_exact):
+    total_cents = None
+    if all_exact and not errors:
+        if exact_lines:
+            try:
+                total_cents = pricing.exact_total(exact_lines)
+            except ValidationError as exc:
+                errors.append(" ".join(exc.messages))
+        else:
+            total_cents = 0
+    total_label = pricing.money(total_cents) if total_cents is not None else "Bitte Eingaben prüfen"
+    return errors, total_cents, total_cents, total_cents, total_label, total_cents is not None
+
+
+def preview_for_campaign(campaign, product_rows, quantities):
+    """Server-side live preview. Empty selection is allowed (zero rows)."""
     variable_pending = campaign.price_mode == "variable" and campaign.prices_finalized_at is None
-    if total_cents is not None:
-        total_label = pricing.money(total_cents)
-    elif variable_pending:
-        total_label = "Wird nach Bestellschluss festgelegt"
+    rows, errors, exact_lines, low_total, high_total, all_exact = _collect_preview_rows(
+        campaign, product_rows, quantities, variable_pending,
+    )
+    if variable_pending:
+        errors, total_min_cents, total_max_cents, total_label = _variable_preview_totals(
+            rows, errors, low_total, high_total,
+        )
+        total_cents = None
+        all_priced = False
     else:
-        total_label = "Bitte Eingaben prüfen"
+        errors, total_cents, total_min_cents, total_max_cents, total_label, all_priced = (
+            _exact_preview_totals(exact_lines, errors, all_exact)
+        )
     return {
         "rows": rows,
         "errors": errors,
         "has_errors": bool(errors),
         "all_priced": all_priced,
         "total_cents": total_cents,
+        "total_min_cents": total_min_cents,
+        "total_max_cents": total_max_cents,
         "total_label": total_label,
         "variable_pending": variable_pending,
     }
@@ -392,20 +505,97 @@ def _snapshot_preview_row(item):
         supplier=SimpleNamespace(name=item.supplier_name),
         unit=SimpleNamespace(name=item.unit_name, abbreviation=item.unit_abbreviation),
     )
+    tiers_list = [
+        SimpleNamespace(min_quantity=tier.min_quantity, unit_price_cents=tier.unit_price_cents)
+        for tier in item.campaign_product.tiers.all()
+    ]
+    snapshot_price = item.unit_price_cents
     return SimpleNamespace(
         pk=item.campaign_product_id,
         product=product,
         min_quantity=item.campaign_product.min_quantity,
         max_quantity=item.campaign_product.max_quantity,
-        fixed_unit_price_cents=item.campaign_product.fixed_unit_price_cents,
-        final_unit_price_cents=item.campaign_product.final_unit_price_cents,
+        fixed_unit_price_cents=(
+            snapshot_price if snapshot_price is not None
+            else item.campaign_product.fixed_unit_price_cents
+        ),
+        final_unit_price_cents=(
+            snapshot_price if snapshot_price is not None
+            else item.campaign_product.final_unit_price_cents
+        ),
+        tiers_list=tiers_list,
     )
 
 
 def preview_for_order_items(campaign, items):
     items = list(items)
-    quantities = {str(item.campaign_product_id): item.quantity for item in items}
+    if not all(hasattr(item, "effective_quantity") for item in items):
+        items = apply_effective_quantities(items)
+    quantities = {
+        str(item.campaign_product_id): getattr(item, "effective_quantity", item.quantity)
+        for item in items
+    }
     return preview_for_campaign(campaign, [_snapshot_preview_row(item) for item in items], quantities)
+
+
+def _item_price_labels(items, preview=None):
+    preview_rows = {
+        str(row["campaign_product"].pk): row for row in (preview or {}).get("rows", [])
+    }
+    for item in items:
+        effective_quantity = getattr(item, "effective_quantity", item.quantity)
+        unit_price = item.unit_price_cents
+        if unit_price is not None:
+            item.effective_line_total_cents = effective_quantity * unit_price
+        else:
+            item.effective_line_total_cents = item.line_total_cents
+        row = preview_rows.get(str(item.campaign_product_id))
+        if row is not None and not row["error"]:
+            item.unit_price_label = row["unit_price_label"]
+            item.line_total_label = row["line_total_label"]
+        else:
+            item.unit_price_label = pricing.money(unit_price)
+            item.line_total_label = pricing.money(item.effective_line_total_cents)
+    return items
+
+
+def _snapshot_order_products(items):
+    rows = []
+    for item in items:
+        campaign_product = item.campaign_product
+        product = SimpleNamespace(
+            name=item.product_name,
+            category=SimpleNamespace(name=item.category_name),
+            supplier=SimpleNamespace(name=item.supplier_name),
+            unit=SimpleNamespace(name=item.unit_name, abbreviation=item.unit_abbreviation),
+        )
+        unit = product.unit
+        unit_label = f"{unit.name} ({unit.abbreviation})" if unit.abbreviation else unit.name
+        price_label = (
+            f"{pricing.money(item.unit_price_cents)} je {unit_label}"
+            if item.unit_price_cents is not None else "Preis ausstehend"
+        )
+        row = SimpleNamespace(
+            pk=item.campaign_product_id,
+            product=product,
+            min_quantity=campaign_product.min_quantity,
+            max_quantity=campaign_product.max_quantity,
+            fixed_unit_price_cents=item.unit_price_cents,
+            final_unit_price_cents=item.unit_price_cents,
+            price_label=price_label,
+            tiers_list=[],
+            tier_labels=[],
+            max_label=(
+                f"Höchstens {campaign_product.max_quantity} {unit_label}"
+                if campaign_product.max_quantity else ""
+            ),
+            min_label=(
+                f"Mindestens {campaign_product.min_quantity} {unit_label}"
+                if campaign_product.min_quantity > 1 else ""
+            ),
+        )
+        rows.append(row)
+    return rows
 
 
 # --- Member orders ------------------------------------------------------------
@@ -441,7 +631,264 @@ def order_items(order):
     return OrderItem.objects.filter(order=order).select_related(
         "campaign_product", "campaign_product__product", "campaign_product__product__unit",
         "campaign_product__product__supplier", "campaign_product__product__category",
-    ).order_by("pk")
+    ).prefetch_related("campaign_product__tiers").order_by("pk")
+
+
+def _decorate_shortfall_credits(credits):
+    for credit in credits:
+        credit.total_label = pricing.money(credit.total_cents)
+        rows = credit.positions if isinstance(credit.positions, list) else []
+        credit.short_delivery_reference_label = credit.short_delivery_reference
+        credit.legacy_without_evidence_label = (
+            "Bestand ohne historischen Nachweis" if credit.legacy_without_evidence else ""
+        )
+        credit.position_rows = [
+            {
+                "product_name": row.get("product_name", "Produkt"),
+                "quantity": row.get("quantity"),
+                "unit_name": row.get("unit_name", ""),
+                "unit_abbreviation": row.get("unit_abbreviation", ""),
+                "unit_price_cents": row.get("unit_price_cents"),
+                "amount_cents": row.get("amount_cents"),
+                "unit_price_label": pricing.money(row.get("unit_price_cents")),
+                "amount_label": pricing.money(row.get("amount_cents")),
+            }
+            for row in rows if isinstance(row, dict)
+        ]
+    return credits
+
+
+def order_shortfall_credits(order):
+    return _decorate_shortfall_credits(list(
+        OrderShortfallCredit.objects.filter(order=order)
+        .select_related("actor", "adjustment").order_by("created_at", "pk")
+    ))
+
+
+@contextmanager
+def _invoice_consistent_read():
+    if connection.in_atomic_block:
+        yield
+        return
+    with transaction.atomic():
+        if connection.vendor == "postgresql":
+            with connection.cursor() as cursor:
+                cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        yield
+
+
+def invoice_ready(order, items=None):
+    if order is None or order.confirmed_at is None or type(order.total_cents) is not int:
+        return False
+    if order.payment_receivable_id is None:
+        return False
+    if items is not None:
+        return not any(item.unit_price_cents is None for item in items)
+    return not order.items.filter(unit_price_cents__isnull=True).exists()
+
+
+def invoice_projection(order, *, campaign_visible=True):
+    with _invoice_consistent_read():
+        if order is not None:
+            order = Order.objects.select_related(
+                "campaign", "member", "payment_receivable",
+            ).filter(pk=order.pk).first()
+        if (order is None or order.confirmed_at is None
+                or type(order.total_cents) is not int or order.payment_receivable_id is None):
+            raise PermissionDenied
+        return _invoice_projection_snapshot(order, campaign_visible=campaign_visible)
+
+
+def _invoice_projection_snapshot(order, *, campaign_visible=True):
+    all_items = apply_effective_quantities(list(order_items(order)))
+    if any(item.unit_price_cents is None for item in all_items):
+        raise PermissionDenied
+    original_rows = []
+    original_total = 0
+    for item in all_items:
+        if item.quantity <= 0:
+            continue
+        line_total = item.quantity * item.unit_price_cents
+        original_total += line_total
+        original_rows.append({
+            "product_name": item.product_name,
+            "supplier_name": item.supplier_name,
+            "unit_name": item.unit_name,
+            "unit_abbreviation": item.unit_abbreviation,
+            "quantity": item.quantity,
+            "unit_price_cents": item.unit_price_cents,
+            "unit_price_label": pricing.money(item.unit_price_cents),
+            "line_total_cents": line_total,
+            "line_total_label": pricing.money(line_total),
+        })
+    current_rows = []
+    current_total = 0
+    for item in all_items:
+        quantity = getattr(item, "effective_quantity", item.quantity)
+        if quantity <= 0:
+            continue
+        line_total = quantity * item.unit_price_cents
+        current_total += line_total
+        current_rows.append({
+            "product_name": item.product_name,
+            "supplier_name": item.supplier_name,
+            "unit_name": item.unit_name,
+            "unit_abbreviation": item.unit_abbreviation,
+            "quantity": quantity,
+            "original_quantity": item.quantity,
+            "correction_quantity": getattr(item, "correction_quantity", 0),
+            "unit_price_cents": item.unit_price_cents,
+            "unit_price_label": pricing.money(item.unit_price_cents),
+            "line_total_cents": line_total,
+            "line_total_label": pricing.money(line_total),
+        })
+    if current_total != order.total_cents:
+        raise PermissionDenied
+    amendments = list(
+        order.amendments.select_related("actor")
+        .prefetch_related("item_corrections__order_item")
+        .order_by("created_at", "pk")
+    )
+    amendment_rows = []
+    for amendment in amendments:
+        corrections = []
+        for correction in amendment.item_corrections.all():
+            item = correction.order_item
+            corrections.append({
+                "product_name": item.product_name,
+                "unit_name": item.unit_name,
+                "unit_abbreviation": item.unit_abbreviation,
+                "quantity_delta": correction.quantity_delta,
+                "before_quantity": correction.before_quantity,
+                "after_quantity": correction.after_quantity,
+                "unit_price_cents": correction.unit_price_cents,
+                "unit_price_label": pricing.money(correction.unit_price_cents),
+                "amount_delta_cents": correction.amount_delta_cents,
+                "amount_delta_label": pricing.money(correction.amount_delta_cents),
+            })
+        amendment_rows.append({
+            "created_at": amendment.created_at,
+            "reason": amendment.reason,
+            "source": amendment.get_source_display(),
+            "total_before_cents": amendment.total_before_cents,
+            "total_before_label": pricing.money(amendment.total_before_cents),
+            "total_after_cents": amendment.total_after_cents,
+            "total_after_label": pricing.money(amendment.total_after_cents),
+            "delta_cents": amendment.delta_cents,
+            "delta_label": pricing.money(amendment.delta_cents),
+            "corrections": corrections,
+        })
+    if amendments and amendments[0].total_before_cents != original_total:
+        raise PermissionDenied
+    credits = order_shortfall_credits(order)
+    credits_total = sum(credit.total_cents for credit in credits)
+    ledger_row = (
+        balances.receivable_rows(
+            Receivable.objects.filter(pk=order.payment_receivable_id),
+        ).values(
+            "amount_cents", "adjustment_total", "assignment_total", "release_total", "open_cents",
+        ).first()
+    )
+    if ledger_row is None:
+        raise PermissionDenied
+    liability_cents = ledger_row["amount_cents"] + (ledger_row["adjustment_total"] or 0)
+    assigned_cents = (ledger_row["assignment_total"] or 0) - (ledger_row["release_total"] or 0)
+    outstanding_cents = ledger_row["open_cents"]
+    amendments_delta = order.total_cents - original_total
+    expected_liability = order.total_cents - credits_total
+    other_adjustment_cents = liability_cents - expected_liability
+    cancelled = order.status == "cancelled"
+    credit_fully_settled = bool(credits) and liability_cents <= 0
+    if cancelled:
+        status_key, status_label = "cancelled", "Storniert"
+    elif credit_fully_settled:
+        status_key, status_label = "credited", "Durch Gutschrift ausgeglichen"
+    elif liability_cents <= 0:
+        status_key, status_label = "zero", "Keine Forderung"
+    elif outstanding_cents <= 0:
+        status_key, status_label = "paid", "Bezahlt"
+    elif assigned_cents > 0:
+        status_key, status_label = "partial", "Teilweise bezahlt"
+    else:
+        status_key, status_label = "open", "Offen / unbezahlt"
+    if credits and liability_cents > 0 and not cancelled:
+        status_label = f"Teilweise gutgeschrieben · {status_label}"
+    due_label = order.due_on.strftime("%d.%m.%Y") if order.due_on else "—"
+    if cancelled:
+        current_due_label = "Keine Zahlungsfälligkeit (storniert)"
+    elif liability_cents <= 0:
+        current_due_label = (
+            "Keine Zahlungsfälligkeit (durch Gutschrift ausgeglichen)"
+            if credits else "Keine Zahlungsfälligkeit"
+        )
+    elif outstanding_cents <= 0:
+        current_due_label = "Keine offene Fälligkeit (bezahlt)"
+    else:
+        current_due_label = due_label
+    if cancelled:
+        document_label = "Stornierter Rechnungsbeleg"
+    elif credit_fully_settled:
+        document_label = "Rechnungsbeleg (durch Gutschrift ausgeglichen)"
+    else:
+        document_label = "Rechnung"
+    return {
+        "order": order,
+        "campaign": order.campaign,
+        "campaign_title": order.campaign.title if campaign_visible else "Geschützte Kampagne",
+        "campaign_visible": campaign_visible,
+        "member": order.member,
+        "items": current_rows,
+        "original_items": original_rows,
+        "amendments": amendment_rows,
+        "shortfall_credits": credits,
+        "original_total_cents": original_total,
+        "original_total_label": pricing.money(original_total),
+        "total_cents": order.total_cents,
+        "total_label": pricing.money(order.total_cents),
+        "amendments_delta_cents": amendments_delta,
+        "amendments_delta_label": pricing.money(amendments_delta),
+        "credits_total_cents": credits_total,
+        "credits_total_label": pricing.money(credits_total),
+        "other_adjustment_cents": other_adjustment_cents,
+        "other_adjustment_label": pricing.money(other_adjustment_cents),
+        "liability_cents": liability_cents,
+        "liability_label": pricing.money(liability_cents),
+        "assigned_cents": assigned_cents,
+        "assigned_label": pricing.money(assigned_cents),
+        "outstanding_cents": outstanding_cents,
+        "outstanding_label": pricing.money(outstanding_cents),
+        "due_on_label": due_label,
+        "current_due_label": current_due_label,
+        "status_key": status_key,
+        "status_label": status_label,
+        "document_label": document_label,
+        "confirmed_label": order.confirmed_at.strftime("%d.%m.%Y %H:%M") if order.confirmed_at else "",
+        "revision_label": f"Revision {order.revision}",
+    }
+
+
+def admin_invoice_context(request, order_id):
+    return invoice_projection(admin_order(request, order_id))
+
+
+def member_invoice_context(request, order_id):
+    order = own_order(request, order_id)
+    campaign_visible = (
+        order.campaign.visibility == "members"
+        and member_orders_eligible(order.member, timezone.localdate())
+    )
+    return invoice_projection(order, campaign_visible=campaign_visible)
+
+
+def _member_can_confirm_legacy(order, campaign, member):
+    return bool(
+        order.status == "reserved"
+        and not order.binding
+        and campaign.price_mode == "variable"
+        and campaign.prices_finalized_at is not None
+        and campaign.status in {"closed", "fulfilling"}
+        and member_orders_eligible(member, timezone.localdate())
+    )
 
 
 def member_order_projection(request, order_or_id):
@@ -449,38 +896,50 @@ def member_order_projection(request, order_or_id):
     member = access.current_member(request)
     if member is None or order.member_id != member.pk:
         raise PermissionDenied
-    items = list(order_items(order))
-    for item in items:
-        item.unit_price_label = pricing.money(item.unit_price_cents) if item.unit_price_cents is not None else "Offen"
-        item.line_total_label = pricing.money(item.line_total_cents) if item.line_total_cents is not None else "Offen"
     campaign = order.campaign
+    items = apply_effective_quantities(list(order_items(order)))
+    price_preview = preview_for_order_items(campaign, items) if order.status == "reserved" else None
+    items = _item_price_labels(items, preview=price_preview)
+    credits = order_shortfall_credits(order)
     now = timezone.now()
-    can_edit = member_order_editable(order, member, now)
-    can_cancel = order.status == "reserved" and campaign_is_orderable(campaign, now)
-    can_confirm = (
-        order.status == "reserved"
-        and campaign.prices_finalized_at is not None
-        and campaign.status in {"closed", "fulfilling"}
-        and member_orders_eligible(member, timezone.localdate())
-    )
-    preview = None
-    if can_confirm:
-        preview = preview_for_order_items(campaign, items)
+    can_edit = member_order_editable(order, member, now) and not credits
+    can_cancel = member_order_cancellable(order, member, now) and not credits
+    can_confirm = _member_can_confirm_legacy(order, campaign, member)
+    confirmation_preview = preview_for_order_items(campaign, items) if can_confirm else None
     campaign_visible = campaign.visibility == "members" and member_orders_eligible(member, timezone.localdate())
     return {
         "order": order, "items": items, "campaign": campaign,
         "campaign_visible": campaign_visible,
-        "can_edit": can_edit, "can_cancel": can_cancel, "can_confirm": can_confirm,
-        "confirmation_preview": preview,
+        "can_edit": can_edit, "can_cancel": can_cancel,
+        "can_confirm": can_confirm, "confirmation_preview": confirmation_preview,
+        "price_preview": price_preview, "shortfall_credits": credits,
+        "can_view_invoice": invoice_ready(order, items=items),
     }
+
+
+def _edit_products_and_quantities(order, items):
+    if order.status == "confirmed":
+        products = _snapshot_order_products(items)
+        quantities = {str(item.campaign_product_id): item.effective_quantity for item in items}
+        if order.campaign.price_mode == "fixed":
+            existing_keys = {str(item.campaign_product_id) for item in items}
+            extra = [
+                row for row in campaign_products(order.campaign)
+                if str(row.pk) not in existing_keys
+            ]
+            products = [*products, *decorate_campaign_products(order.campaign, extra)]
+        return products, quantities
+    products = decorate_campaign_products(order.campaign, list(campaign_products(order.campaign)))
+    quantities = {str(item.campaign_product_id): item.quantity for item in items}
+    return products, quantities
 
 
 def member_order_edit_context(request, order_id):
     order = own_order(request, order_id)
     if not member_order_editable(order, order.member):
         raise PermissionDenied
-    products = decorate_campaign_products(order.campaign, list(campaign_products(order.campaign)))
-    quantities = {str(item.campaign_product_id): item.quantity for item in order.items.all()}
+    items = apply_effective_quantities(list(order_items(order)))
+    products, quantities = _edit_products_and_quantities(order, items)
     preview = preview_for_campaign(order.campaign, products, quantities)
     return {"order": order, "campaign": order.campaign, "products": products,
             "quantities": quantities, "preview": preview}
@@ -674,42 +1133,69 @@ def admin_order(request, order_id):
     return decorate_order(order)
 
 
+def _admin_can_edit_order(order, campaign, *, has_credits):
+    if has_credits:
+        return False
+    if order.status == "reserved":
+        return campaign.prices_finalized_at is None and campaign.status in {"open", "closed"}
+    is_finalized_variable = (
+        campaign.price_mode == "variable" and campaign.prices_finalized_at is not None
+    )
+    return bool(
+        order.status == "confirmed"
+        and campaign.status in {"open", "closed", "fulfilling"}
+        and (campaign.price_mode == "fixed" or is_finalized_variable)
+        and order.pickup_status == "not_ready"
+        and not getattr(order, "has_pickups", False)
+    )
+
+
 def admin_order_detail_context(request, order_id):
     order = admin_order(request, order_id)
-    items = list(order_items(order))
-    for item in items:
-        item.unit_price_label = pricing.money(item.unit_price_cents) if item.unit_price_cents is not None else "Offen"
-        item.line_total_label = pricing.money(item.line_total_cents) if item.line_total_cents is not None else "Offen"
     campaign = order.campaign
-    can_confirm = (
+    items = apply_effective_quantities(list(order_items(order)))
+    price_preview = preview_for_order_items(campaign, items) if order.status == "reserved" else None
+    items = _item_price_labels(items, preview=price_preview)
+    credits = order_shortfall_credits(order)
+    has_pickups = bool(getattr(order, "has_pickups", False))
+    cancel_blocked_by_pickup = order.status in {"reserved", "confirmed"} and has_pickups
+    can_confirm = bool(
         order.status == "reserved"
+        and not order.binding
+        and campaign.price_mode == "variable"
         and campaign.prices_finalized_at is not None
         and campaign.status in {"closed", "fulfilling"}
     )
-    preview = None
-    if can_confirm:
-        preview = preview_for_order_items(campaign, items)
-    has_pickups = bool(getattr(order, "has_pickups", False))
-    cancel_blocked_by_pickup = order.status in {"reserved", "confirmed"} and has_pickups
+    confirmation_preview = preview_for_order_items(campaign, items) if can_confirm else None
     return {
         "order": order, "items": items, "campaign": campaign,
-        "can_edit": order.status == "reserved" and campaign.prices_finalized_at is None
-        and campaign.status in {"open", "closed"},
-        "can_cancel": order.status in {"reserved", "confirmed"} and not has_pickups,
+        "can_edit": _admin_can_edit_order(order, campaign, has_credits=bool(credits)),
+        "can_cancel": (
+            order.status in {"reserved", "confirmed"} and not has_pickups and not credits
+        ),
         "cancel_blocked_by_pickup": cancel_blocked_by_pickup,
         "can_confirm": can_confirm,
+        "confirmation_preview": confirmation_preview,
         "can_mark_ready": order.status == "confirmed" and order.pickup_status == "not_ready",
         "can_mark_collected": order.status == "confirmed" and order.pickup_status == "ready",
-        "confirmation_preview": preview,
+        "price_preview": price_preview,
+        "shortfall_credits": credits,
+        "can_view_invoice": invoice_ready(order, items=items),
+        "can_credit_shortfall": (
+            campaign.status == "fulfilling"
+            and order.status in {"confirmed", "fulfilled"}
+            and order.payment_receivable_id is not None
+        ),
     }
 
 
 def admin_order_edit_context(request, order_id):
     order = admin_order(request, order_id)
-    if order.status != "reserved" or order.campaign.prices_finalized_at is not None:
+    credits = list(OrderShortfallCredit.objects.filter(order=order).values_list("pk", flat=True))
+    if not _admin_can_edit_order(order, order.campaign, has_credits=bool(credits)):
         raise PermissionDenied
-    products = decorate_campaign_products(order.campaign, list(campaign_products(order.campaign)))
-    quantities = {str(item.campaign_product_id): item.quantity for item in order.items.all()}
+    items = apply_effective_quantities(list(order_items(order)))
+    products, quantities = _edit_products_and_quantities(order, items)
     preview = preview_for_campaign(order.campaign, products, quantities)
     return {"order": order, "campaign": order.campaign, "products": products,
             "quantities": quantities, "preview": preview}
@@ -766,7 +1252,11 @@ def admin_offline_member(request, member_id):
     if member is None or not access.can_view_member(request, member):
         raise PermissionDenied
     if not member_orders_eligible(member, timezone.localdate()):
-        raise ValidationError("Für dieses Mitglied sind Sammelbestellungen derzeit nicht freigegeben.")
+        reason = eligibility_reason(member, timezone.localdate())
+        raise ValidationError(
+            f"{reason} Sammelbestellungen sind für dieses Mitglied derzeit nicht freigegeben."
+            if reason else "Für dieses Mitglied sind Sammelbestellungen derzeit nicht freigegeben.",
+        )
     if member.archived_at:
         raise ValidationError("Archivierte Mitglieder können nicht erfasst werden.")
     return member
@@ -778,10 +1268,11 @@ def admin_offline_member(request, member_id):
 def aggregation_rows(request, *, campaign_id=""):
     """Grouped quantities per campaign/product with paid/unpaid separation.
 
-    B05 is open; the conservative synthetic assumption is that confirmed
-    quantities (including still unpaid orders) form the supplier demand while
-    unpaid quantities are shown separately. No silent truncation: more than
-    MAX_AGGREGATION_ROWS raises an explicit validation error.
+    Orders are binding from submission; after price finalization they are
+    automatically confirmed and form the supplier demand including still unpaid
+    orders, while unpaid quantities are shown separately. Open binding orders
+    before price finalization stay in their own bucket. No silent truncation:
+    more than MAX_AGGREGATION_ROWS raises an explicit validation error.
     """
     actor = access.actor(request)
     if actor is None:
@@ -808,8 +1299,17 @@ def aggregation_rows(request, *, campaign_id=""):
         ).values("open_cents")[:1],
         output_field=BigIntegerField(),
     )
+    correction_subquery = Subquery(
+        OrderItemCorrection.objects.filter(order_item_id=OuterRef("pk"))
+        .values("order_item_id").annotate(total=Sum("quantity_delta")).values("total")[:1],
+        output_field=IntegerField(),
+    )
     item_rows = (
         OrderItem.objects.filter(order__campaign_id__in=campaign_ids)
+        .annotate(
+            correction_delta=Coalesce(correction_subquery, Value(0), output_field=IntegerField()),
+        )
+        .annotate(effective_quantity=F("quantity") + F("correction_delta"))
         .annotate(open_cents=open_subquery)
         .values(
             "order__campaign_id", "campaign_product_id", "product_name", "category_name",
@@ -817,23 +1317,33 @@ def aggregation_rows(request, *, campaign_id=""):
         )
         .annotate(
             reserved_qty=Coalesce(Sum(Case(
-                When(order__status="reserved", then=F("quantity")),
+                When(order__status="reserved", order__binding=True, then=F("effective_quantity")),
+                default=Value(0), output_field=IntegerField(),
+            )), Value(0)),
+            legacy_reserved_qty=Coalesce(Sum(Case(
+                When(order__status="reserved", order__binding=False, then=F("effective_quantity")),
                 default=Value(0), output_field=IntegerField(),
             )), Value(0)),
             confirmed_qty=Coalesce(Sum(Case(
-                When(order__status__in=("confirmed", "fulfilled"), then=F("quantity")),
+                When(order__status__in=("confirmed", "fulfilled"), then=F("effective_quantity")),
                 default=Value(0), output_field=IntegerField(),
             )), Value(0)),
             paid_qty=Coalesce(Sum(Case(
-                When(order__status__in=("confirmed", "fulfilled"), open_cents__lte=0, then=F("quantity")),
+                When(
+                    order__status__in=("confirmed", "fulfilled"), open_cents__lte=0,
+                    then=F("effective_quantity"),
+                ),
                 default=Value(0), output_field=IntegerField(),
             )), Value(0)),
             unpaid_qty=Coalesce(Sum(Case(
-                When(order__status__in=("confirmed", "fulfilled"), open_cents__gt=0, then=F("quantity")),
+                When(
+                    order__status__in=("confirmed", "fulfilled"), open_cents__gt=0,
+                    then=F("effective_quantity"),
+                ),
                 default=Value(0), output_field=IntegerField(),
             )), Value(0)),
             cancelled_qty=Coalesce(Sum(Case(
-                When(order__status="cancelled", then=F("quantity")),
+                When(order__status="cancelled", then=F("effective_quantity")),
                 default=Value(0), output_field=IntegerField(),
             )), Value(0)),
         )
@@ -864,6 +1374,7 @@ def aggregation_rows(request, *, campaign_id=""):
             "supplier_name": row["supplier_name"], "unit_name": row["unit_name"],
             "unit_abbreviation": row["unit_abbreviation"],
             "reserved": row["reserved_qty"] or 0,
+            "legacy_reserved": row["legacy_reserved_qty"] or 0,
             "confirmed": row["confirmed_qty"] or 0,
             "paid": row["paid_qty"] or 0,
             "unpaid": row["unpaid_qty"] or 0,

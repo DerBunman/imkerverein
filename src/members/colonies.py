@@ -7,7 +7,7 @@ from django.db.models.functions import Coalesce
 from accounts import mfa, role_admin
 from accounts.request_cache import read_cached
 
-from . import member_admin, profile, reporting_clock
+from . import entry_rules, member_admin, profile, reporting_clock
 from .models import (
     ColonyCount,
     ColonyCountRevision,
@@ -169,6 +169,15 @@ def reporting_dates_allow(year, today, *, administrator=False):
     return today >= year.opens_on or (administrator and today >= year.reference_date)
 
 
+def reporting_deadline_open(year, today):
+    """Own member editing is allowed only through the configured inclusive deadline."""
+    return bool(year and today and year.opens_on <= today <= year.closes_on)
+
+
+def own_editing_closed(year, today):
+    return bool(year and today and today > year.closes_on)
+
+
 def may_report(member, year, *, administrator=False):
     return (reporting_dates_allow(year, reporting_clock.today(), administrator=administrator)
             and membership_at_reference(member, year, administrator=administrator))
@@ -254,7 +263,7 @@ def create_year(request, *, year, reference_date, opens_on, closes_on, notify_on
 
 
 @transaction.atomic
-def record(request, *, year, expected, count, reason, member_id=None):
+def record(request, *, year, expected, count, reason, member_id=None, late_report_exception=False):
     """Own writes and administrative corrections share the exact same revision path."""
     role_admin.lock_control()
     administrator = member_id is not None
@@ -269,14 +278,23 @@ def record(request, *, year, expected, count, reason, member_id=None):
     campaign = ColonyReportingYear.objects.select_for_update().filter(pk=year).first()
     if campaign is None or not may_report(member, campaign, administrator=administrator):
         raise ValidationError("Für dieses Mitglied oder diesen Zeitraum ist keine Meldung zulässig.")
+    if not administrator and own_editing_closed(campaign, reporting_clock.today()):
+        raise ValidationError(
+            "Die Meldefrist ist abgelaufen. Eigene Bearbeitung ist nur in der offenen Frist möglich; "
+            "bitte eine begründete Nachmeldung über die Mitgliederverwaltung beantragen."
+        )
     from fees.models import AnnualAssessment
 
     if AnnualAssessment.objects.filter(member=member, campaign=campaign).exists():
         raise ValidationError("Nach Abrechnung bitte einen Änderungsantrag stellen.")
-    return persist_revision(actor, member, campaign, expected, count, reason, administrator=administrator)
+    return persist_revision(
+        actor, member, campaign, expected, count, reason, administrator=administrator,
+        late_report_exception=late_report_exception,
+    )
 
 
-def persist_revision(actor, member, campaign, expected, count, reason, *, administrator):
+def persist_revision(actor, member, campaign, expected, count, reason, *, administrator,
+                     late_report_exception=False, late_report_reason=None):
     """Internal writer; caller authorizes and holds control/member/campaign locks."""
     year = campaign.pk
     reason = reason.strip()
@@ -288,6 +306,17 @@ def persist_revision(actor, member, campaign, expected, count, reason, *, admini
         raise ValidationError("Die Meldung wurde inzwischen geändert. Bitte neu laden.")
     if previous and previous.count == count:
         return previous
+    is_increase = entry_rules.colony_report_increase(
+        previous.count if previous else None, count,
+    )
+    today = reporting_clock.today()
+    if not administrator and is_increase and entry_rules.report_after_cutoff(year, today):
+        raise ValidationError(entry_rules.COLONY_LATE_INCREASE_ADMIN_REQUIRED)
+    exception_reason = reason if late_report_reason is None else late_report_reason
+    late_details = entry_rules.validate_late_report_exception(
+        year, campaign.closes_on, today, late_report_exception, exception_reason,
+        is_increase=is_increase,
+    )
     if (administrator or previous) and not reason:
         raise ValidationError("Bitte einen Grund für die Erfassung oder Korrektur angeben.")
     if report is None:
@@ -302,6 +331,11 @@ def persist_revision(actor, member, campaign, expected, count, reason, *, admini
         member=member, actor=actor, action="colony_report",
         details={"year": year, "reference_date": campaign.reference_date.isoformat(), "revision": revision.number,
                  "before": previous.count if previous else None, "after": count, "reason": reason,
-                 "source": "administration" if administrator else "self_service"},
+                 "source": "administration" if administrator else "self_service",
+                 "late_report_after_cutoff": late_details["after_cutoff"],
+                 "late_report_after_deadline": late_details["after_deadline"],
+                 "late_report_increase": late_details["late_report_increase"],
+                 "late_report_exception": late_details["late_report_exception"],
+                 "late_report_reason": late_details["late_report_reason"]},
     )
     return revision

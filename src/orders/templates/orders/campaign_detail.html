@@ -21,10 +21,10 @@
 {% if existing_order %}
 <section class="card">
   <h2>Bestehende Bestellung</h2>
-  <p>Du hast für diese Kampagne bereits eine Bestellung: <strong>{{ existing_order.order_number }}</strong> · {{ existing_order.get_status_display }}.</p>
+  <p>Du hast für diese Kampagne bereits eine Bestellung: <strong>{{ existing_order.order_number }}</strong> · {{ existing_order.status_display }}.</p>
   <p class="muted">{% if existing_order_editable %}Statt eine weitere Bestellung anzulegen, kannst du deine bestehende Bestellung bearbeiten, solange die Bestellfrist läuft und die Abholung noch nicht begonnen hat.{% else %}Eine weitere Bestellung ist nicht möglich. Die bestehende Bestellung kann derzeit nicht geändert werden; du kannst sie jederzeit ansehen.{% endif %}</p>
   <div class="admin-actions">
-    {% if existing_order_editable %}<a class="button" href="{% url 'orders:order_edit' existing_order.pk %}">{% if existing_order.status == "confirmed" %}Bestellung ändern{% else %}Reservierung ändern{% endif %}</a>{% endif %}
+    {% if existing_order_editable %}<a class="button" href="{% url 'orders:order_edit' existing_order.pk %}">Bestellung ändern</a>{% endif %}
     <a class="button secondary" href="{% url 'orders:order_detail' existing_order.pk %}">Bestellung ansehen</a>
   </div>
 </section>
@@ -33,6 +33,7 @@
 <form class="card admin-form" method="post" action="{% url 'orders:campaign_detail' campaign.pk %}" data-order-preview-form>
   {% csrf_token %}
   {{ form.submission_id }}{{ form.submission_id.errors }}
+  <input type="hidden" name="preview_token" value="{{ preview_token }}">
   <h2>Warenkorb</h2>
   <p class="muted">Mehrere Produkte kombinierbar. Mengen werden serverseitig geprüft; die Vorschau wird bei Eingaben automatisch aktualisiert. Ohne JavaScript bleiben „Vorschau berechnen“ und „Bestellung abschließen“ normal nutzbar.</p>
   <div class="portal-table-wrap" tabindex="0">
@@ -50,10 +51,10 @@
     <h2>Vorschau</h2>
     <div data-order-preview-result aria-busy="false">{% include "orders/_preview.html" with preview=preview only %}</div>
   </section>
-  <p class="muted">{% if campaign.price_mode == "fixed" %}Mit dem Abschluss wird die Bestellung sofort verbindlich; der Preis- und Mengenstand wird unveränderlich gespeichert und eine Forderung im Finanzledger erzeugt.{% else %}Die Reservierung ist zunächst unverbindlich. Nach Bestellschluss wird der finale Staffelpreis über die Gesamtmenge der Kampagne pro Produkt festgestellt; erst deine ausdrückliche Bestätigung erzeugt eine verbindliche Bestellung und Forderung.{% endif %}</p>
+  <p class="muted">{% if campaign.price_mode == "fixed" %}Mit dem Abschluss wird die Bestellung sofort verbindlich; der Preis- und Mengenstand wird unveränderlich gespeichert und eine Forderung im Finanzledger erzeugt.{% else %}Mit dem Abschluss wird die Bestellung verbindlich. Der endgültige Staffelpreis wird nach Bestellschluss über die Gesamtmenge der Kampagne pro Produkt festgestellt; die angezeigte Spanne ist der voraussichtliche Rechnungsbetrag. Eine Forderung entsteht erst mit der Preisfeststellung.{% endif %}</p>
   <div class="admin-actions">
     <button type="submit" class="button secondary" name="action" value="preview">Vorschau berechnen</button>
-    <button type="submit" name="action" value="order">{% if campaign.price_mode == "fixed" %}Bestellung verbindlich abschließen{% else %}Unverbindlich reservieren{% endif %}</button>
+    <button type="submit" name="action" value="order">Bestellung verbindlich abschließen</button>
   </div>
 </form>
 {% endif %}
