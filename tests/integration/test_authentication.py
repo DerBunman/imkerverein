@@ -1,10 +1,12 @@
 import logging
 from datetime import datetime, timedelta
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from django.conf import settings
 from django.contrib.auth.tokens import default_token_generator
+from django.contrib.sessions.models import Session
 from django.core import mail
 from django.test import Client, RequestFactory, override_settings
 from django.urls import reverse
@@ -95,6 +97,41 @@ def test_redirect_only_to_safe_hosts(client, account):
     client.post(url("logout"))
     assert login(client, next="//attacker.invalid/").url == url("home")
 
+
+
+def test_session_expiry_uses_eight_hours_of_inactivity(client, account):
+    assert settings.SESSION_COOKIE_AGE == 8 * 60 * 60
+    assert settings.SESSION_SAVE_EVERY_REQUEST is True
+    assert login(client).status_code == 302
+    session_key = client.session.session_key
+    first = Session.objects.get(pk=session_key).expire_date
+    later = timezone.now() + timedelta(hours=1)
+    with patch("django.contrib.sessions.backends.base.timezone.now", return_value=later):
+        assert client.get(url("home")).status_code == 200
+    second = Session.objects.get(pk=session_key).expire_date
+    assert second - first > timedelta(minutes=30)
+
+
+def test_expired_session_redirects_to_login_with_notice(client, account):
+    assert login(client).status_code == 302
+    session_key = client.session.session_key
+    Session.objects.filter(pk=session_key).delete()
+    response = client.get(reverse("member_admin:index") + "?page=2")
+    assert response.status_code == 302
+    target = urlsplit(response.url)
+    assert target.path == url("login")
+    assert parse_qs(target.query) == {"next": ["/verwaltung/mitglieder/?page=2"]}
+    page = client.get(response.url)
+    assert page.status_code == 200
+    assert "Deine Sitzung ist abgelaufen. Bitte melde dich erneut an." in page.content.decode()
+
+
+def test_anonymous_without_session_cookie_stays_forbidden_and_login_is_not_a_loop():
+    response = Client().get(reverse("member_admin:index"))
+    assert response.status_code == 403
+    stale = Client()
+    stale.cookies[settings.SESSION_COOKIE_NAME] = "stale-session-key"
+    assert stale.get(url("login")).status_code == 200
 
 def test_csrf_required_for_login_logout_and_reset(account):
     client = Client(enforce_csrf_checks=True)

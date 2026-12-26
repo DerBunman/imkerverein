@@ -71,9 +71,9 @@ def test_multiple_roles_and_direct_grant(member, context):
     {"user_id": -1},
 ])
 def test_untrusted_or_missing_context_denied(member, context, changes):
-    DirectPermissionGrant.objects.create(user=member, permission=PermissionCode.MEMBERS_READ)
-    assert not allows(member, PermissionCode.MEMBERS_READ)
-    assert not allows(member, PermissionCode.MEMBERS_READ, context=replace(context, **changes))
+    DirectPermissionGrant.objects.create(user=member, permission=PermissionCode.MEMBERS_MANAGE)
+    assert not allows(member, PermissionCode.MEMBERS_MANAGE)
+    assert not allows(member, PermissionCode.MEMBERS_MANAGE, context=replace(context, **changes))
 
 
 def test_scoped_roles_and_direct_grants(member, context):
@@ -132,6 +132,18 @@ def test_own_profile_needs_ownership_but_not_mfa(member, context):
     own = replace(context, resource="profile", is_owner=True, mfa_verified=False)
     assert allows(member, PermissionCode.PROFILE_READ_OWN, context=own)
     assert not allows(member, PermissionCode.PROFILE_READ_OWN, context=replace(own, is_owner=False))
+
+
+@pytest.mark.parametrize("code,resource", [
+    (PermissionCode.MEMBERS_READ, "members"),
+    (PermissionCode.DOCUMENTS_READ_OWN, "documents"),
+    (PermissionCode.DOCUMENTS_READ_SHARED, "documents"),
+])
+def test_read_only_member_and_document_access_without_mfa(member, context, code, resource):
+    DirectPermissionGrant.objects.create(user=member, permission=code)
+    plain = replace(context, resource=resource, mfa_verified=False)
+    assert allows(member, code, context=plain)
+    assert not allows(member, code, context=replace(plain, object_allowed=False))
 
 
 def test_database_constraints(member):

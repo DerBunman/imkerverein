@@ -5,6 +5,8 @@ from django.test import Client
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts import mfa
+from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from members import member_admin
 from members.models import (
@@ -54,6 +56,25 @@ def test_member_scope_and_contact(local_cms):
     assert b"Vorher:" not in reader_page.content
     assert manager.post(detail, data).status_code == 400
     assert MemberChange.objects.filter(member=first).count() == 1
+
+
+def test_members_read_without_mfa_can_list_and_view_detail(local_cms):
+    first = create_member("IV-no-mfa-1", "Sichtbar")
+    create_member("IV-no-mfa-2", "Zweite")
+    user = User.objects.create_user("member-reader-no-mfa@example.invalid",
+                                    password="Synthetic read-only passphrase 39!")
+    DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.MEMBERS_READ)
+    assert not mfa.requires_mfa(user)
+    client = Client()
+    client.force_login(user)
+    index = client.get(reverse("member_admin:index"))
+    assert index.status_code == 200
+    assert b"Sichtbar" in index.content and b"Zweite" in index.content
+    detail = client.get(reverse("member_admin:detail", kwargs={"key": first.pk}))
+    assert detail.status_code == 200
+    assert b"Sichtbar" in detail.content
+    assert client.post(reverse("member_admin:detail", kwargs={"key": first.pk}), {}).status_code == 403
+    assert client.get(reverse("member_admin:export")).status_code == 403
 
 
 def application(email, *, verified=True):
