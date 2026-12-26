@@ -48,7 +48,7 @@ from .helpers import (
 )
 from .helpers import path as cms_path
 from .helpers import publish as cms_publish
-from .orders_helpers import make_campaign, make_catalog
+from .orders_helpers import make_campaign, make_catalog, order_preview_token
 from .orders_helpers import make_member as make_order_member
 from .orders_helpers import request_for as order_request
 from .test_equipment import INVENTORY, make_loans, make_reservation, make_type
@@ -781,13 +781,14 @@ def test_search_orders_projects_bounded_positions_and_constant_queries(local_cms
         manager, manager_client, title="Projektionskampagne", product=product,
         price_mode="variable", tiers=((1, 500),),
     )
-    user, _member, member_client = member_account(
+    user, member, member_client = member_account(
         "search-order-projection-member", PermissionCode.ORDERS_MANAGE,
     )
     row = CampaignProduct.objects.get(campaign=campaign, product=product)
     order = order_services.create_own_order(
         order_request(user, member_client), campaign.pk, {str(row.pk): 1},
         submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 1}),
     )
     assert order.status == "reserved"
     extra_products = Product.objects.bulk_create([

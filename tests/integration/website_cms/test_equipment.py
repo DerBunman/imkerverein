@@ -56,7 +56,7 @@ def verify_email(user):
 
 
 def make_member(name, **options):
-    allowed = {"codes", "scope", "online", "active", "kind_key"}
+    allowed = {"codes", "scope", "online", "active", "kind_key", "rights_suspended"}
     if not set(options) <= allowed:
         raise TypeError("Unbekannte Mitgliedsoption.")
     codes = options.get("codes", ())
@@ -64,10 +64,12 @@ def make_member(name, **options):
     online = options.get("online", True)
     active = options.get("active", True)
     kind_key = options.get("kind_key", "ORDINARY")
+    rights_suspended = options.get("rights_suspended", False)
     user = User.objects.create_user(f"{name}@example.invalid", password="Synthetic equipment passphrase 39!")
     member = Member.objects.create(
         member_number=f"IV-{name}", given_names="Demo", family_name=name,
         user=user if online else None, contact_email=user.email if online else "",
+        rights_suspended=rights_suspended,
     )
     day = timezone.localdate()
     kind = MembershipType.objects.get(key=kind_key)
@@ -202,6 +204,9 @@ def test_eligibility_true_false_null_inactive_offline(local_cms):
     ineligible, ineligible_member, _ = make_member("elig-no", kind_key="PASSIVE")
     unresolved, unresolved_member, _ = make_member("elig-null", kind_key="HONORARY")
     inactive, inactive_member, _ = make_member("elig-inactive", active=False, kind_key="ORDINARY")
+    _, suspended_member, _ = make_member(
+        "elig-suspended", kind_key="ORDINARY", rights_suspended=True,
+    )
     offline = make_member("elig-offline", online=False, kind_key="ORDINARY")[1]
 
     day = timezone.localdate()
@@ -209,6 +214,10 @@ def test_eligibility_true_false_null_inactive_offline(local_cms):
     assert member_loans_eligible(ineligible_member, day) is False
     assert member_loans_eligible(unresolved_member, day) is False
     assert member_loans_eligible(inactive_member, day) is False
+    assert member_loans_eligible(suspended_member, day) is False
+    from equipment.eligibility import eligibility_reason
+
+    assert "ruhen" in eligibility_reason(suspended_member, day)
 
     manager, client = account("equip-elig-manager", INVENTORY, RESERVATION, MEMBERS_READ, MEMBERS_MANAGE)
     request = request_for(manager, client)

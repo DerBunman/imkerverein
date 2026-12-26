@@ -9,7 +9,7 @@ from django.utils import timezone
 from accounts import policy, role_admin
 from accounts.permissions import PermissionCode
 
-from . import applications, audit_history, import_csv, import_service, type_admin
+from . import applications, audit_history, entry_rules, import_csv, import_service, type_admin
 from .member_number import next_member_number
 from .models import (
     ApplicationDecision,
@@ -175,6 +175,9 @@ def _approve_application(application, actor, data, decision_date, reference):
     day = data["entry_date"]
     if kind is None or day is None or day > timezone.localdate():
         raise ValidationError("Aktiven Mitgliedschaftstyp und gültiges Eintrittsdatum wählen.")
+    late_details = entry_rules.validate_late_entry_exception(
+        day, data.get("late_entry_exception"), data.get("late_entry_reason"),
+    )
     duplicate = Q(contact_email__iexact=application.email)
     if person_kind == "legal":
         duplicate |= Q(organization_name__iexact=organization)
@@ -200,7 +203,8 @@ def _approve_application(application, actor, data, decision_date, reference):
                                 details={"type": kind.pk, "type_name": kind.name, "date": day.isoformat(),
                                          "status": "active", "decision_date": decision_date.isoformat(),
                                          "resolution_reference": reference,
-                                         "representation_reference": representation})
+                                         "representation_reference": representation,
+                                         **late_details})
     return member, representation
 
 
@@ -273,6 +277,9 @@ def admit_manually(request, data):
     day, decision_day = data.get("entry_date"), data.get("decision_date")
     if not data.get("confirm") or not reference or not paper or not day or not decision_day or max(day, decision_day) > now:
         raise ValidationError("Schriftlichen Antrag und Vorstandsentscheidung mit Datum und Nachweis bestätigen.")
+    late_details = entry_rules.validate_late_entry_exception(
+        day, data.get("late_entry_exception"), data.get("late_entry_reason"),
+    )
     if max(len(reference), len(paper), len(representation)) > 200:
         raise ValidationError("Nachweise dürfen höchstens 200 Zeichen umfassen.")
     if person not in {"adult", "minor", "legal"} or (person == "legal") != bool(organization):
@@ -308,6 +315,7 @@ def admit_manually(request, data):
         "type": kind.pk, "type_name": kind.name, "status": "active",
         "date": day.isoformat(), "decision_date": decision_day.isoformat(),
         "resolution_reference": reference, "paper_reference": paper, "representation_reference": representation,
+        **late_details,
     })
     return member
 

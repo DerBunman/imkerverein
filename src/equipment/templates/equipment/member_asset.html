@@ -7,8 +7,36 @@
     <p>{{ asset.get_status_display }} · {% if max_days %}Höchstens {{ max_days }} Tage{% else %}Keine Höchstleihdauer festgelegt{% endif %}</p>
   </div>
   <a class="button secondary" href="{% url 'equipment:my_loans' %}">Meine Ausleihen</a>
+  <a class="button secondary" href="{% url 'equipment:my_transfers' %}">Weiterverleihungen</a>
   <a class="button secondary" href="{% url 'equipment:catalog' %}">Zum Gerätebestand</a>
 </header>
+{% if asset.public_location %}
+<section class="card">
+  <h2>Öffentlicher Standort</h2>
+  <p>{{ asset.public_location }}</p>
+  <p class="muted">Vom Gerätewart ausdrücklich für Mitglieder freigegebene Standortangabe.</p>
+</section>
+{% endif %}
+{% if current_loan %}
+<section class="card">
+  <h2>Aktuell ausgeliehen an</h2>
+  {% include "equipment/_member_contact.html" with contact=current_loan.member only %}
+  <p class="muted">Ausgabe {{ current_loan.issued_at|date:"d.m.Y H:i" }} Uhr · Fälligkeit {{ current_loan.due_at|date:"d.m.Y H:i" }} Uhr</p>
+</section>
+{% elif last_borrower %}
+<section class="card">
+  <h2>Letzter Ausleiher</h2>
+  {% include "equipment/_member_contact.html" with contact=last_borrower.member only %}
+  <p class="muted">Zurückgegeben {{ last_borrower.returned_at|date:"d.m.Y H:i" }} Uhr</p>
+</section>
+{% endif %}
+{% if reservation_details %}
+<section class="card">
+  <h2>Bestätigte Reservierungen</h2>
+  <ul>{% for item in reservation_details %}<li><strong>{{ item.member.name|default:"Mitglied" }}</strong>: {{ item.starts_at|date:"d.m.Y H:i" }} – {{ item.ends_at|date:"d.m.Y H:i" }} Uhr{% if item.member and not item.member.contact_restricted %}<details><summary>Kontaktdaten</summary>{% include "equipment/_member_contact.html" with contact=item.member only %}</details>{% elif item.member %}<span class="muted"> · Kontaktdaten nicht freigegeben</span>{% endif %}</li>{% endfor %}</ul>
+  {% include "website/components/portal_pagination.html" with page=reservation_page page_param="reservierungen" label="Reservierungen" only %}
+</section>
+{% endif %}
 <section class="card">
   <h2>Belegte Zeiträume</h2>
   {% if blocked %}<ul>{% for start, end, kind in blocked %}<li>{% if kind == "loan" %}Ausgeliehen{% else %}Reserviert{% endif %}: {{ start|date:"d.m.Y H:i" }} – {{ end|date:"d.m.Y H:i" }} Uhr</li>{% endfor %}</ul>

@@ -1,0 +1,49 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Weiterverleihungen{% endblock %}
+{% block content %}
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Mitgliederbereich · Geräte</p><h1>Weiterverleihungen</h1>
+    <p class="muted">Offene Weiterverleihungen an Dich. Bestätige die Übernahme oder lehne mit Grund ab; bis zur Bestätigung durch den Gerätewart bleibt der bisherige Ausleiher verantwortlich.</p></div>
+  <a class="button secondary" href="{% url 'equipment:my_loans' %}">Meine Ausleihen</a>
+  <a class="button secondary" href="{% url 'equipment:catalog' %}">Zum Gerätebestand</a>
+</header>
+{% if error_message %}<p class="card" role="alert">{{ error_message }}</p>{% endif %}
+<section class="card portal-table-wrap" tabindex="0" aria-label="Offene Weiterverleihungen">
+  {% if page.paginator.count %}
+  <ul>
+    {% for transfer in page %}
+    <li>
+      <strong>{{ transfer.loan.asset.equipment_type.name }} · {{ transfer.loan.asset.inventory_number }}</strong>
+      · von {{ transfer.from_member.display_name }}
+      · Fälligkeit {{ transfer.loan.due_at|date:"d.m.Y H:i" }} Uhr
+      · {{ transfer.get_source_display }}
+      · {{ transfer.get_status_display }}
+      {% if transfer.note %}<p>Notiz: {{ transfer.note }}</p>{% endif %}
+      {% if transfer.status == "pending" %}
+      {% if transfer.can_act %}
+      <form method="post" class="admin-form">
+        {% csrf_token %}
+        <input type="hidden" name="transfer" value="{{ transfer.pk }}">
+        <input type="hidden" name="loan" value="{{ transfer.loan_id }}">
+        <input type="hidden" name="expected" value="{{ transfer.revision }}">
+        <label for="transfer_reason_{{ transfer.pk }}">Grund (bei Ablehnung optional)</label>
+        <textarea id="transfer_reason_{{ transfer.pk }}" name="reason" rows="2" maxlength="300"></textarea>
+        <label><input id="transfer_confirm_{{ transfer.pk }}" type="checkbox" name="confirm" value="yes" required> Aktion ausdrücklich bestätigen</label>
+        <button type="submit" name="action" value="accept">Übernahme bestätigen</button>
+        <button type="submit" name="action" value="reject">Ablehnen</button>
+      </form>
+      {% else %}
+      <p role="status">Die Übernahme kann mit deinem aktuellen Mitgliedsstatus nicht bestätigt werden. Bitte wende dich an den Gerätewart.</p>
+      {% endif %}
+      {% elif transfer.status == "accepted" %}
+      <p>Du hast die Übernahme bestätigt. Die Weiterverleihung wartet auf die Bestätigung durch den Gerätewart.</p>
+      {% endif %}
+    </li>
+    {% endfor %}
+  </ul>
+  {% else %}
+  {% include "website/components/empty_state.html" with icon="check-circle" title="Keine offenen Weiterverleihungen." only %}
+  {% endif %}
+</section>
+{% include "website/components/portal_pagination.html" with page=page page_param="page" label="Weiterverleihungen" only %}
+{% endblock %}

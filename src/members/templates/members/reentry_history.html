@@ -1,0 +1,7 @@
+{% if reentry_history and reentry_history.visible %}
+<div class="member-reentry-history" id="member-reentry-history">
+<h3 class="icon-label">{% include "website/components/portal_icon.html" with icon="undo" only %} Frühere Mitgliedschaftszeiträume</h3>
+<p class="muted">Wiedereintritt am {{ reentry_history.rejoin_date|date:"d.m.Y" }}. Frühere Zeiträume werden jeweils bis zehn Jahre nach dem unmittelbar folgenden Wiedereintritt angezeigt; die Historie bleibt dauerhaft gespeichert.</p>
+<ul>{% for period in reentry_history.periods %}<li>Mitglied von {{ period.from|date:"d.m.Y" }} bis {{ period.last_day|date:"d.m.Y" }}{% if period.type_name %} · {{ period.type_name }}{% endif %}</li>{% empty %}<li>Keine früheren Mitgliedschaftszeiträume dokumentiert.</li>{% endfor %}</ul>
+</div>
+{% endif %}

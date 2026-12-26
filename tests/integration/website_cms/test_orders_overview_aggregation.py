@@ -25,10 +25,13 @@ from .orders_helpers import (
     MEMBERS_MANAGE,
     MEMBERS_READ,
     ORDERS_MANAGE,
+    amendment_preview_token,
     approve_orders,
+    finalization_preview_token,
     make_campaign,
     make_catalog,
     make_member,
+    order_preview_token,
     request_for,
 )
 
@@ -52,6 +55,8 @@ def _assert_preview_csrf_and_create(member_client, user, campaign, row):
     assert 'data-order-preview-form' in html and 'data-order-preview-result' in html
     assert f'name="qty_{row.pk.hex}"' in html
     assert 'name="submission_id"' in html
+    assert "Verbindliche Bestellung" in html
+    assert "Unverbindliche Reservierung" not in html and "Unverbindlich reservieren" not in html
     field_ids = ids(html)
     assert len(field_ids) == len(set(field_ids))
     assert order_count() == 0
@@ -63,7 +68,11 @@ def _assert_preview_csrf_and_create(member_client, user, campaign, row):
     data = preview.json()
     assert data["variable_pending"] is True and data["has_errors"] is False
     assert data["rows"][0]["quantity"] == PREVIEW_QUANTITY
-    assert data["total_label"] == "Wird nach Bestellschluss festgelegt"
+    assert data["rows"][0]["unit_price"] == "von 8,00 € bis 10,00 €"
+    assert data["rows"][0]["line_total"] == "von 48,00 € bis 60,00 €"
+    assert data["total_label"] == "von 48,00 € bis 60,00 €"
+    preview_token = data["preview_token"]
+    assert preview_token
     assert order_count() == 0
     invalid = member_client.post(detail_url, {
         "action": "preview", "submission_id": str(uuid4()), f"qty_{row.pk.hex}": "21",
@@ -83,15 +92,18 @@ def _assert_preview_csrf_and_create(member_client, user, campaign, row):
     sub = uuid4()
     assert strict.post(detail_url, {
         "action": "order", "submission_id": str(sub), f"qty_{row.pk.hex}": str(PREVIEW_QUANTITY),
+        "preview_token": preview_token,
     }).status_code == HTTPStatus.FORBIDDEN
     assert order_count() == 0
     # Invalid order input returns 400 and no order.
     bad = member_client.post(detail_url, {
         "action": "order", "submission_id": str(uuid4()), f"qty_{row.pk.hex}": "0",
+        "preview_token": preview_token,
     })
     assert bad.status_code == HTTPStatus.BAD_REQUEST and order_count() == 0
     created = member_client.post(detail_url, {
         "action": "order", "submission_id": str(sub), f"qty_{row.pk.hex}": str(PREVIEW_QUANTITY),
+        "preview_token": preview_token,
     })
     assert created.status_code == HTTPStatus.FOUND
     order = Order.objects.get()
@@ -113,7 +125,12 @@ def _assert_order_detail_edit_and_cancel(member_client, user, campaign, row, ord
     order_page = member_client.get(order_url)
     assert order_page.status_code == HTTPStatus.OK
     assert len(ids(order_page.content.decode())) == len(set(ids(order_page.content.decode())))
-    assert 'name="action" value="cancel"' in order_page.content.decode()
+    order_html = order_page.content.decode()
+    assert 'name="action" value="cancel"' in order_html
+    assert "Verbindlich bestellt (Preis ausstehend)" in order_html
+    assert "Voraussichtlicher Rechnungsbetrag" in order_html
+    assert "von 48,00 € bis 60,00 €" in order_html
+    assert "Reservierung" not in order_html
     assert Order.objects.get(pk=order.pk).status == "reserved"
     strict = Client(enforce_csrf_checks=True)
     strict.force_login(user)
@@ -127,8 +144,13 @@ def _assert_order_detail_edit_and_cancel(member_client, user, campaign, row, ord
     edit_page = member_client.get(edit_url)
     assert edit_page.status_code == HTTPStatus.OK
     assert len(ids(edit_page.content.decode())) == len(set(ids(edit_page.content.decode())))
+    edit_quantities = {str(row.pk): str(EDITED_QUANTITY)}
+    edit_token = amendment_preview_token(
+        request_for(user, member_client), order, edit_quantities,
+    )
     edited = member_client.post(edit_url, {
         "expected": 0, f"qty_{row.pk.hex}": str(EDITED_QUANTITY), "reason": "Mehr",
+        "preview_token": edit_token,
     })
     assert edited.status_code == HTTPStatus.FOUND
     order.refresh_from_db()
@@ -138,9 +160,10 @@ def _assert_order_detail_edit_and_cancel(member_client, user, campaign, row, ord
     assert order.items.get().quantity == EDITED_QUANTITY
     # Own unconfirmed reservation can be cancelled through the portal form (another member,
     # because one member cannot hold two active self-service orders for the same campaign).
-    second_user, _second_member, second_client = make_member("orders-http-second-member")
+    second_user, second_member, second_client = make_member("orders-http-second-member")
     second_reservation = services.create_own_order(
         request_for(second_user, second_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, second_member, {str(row.pk): 2}),
     )
     second_url = reverse("orders:order_detail", kwargs={"order_id": second_reservation.pk})
     cancelled = second_client.post(second_url, {
@@ -259,18 +282,20 @@ def test_http_checkout_preview_csrf_confirm_cancel_and_unique_ids(local_cms):
     _, _, _, product = make_catalog(manager, client, suffix="-http")
     campaign = make_campaign(
         manager, client, title="HTTP Bestellung", product=product, price_mode="variable",
-        tiers=((1, 1250), (5, 1000)), max_quantity=20,
+        tiers=((1, 1250), (5, 1000), (20, 800)), max_quantity=20,
     )
     row = CampaignProduct.objects.get(campaign=campaign)
     order, order_url = _assert_preview_csrf_and_create(
         member_client, user, campaign, row,
     )
     _assert_order_detail_edit_and_cancel(member_client, user, campaign, row, order)
-    # Close/finalize via admin HTTP; member must explicitly confirm after seeing final price.
+    # Close/finalize via admin HTTP: the open binding order is automatically confirmed.
     admin_ctx_detail = reverse("orders_admin:campaign_detail", kwargs={"campaign_id": campaign.pk})
     admin_page = client.get(admin_ctx_detail)
     assert admin_page.status_code == HTTPStatus.OK
-    assert len(ids(admin_page.content.decode())) == len(set(ids(admin_page.content.decode())))
+    admin_html = admin_page.content.decode()
+    assert len(ids(admin_html)) == len(set(ids(admin_html)))
+    assert "Reservierung" not in admin_html
     campaign.refresh_from_db()
     closed = client.post(admin_ctx_detail, {
         "action": "close", "expected": campaign.revision, "confirm": "on",
@@ -278,26 +303,35 @@ def test_http_checkout_preview_csrf_confirm_cancel_and_unique_ids(local_cms):
     assert closed.status_code == HTTPStatus.FOUND
     campaign.refresh_from_db()
     assert campaign.status == "closed"
+    closed_page = client.get(admin_ctx_detail)
+    closed_html = closed_page.content.decode()
+    assert "automatisch bestätigt" in closed_html and "Reservierung" not in closed_html
+    finalization_preview = closed_page.context["finalization_preview"]
+    assert finalization_preview and finalization_preview["orders"]
     finalized = client.post(admin_ctx_detail, {
         "action": "finalize", "expected": campaign.revision, "confirm": "on",
+        "preview_token": finalization_preview["preview_token"],
     })
     assert finalized.status_code == HTTPStatus.FOUND
     campaign.refresh_from_db()
     assert campaign.prices_finalized_at is not None
-    confirm_page = member_client.get(order_url)
-    assert confirm_page.status_code == HTTPStatus.OK
-    assert b'name="action" value="confirm"' in confirm_page.content
-    assert "80,00 €".encode() in confirm_page.content
-    missing = member_client.post(order_url, {"action": "confirm", "expected": 1})
-    assert missing.status_code == HTTPStatus.BAD_REQUEST
-    confirmed = member_client.post(order_url, {
-        "action": "confirm", "expected": 1, "confirm": "on",
-    })
-    assert confirmed.status_code == HTTPStatus.FOUND
     order.refresh_from_db()
     assert order.status == "confirmed" and order.total_cents == EDITED_QUANTITY * 1000
     assert order.payment_receivable.amount_cents == CONFIRMED_TOTAL_CENTS
-    # Cancel is no longer offered to members for binding orders.
+    detail_page = member_client.get(order_url)
+    assert detail_page.status_code == HTTPStatus.OK
+    assert b'name="action" value="confirm"' not in detail_page.content
+    assert "80,00 €".encode() in detail_page.content
+    # Legacy confirmation POST is fail-closed and never creates a second receivable.
+    legacy_confirm = member_client.post(order_url, {
+        "action": "confirm", "expected": order.revision, "confirm": "on",
+    })
+    assert legacy_confirm.status_code == HTTPStatus.BAD_REQUEST
+    assert order.payment_receivable.reference == order.order_number
+    assert order.payment_receivable.__class__.objects.filter(
+        source="orders:order", reference=order.order_number,
+    ).count() == 1
+    # Cancel is no longer offered to members for binding orders after the ordering phase.
     assert b'name="action" value="cancel"' not in member_client.get(order_url).content
     # Audit history is paginated and rendered in German.
     history = audit_history.paginated_entries(
@@ -324,7 +358,7 @@ def _seed_variable_aggregation(ctx):
     manager = ctx["manager"]
     client = ctx["client"]
     admin_request = ctx["admin_request"]
-    user_a, client_a = ctx["user_a"], ctx["client_a"]
+    user_a, member_a, client_a = ctx["user_a"], ctx["member_a"], ctx["client_a"]
     user_b, member_b, client_b = ctx["user_b"], ctx["member_b"], ctx["client_b"]
     # Variable campaign: reserved, confirmed paid, cancelled.
     _, _, _, product_var = make_catalog(manager, client, suffix="-agg-var")
@@ -339,21 +373,29 @@ def _seed_variable_aggregation(ctx):
     row_var = CampaignProduct.objects.get(campaign=variable)
     services.create_own_order(
         request_for(user_a, client_a), variable.pk, {str(row_var.pk): 2}, submission_id=uuid4(),
+        preview_token=order_preview_token(variable, member_a, {str(row_var.pk): 2}),
     )
     to_confirm = services.create_own_order(
         request_for(user_b, client_b), variable.pk, {str(row_var.pk): 5}, submission_id=uuid4(),
+        preview_token=order_preview_token(variable, member_b, {str(row_var.pk): 5}),
     )
-    user_c, _member_c, client_c = make_member("orders-agg-c")
+    user_c, member_c, client_c = make_member("orders-agg-c")
     to_cancel = services.create_own_order(
         request_for(user_c, client_c), variable.pk, {str(row_var.pk): 3}, submission_id=uuid4(),
+        preview_token=order_preview_token(variable, member_c, {str(row_var.pk): 3}),
     )
     services.cancel_own_order(request_for(user_c, client_c), to_cancel.pk, 0, reason="Storno")
     variable.refresh_from_db()
     services.close_campaign(admin_request, variable.pk, variable.revision)
     variable.refresh_from_db()
-    services.finalize_campaign_prices(admin_request, variable.pk, variable.revision)
+    services.finalize_campaign_prices(
+        admin_request, variable.pk, variable.revision,
+        preview_token=finalization_preview_token(admin_request, variable),
+    )
     variable.refresh_from_db()
-    confirmed_paid = services.confirm_own_order(request_for(user_b, client_b), to_confirm.pk, 0)
+    to_confirm.refresh_from_db()
+    assert to_confirm.status == "confirmed"
+    confirmed_paid = to_confirm
     pay = ledger.record_manual_payment(
         member=member_b, source="synthetic", reference="agg-pay", amount_cents=2500,
         method="bank", reason="Test", actor=manager,
@@ -427,7 +469,8 @@ def _assert_aggregation_csv_export(client, manager, variable, product_var):
     rows_csv = csv_rows(response)
     assert len(rows_csv) == 1
     assert rows_csv[0]["Produkt"] == "'=SUM(A1)"
-    assert rows_csv[0]["Reserviert (unbestätigt)"] == "2"
+    assert rows_csv[0]["Verbindlich bestellt (Preis ausstehend)"] == "0"
+    assert rows_csv[0]["Unverbindlicher Altbestand (Preis ausstehend)"] == "0"
     run = OrderExportRun.objects.order_by("-pk").first()
     assert run.kind == "aggregation" and run.row_count == 1 and run.campaign_id == variable.pk
     assert run.actor_id == manager.pk and run.filtered is True
@@ -478,7 +521,7 @@ def test_aggregation_buckets_csv_formula_limits_scope_and_audit(local_cms):
     rows = {row["campaign"].pk: row for row in projection["rows"]}
     var_row = rows[variable.pk]
     assert (var_row["reserved"], var_row["confirmed"], var_row["paid"], var_row["unpaid"],
-            var_row["cancelled"]) == (2, 5, 5, 0, 3)
+            var_row["cancelled"]) == (0, 7, 5, 2, 3)
     fix_row = rows[campaign_fixed.pk]
     # confirmed = 4 unpaid + 2 paid + 1 fulfilled paid = 7; paid=3, unpaid=4; cancelled=6.
     assert (fix_row["reserved"], fix_row["confirmed"], fix_row["paid"], fix_row["unpaid"],
@@ -488,7 +531,7 @@ def test_aggregation_buckets_csv_formula_limits_scope_and_audit(local_cms):
     url = reverse("orders_admin:aggregation")
     page = client.get(url)
     assert page.status_code == HTTPStatus.OK
-    assert b"B05" in page.content and b"konservative" in page.content.lower()
+    assert b"Verbindlich bestellt (Preis ausstehend)" in page.content and b"Preisfeststellung" in page.content
     assert b"Agg Fix" in page.content
     # Scope: scoped manager sees only its campaign.
     scoped, scoped_client = account("orders-agg-scoped", ORDERS_MANAGE, scope=("orders", str(variable.pk)))
@@ -520,37 +563,36 @@ def test_tasks_navigation_dashboard_fresh_scope_and_bound_queries(local_cms):
     row = CampaignProduct.objects.get(campaign=campaign)
     order = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 2}),
     )
     home = reverse("accounts:home")
     page = member_client.get(home)
     assert page.status_code == HTTPStatus.OK
     assert "Sammelbestellungen" in page.content.decode()
     assert reverse("orders:index").encode() in page.content
-    # No confirmation task while the campaign is open / prices not finalized.
+    # No member confirmation task exists before or after automatic price finalization (B05).
     assert "orders-member" not in {key for key, _, _ in portal.pending_tasks(page.wsgi_request)}
     assert all(item.task_count == 0 for section in page.context["dashboard_sections"]
                for item in section.items if "Bestellreservierungen" in item.title)
     campaign.refresh_from_db()
     services.close_campaign(admin_request, campaign.pk, campaign.revision)
     campaign.refresh_from_db()
-    services.finalize_campaign_prices(admin_request, campaign.pk, campaign.revision)
+    services.finalize_campaign_prices(
+        admin_request, campaign.pk, campaign.revision,
+        preview_token=finalization_preview_token(admin_request, campaign),
+    )
+    order.refresh_from_db()
+    assert order.status == "confirmed"
     page = member_client.get(home)
-    assert "Bestellreservierungen bestätigen" in page.content.decode()
-    assert (reverse("orders:my_orders") + "?status=reserved").encode() in page.content
-    task_items = [item for section in page.context["dashboard_sections"]
-                  if section.title == "Offene Aufgaben" for item in section.items]
-    assert any(item.task_count == 1 and reverse("orders:my_orders") in item.url for item in task_items)
-    assert member_client.get(reverse("orders:my_orders") + "?status=reserved").context["page"].paginator.count == 1
-    # A foreign member never sees this task or order.
+    assert "Bestellreservierungen bestätigen" not in page.content.decode()
+    assert "orders-member" not in {key for key, _, _ in portal.pending_tasks(page.wsgi_request)}
+    assert member_client.get(reverse("orders:my_orders") + "?status=reserved").context["page"].paginator.count == 0
+    assert member_client.get(reverse("orders:my_orders") + "?status=confirmed").context["page"].paginator.count == 1
+    # A foreign member never sees this order or any task.
     other_user, _other_member, other_client = make_member("orders-task-other")
     other_page = other_client.get(home)
     assert b"orders:my_orders" not in other_page.content
     assert "Bestellreservierungen bestätigen" not in other_page.content.decode()
-    # Confirm clears the task and filtered list.
-    services.confirm_own_order(request_for(user, member_client), order.pk, 0)
-    cleared = member_client.get(home)
-    assert "Bestellreservierungen bestätigen" not in cleared.content.decode()
-    assert member_client.get(reverse("orders:my_orders") + "?status=reserved").context["page"].paginator.count == 0
     # Admin action task for an expired open campaign; scoped visibility and clearing.
     expired = Campaign.objects.create(
         title="Überfälliger Schluss", visibility="members", status="open", price_mode="fixed",
@@ -592,11 +634,15 @@ def test_orders_route_query_growth_and_pagination(local_cms):
     pending = services.create_own_order(
         request_for(growth_user, growth_client), growth_campaign.pk, {str(growth_row.pk): 1},
         submission_id=uuid4(),
+        preview_token=order_preview_token(growth_campaign, growth_member, {str(growth_row.pk): 1}),
     )
     growth_campaign.refresh_from_db()
     services.close_campaign(admin_request2, growth_campaign.pk, growth_campaign.revision)
     growth_campaign.refresh_from_db()
-    services.finalize_campaign_prices(admin_request2, growth_campaign.pk, growth_campaign.revision)
+    services.finalize_campaign_prices(
+        admin_request2, growth_campaign.pk, growth_campaign.revision,
+        preview_token=finalization_preview_token(admin_request2, growth_campaign),
+    )
     home = reverse("accounts:home")
     routes = [
         (growth_client, reverse("orders:index"), 70),
@@ -762,9 +808,11 @@ def _create_offline_order_via_http(client, campaign, row, member):
         "action": "preview", "submission_id": str(submission), f"qty_{row.pk.hex}": "6",
     }, HTTP_X_ORDER_PREVIEW="1")
     assert preview.status_code == HTTPStatus.OK and preview.json()["variable_pending"] is True
+    preview_token = preview.json()["preview_token"]
+    assert preview_token
     created_order = client.post(cart_url, {
         "action": "order", "submission_id": str(submission), f"qty_{row.pk.hex}": "6",
-        "reason": "Papier",
+        "reason": "Papier", "preview_token": preview_token,
     })
     assert created_order.status_code == HTTPStatus.FOUND
     order = Order.objects.get()
@@ -775,44 +823,55 @@ def _create_offline_order_via_http(client, campaign, row, member):
     return order
 
 
-def _admin_edit_finalize_and_confirm(client, campaign, row, order, detail_url):
-    # Admin correction of the unconfirmed reservation before price finalization via HTTP.
+def _admin_edit_finalize_and_confirm(client, campaign, row, order, detail_url, admin_request):
+    # Admin correction of the open binding order before price finalization via HTTP.
     admin_edit_url = reverse("orders_admin:order_edit", kwargs={"order_id": order.pk})
     assert client.get(admin_edit_url).status_code == HTTPStatus.OK
+    admin_quantities = {str(row.pk): str(ADMIN_CORRECTED_QUANTITY)}
+    admin_token = amendment_preview_token(
+        admin_request, order, admin_quantities, admin=True,
+    )
     admin_edit = client.post(admin_edit_url, {
         "expected": 0, f"qty_{row.pk.hex}": str(ADMIN_CORRECTED_QUANTITY),
-        "reason": "Telefonische Korrektur",
+        "reason": "Telefonische Korrektur", "preview_token": admin_token,
     })
     assert admin_edit.status_code == HTTPStatus.FOUND
     order.refresh_from_db()
+    campaign.refresh_from_db()
     assert order.revision == 1 and order.items.get().quantity == ADMIN_CORRECTED_QUANTITY
+    finalize_page = client.get(detail_url)
+    finalize_preview = finalize_page.context["finalization_preview"]
+    assert finalize_preview["orders"][0]["total_label"]
     assert client.post(detail_url, {
         "action": "finalize", "expected": campaign.revision, "confirm": "on",
+        "preview_token": finalize_preview["preview_token"],
     }).status_code == HTTPStatus.FOUND
     campaign.refresh_from_db()
     assert campaign.prices_finalized_at is not None
-    # Confirm and fulfill via HTTP.
-    order_url = reverse("orders_admin:order_detail", kwargs={"order_id": order.pk})
-    confirm_page = client.get(order_url)
-    assert confirm_page.status_code == HTTPStatus.OK and b'name="action" value="confirm"' in confirm_page.content
-    confirmed = client.post(order_url, {
-        "action": "confirm", "expected": 1, "confirm": "on", "reason": "Offline bestätigt",
-    })
-    assert confirmed.status_code == HTTPStatus.FOUND
     order.refresh_from_db()
     row.refresh_from_db()
     assert order.status == "confirmed"
     assert order.total_cents == ADMIN_CORRECTED_QUANTITY * row.final_unit_price_cents
+    # Legacy admin confirmation form/action is removed and fail-closed after automatic confirmation.
+    order_url = reverse("orders_admin:order_detail", kwargs={"order_id": order.pk})
+    detail_page = client.get(order_url)
+    assert detail_page.status_code == HTTPStatus.OK and b'name="action" value="confirm"' not in detail_page.content
+    rejected = client.post(order_url, {
+        "action": "confirm", "expected": order.revision, "confirm": "on", "reason": "Offline bestätigt",
+    })
+    assert rejected.status_code == HTTPStatus.BAD_REQUEST
+    order.refresh_from_db()
+    assert order.payment_receivable.reference == order.order_number
 
 
 def _assert_second_order_cancel_and_fulfill(client, order, second_order):
-    # Second binding order: authorized HTTP cancellation reduces the ledger receivable and audits.
+    # Second binding order was automatically confirmed at finalization.
     second_url = reverse("orders_admin:order_detail", kwargs={"order_id": second_order.pk})
-    assert client.post(second_url, {
-        "action": "confirm", "expected": 0, "confirm": "on", "reason": "Offline bestätigt",
-    }).status_code == HTTPStatus.FOUND
     second_order.refresh_from_db()
     assert second_order.status == "confirmed"
+    assert client.post(second_url, {
+        "action": "confirm", "expected": second_order.revision, "confirm": "on", "reason": "Offline bestätigt",
+    }).status_code == HTTPStatus.BAD_REQUEST
     assert b'name="action" value="cancel"' in client.get(second_url).content
     assert client.post(second_url, {
         "action": "cancel", "expected": second_order.revision, "reason": "", "confirm": "on",
@@ -825,6 +884,7 @@ def _assert_second_order_cancel_and_fulfill(client, order, second_order):
     assert second_order.payment_receivable.adjustments.filter(source="orders:cancel").count() == 1
     assert "Bestellung storniert".encode() in client.get(second_url).content
     # Ready then collected, with audit trail displayed.
+    order.refresh_from_db()
     order_url = reverse("orders_admin:order_detail", kwargs={"order_id": order.pk})
     ready = client.post(order_url, {"action": "ready", "expected": order.revision, "confirm": "on"})
     assert ready.status_code == HTTPStatus.FOUND
@@ -848,16 +908,20 @@ def test_admin_http_campaign_catalog_offline_and_order_actions(local_cms):
     campaign, row, detail_url = _create_campaign_via_http(client, product)
     order = _create_offline_order_via_http(client, campaign, row, member)
     second_user, _second_member, second_client = make_member("orders-admin-http-second")
+    campaign.refresh_from_db()
     second_order = services.create_own_order(
         request_for(second_user, second_client), campaign.pk, {str(row.pk): 2}, submission_id=uuid4(),
+        preview_token=order_preview_token(campaign, _second_member, {str(row.pk): 2}),
     )
+    campaign.refresh_from_db()
     assert client.post(detail_url, {
         "action": "close", "expected": campaign.revision, "confirm": "on",
     }).status_code == HTTPStatus.FOUND
     campaign.refresh_from_db()
-    _admin_edit_finalize_and_confirm(client, campaign, row, order, detail_url)
+    _admin_edit_finalize_and_confirm(client, campaign, row, order, detail_url, admin_request)
     _assert_second_order_cancel_and_fulfill(client, order, second_order)
     # Campaign fulfillment/completion via HTTP.
+    campaign.refresh_from_db()
     assert client.post(detail_url, {
         "action": "fulfilling", "expected": campaign.revision, "confirm": "on",
     }).status_code == HTTPStatus.FOUND

@@ -94,6 +94,8 @@ def test_admission_once_and_rejection(local_cms):
     kind = MembershipType.objects.get(key="ORDINARY")
     data = {"outcome": "approved", "person_kind": "adult", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
             "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     assert review.post(path, data).status_code == 403
     assert board.post(path, data).status_code == 302
@@ -122,6 +124,8 @@ def test_admission_duplicate_and_mfa(local_cms):
     kind = MembershipType.objects.get(key="ORDINARY")
     data = {"outcome": "approved", "person_kind": "adult", "membership_type": kind.pk, "entry_date": timezone.localdate().isoformat(),
             "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     _, no_mfa = account("admission-no-mfa", PermissionCode.MEMBERS_MANAGE,
                         PermissionCode.MEMBERS_APPLICATIONS, verified=False)
@@ -137,6 +141,8 @@ def test_honorary_admission_rejected(local_cms):
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     data = {"outcome": "approved", "person_kind": "adult", "membership_type": MembershipType.objects.get(key="HONORARY").pk,
             "entry_date": timezone.localdate().isoformat(), "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Synthetischer Vorstandsbeschluss"}
     assert board.post(path, data).status_code == 400
     assert not ApplicationDecision.objects.exists()
@@ -148,6 +154,8 @@ def test_missing_resolution_rejected(local_cms):
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     data = {"outcome": "approved", "person_kind": "adult", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
             "entry_date": timezone.localdate().isoformat(), "confirm": "on",
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "decision_date": timezone.localdate().isoformat(), "resolution_reference": ""}
     assert board.post(path, data).status_code == 400
     assert not ApplicationDecision.objects.exists()
@@ -159,6 +167,8 @@ def test_minor_and_legal_admission_require_representation(local_cms):
     path = reverse("member_application_admin:decide", kwargs={"key": app.pk})
     data = {"outcome": "approved", "person_kind": "minor", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
             "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Vorstand Test", "confirm": "on"}
     assert board.post(path, data).status_code == 400
     assert not Member.objects.exists()
@@ -175,6 +185,8 @@ def test_configured_custom_ordinary_type_is_admissible(local_cms):
                                          statutory_class="ordinary")
     data = {"outcome": "approved", "person_kind": "adult", "membership_type": kind.pk,
             "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Vorstand Test", "confirm": "on"}
     assert board.post(path, data).status_code == 302
     assert Member.objects.get().memberships.get().membership_type == kind
@@ -214,6 +226,8 @@ def test_decision_ignores_irrelevant_fields(local_cms, outcome):
     data = {"outcome": outcome, "person_kind": "adult", "organization_name": "Irrelevant",
             "representation_reference": "Irrelevant", "confirm": "on",
             "decision_date": timezone.localdate().isoformat(), "resolution_reference": "Vorstand Test",
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
             "entry_date": timezone.localdate().isoformat()}
     if outcome == "rejected":
@@ -240,6 +254,8 @@ def test_decision_legal_application_preserves_identity_and_requires_proof(local_
     assert form.fields["organization_name"].disabled
     data = {"outcome": "approved", "person_kind": "adult", "organization_name": "Manipuliert",
             "confirm": "on", "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Vorstand Test", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
             "entry_date": timezone.localdate().isoformat()}
     response = board.post(path, data)
@@ -288,6 +304,8 @@ def test_manual_admission_without_email(local_cms):
             "street": "Teststraße 1", "postal_code": "01234", "locality": "Testort",
             "birth_date": "", "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
             "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+            "late_entry_exception": "on",
+            "late_entry_reason": "Synthetischer Ausnahmegrund",
             "resolution_reference": "Vorstand Test", "paper_reference": "Papierantrag Test", "confirm": "on"}
     assert board.post(path, {**data, "paper_reference": ""}).status_code == 400
     assert board.post(path, data).status_code == 302
@@ -311,6 +329,8 @@ def test_generated_member_numbers_are_sequential_after_existing_numeric_numbers(
         "locality": "Testort", "birth_date": "",
         "membership_type": MembershipType.objects.get(key="ORDINARY").pk,
         "entry_date": timezone.localdate().isoformat(), "decision_date": timezone.localdate().isoformat(),
+        "late_entry_exception": "on",
+        "late_entry_reason": "Synthetischer Ausnahmegrund",
         "resolution_reference": "Vorstand Test", "confirm": "on",
     }
     assert board.post(path, {

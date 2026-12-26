@@ -23,6 +23,9 @@
 <div class="cms-field">{{ form.membership_type.label_tag }}{{ form.membership_type }}{{ form.membership_type.errors }}</div>
 <div class="cms-field">{{ form.entry_date.label_tag }}{{ form.entry_date }}{{ form.entry_date.errors }}</div>
 </div>
+<p class="muted">Spätester unterjähriger Eintritt: 30.09. Ein Eintritt ab dem 01.10. ist nur als ausdrücklich bestätigte Ausnahme möglich; die Hauptmeldung zum 01.01. und die Zahlungsfrist zum 31.03. bleiben unberührt.</p>
+<div class="cms-field">{{ form.late_entry_exception.label_tag }}{{ form.late_entry_exception }}{{ form.late_entry_exception.errors }}{% if form.late_entry_exception.help_text %}<small class="muted">{{ form.late_entry_exception.help_text }}</small>{% endif %}</div>
+<div class="cms-field">{{ form.late_entry_reason.label_tag }}{{ form.late_entry_reason }}{{ form.late_entry_reason.errors }}{% if form.late_entry_reason.help_text %}<small class="muted">{{ form.late_entry_reason.help_text }}</small>{% endif %}</div>
 </fieldset>
 <label class="form-choice" for="{{ form.confirm.id_for_label }}">{{ form.confirm }}<span>{{ form.confirm.label }}</span></label>{{ form.confirm.errors }}
 <div class="admin-actions"><button type="submit" class="icon-label">{% include "website/components/portal_icon.html" with icon="check-circle" only %} Entscheidung speichern</button><a class="button secondary" href="{% url 'member_application_admin:index' %}">Abbrechen</a></div>

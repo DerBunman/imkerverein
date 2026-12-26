@@ -1,13 +1,16 @@
+from datetime import date
+
 from django import forms
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import redirect, render
+from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_POST
 
-from members import member_admin, profile, profile_requests
+from members import member_admin, profile, profile_requests, reentry_history
 
 from . import mfa
 
@@ -52,9 +55,29 @@ def _render(request, user, projection, *, form=None, request_form=None, status=2
     member = projection.get("member")
     if member and projection.get("can_edit") and profile_requests.allowed_fields(member) and request_form is None:
         request_form = _request_form(member)
+    today = timezone.localdate()
+    history = reentry_history.reentry_history(member, today) if member else None
+    first_entry_day = None
+    if member and member.first_entry_date:
+        first_entry_day = member.first_entry_date
+    elif member and member.first_entry_year:
+        first_entry_day = date(member.first_entry_year, 12, 31)
+    first_entry_hidden = bool(
+        history and (
+            not history["visible"]
+            or (
+                first_entry_day is not None
+                and reentry_history.date_hidden(
+                    member, first_entry_day, today, rejoins=reentry_history.rejoin_dates(member),
+                )
+            )
+        )
+    )
     return render(request, "accounts/profile.html", {
         "account": user, **projection, "contact_form": form, "request_form": request_form,
         "change_requests": profile_requests.own_history(member, user) if member else [],
+        "reentry_history": history,
+        "first_entry_hidden": first_entry_hidden,
     }, status=status)
 
 

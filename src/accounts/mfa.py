@@ -8,6 +8,7 @@ import pyotp
 from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 from django.contrib.auth import HASH_SESSION_KEY, update_session_auth_hash
+from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
@@ -122,6 +123,18 @@ def verified_for(request, user, *, recent=False):
 def is_verified(request, *, recent=False):
     user = current_account(request)
     return user is not None and verified_for(request, user, recent=recent)
+
+
+class RecentMFARequired(PermissionDenied):
+    """Financial or privileged action requires the central fresh MFA window."""
+
+
+def require_recent(request, user, *, message=(
+    "Für diese Finanzaktion ist eine in den letzten 30 Minuten bestätigte MFA erforderlich."
+)):
+    """Single central freshness gate (FIN-01), called under the action lock."""
+    if user is None or not verified_for(request, user, recent=True):
+        raise RecentMFARequired(message)
 
 
 def mark_verified(request, user, *, rotate_auth=False):

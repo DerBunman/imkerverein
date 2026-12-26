@@ -62,7 +62,9 @@ def test_lifecycle_end_and_rejoin(local_cms):
     assert former.get(reverse("accounts:profile")).status_code == 302
     assert manager.post(path, values).status_code == 400
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
-                                      membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
+                                      membership_type=MembershipType.objects.get(key="PASSIVE").pk,
+                                      late_entry_exception=True,
+                                      late_entry_reason="Synthetische Ausnahme")).status_code == 302
     assert member.status_periods.order_by("-valid_from").first().status == "active"
     assert member.memberships.order_by("-valid_from").first().membership_type.key == "PASSIVE"
     user.refresh_from_db()
@@ -180,7 +182,9 @@ def test_lifecycle_same_effective_day_preserves_history(local_cms, kind, days_ag
         if kind == "exclude":
             assert manager.post(path, payload(member, kind="appeal", effective_date=day.isoformat())).status_code == 302
             assert manager.post(path, payload(member, kind="rejoin", effective_date=day.isoformat(),
-                                             membership_type=MembershipType.objects.get(key="ORDINARY").pk)).status_code == 302
+                                             membership_type=MembershipType.objects.get(key="ORDINARY").pk,
+                                             late_entry_exception=True,
+                                             late_entry_reason="Synthetische Ausnahme")).status_code == 302
             assert membership_snapshot(member, day)["status"].status == "active"
             assert member.status_periods.filter(superseded=True).count() == 2
 
@@ -494,7 +498,9 @@ def test_correction_of_archive_rejoin_and_appeal_can_unwind_in_order(local_cms):
     archived = member.archived_at
     assert archived is not None
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
-                                     membership_type=MembershipType.objects.get(key="PASSIVE").pk)).status_code == 302
+                                     membership_type=MembershipType.objects.get(key="PASSIVE").pk,
+                                     late_entry_exception=True,
+                                     late_entry_reason="Synthetische Ausnahme")).status_code == 302
     member.refresh_from_db()
     grant = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL,
                                                  valid_from=timezone.now() + timedelta(days=1))
@@ -584,7 +590,9 @@ def test_rejoin_correction_protects_technical_authority(local_cms):
     today = timezone.localdate()
     assert manager.post(path, payload(member, kind="exclude", effective_date=today.isoformat())).status_code == 302
     assert manager.post(path, payload(member, kind="rejoin", effective_date=today.isoformat(),
-                                     membership_type=MembershipType.objects.get(key="ORDINARY").pk)).status_code == 302
+                                     membership_type=MembershipType.objects.get(key="ORDINARY").pk,
+                                     late_entry_exception=True,
+                                     late_entry_reason="Synthetische Ausnahme")).status_code == 302
     authority = RoleAdministration.objects.create(user=user, recovery=True, can_manage=True, can_assign=True)
     future = DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.CONTENT_READ_INTERNAL,
                                                   valid_from=timezone.now() + timedelta(days=1))

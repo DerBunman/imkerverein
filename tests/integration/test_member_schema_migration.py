@@ -5,6 +5,19 @@ from django.test import TransactionTestCase
 
 INITIAL = ("members", "0001_initial")
 LATEST = ("members", "0002_seed_types")
+RIGHTS_PREVIOUS = ("members", "0035_local_honorary_description")
+RIGHTS_SUSPENDED = ("members", "0036_member_rights_suspended")
+EQUIPMENT_PREVIOUS = ("equipment", "0003_reminder_settings_and_intervals")
+EQUIPMENT_TRANSFERS = ("equipment", "0004_b06_loan_transfers")
+
+
+def migrate(*targets):
+    MigrationExecutor(connection).migrate(list(targets))
+
+
+def historical_member_model(target):
+    apps = MigrationExecutor(connection).loader.project_state([target]).apps
+    return apps.get_model("members", "Member")
 
 
 class MemberSchemaMigrationTests(TransactionTestCase):
@@ -35,3 +48,35 @@ class MemberSchemaMigrationTests(TransactionTestCase):
         finally:
             executor = MigrationExecutor(connection)
             executor.migrate(executor.loader.graph.leaf_nodes())
+
+    def test_rights_suspended_reverse_guard_blocks_loss_of_active_flags(self):
+        self.assertEqual(connection.vendor, "postgresql")
+        latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+        try:
+            applied = set(MigrationExecutor(connection).loader.applied_migrations)
+            if EQUIPMENT_TRANSFERS in applied:
+                migrate(EQUIPMENT_PREVIOUS)
+            migrate(RIGHTS_SUSPENDED)
+            Member = historical_member_model(RIGHTS_SUSPENDED)
+            plain = Member.objects.create(
+                member_number="MIG-RIGHTS-PLAIN", given_names="Demo", family_name="Biene",
+                rights_suspended=False,
+            )
+            # No active flag: downgrade and re-upgrade are allowed.
+            migrate(RIGHTS_PREVIOUS)
+            migrate(RIGHTS_SUSPENDED)
+            Member = historical_member_model(RIGHTS_SUSPENDED)
+            self.assertFalse(Member.objects.get(pk=plain.pk).rights_suspended)
+            flagged = Member.objects.create(
+                member_number="MIG-RIGHTS-FLAGGED", given_names="Demo", family_name="Biene",
+                rights_suspended=True,
+            )
+            with self.assertRaisesMessage(RuntimeError, "rights_suspended=True"):
+                migrate(RIGHTS_PREVIOUS)
+            self.assertTrue(Member.objects.get(pk=flagged.pk).rights_suspended)
+            Member.objects.filter(pk=flagged.pk).update(rights_suspended=False)
+            migrate(RIGHTS_PREVIOUS)
+            migrate(RIGHTS_SUSPENDED)
+            self.assertFalse(historical_member_model(RIGHTS_SUSPENDED).objects.get(pk=flagged.pk).rights_suspended)
+        finally:
+            MigrationExecutor(connection).migrate(latest)

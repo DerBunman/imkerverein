@@ -1,0 +1,32 @@
+{% extends "website/portal_base.html" %}
+{% block title %}Vollständige Endpreis-Vorschau {{ campaign.title }}{% endblock %}
+{% block content %}
+<p><a class="icon-label" href="{% url 'orders_admin:campaign_detail' campaign.pk %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Zur Kampagne</a></p>
+<header class="admin-heading">
+  <div><p class="eyebrow muted">Vereinsverwaltung · Endpreis-Vorschau</p><h1 class="portal-break">{{ campaign.title }}</h1><p class="muted">Vollständige Vorschau aller offenen verbindlichen Bestellungen und Forderungen. Stand Revision {{ snapshot.campaign_revision }} · Tagesdatum {{ today }} · {{ orders_total_count }} Bestellungen · Summe {{ total_receivable_label }}.</p></div>
+  <div class="admin-actions"><a class="button secondary" href="{% url 'orders_admin:campaign_finalization_preview' campaign.pk %}?expected={{ snapshot.campaign_revision }}&amp;format=csv">CSV-Vorschau</a></div>
+</header>
+<section class="card">
+  <h2>Endpreise je Produkt</h2>
+  <div class="portal-table-wrap" tabindex="0"><table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col" class="portal-amount">Gesamtmenge</th><th scope="col" class="portal-amount">Endpreis je Einheit</th></tr></thead>
+    <tbody>{% for row in product_rows %}<tr><th scope="row">{{ row.product_name }}</th><td class="portal-amount">{{ row.total_quantity }}</td><td class="portal-amount">{{ row.unit_price_label }}</td></tr>{% endfor %}</tbody></table></div>
+  <p class="muted">Vorschau-Digest: <code>{{ snapshot.orders_digest }}</code></p>
+</section>
+<section class="card portal-table-card">
+  <h2>Bestellungen und Forderungen (Seite {{ orders_page_number }} von {{ orders_page_count }})</h2>
+  <div class="portal-table-wrap" tabindex="0"><table class="portal-table"><thead><tr><th scope="col">Bestellung</th><th scope="col">Mitglied</th><th scope="col" class="portal-amount">Forderung</th><th scope="col">Fälligkeit</th></tr></thead>
+    <tbody>{% for row in orders %}<tr><th scope="row">{{ row.order_number }}</th><td>{{ row.member_name }}</td><td class="portal-amount">{{ row.total_label }}</td><td>{{ row.due_on_label }}</td></tr>{% empty %}<tr><td colspan="4">Keine offenen verbindlichen Bestellungen.</td></tr>{% endfor %}</tbody></table></div>
+  <p class="portal-review-total"><span>Summe aller automatisch zu bestätigenden Forderungen</span><strong>{{ total_receivable_label }}</strong></p>
+  <nav class="admin-actions" aria-label="Seiten der vollständigen Vorschau">
+    {% if orders_page_number > 1 %}<a class="button secondary" href="?expected={{ snapshot.campaign_revision }}&amp;page={{ orders_page_number|add:-1 }}">Zurück</a>{% endif %}
+    {% if orders_page_number < orders_page_count %}<a class="button secondary" href="?expected={{ snapshot.campaign_revision }}&amp;page={{ orders_page_number|add:1 }}">Weiter</a>{% endif %}
+  </nav>
+  <form method="post" action="{% url 'orders_admin:campaign_detail' campaign.pk %}" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="finalize">
+    <input type="hidden" name="expected" value="{{ snapshot.campaign_revision }}">
+    <input type="hidden" name="preview_token" value="{{ preview_token }}">
+    <p><label><input type="checkbox" name="confirm" required> Endpreise auf Grundlage der vollständigen Vorschau ausdrücklich feststellen</label></p>
+    <button type="submit">Endpreise feststellen</button>
+  </form>
+</section>
+{% endblock %}

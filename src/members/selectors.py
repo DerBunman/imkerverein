@@ -85,6 +85,11 @@ def active_member(member, day):
     return bool(membership and status and status.status == "active")
 
 
+def member_rights_suspended(member):
+    """Separate B03 flag: suspended member rights, independent of membership status."""
+    return bool(member is not None and getattr(member, "rights_suspended", False))
+
+
 def bound_account_state(user, day):
     """Return ``(binding_allows, active_bound_member)`` in one bounded query.
 

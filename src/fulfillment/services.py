@@ -20,7 +20,17 @@ from accounts import role_admin
 from members.models import Member
 from notifications.models import OutboxMessage
 from orders import selectors as order_selectors
-from orders.models import Campaign, CampaignProduct, Order, OrderAudit, OrderItem, Supplier
+from orders.models import (
+    Campaign,
+    CampaignProduct,
+    Order,
+    OrderAudit,
+    OrderItem,
+    OrderShortfallCredit,
+    Supplier,
+    apply_effective_quantities,
+    shortfall_credited_quantities,
+)
 
 from . import access, aggregation
 from .models import (
@@ -628,12 +638,39 @@ def _load_pickup_order_locked(request, actor, order_id):
     return order, campaign, member
 
 
+def _bump_order_campaign_revision(campaign):
+    campaign.revision += 1
+    campaign.save(update_fields=["revision", "updated_at"])
+
+
 def _has_legacy_pickup(order):
     return OrderPickupLegacy.objects.filter(order=order).exists()
 
 
+def _order_credited_quantities(order, items):
+    credits = list(OrderShortfallCredit.objects.filter(order=order))
+    by_product = shortfall_credited_quantities(credits)
+    return {
+        item.pk: by_product.get(str(item.campaign_product_id), 0)
+        for item in items
+    }
+
+
+def order_remaining_pickup(order):
+    items, totals, credited = _order_items_and_totals(order)
+    return sum(
+        max(
+            getattr(item, "effective_quantity", item.quantity)
+            - credited.get(item.pk, 0) - totals.get(item.pk, 0), 0,
+        )
+        for item in items
+    )
+
+
 def _order_items_and_totals(order):
-    items = list(OrderItem.objects.filter(order=order).order_by("pk"))
+    items = apply_effective_quantities(list(
+        OrderItem.objects.filter(order=order).order_by("pk"),
+    ))
     totals = {
         row["order_item_id"]: row["total"] or 0
         for row in OrderPickupLine.objects.filter(pickup__order=order).values(
@@ -642,8 +679,9 @@ def _order_items_and_totals(order):
     }
     if _has_legacy_pickup(order):
         for item in items:
-            totals[item.pk] = totals.get(item.pk, 0) + item.quantity
-    return items, totals
+            totals[item.pk] = totals.get(item.pk, 0) + item.effective_quantity
+    credited = _order_credited_quantities(order, items)
+    return items, totals, credited
 
 
 def _pickup_key(raw_key):
@@ -679,43 +717,57 @@ def _pickup_entries(entries, items, *, kind):
     return parsed
 
 
-def _pickup_details(items, parsed, totals):
+def _pickup_details(items, parsed, totals, credited=None):
+    credited = credited or {}
     details = []
     for item_id, delta in parsed.items():
         item = next(item for item in items if item.pk == item_id)
         before = totals.get(item.pk, 0)
         after = before + delta
+        item_credited = credited.get(item.pk, 0)
+        expected = max(getattr(item, "effective_quantity", item.quantity) - item_credited, 0)
         details.append({
             "order_item_id": str(item.pk), "product_name": item.product_name,
             "unit_name": item.unit_name, "unit_abbreviation": item.unit_abbreviation,
-            "ordered_quantity": item.quantity, "quantity": delta, "quantity_delta": delta,
+            "ordered_quantity": getattr(item, "effective_quantity", item.quantity),
+            "original_quantity": item.quantity, "credited_quantity": item_credited,
+            "quantity": delta, "quantity_delta": delta,
             "picked_before": before, "picked_after": after,
-            "open_after": max(item.quantity - after, 0),
-            "over_after": max(after - item.quantity, 0),
+            "open_after": max(expected - after, 0),
+            "over_after": max(after - expected, 0),
         })
     return details
 
 
-def _pickup_state(order, items, totals):
-    full = bool(items) and all(totals.get(item.pk, 0) >= item.quantity for item in items)
-    return full
+def _pickup_state(order, items, totals, credited=None):
+    credited = credited or {}
+    return bool(items) and all(
+        totals.get(item.pk, 0) + credited.get(item.pk, 0)
+        >= getattr(item, "effective_quantity", item.quantity)
+        for item in items
+    )
 
 
-def _validate_handover_totals(items, parsed, totals):
+def _validate_handover_totals(items, parsed, totals, credited=None):
+    credited = credited or {}
     after_totals = dict(totals)
     for item_id, quantity in parsed.items():
         item = next(item for item in items if item.pk == item_id)
+        effective = getattr(item, "effective_quantity", item.quantity)
+        item_credited = credited.get(item.pk, 0)
+        allowed = max(effective - item_credited, 0)
         new_value = totals.get(item.pk, 0) + quantity
-        if new_value > item.quantity:
+        if new_value > allowed:
             raise ValidationError(
                 f"Menge für „{item.product_name}“ überschreitet die bestellte Menge "
-                f"({item.quantity}). Bitte ausdrückliche Korrektur verwenden.",
+                f"({allowed} nach Gutschrift). Bitte ausdrückliche Korrektur verwenden.",
             )
         after_totals[item.pk] = new_value
     return after_totals
 
 
-def _validate_correction_totals(items, parsed, totals):
+def _validate_correction_totals(items, parsed, totals, credited=None):
+    credited = credited or {}
     after_totals = dict(totals)
     for item_id, delta in parsed.items():
         item = next(item for item in items if item.pk == item_id)
@@ -724,15 +776,25 @@ def _validate_correction_totals(items, parsed, totals):
             raise ValidationError("Abholmenge darf nicht negativ werden.")
         if new_value > POSITIVE_QUANTITY_MAX:
             raise ValidationError("Abholmenge überschreitet die zulässige Höchstmenge.")
+        item_credited = credited.get(item.pk, 0)
+        if item_credited:
+            effective = getattr(item, "effective_quantity", item.quantity)
+            allowed = max(effective - item_credited, 0)
+            if new_value > allowed:
+                raise ValidationError(
+                    f"Abholmenge für „{item.product_name}“ überschreitet die bestellte Menge "
+                    f"({allowed} nach Gutschrift).",
+                )
         after_totals[item.pk] = new_value
     return after_totals
 
 
-def _apply_pickup_transition(order, items, after_totals, actor, now):
+def _apply_pickup_transition(order, items, after_totals, actor, now, credited=None):
     was_fulfilled = order.status == "fulfilled"
-    full = _pickup_state(order, items, after_totals)
+    full = _pickup_state(order, items, after_totals, credited)
     reopened = was_fulfilled and not full
     newly_fulfilled = not was_fulfilled and full
+    any_credited = any((credited or {}).values())
     if reopened:
         order.status = "confirmed"
         order.pickup_status = "ready"
@@ -740,7 +802,7 @@ def _apply_pickup_transition(order, items, after_totals, actor, now):
         order.fulfilled_at = None
     elif newly_fulfilled:
         order.status = "fulfilled"
-        order.pickup_status = "collected"
+        order.pickup_status = "shortfall" if any_credited else "collected"
         order.fulfilled_by = actor
         order.fulfilled_at = now
     return full, reopened, newly_fulfilled
@@ -772,7 +834,7 @@ def record_pickup(request, order_id, expected, quantities, **options):
     actor = _lock_actor(request)
     _reason, note, submission_id = _pickup_options(options)
     order, campaign, _member = _load_pickup_order_locked(request, actor, order_id)
-    items, totals = _order_items_and_totals(order)
+    items, totals, credited = _order_items_and_totals(order)
     parsed = _pickup_entries(quantities, items, kind="handover")
     submission = _required_submission_key(submission_id)
     request_digest = _digest({
@@ -793,7 +855,7 @@ def record_pickup(request, order_id, expected, quantities, **options):
         )
     if type(expected) is not int or expected != order.revision:
         raise ValidationError("Die Bestellung wurde inzwischen geändert. Bitte neu laden.")
-    after_totals = _validate_handover_totals(items, parsed, totals)
+    after_totals = _validate_handover_totals(items, parsed, totals, credited)
     now = timezone.now()
     pickup = OrderPickup.objects.create(
         order=order, kind="handover", reason="", note=note,
@@ -804,17 +866,43 @@ def record_pickup(request, order_id, expected, quantities, **options):
             OrderPickupLine(pickup=pickup, order_item_id=item_id, quantity_delta=quantity)
             for item_id, quantity in parsed.items()
         ])
-    full, _reopened, _newly = _apply_pickup_transition(order, items, after_totals, actor, now)
+    full, _reopened, _newly = _apply_pickup_transition(
+        order, items, after_totals, actor, now, credited,
+    )
     order.revision += 1
     order.save()
+    _bump_order_campaign_revision(campaign)
     if full:
-        close_order_notices_locked(order, actor, "pickup_completed")
-    _audit_pickup(actor, campaign, order, "order_collected" if full else "order_partial_pickup", details={
+        close_order_notices_locked(
+            order, actor,
+            "shortfall" if order.pickup_status == "shortfall" else "pickup_completed",
+        )
+    open_total = sum(
+        max(
+            getattr(item, "effective_quantity", item.quantity)
+            - credited.get(item.pk, 0) - after_totals.get(item.pk, 0), 0,
+        )
+        for item in items
+    )
+    over_total = sum(
+        max(
+            after_totals.get(item.pk, 0)
+            - max(getattr(item, "effective_quantity", item.quantity) - credited.get(item.pk, 0), 0),
+            0,
+        )
+        for item in items
+    )
+    if full and order.pickup_status == "shortfall":
+        action = "order_shortfall_settled"
+    else:
+        action = "order_collected" if full else "order_partial_pickup"
+    _audit_pickup(actor, campaign, order, action, details={
+        "completion_reason": "shortfall" if action == "order_shortfall_settled" else "",
         "note": note, "partial": not full,
         "fulfilled_at": _iso(now) if full else None,
-        "items": _pickup_details(items, parsed, totals),
-        "open_total": sum(max(item.quantity - after_totals.get(item.pk, 0), 0) for item in items),
-        "over_total": sum(max(after_totals.get(item.pk, 0) - item.quantity, 0) for item in items),
+        "items": _pickup_details(items, parsed, totals, credited),
+        "open_total": open_total,
+        "over_total": over_total,
     })
     return pickup
 
@@ -825,7 +913,7 @@ def correct_pickup(request, order_id, expected, deltas, **options):
     actor = _lock_actor(request)
     reason, _note, submission_id = _pickup_options(options, required_reason=True)
     order, campaign, _member = _load_pickup_order_locked(request, actor, order_id)
-    items, totals = _order_items_and_totals(order)
+    items, totals, credited = _order_items_and_totals(order)
     parsed = _pickup_entries(deltas, items, kind="correction")
     submission = _required_submission_key(submission_id)
     request_digest = _digest({
@@ -846,8 +934,10 @@ def correct_pickup(request, order_id, expected, deltas, **options):
         raise ValidationError("Die Bestellung ist noch nicht abholbereit.")
     if type(expected) is not int or expected != order.revision:
         raise ValidationError("Die Bestellung wurde inzwischen geändert. Bitte neu laden.")
-    after_totals = _validate_correction_totals(items, parsed, totals)
-    would_reopen = order.status == "fulfilled" and not _pickup_state(order, items, after_totals)
+    after_totals = _validate_correction_totals(items, parsed, totals, credited)
+    would_reopen = order.status == "fulfilled" and not _pickup_state(
+        order, items, after_totals, credited,
+    )
     if would_reopen and campaign.status in {"completed", "cancelled"}:
         raise ValidationError(
             "Abholung kann nicht wieder geöffnet werden: Die Kampagne ist abgeschlossen "
@@ -864,18 +954,37 @@ def correct_pickup(request, order_id, expected, deltas, **options):
             for item_id, delta in parsed.items()
         ])
     _full, reopened, newly_fulfilled = _apply_pickup_transition(
-        order, items, after_totals, actor, now,
+        order, items, after_totals, actor, now, credited,
     )
     order.revision += 1
     order.save()
+    _bump_order_campaign_revision(campaign)
     if newly_fulfilled:
-        close_order_notices_locked(order, actor, "pickup_completed")
+        close_order_notices_locked(
+            order, actor,
+            "shortfall" if order.pickup_status == "shortfall" else "pickup_completed",
+        )
+    open_total = sum(
+        max(
+            getattr(item, "effective_quantity", item.quantity)
+            - credited.get(item.pk, 0) - after_totals.get(item.pk, 0), 0,
+        )
+        for item in items
+    )
+    over_total = sum(
+        max(
+            after_totals.get(item.pk, 0)
+            - max(getattr(item, "effective_quantity", item.quantity) - credited.get(item.pk, 0), 0),
+            0,
+        )
+        for item in items
+    )
     _audit_pickup(actor, campaign, order, "order_pickup_corrected", details={
         "reason": reason, "reopened": reopened, "newly_fulfilled": newly_fulfilled,
         "fulfilled_at": _iso(order.fulfilled_at) if order.status == "fulfilled" else None,
-        "items": _pickup_details(items, parsed, totals),
-        "open_total": sum(max(item.quantity - after_totals.get(item.pk, 0), 0) for item in items),
-        "over_total": sum(max(after_totals.get(item.pk, 0) - item.quantity, 0) for item in items),
+        "items": _pickup_details(items, parsed, totals, credited),
+        "open_total": open_total,
+        "over_total": over_total,
     })
     return pickup
 
@@ -885,16 +994,39 @@ def record_full_pickup_locked(order, actor, note=""):
 
     Caller already holds RoleControl, campaign/member/order locks and has
     checked status, revision and member scope. Order state/audit stay with the
-    existing orders service path.
+    existing orders service path. Credited shortfalls need no fictional pickup.
     """
-    items, totals = _order_items_and_totals(order)
+    items, totals, credited = _order_items_and_totals(order)
     lines = []
     for item in items:
-        remaining = max(item.quantity - totals.get(item.pk, 0), 0)
+        remaining = max(
+            getattr(item, "effective_quantity", item.quantity)
+            - credited.get(item.pk, 0) - totals.get(item.pk, 0), 0,
+        )
         if remaining:
             lines.append((item.pk, remaining))
     if not lines:
-        raise ValidationError("Die Bestellung ist bereits vollständig abgeholt.")
+        details = []
+        for item in items:
+            item_credited = credited.get(item.pk, 0)
+            effective = getattr(item, "effective_quantity", item.quantity)
+            if item_credited:
+                details.append({
+                    "order_item_id": str(item.pk), "product_name": item.product_name,
+                    "unit_name": item.unit_name, "unit_abbreviation": item.unit_abbreviation,
+                    "ordered_quantity": effective, "original_quantity": item.quantity,
+                    "credited_quantity": item_credited,
+                    "quantity": 0, "quantity_delta": 0,
+                    "picked_before": totals.get(item.pk, 0),
+                    "picked_after": totals.get(item.pk, 0),
+                    "open_after": 0,
+                    "over_after": max(
+                        totals.get(item.pk, 0) - max(effective - item_credited, 0), 0,
+                    ),
+                })
+        if not details:
+            raise ValidationError("Die Bestellung ist bereits vollständig abgeholt.")
+        return None, details
     submission = uuid4()
     digest = _digest({
         "kind": "handover", "order_id": str(order.pk), "note": note,
@@ -909,14 +1041,15 @@ def record_full_pickup_locked(order, actor, note=""):
             OrderPickupLine(pickup=pickup, order_item_id=item_id, quantity_delta=quantity)
             for item_id, quantity in lines
         ])
-    return pickup, _pickup_details(items, dict(lines), totals)
+    return pickup, _pickup_details(items, dict(lines), totals, credited)
 
 
 # --- Order notice closing -----------------------------------------------------
 
 NOTICE_CLOSE_REASONS = {
-    "order_cancelled": ("Bestellung storniert", "order_cancelled"),
-    "pickup_completed": ("Abholung abgeschlossen", "pickup_completed"),
+    "order_cancelled": ("Bestellung storniert", "order_cancelled", "order_cancelled"),
+    "pickup_completed": ("Abholung abgeschlossen", "pickup_completed", "pickup_completed"),
+    "shortfall": ("Fehlmenge ausgeglichen", "shortfall", "shortfall"),
 }
 
 
@@ -924,7 +1057,7 @@ def close_order_notices_locked(order, actor, reason):
     """Close pending pickup notices/jobs when the order is cancelled or fully picked up."""
     if reason not in NOTICE_CLOSE_REASONS:
         raise ValidationError("Ungültiger Abschlussgrund für die Abholmitteilung.")
-    label, error_code = NOTICE_CLOSE_REASONS[reason]
+    label, error_code, close_reason = NOTICE_CLOSE_REASONS[reason]
     candidates = list(
         OrderNotice.objects.filter(order=order, state="pending").values("pk", "mail_event"),
     )
@@ -969,7 +1102,7 @@ def close_order_notices_locked(order, actor, reason):
         notice.completed_by = actor
         notice.completed_at = now
         notice.note = label
-        notice.close_reason = reason
+        notice.close_reason = close_reason
         notice.revision += 1
         notice.save(update_fields=[
             "state", "completed_by", "completed_at", "note", "revision", "mail_state",

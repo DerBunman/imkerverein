@@ -151,10 +151,10 @@ class OrderPickupLegacyQuerySet(ImmutableDocumentQuerySet):
 class SupplierOrder(ImmutableDocumentModel):
     """Immutable confirmed supplier order derived from confirmed campaign orders.
 
-    B05 is open; the conservative synthetic assumption is that all confirmed
-    quantities (including still unpaid orders) are ordered from the supplier.
-    Paid and unpaid quantities are snapshotted separately for transparency.
-    New versions require an explicit reason and never overwrite earlier ones.
+    All confirmed quantities (including still unpaid orders) are ordered from
+    the supplier after B05 price finalization; paid and unpaid quantities are
+    snapshotted separately for transparency. New versions require an explicit
+    reason and never overwrite earlier ones.
     """
 
     message = "Bestätigte Lieferantenbestellungen sind unveränderlich."
@@ -556,7 +556,8 @@ class OrderNotice(models.Model):
                 name="fulfillment_notice_completion_pair",
             ),
             models.CheckConstraint(
-                condition=Q(close_reason__in=("", "manual", "order_cancelled", "pickup_completed")),
+                condition=Q(close_reason__in=("", "manual", "order_cancelled", "pickup_completed",
+                                                "shortfall")),
                 name="fulfillment_notice_close_reason",
             ),
             models.UniqueConstraint(
@@ -700,6 +701,12 @@ def _validate_supplier_order_correction_lines(objs):
 
 
 def _validate_order_pickup_lines(objs):
+    from orders.models import (
+        OrderItemCorrection,
+        OrderShortfallCredit,
+        shortfall_credited_quantities,
+    )
+
     pickup_ids = {obj.pickup_id for obj in objs if obj.pickup_id}
     item_ids = {obj.order_item_id for obj in objs if obj.order_item_id}
     pickups = OrderPickup.objects.in_bulk(pickup_ids)
@@ -708,7 +715,19 @@ def _validate_order_pickup_lines(objs):
     legacy_orders = set(
         OrderPickupLegacy.objects.filter(order_id__in=order_ids).values_list("order_id", flat=True),
     )
+    credited_by_order = {}
+    for order_id in order_ids:
+        credited_by_order[order_id] = shortfall_credited_quantities(
+            list(OrderShortfallCredit.objects.filter(order_id=order_id)),
+        )
+    correction_totals = {
+        row["order_item_id"]: row["total"] or 0
+        for row in OrderItemCorrection.objects.filter(order_item_id__in=item_ids).values(
+            "order_item_id",
+        ).annotate(total=Sum("quantity_delta"))
+    }
     deltas = defaultdict(int)
+    kinds_by_item = defaultdict(set)
     for obj in objs:
         pickup = pickups.get(obj.pickup_id)
         item = items.get(obj.order_item_id)
@@ -717,6 +736,7 @@ def _validate_order_pickup_lines(objs):
         if pickup.order_id != item.order_id:
             _immutable_error("Abholposition gehört nicht zur Bestellung.")
         deltas[obj.order_item_id] += obj.quantity_delta
+        kinds_by_item[obj.order_item_id].add(pickup.kind)
     existing = {
         row["order_item_id"]: row["total"] or 0
         for row in OrderPickupLine.objects.filter(
@@ -725,9 +745,20 @@ def _validate_order_pickup_lines(objs):
     }
     for item_id, delta in deltas.items():
         item = items[item_id]
-        baseline = item.quantity if item.order_id in legacy_orders else 0
+        effective = item.quantity + correction_totals.get(item_id, 0)
+        baseline = effective if item.order_id in legacy_orders else 0
         picked = existing.get(item_id, 0) + baseline + delta
         if picked < 0:
             _immutable_error("Abholmenge darf nicht negativ werden.")
         if picked > POSITIVE_QUANTITY_MAX:
             _immutable_error("Abholmenge überschreitet die zulässige Höchstmenge.")
+        credited = credited_by_order.get(item.order_id, {}).get(
+            str(item.campaign_product_id), 0,
+        )
+        allowed = max(effective - credited, 0)
+        if effective <= 0 and picked > 0:
+            _immutable_error("Abholmenge betrifft eine entfernte oder reduzierte Position.")
+        if (credited or "handover" in kinds_by_item[item_id]) and picked > allowed:
+            _immutable_error(
+                "Abholmenge überschreitet die wirksame bestellte Menge nach Korrekturen und Gutschriften.",
+            )

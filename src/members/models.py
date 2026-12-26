@@ -49,6 +49,7 @@ class Member(models.Model):
     first_entry_year = models.PositiveSmallIntegerField(null=True, blank=True)
     first_entry_date = models.DateField(null=True, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
+    rights_suspended = models.BooleanField(default=False)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

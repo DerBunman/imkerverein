@@ -3,7 +3,7 @@ from typing import ClassVar
 from django import forms
 from django.utils import timezone
 
-from . import import_csv
+from . import entry_rules, import_csv
 from .application_forms import ApplicationForm
 from .models import PERSON_KINDS, Member, MembershipType
 
@@ -52,6 +52,13 @@ class DecisionForm(forms.Form):
     organization_name = forms.CharField(label="Name der juristischen Person", max_length=200, required=False)
     representation_reference = forms.CharField(label="Nachweis gesetzliche Zustimmung / Vertretung",
                                                max_length=200, required=False)
+    late_entry_exception = forms.BooleanField(
+        label=entry_rules.LATE_ENTRY_LABEL, required=False, help_text=entry_rules.LATE_ENTRY_HELP,
+    )
+    late_entry_reason = forms.CharField(
+        label=entry_rules.LATE_ENTRY_REASON_LABEL, max_length=entry_rules.MAX_LATE_ENTRY_REASON,
+        required=False, help_text=entry_rules.LATE_ENTRY_REASON_HELP,
+    )
     confirm = forms.BooleanField(label="Ich bestätige die Entscheidung des Vorstands.")
 
     def __init__(self, *args, application=None, **kwargs):
@@ -74,8 +81,8 @@ class DecisionForm(forms.Form):
                     else self.data.get(self.add_prefix("person_kind")))
             irrelevant = set()
             if outcome == "rejected":
-                irrelevant.update(("membership_type", "entry_date", "person_kind",
-                                   "organization_name", "representation_reference"))
+                irrelevant.update(("membership_type", "entry_date", "late_entry_exception", "late_entry_reason",
+                                   "person_kind", "organization_name", "representation_reference"))
             elif outcome == "approved":
                 if kind in {"adult", "minor"}:
                     irrelevant.add("organization_name")
@@ -101,6 +108,11 @@ class DecisionForm(forms.Form):
             day = data.get("entry_date")
             if not day or day > timezone.localdate():
                 self.add_error("entry_date", "Gültiges Eintrittsdatum bis heute wählen.")
+            elif entry_rules.late_entry(day):
+                if not data.get("late_entry_exception"):
+                    self.add_error("late_entry_exception", entry_rules.LATE_ENTRY_ERROR)
+                if not (data.get("late_entry_reason") or "").strip():
+                    self.add_error("late_entry_reason", entry_rules.LATE_ENTRY_REASON_ERROR)
         return data
 
 
@@ -117,6 +129,13 @@ class ManualAdmissionForm(ApplicationForm):
     paper_reference = forms.CharField(label="Nachweis des schriftlichen Aufnahmeantrags", max_length=200)
     representation_reference = forms.CharField(label="Nachweis gesetzliche Zustimmung / Vertretung",
                                                max_length=200, required=False)
+    late_entry_exception = forms.BooleanField(
+        label=entry_rules.LATE_ENTRY_LABEL, required=False, help_text=entry_rules.LATE_ENTRY_HELP,
+    )
+    late_entry_reason = forms.CharField(
+        label=entry_rules.LATE_ENTRY_REASON_LABEL, max_length=entry_rules.MAX_LATE_ENTRY_REASON,
+        required=False, help_text=entry_rules.LATE_ENTRY_REASON_HELP,
+    )
     confirm = forms.BooleanField(label="Ich bestätige den vorliegenden Antrag und die Aufnahmeentscheidung des Vorstands.")
     # No simulated email verification or digital acknowledgments for paper applicants.
     website = None
@@ -142,6 +161,11 @@ class ManualAdmissionForm(ApplicationForm):
                 self.add_error(name, "Datum darf nicht in der Zukunft liegen.")
         if data.get("person_kind") in {"minor", "legal"} and not data.get("representation_reference"):
             self.add_error("representation_reference", "Zustimmungs- bzw. Vertretungsnachweis erforderlich.")
+        if data.get("entry_date") and entry_rules.late_entry(data["entry_date"]):
+            if not data.get("late_entry_exception"):
+                self.add_error("late_entry_exception", entry_rules.LATE_ENTRY_ERROR)
+            if not (data.get("late_entry_reason") or "").strip():
+                self.add_error("late_entry_reason", entry_rules.LATE_ENTRY_REASON_ERROR)
         return data
 
 

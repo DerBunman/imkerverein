@@ -22,7 +22,7 @@
     if (data.variable_pending) {
       fragment.append(element(
         "p",
-        "Unverbindliche Reservierung: Der endgültige Staffelpreis wird nach Bestellschluss über die Gesamtmenge der Kampagne pro Produkt festgelegt. Vorher entsteht keine Forderung.",
+        "Verbindliche Bestellung: Der endgültige Staffelpreis wird nach Bestellschluss über die Gesamtmenge der Kampagne pro Produkt festgelegt. Die angezeigte Spanne „von–bis“ ist der voraussichtliche Rechnungsbetrag (günstigste bis teuerste mögliche Staffelstufe). Eine Forderung entsteht erst mit der Preisfeststellung.",
         "muted",
       ));
     } else if (data.all_priced) {
@@ -82,7 +82,10 @@
       fragment.append(element("p", "Noch keine Menge ausgewählt.", "muted"));
     }
     const total = element("div", "", "portal-review-total");
-    total.append(element("span", "Voraussichtliche Gesamtsumme"));
+    total.append(element(
+      "span",
+      data.variable_pending ? "Voraussichtlicher Rechnungsbetrag (von–bis)" : "Voraussichtliche Gesamtsumme",
+    ));
     const value = element("strong", data.total_label);
     value.setAttribute("data-order-preview-total", "");
     total.append(value);
@@ -121,6 +124,8 @@
         throw new Error("Invalid preview payload");
       }
       if (expected !== revision) return;
+      const tokenInput = form.querySelector('input[name="preview_token"]');
+      if (tokenInput) tokenInput.value = typeof data.preview_token === "string" ? data.preview_token : "";
       render(data);
       status.textContent = data.has_errors
         ? "Bitte die Hinweise in der Vorschau beachten."
@@ -139,6 +144,8 @@
     const expected = revision;
     window.clearTimeout(timer);
     controller?.abort();
+    const tokenInput = form.querySelector('input[name="preview_token"]');
+    if (tokenInput) tokenInput.value = "";
     status.textContent = "Vorschau wird aktualisiert …";
     timer = window.setTimeout(() => update(expected), 350);
   }

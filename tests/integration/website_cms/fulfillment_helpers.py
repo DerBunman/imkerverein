@@ -110,7 +110,11 @@ def close_campaign(manager, client, campaign, *, start_fulfilling=False):
         campaign.refresh_from_db()
     if start_fulfilling and campaign.status == "closed":
         if campaign.price_mode == "variable" and campaign.prices_finalized_at is None:
-            order_services.finalize_campaign_prices(request, campaign.pk, campaign.revision)
+            preview = order_services.finalize_campaign_preview(request, campaign.pk, campaign.revision)
+            order_services.finalize_campaign_prices(
+                request, campaign.pk, campaign.revision,
+                preview_token=preview["preview_token"],
+            )
             campaign.refresh_from_db()
         order_services.start_fulfilling(request, campaign.pk, campaign.revision)
         campaign.refresh_from_db()
@@ -122,8 +126,15 @@ def campaign_product(campaign, product):
 
 
 def place_order(member_user, member_client, campaign, quantities):
+    token = ""
+    if campaign.price_mode == "variable":
+        from members.models import Member
+
+        member = Member.objects.filter(user=member_user).first()
+        token = order_services.issue_order_preview_token(campaign, member, "member", quantities)
     return order_services.create_own_order(
         request_for(member_user, member_client), campaign.pk, quantities, submission_id=uuid4(),
+        preview_token=token,
     )
 
 
@@ -151,6 +162,7 @@ def supplier_preview(manager, client, campaign, supplier_name):
 
 def create_supplier_order(manager, client, campaign, supplier_name, **options):
     options = _options(options, ("submission_id", "reason"))
+    campaign.refresh_from_db()
     preview = supplier_preview(manager, client, campaign, supplier_name)
     return fulfillment_services.create_supplier_order(
         request_for(manager, client), campaign.pk, supplier_name,

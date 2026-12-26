@@ -51,7 +51,7 @@ from .orders_helpers import (
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
 
-B05_NOTE = "B05"
+QUANTITY_NOTE = "Bestellmenge ist die bestätigte Menge inklusive offener Zahlungen"
 ORDERED_PRODUCT_ONE = 5
 ORDERED_PRODUCT_TWO = 2
 SECOND_VERSION = 2
@@ -264,9 +264,17 @@ def test_supplier_order_requires_closed_or_fulfilling_and_finalized_prices(local
     campaign = close_campaign(manager, client, campaign)
     with pytest.raises(ValidationError, match="geschlossene"):
         supplier_preview(manager, client, campaign, "Lieferant Variabel")
-    order_services.finalize_campaign_prices(request, campaign.pk, campaign.revision)
+    preview = order_services.finalize_campaign_preview(request, campaign.pk, campaign.revision)
+    order_services.finalize_campaign_prices(
+        request, campaign.pk, campaign.revision, preview_token=preview["preview_token"],
+    )
     campaign.refresh_from_db()
-    order_services.confirm_own_order(request_for(user, member_client), reservation.pk, 0)
+    reservation.refresh_from_db()
+    assert reservation.status == "confirmed"
+    with pytest.raises(ValidationError, match="bereits bestätigt"):
+        order_services.confirm_own_order(
+            request_for(user, member_client), reservation.pk, reservation.revision,
+        )
     preview = supplier_preview(manager, client, campaign, "Lieferant Variabel")
     assert preview["selected_lines"][0]["ordered_quantity"] == ORDERED_PRODUCT_TWO
     supplier_order = create_supplier_order(manager, client, campaign, "Lieferant Variabel")
@@ -423,7 +431,7 @@ def test_supplier_order_http_create_preview_detail_print_and_csrf(local_cms):
     detail_html = detail.content.decode()
     assert len(ids(detail_html)) == len(set(ids(detail_html)))
     assert "Lieferant Formel" in detail_html and "=SUM(A1)" in detail_html
-    assert B05_NOTE in detail_html
+    assert QUANTITY_NOTE in detail_html
     assert "Lieferantenbestellung bestätigt" in detail_html
     print_page = client.get(reverse("fulfillment_admin:supplier_order_print", kwargs={
         "supplier_order_id": supplier_order.pk,

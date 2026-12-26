@@ -1,5 +1,7 @@
 # Zentrale Suche und In-App-Benachrichtigungen (#125)
 
+**Statusnotiz 26.12.2026 (Auftraggeberfestlegung B06):** **Umsetzungsstand 26.12.2026:** B06 ist für Gerätekatalog und Gerätedetail umgesetzt; eingeloggte aktive gebundene Mitglieder sehen dort bestätigte Reservierungen sowie den letzten/aktuellen Ausleiher einschließlich Anschrift/Wohnort/Kontaktdaten. Die zentrale Suche wurde in diesem Paket nicht um Ausleiher-Kontaktdaten erweitert; die nachfolgende Beschreibung der anonymisierten Belegung in Suchtreffern beschreibt weiterhin den aktuellen Such-Adapter und ist kein Widerspruch zur Geräteansicht.
+
 Diese Dokumentation beschreibt die Umsetzung von Issue #125 auf Basis der
 Owner-Freigaben vom 2026-12-20 (siehe [`docs/agents/DECISIONS.md`](agents/DECISIONS.md))
 und den verbindlichen Verträgen in [`docs/PERMISSION_MODEL.md`](PERMISSION_MODEL.md),
@@ -361,7 +363,7 @@ ohne Präferenzkategorie und ohne zweiten Versand.
   verweist nur auf die Zentrale), formale Browser-/Zoom-/Tastatur-/Screenreader-
   Abnahme (insbesondere Fokus-/ARIA-Pfade der Such-Combobox; statische Tests
   ersetzen keinen Browserlauf), Last-/Pico-/Restore-/Produktionsqualifikation,
-  sowie die bestehenden offenen Fachfragen (u. a. B09/B03/B05) und Gates.
+  sowie die noch offenen Umsetzungs-/Formalfragen und Gates (B03/B04/B05/B06/B07 und die B08-Portal-Mitgliederübersicht sind durch die Auftraggeberfestlegung 26.12.2026 fachlich geklärt und am 26.12.2026 umgesetzt; B08-Löschung #71, G1/G2 und B09 als derzeit nicht softwarerelevant bleiben gesondert zu behandeln).
   Roadmap, Issues und Gates werden nicht geschlossen; keine Produktionsdaten
   oder echten Mails/Zahlungen. Die Caddy-Änderung betrifft nur die Logredaktion;
   Route, Admin-Sperre und ACME/TLS bleiben unverändert, bestehende CVE-/

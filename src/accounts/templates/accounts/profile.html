@@ -11,7 +11,8 @@
     <dl class="portal-fields"><div><dt>Mitgliedsnummer</dt><dd>{{ member.member_number }}</dd></div>
     <div><dt>Mitgliedschaftstyp</dt><dd>{{ snapshot.membership.membership_type.name|default:"Nicht erfasst" }}</dd></div>
     <div><dt>Status</dt><dd>{{ snapshot.status.get_status_display|default:"Nicht erfasst" }}</dd></div>
-    <div><dt>Mitglied seit</dt><dd>{% if member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% elif member.first_entry_year %}{{ member.first_entry_year }}{% else %}Nicht erfasst{% endif %}</dd></div></dl>
+    <div><dt>Mitglied seit</dt><dd>{% if first_entry_hidden %}Ausgeblendet (10 Jahre nach Wiedereintritt abgelaufen){% elif member.first_entry_date %}{{ member.first_entry_date|date:"d.m.Y" }}{% elif member.first_entry_year %}{{ member.first_entry_year }}{% else %}Nicht erfasst{% endif %}</dd></div></dl>
+    {% include "members/reentry_history.html" with reentry_history=reentry_history only %}
   </section>
   <section class="card">
     <h2 class="icon-label">{% include "website/components/portal_icon.html" with icon="user" only %} Stammdaten</h2>

@@ -5,29 +5,115 @@
 <header class="admin-heading">
   <div><p class="eyebrow muted">Mitgliederbereich · Geräte</p>
     <h1>{{ loan.asset.equipment_type.name }} · {{ loan.asset.inventory_number }}</h1>
-    <p>Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr · Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% if loan.returned_at %} · Zurückgegeben {{ loan.returned_at|date:"d.m.Y H:i" }} Uhr{% endif %}</p>
+    <p>Ausgabe {{ loan.issued_at|date:"d.m.Y H:i" }} Uhr{% if is_current_borrower %} · Fällig {{ loan.due_at|date:"d.m.Y H:i" }} Uhr{% endif %}</p>
   </div>
   <a class="button secondary" href="{% url 'equipment:my_loans' %}">Zu meinen Ausleihen</a>
+  <a class="button secondary" href="{% url 'equipment:my_transfers' %}">Weiterverleihungen</a>
 </header>
+{% if not is_current_borrower %}
+<section class="card">
+  <h2>Entlastungsnachweis</h2>
+  <p role="status">Deine Verantwortung für diese Ausleihe ist durch die vom Gerätewart bestätigte Weiterverleihung beendet. Spätere Ereignisse der neuen Verantwortung werden hier nicht angezeigt.</p>
+  {% for transfer in relief_transfers %}
+  <dl class="portal-fields">
+    <div><dt>Status</dt><dd>{{ transfer.get_status_display }}</dd></div>
+    <div><dt>Bisheriger Ausleiher</dt><dd>{{ transfer.from_member.display_name }}</dd></div>
+    <div><dt>Neuer Ausleiher</dt><dd>{{ transfer.to_member.display_name }}</dd></div>
+    <div><dt>Herkunft</dt><dd>{{ transfer.get_source_display }}</dd></div>
+    {% if transfer.confirmed_at %}<div><dt>Übernahme dokumentiert</dt><dd>{{ transfer.confirmed_at|date:"d.m.Y H:i" }} Uhr{% if transfer.confirmed_offline %} (offline durch Gerätewart){% endif %}</dd></div>{% endif %}
+    {% if transfer.decided_at %}<div><dt>Entlastung bestätigt</dt><dd>{{ transfer.decided_at|date:"d.m.Y H:i" }} Uhr</dd></div>{% endif %}
+    {% if transfer.note %}<div><dt>Notiz</dt><dd>{{ transfer.note }}</dd></div>{% endif %}
+    {% if transfer.confirmation_note %}<div><dt>Bestätigungsnachweis</dt><dd>{{ transfer.confirmation_note }}</dd></div>{% endif %}
+  </dl>
+  {% empty %}
+  <p class="muted">Kein bestätigter Entlastungsnachweis vorhanden.</p>
+  {% endfor %}
+</section>
+{% else %}
 <section class="card">
   <h2>Status</h2>
   <p>{% include "equipment/_loan_status.html" with loan=loan only %}</p>
   {% if loan.returned_at and loan.returned_at > loan.due_at %}<p>Die Rückgabe erfolgte nach dem Fälligkeitsdatum.</p>{% endif %}
   <dl class="portal-fields">
-    <div><dt>Ausgabe</dt><dd>{{ loan.issued_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+    <div><dt>Aktueller Ausleiher</dt><dd>{{ loan.member.display_name }}</dd></div>
     <div><dt>Fälligkeit</dt><dd>{{ loan.due_at|date:"d.m.Y H:i" }} Uhr</dd></div>
-    <div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.issue_condition|default:"Nicht angegeben" }}</dd></div>
-    <div><dt>Zubehör bei Ausgabe</dt><dd>{{ loan.issue_accessories|default:"Nicht angegeben" }}</dd></div>
-    {% if loan.issue_note %}<div><dt>Notiz bei Ausgabe</dt><dd>{{ loan.issue_note }}</dd></div>{% endif %}
     {% if loan.status == "returned" %}
     <div><dt>Rückgabe</dt><dd>{{ loan.returned_at|date:"d.m.Y H:i" }} Uhr</dd></div>
     <div><dt>Zustand bei Rückgabe</dt><dd>{{ loan.return_condition|default:"Nicht angegeben" }}</dd></div>
     <div><dt>Zubehör bei Rückgabe</dt><dd>{{ loan.return_accessories|default:"Nicht angegeben" }}</dd></div>
-    {% if loan.return_note %}<div><dt>Notiz bei Rückgabe</dt><dd>{{ loan.return_note }}</dd></div>{% endif %}
-    {% if loan.return_location %}<div><dt>Standort / Verbleib</dt><dd>{{ loan.return_location }}</dd></div>{% endif %}
     {% endif %}
   </dl>
 </section>
+{% endif %}
+<section class="card">
+  <h2>Ursprüngliche Ausgabe</h2>
+  <dl class="portal-fields">
+    <div><dt>Ausgabe</dt><dd>{{ loan.issued_at|date:"d.m.Y H:i" }} Uhr</dd></div>
+    {% if issue_free_text_visible %}
+    <div><dt>Zustand bei Ausgabe</dt><dd>{{ loan.issue_condition|default:"Nicht angegeben" }}</dd></div>
+    <div><dt>Zubehör bei Ausgabe</dt><dd>{{ loan.issue_accessories|default:"Nicht angegeben" }}</dd></div>
+    {% if loan.issue_note %}<div><dt>Notiz bei Ausgabe</dt><dd>{{ loan.issue_note }}</dd></div>{% endif %}
+    {% else %}
+    <div><dt>Ausgabedetails</dt><dd>Historische Freitexte nur für den damaligen Ausleiher sichtbar.</dd></div>
+    {% endif %}
+  </dl>
+</section>
+{% if open_transfer %}
+<section class="card">
+  <h2>Offene Weiterverleihung</h2>
+  <dl class="portal-fields">
+    <div><dt>Status</dt><dd>{{ open_transfer.get_status_display }}</dd></div>
+    <div><dt>Bisheriger Ausleiher</dt><dd>{{ open_transfer.from_member.display_name }}</dd></div>
+    <div><dt>Neuer Ausleiher</dt><dd>{{ open_transfer.to_member.display_name }}</dd></div>
+    <div><dt>Herkunft</dt><dd>{{ open_transfer.get_source_display }}</dd></div>
+    {% if open_transfer.note %}<div><dt>Notiz</dt><dd>{{ open_transfer.note }}</dd></div>{% endif %}
+  </dl>
+  {% if open_transfer.status == "pending" %}
+  <p>Der neue Ausleiher muss die Übernahme bestätigen; anschließend entscheidet der Gerätewart. Bis dahin bleibt die Verantwortung bei {{ open_transfer.from_member.display_name }}.</p>
+  {% elif open_transfer.status == "accepted" %}
+  <p>Der neue Ausleiher hat bestätigt. Bis zur Bestätigung durch den Gerätewart bleibt die Verantwortung bei {{ open_transfer.from_member.display_name }}.</p>
+  {% endif %}
+  <p class="muted">Die Rückgabefrist bleibt unverändert bei {{ loan.due_at|date:"d.m.Y H:i" }} Uhr.</p>
+  <details><summary>Weiterverleihung abbrechen</summary>
+    <form method="post" class="admin-form">{% csrf_token %}
+      <input type="hidden" name="action" value="cancel_transfer">
+      {% include "website/components/form_fields.html" with form=cancel_form only %}
+      <button type="submit">Weiterverleihung abbrechen</button>
+    </form>
+  </details>
+</section>
+{% endif %}
+{% if can_report_transfer %}
+<section class="card">
+  <h2>Weiterverleihung melden</h2>
+  <p>Du kannst das Gerät jederzeit an ein anderes aktives, ausleihberechtigtes Mitglied weiterverleihen. Die Meldung an den Gerätewart ist Pflicht. Der neue Ausleiher bestätigt die Übernahme, danach bestätigt der Gerätewart die Entlastung. Bis dahin bleibst du verantwortlich; die Rückgabefrist bleibt unverändert.</p>
+  <form method="get" class="admin-form">
+    <label for="transfer_search_q">Zielmitglied suchen</label>
+    <input id="transfer_search_q" name="q" type="search" value="{{ member_search }}" maxlength="120" placeholder="Vor- oder Nachname">
+    <button type="submit">Suchen</button>
+  </form>
+  {% if target_members %}
+  <form method="post" class="admin-form">{% csrf_token %}
+    <input type="hidden" name="action" value="report_transfer">
+    {% include "website/components/form_fields.html" with form=transfer_form only %}
+    <button type="submit">Weiterverleihung melden</button>
+  </form>
+  {% elif member_search %}
+  <p role="status">Keine passenden aktiven, ausleihberechtigten Mitglieder gefunden.</p>
+  {% else %}
+  <p class="muted">Bitte zuerst nach dem Namen des Zielmitglieds suchen.</p>
+  {% endif %}
+</section>
+{% endif %}
+{% if transfers %}
+<section class="card">
+  <h2>Weiterverleihungen</h2>
+  <ul>{% for transfer in transfers %}
+    <li>{{ transfer.from_member.display_name }} → {{ transfer.to_member.display_name }} · {{ transfer.get_status_display }} · {{ transfer.get_source_display }}{% if transfer.confirmed_offline %} · offline durch Gerätewart dokumentiert{% endif %}{% if transfer.decision_reason %} – {{ transfer.decision_reason }}{% endif %}{% if transfer.confirmation_note %} · Nachweis: {{ transfer.confirmation_note }}{% endif %}</li>
+  {% endfor %}</ul>
+</section>
+{% endif %}
+{% if is_current_borrower %}
 {% if can_extend %}
 <section class="card">
   <h2>Verlängerung beantragen</h2>
@@ -41,10 +127,11 @@
 {% elif loan.status == "active" and loan.has_open_extension %}
 <section class="card"><h2>Verlängerung</h2><p>Deine Verlängerungsanfrage wartet auf die Entscheidung des Gerätewarts.</p></section>
 {% endif %}
+{% endif %}
 <section class="card">
   <h2>Verlängerungen</h2>
   {% if extensions %}<ul>{% for extension in extensions %}<li>Vorgeschlagen bis {{ extension.proposed_due_at|date:"d.m.Y H:i" }} Uhr · {{ extension.get_status_display }}{% if extension.decision_reason %} – {{ extension.decision_reason }}{% endif %}</li>{% endfor %}</ul>
-  {% else %}<p class="muted">Keine Verlängerungen beantragt.</p>{% endif %}
+  {% else %}<p class="muted">Keine Verlängerungen vorhanden.</p>{% endif %}
   {% include "website/components/portal_pagination.html" with page=extensions page_param="extensions" label="Verlängerungen" only %}
 </section>
 <details class="card" id="history" open><summary><strong>Leihhistorie</strong></summary>

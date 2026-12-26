@@ -84,9 +84,10 @@
 {% if equipment_counts.extensions %}<a class="button secondary" href="{% url 'equipment_admin:reservation_list' %}?erweiterungen=1">Offene Verlängerungen ({{ equipment_counts.extensions }})</a>{% endif %}
 {% endif %}
 {% if can_loans %}
-<section class="card"><h2>Ausleihen</h2><p>Ausgabe, Rückgabe und Leihhistorie dokumentieren; überfällige Ausleihen und Verlängerungen nachhalten.</p><p>{% if can_issue %}<a class="button" href="{% url 'equipment_admin:loan_create' %}">Gerät ausgeben</a>{% endif %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Zur Ausleihliste</a></p>
+<section class="card"><h2>Ausleihen</h2><p>Ausgabe, Rückgabe und Leihhistorie dokumentieren; überfällige Ausleihen, Verlängerungen und Weiterverleihungen nachhalten.</p><p>{% if can_issue %}<a class="button" href="{% url 'equipment_admin:loan_create' %}">Gerät ausgeben</a>{% endif %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}">Zur Ausleihliste</a><a class="button secondary" href="{% url 'equipment_admin:loan_list' %}?weiterverleihungen=1">Offene Weiterverleihungen</a></p>
 {% if equipment_counts.loan_overdue %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}?status=overdue">Überfällige Ausleihen ({{ equipment_counts.loan_overdue }})</a>{% endif %}
 {% if equipment_counts.loan_extensions %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}?verlaengerungen=1">Offene Leihverlängerungen ({{ equipment_counts.loan_extensions }})</a>{% endif %}
+{% if equipment_counts.loan_transfers %}<a class="button secondary" href="{% url 'equipment_admin:loan_list' %}?weiterverleihungen=1">Offene Weiterverleihungen ({{ equipment_counts.loan_transfers }})</a>{% endif %}
 {% if equipment_counts.loan_notices %}<a class="button secondary" href="{% url 'equipment_admin:notice_list' %}?art=leihe">Offene Leihmitteilungen ({{ equipment_counts.loan_notices }})</a>{% endif %}
 </section>
 {% endif %}

@@ -20,10 +20,12 @@ from .orders_helpers import (
     MEMBERS_MANAGE,
     MEMBERS_READ,
     ORDERS_MANAGE,
+    amendment_preview_token,
     approve_orders,
     make_campaign,
     make_catalog,
     make_member,
+    order_preview_token,
     request_for,
 )
 
@@ -38,12 +40,12 @@ def _manager():
     return account("sol-orders-manager", ORDERS_MANAGE, MEMBERS_READ, MEMBERS_MANAGE)
 
 
-def _post_member_order(client, campaign, row, submission, quantity="2"):
+def _post_member_order(client, campaign, row, submission, quantity="2", preview_token=""):
     return client.post(
         reverse("orders:campaign_detail", kwargs={"campaign_id": campaign.pk}),
         {
             "action": "order", "submission_id": str(submission),
-            f"qty_{row.pk.hex}": quantity,
+            f"qty_{row.pk.hex}": quantity, "preview_token": preview_token,
         },
     )
 
@@ -168,7 +170,7 @@ def test_aggregation_uses_order_item_snapshot_dimensions(local_cms):
 def test_submission_replay_uses_original_payload_after_reservation_edit(local_cms):
     manager, client = _manager()
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("sol-replay-edit")
+    user, member, member_client = make_member("sol-replay-edit")
     _, _, _, product = make_catalog(manager, client, suffix="-replay-edit")
     campaign = make_campaign(
         manager, client, title="Replay Original", product=product, price_mode="variable",
@@ -178,9 +180,14 @@ def test_submission_replay_uses_original_payload_after_reservation_edit(local_cm
     submission = uuid4()
     original = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): 2}, submission_id=submission,
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 2}),
     )
+    edit_quantities = {str(row.pk): 3}
     services.update_own_order(
-        request_for(user, member_client), original.pk, 0, {str(row.pk): 3}, reason="Geändert",
+        request_for(user, member_client), original.pk, 0, edit_quantities, reason="Geändert",
+        preview_token=amendment_preview_token(
+            request_for(user, member_client), original, edit_quantities,
+        ),
     )
     replay = services.create_own_order(
         request_for(user, member_client), campaign.pk, {str(row.pk): "2"}, submission_id=submission,
@@ -203,7 +210,7 @@ def test_submission_replay_uses_original_payload_after_reservation_edit(local_cm
 def test_http_member_replay_after_close_cancel_and_eligibility_change(local_cms):
     manager, client = _manager()
     approve_orders("ORDINARY", True, actor=manager)
-    user, _, member_client = make_member("sol-http-replay")
+    user, member, member_client = make_member("sol-http-replay")
     _, _, _, product = make_catalog(manager, client, suffix="-http-replay")
     campaign = make_campaign(
         manager, client, title="HTTP Replay", product=product, price_mode="variable",
@@ -211,7 +218,10 @@ def test_http_member_replay_after_close_cancel_and_eligibility_change(local_cms)
     )
     row = CampaignProduct.objects.get(campaign=campaign)
     submission = uuid4()
-    created = _post_member_order(member_client, campaign, row, submission)
+    created = _post_member_order(
+        member_client, campaign, row, submission,
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 2}),
+    )
     assert created.status_code == HTTPStatus.FOUND
     order = Order.objects.get()
     expected_url = reverse("orders:order_detail", kwargs={"order_id": order.pk})
@@ -220,8 +230,8 @@ def test_http_member_replay_after_close_cancel_and_eligibility_change(local_cms)
     campaign.refresh_from_db()
     services.close_campaign(manager_request, campaign.pk, campaign.revision)
     assert _post_member_order(member_client, campaign, row, submission).url == expected_url
-    campaign.refresh_from_db()
-    services.cancel_campaign(manager_request, campaign.pk, campaign.revision, "Storno")
+    order.refresh_from_db()
+    services.cancel_offline_order(manager_request, order.pk, order.revision, "Storno Verwaltung")
     assert _post_member_order(member_client, campaign, row, submission).url == expected_url
     approve_orders("ORDINARY", False, actor=manager)
     replay = _post_member_order(member_client, campaign, row, submission)
@@ -234,7 +244,7 @@ def test_http_member_replay_after_close_cancel_and_eligibility_change(local_cms)
 def test_http_member_replay_after_deadline_and_order_storno(local_cms):
     manager, client = _manager()
     approve_orders("ORDINARY", True, actor=manager)
-    _, _, member_client = make_member("sol-http-deadline")
+    _, member, member_client = make_member("sol-http-deadline")
     _, _, _, product = make_catalog(manager, client, suffix="-http-deadline")
     campaign = make_campaign(
         manager, client, title="HTTP Frist", product=product, price_mode="variable",
@@ -242,7 +252,10 @@ def test_http_member_replay_after_deadline_and_order_storno(local_cms):
     )
     row = CampaignProduct.objects.get(campaign=campaign)
     submission = uuid4()
-    created = _post_member_order(member_client, campaign, row, submission)
+    created = _post_member_order(
+        member_client, campaign, row, submission,
+        preview_token=order_preview_token(campaign, member, {str(row.pk): 2}),
+    )
     assert created.status_code == HTTPStatus.FOUND
     order = Order.objects.get()
     expected_url = reverse("orders:order_detail", kwargs={"order_id": order.pk})
@@ -272,6 +285,7 @@ def test_http_offline_replay_after_close_deadline_eligibility_and_edit(local_cms
     payload = {
         "action": "order", "submission_id": str(submission),
         f"qty_{row.pk.hex}": "2", "reason": "Synthetisch offline",
+        "preview_token": order_preview_token(campaign, member, {str(row.pk): 2}, source="offline"),
     }
     created = client.post(url, payload)
     assert created.status_code == HTTPStatus.FOUND
@@ -279,7 +293,13 @@ def test_http_offline_replay_after_close_deadline_eligibility_and_edit(local_cms
     expected_url = reverse("orders_admin:order_detail", kwargs={"order_id": order.pk})
     assert created.url == expected_url
     manager_request = request_for(manager, client)
-    services.update_offline_order(manager_request, order.pk, 0, {str(row.pk): 3}, reason="Korrektur")
+    correction_quantities = {str(row.pk): 3}
+    services.update_offline_order(
+        manager_request, order.pk, 0, correction_quantities, reason="Korrektur",
+        preview_token=amendment_preview_token(
+            manager_request, order, correction_quantities, admin=True,
+        ),
+    )
     assert client.post(url, payload).url == expected_url
     Campaign.objects.filter(pk=campaign.pk).update(
         order_closes_at=timezone.now() - timedelta(minutes=1),
@@ -288,8 +308,8 @@ def test_http_offline_replay_after_close_deadline_eligibility_and_edit(local_cms
     campaign.refresh_from_db()
     services.close_campaign(manager_request, campaign.pk, campaign.revision)
     assert client.post(url, payload).url == expected_url
-    campaign.refresh_from_db()
-    services.cancel_campaign(manager_request, campaign.pk, campaign.revision, "Storno")
+    order.refresh_from_db()
+    services.cancel_offline_order(manager_request, order.pk, order.revision, "Storno Verwaltung")
     assert client.post(url, payload).url == expected_url
     approve_orders("ORDINARY", False, actor=manager)
     replay = client.post(url, payload)

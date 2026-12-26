@@ -8,6 +8,8 @@ Diese Anleitung erklärt, wie Du den Gerätebestand pflegst, Reservierungen bear
 
 \screenshot[0.78]{28-geraeteverwaltung.png}{Geräteverwaltung mit Kennzahlen, Geräteübersicht und den Bereichen für Reservierungen und Ausleihen.}
 
+Für eingeloggte aktive Mitglieder sind im Gerätekatalog und im Gerätedetail bestätigte aktuelle und zukünftige Reservierungen mit Name, Kontaktdaten und Zeitraum sowie der aktuelle oder letzte Ausleiher mit Anschrift, Wohnort und Kontaktdaten im freigegebenen Rahmen sichtbar. Abgelaufene Reservierungen sowie ausgeschiedene oder archivierte Mitglieder erscheinen ohne volle Kontaktdaten (\glqq Kontaktdaten nicht freigegeben\grqq). Mitgliedern wird ausschließlich das ausdrücklich freigegebene Feld \textbf{Öffentlicher Standort (Mitgliederansicht, optional)} als \glqq Öffentlicher Standort\grqq{} angezeigt; private Standort-/Verbleibsfreitexte und Ausgabefreitexte (Zustand, Zubehör, Notiz bei Ausgabe) werden ihnen nie angezeigt. Ausgabefreitexte siehst Du in der Verwaltung nur mit frischem Mitglieds-Scope des damaligen Ausleihers; sonst erscheinen die Hinweise \glqq Historische Freitexte nur für den damaligen Ausleiher sichtbar.\grqq{} (Mitglieder) bzw. \glqq Historische Freitexte nur im Mitglieds-Scope des damaligen Ausleihers sichtbar.\grqq{} (Verwaltung), und das Rückgabeformular wird nicht mit Fremdtexten vorbelegt. Die verknüpfte Originalreservierung im Ausleihdetail ist nur mit Reservierungs-Scope und Mitglieds-Scope des Reservierungsmitglieds sichtbar; sonst erscheint der Hinweis \glqq Verknüpfte Reservierung (nur mit Reservierungsberechtigung sichtbar)\grqq.
+
 \subsection{Gerätetypen anlegen und ändern}
 
 Ein Gerätetyp fasst gleichartige Geräte zusammen, zum Beispiel alle Honigschleudern.
@@ -28,7 +30,7 @@ Ein Gerätetyp fasst gleichartige Geräte zusammen, zum Beispiel alle Honigschle
 \begin{enumerate}
   \item Klicke auf \schaltflaeche{Geräte}, um die Liste aller einzelnen Geräte zu öffnen.
   \item Klicke auf \schaltflaeche{Gerät anlegen}.
-  \item Wähle den \textbf{Gerätetyp} und trage die \textbf{Inventarnummer} ein. Ergänze \textbf{Beschreibung}, \textbf{Zustand}, \textbf{Zubehör} und den \textbf{Standort}. Eine eigene Höchstleihdauer überschreibt den Wert des Gerätetyps; lasse sie leer, um den Typwert zu verwenden.
+  \item Wähle den \textbf{Gerätetyp} und trage die \textbf{Inventarnummer} ein. Ergänze \textbf{Beschreibung}, \textbf{Zustand}, \textbf{Zubehör}, den \textbf{Standort (nur Inventarverwaltung)} und bei Bedarf den \textbf{Öffentlichen Standort (Mitgliederansicht, optional)}. Nur der öffentliche Standort wird Mitgliedern angezeigt. Eine eigene Höchstleihdauer überschreibt den Wert des Gerätetyps; lasse sie leer, um den Typwert zu verwenden.
   \item Klicke auf \schaltflaeche{Anlegen}.
 \end{enumerate}
 
@@ -40,7 +42,7 @@ Ein Gerätetyp fasst gleichartige Geräte zusammen, zum Beispiel alle Honigschle
 
 Öffne in der Geräteliste ein Gerät über \schaltflaeche{Ansehen / Bearbeiten}. Auf der Detailseite:
 \begin{itemize}
-  \item \textbf{Stammdaten:} Ändere Beschreibung, Zustand, Zubehör, Standort oder Höchstleihdauer und klicke auf \schaltflaeche{Speichern}.
+  \item \textbf{Stammdaten:} Ändere Beschreibung, Zustand, Zubehör, den internen Standort, den \textbf{Öffentlichen Standort (Mitgliederansicht, optional)} oder die Höchstleihdauer und klicke auf \schaltflaeche{Speichern}.
   \item \textbf{Status ändern:} Wähle unter \schaltflaeche{Status ändern} den neuen Status (z. B. \glqq In Wartung\grqq{} oder \glqq Ausgemustert\grqq), gib bei Wartung oder Ausmusterung einen \textbf{Grund} an und ergänze den Zustand. Klicke auf \schaltflaeche{Status speichern}. Eine Ausmusterung ist endgültig.
   \item \textbf{Änderungsprotokoll:} Unter \schaltflaeche{Änderungsprotokoll} siehst Du, wer wann welche Änderung vorgenommen hat.
 \end{itemize}
@@ -83,13 +85,30 @@ Ein Gerätetyp fasst gleichartige Geräte zusammen, zum Beispiel alle Honigschle
 \begin{enumerate}
   \item Öffne in der Ausleihliste die Ausleihe über \schaltflaeche{Ansehen}.
   \item Klicke im Rückgabebereich auf die Schaltfläche zur Rückgabe.
-  \item Trage \textbf{Zustand bei Rückgabe}, \textbf{Zubehör bei Rückgabe}, eine optionale \textbf{Notiz} und bei Bedarf den \textbf{Standort / Verbleib} ein.
+  \item Trage \textbf{Zustand bei Rückgabe}, \textbf{Zubehör bei Rückgabe}, eine optionale \textbf{Notiz} und bei Bedarf den \textbf{Standort / Verbleib} ein. Zustand und Zubehör sind nur mit Mitglieds-Scope des damaligen Ausleihers aus den Ausgabedetails vorbelegt; ohne diesen Scope bleiben die Felder leer.
   \item Bestätige die Rückgabe. Die Ausleihe wird damit abgeschlossen und das Gerät wieder verfügbar.
 \end{enumerate}
 
 Offene Verlängerungsanfragen bearbeitest Du auf derselben Detailseite. Eine Ablehnung begründest Du.
 
 \screenshot[0.78]{55-ausleihdetail-verwaltung.png}{Ausleihdetail mit Rückgabeformular und Verlängerungsbereich.}
+
+\subsection{Weiterverleihungen verwalten}
+
+Mitglieder können ein ausgeliehenes Gerät an ein anderes aktives, ausleihberechtigtes Mitglied weiterverleihen. Die Meldung an den Gerätewart ist dabei Pflicht; sie erfolgt über die Website oder telefonisch und wird in jedem Fall in der Geräteverwaltung dokumentiert.
+
+\begin{enumerate}
+  \item Öffne in der Übersicht unter \schaltflaeche{Ausleihen} den Link \schaltflaeche{Offene Weiterverleihungen} oder setze in der Ausleihliste den Filter \glqq Nur entscheidbare Weiterverleihungen\grqq. Der Filter zeigt nur aktive Ausleihen mit entscheidbarer, angenommener Übernahme und beiden Mitglieds-Scopes (identisch zur Zählung der Aufgabe); wartende Übernahmen erscheinen beim Zielmitglied, im Ausleihdetail und in der Telefonerfassung.
+  \item Öffne die betroffene Ausleihe über \schaltflaeche{Bearbeiten}. Im Bereich \glqq Offene Weiterverleihung\grqq{} siehst Du Status, bisherigen und neuen Ausleiher, Herkunft, Notiz, Bestätigungsweg und Bestätigungsnachweis sowie die unveränderte Rückgabefrist.
+  \item \textbf{Telefonische Meldung erfassen:} Suche im Bereich \glqq Telefonische Weiterverleihung dokumentieren\grqq{} nach dem Zielmitglied, wähle es aus, ergänze bei Bedarf eine Notiz und setze das Häkchen bei \glqq Telefonische Meldung ausdrücklich dokumentieren\grqq. Klicke auf \schaltflaeche{Telefonische Meldung dokumentieren}. Das Zielmitglied muss die Übernahme anschließend im Mitgliederbereich bestätigen; kann es das nicht online, dokumentierst Du die tatsächlich erklärte Übernahme wie im folgenden Schritt mit Nachweis.
+  \item \textbf{Offline-Übernahme dokumentieren:} Kann das neue Mitglied nicht online bestätigen (zum Beispiel als Offline-Mitglied ohne Konto), öffne unter \glqq Offline-Übernahme durch Gerätewart dokumentieren\grqq{} das Formular, trage im Feld \textbf{Nachweis der Übernahme (z. B. Telefonat, Rückruf, Zustimmung)} den tatsächlichen Nachweis ein, setze das Häkchen \glqq Offline-Übernahme ausdrücklich dokumentieren\grqq{} und klicke auf \schaltflaeche{Offline-Übernahme dokumentieren}. Damit ist nur die Übernahme dokumentiert; Deine separate Entlastungsentscheidung bleibt danach erforderlich.
+  \item \textbf{Entscheiden:} Sobald das Zielmitglied bestätigt hat (online oder offline dokumentiert), wähle unter \glqq Entscheidung\grqq{} \glqq Bestätigen\grqq{} oder \glqq Ablehnen\grqq, gib bei Ablehnung einen Grund an, bestätige die Entscheidung und klicke auf \schaltflaeche{Entscheidung speichern}. Die Bestätigung ist erst nach bestätigter bzw. offline dokumentierter Übernahme möglich; eine Ablehnung ist bereits vorher möglich. Bestätigung und Entscheidung sind an die konkrete Ausleihe, die aktuelle Rückgabefrist und den Revisionsstand gebunden. Wird die Frist durch eine genehmigte Verlängerung geändert, wird eine offene Bestätigung zurückgesetzt und muss erneut bestätigt werden; zwischenzeitlich überholte Bestätigungen werden abgelehnt.
+  \item Erst mit Deiner Bestätigung wechselt die Verantwortung auf das neue Mitglied. Die Rückgabefrist bleibt unverändert; offene Erinnerungen und Verlängerungsanfragen des bisherigen Ausleihers werden überholt, und Erinnerungen sind an den aktuellen Ausleiher gebunden. Erledigte Erinnerungen des bisherigen Ausleihers blockieren eine neue Erinnerung an den neuen Ausleiher im selben Zyklus nicht. Bei einer späteren Rück-Weiterverleihung (A an B und wieder zurück an A) bleiben die Verantwortungszeiträume getrennt; Erweiterungen und Historien werden dem jeweiligen Zeitraum zugeordnet.
+\end{enumerate}
+
+Bis zu Deiner Bestätigung bleibt der bisherige Ausleiher verantwortlich. Historien und Änderungsprotokolle richten sich nach Deinem Mitglieds-Berechtigungs-Scope: Namen, Notizen, Gründe, Ausgabefreitexte und fremde Ereignisse außerhalb Deines Scopes werden redigiert oder ausgeblendet. Eine offene Weiterverleihung außerhalb der Mitglieds-Scopes beider Beteiligter wird weder angezeigt noch entscheidbar. Das Mitglieds-Ausleihdetail zeigt dem bisherigen Ausleiher nach der Bestätigung den Entlastungsnachweis ohne spätere Ereignisse des neuen Ausleihers; neue Ausleiher sehen keine fremden früheren Transferversuche oder Notizen. Die verknüpfte Originalreservierung ist im Ausleihdetail nur mit Reservierungs-Scope und Mitglieds-Scope des Reservierungsmitglieds sichtbar. Private Standort-/Verbleibsangaben und Ausgabefreitexte bleiben in der Verwaltung; Mitglieder sehen nur den ausdrücklich freigegebenen öffentlichen Standort.
+
+Auf dem Dashboard erscheinen für Dich als Gerätewart offene Entlastungen als Aufgabe \glqq Offene Weiterverleihungs-Entlastungen\grqq{} mit Link auf die gefilterte Ausleihliste \schaltflaeche{Offene Weiterverleihungen}. Die Aufgabe wird nur gezählt, wenn Deine Mitglieds-Scopes beide Beteiligten erfassen (ein globaler Mitglieds-Scope genügt); die gefilterte Liste zeigt dieselben entscheidbaren Fälle. Wartende Übernahmen erscheinen beim Zielmitglied, im Ausleihdetail und in der Telefonerfassung. Setzt die Migration offene Bestätigungen zurück, erscheint der Eintrag im Änderungsprotokoll als \glqq Automatische Migration\grqq{} und nicht als Handlung des früheren Meldekontos. Die Geräteverwaltungsübersicht erreichst Du weiterhin über \menue{Geräteverwaltung}.
 
 \subsection{Erinnerungen, Mitteilungen und Exporte}
 

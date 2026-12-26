@@ -39,7 +39,7 @@ def _member_replay_order(request, campaign_id):
         return None
 
 
-def _preview_json(preview):
+def _preview_json(preview, preview_token=""):
     return {
         "rows": [
             {
@@ -57,7 +57,17 @@ def _preview_json(preview):
         "all_priced": preview["all_priced"],
         "total_label": preview["total_label"],
         "variable_pending": preview["variable_pending"],
+        "preview_token": preview_token,
     }
+
+
+def _preview_token_for(campaign, member, source, quantities, preview):
+    if campaign.price_mode != "variable" or preview["has_errors"] or not preview["rows"]:
+        return ""
+    try:
+        return services.issue_order_preview_token(campaign, member, source, quantities)
+    except ValidationError:
+        return ""
 
 
 @never_cache
@@ -118,6 +128,7 @@ def campaign_detail(request, campaign_id):
     can_order = orderable and eligibility["eligible"] and existing_order is None
     form = OrderCreateForm(campaign, products, initial={"submission_id": uuid4()}, auto_id="order-form-%s")
     preview = selectors.preview_for_campaign(campaign, products, {})
+    preview_token = ""
     error_message = ""
     status_code = 200
     if request.method == "POST":
@@ -130,13 +141,15 @@ def campaign_detail(request, campaign_id):
         quantities = _posted_quantities(products, request.POST)
         if action == "preview":
             preview = selectors.preview_for_campaign(campaign, products, quantities)
+            preview_token = _preview_token_for(campaign, _member, "member", quantities, preview)
             if request.headers.get("X-Order-Preview") == "1":
-                response = JsonResponse(_preview_json(preview))
+                response = JsonResponse(_preview_json(preview, preview_token))
                 response["X-Order-Preview"] = "1"
                 response["Cache-Control"] = "private, no-store"
                 return response
         elif not form.is_valid():
             preview = selectors.preview_for_campaign(campaign, products, quantities)
+            preview_token = _preview_token_for(campaign, _member, "member", quantities, preview)
             error_message = "Bitte die Mengen prüfen."
             status_code = 400
         else:
@@ -144,10 +157,12 @@ def campaign_detail(request, campaign_id):
                 order = services.create_own_order(
                     request, campaign.pk, form.quantities(),
                     submission_id=form.cleaned_data["submission_id"],
+                    preview_token=request.POST.get("preview_token", ""),
                 )
             except ValidationError as error:
                 form.add_error(None, error)
                 preview = selectors.preview_for_campaign(campaign, products, quantities)
+                preview_token = _preview_token_for(campaign, _member, "member", quantities, preview)
                 error_message = " ".join(error.messages)
                 status_code = 400
             else:
@@ -155,6 +170,7 @@ def campaign_detail(request, campaign_id):
                 return redirect("orders:order_detail", order_id=order.pk)
     return render(request, "orders/campaign_detail.html", {
         "campaign": campaign, "products": products, "form": form, "preview": preview,
+        "preview_token": preview_token,
         "eligible": eligibility["eligible"], "eligibility_reason": eligibility["eligibility_reason"],
         "orderable": orderable, "can_order": can_order, "error_message": error_message,
         "existing_order": existing_order, "existing_order_editable": existing_order_editable,
@@ -192,7 +208,9 @@ def order_detail(request, order_id):
     order = projection["order"]
     from fulfillment import selectors as fulfillment_selectors
 
-    pickup = fulfillment_selectors.decorate_order_items(order, projection["items"])
+    pickup = fulfillment_selectors.decorate_order_items(
+        order, projection["items"], credits=projection.get("shortfall_credits", []),
+    )
     projection["items"] = pickup["items"]
     projection["pickup"] = pickup
     cancel_form = OrderCancelForm(initial={"expected": order.revision}, auto_id="order-cancel-%s")
@@ -216,7 +234,7 @@ def order_detail(request, order_id):
                     error_message = " ".join(error.messages)
                     status_code = 400
                 else:
-                    messages.success(request, "Reservierung storniert.")
+                    messages.success(request, "Bestellung storniert.")
                     return redirect("orders:order_detail", order_id=order.pk)
         elif action == "confirm":
             confirm_form = OrderConfirmForm(request.POST, auto_id="order-confirm-%s")
@@ -246,44 +264,90 @@ def order_detail(request, order_id):
     }, status=status_code)
 
 
+def _edit_preview_token(request, order, expected, quantities, *, admin):
+    try:
+        return services.order_amendment_preview(
+            request, order.pk, expected, quantities, admin=admin,
+        )["preview_token"]
+    except ValidationError:
+        return ""
+
+
+@never_cache
+@require_safe
+def invoice(request, order_id):
+    context = selectors.member_invoice_context(request, order_id)
+    response = render(request, "orders/invoice.html", {**context, "admin_view": False})
+    response["Cache-Control"] = "private, no-store"
+    return response
+
+
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
 def order_edit(request, order_id):
     context = selectors.member_order_edit_context(request, order_id)
     order, campaign, products = context["order"], context["campaign"], context["products"]
+    allow_zero = order.status == "confirmed"
     form = OrderEditForm(
         campaign, products, initial={"expected": order.revision},
-        initial_quantities=context["quantities"], auto_id="order-edit-%s",
+        initial_quantities=context["quantities"], allow_zero=allow_zero,
+        auto_id="order-edit-%s",
     )
-    preview = context["preview"]
+    preview = (
+        services.confirmed_order_preview(order, context["quantities"])
+        if order.status == "confirmed" else context["preview"]
+    )
+    preview_token = _edit_preview_token(
+        request, order, order.revision, context["quantities"], admin=False,
+    )
     error_message = ""
     status_code = 200
     if request.method == "POST":
+        action = request.POST.get("action", "save")
+        if action not in {"preview", "save"}:
+            raise PermissionDenied
         form = OrderEditForm(
             campaign, products, request.POST, initial_quantities=context["quantities"],
-            auto_id="order-edit-%s",
+            allow_zero=allow_zero, auto_id="order-edit-%s",
         )
         quantities = _posted_quantities(products, request.POST)
+
+        def edit_preview(values):
+            if order.status == "confirmed":
+                return services.confirmed_order_preview(order, values)
+            return selectors.preview_for_campaign(campaign, products, values)
+
         if not form.is_valid():
             error_message = "Bitte die Mengen prüfen."
-            preview = selectors.preview_for_campaign(campaign, products, quantities)
+            preview = edit_preview(quantities)
             status_code = 400
+        elif action == "preview":
+            normalized = form.quantities()
+            preview = edit_preview(normalized)
+            preview_token = _edit_preview_token(
+                request, order, form.cleaned_data["expected"], normalized, admin=False,
+            )
         else:
+            normalized = form.quantities()
             try:
                 services.update_own_order(
                     request, order.pk, expected=form.cleaned_data["expected"],
-                    quantities=form.quantities(), reason=form.cleaned_data.get("reason", ""),
+                    quantities=normalized, reason=form.cleaned_data.get("reason", ""),
+                    preview_token=request.POST.get("preview_token", ""),
                 )
             except ValidationError as error:
                 form.add_error(None, error)
                 error_message = " ".join(error.messages)
-                preview = selectors.preview_for_campaign(campaign, products, quantities)
+                preview = edit_preview(normalized)
+                preview_token = _edit_preview_token(
+                    request, order, form.cleaned_data["expected"], normalized, admin=False,
+                )
                 status_code = 400
             else:
                 messages.success(request, "Bestellung geändert.")
                 return redirect("orders:order_detail", order_id=order.pk)
     return render(request, "orders/order_edit.html", {
         "order": order, "campaign": campaign, "products": products, "form": form,
-        "preview": preview, "error_message": error_message,
+        "preview": preview, "preview_token": preview_token, "error_message": error_message,
     }, status=status_code)

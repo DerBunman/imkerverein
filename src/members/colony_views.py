@@ -26,6 +26,7 @@ from . import (
     audit_history,
     colonies,
     colony_history,
+    entry_rules,
     member_admin,
     profile,
     reporting_clock,
@@ -48,6 +49,10 @@ class YearForm(forms.Form):
     reminder_days = forms.IntegerField(label="Erinnerung Tage vor Fristende (0 = aus)", min_value=0,
                                        max_value=30, initial=7, required=False)
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["closes_on"].help_text = entry_rules.COLONY_DEADLINE_HELP
+
     def clean_reminder_days(self):
         value = self.cleaned_data["reminder_days"]
         return 7 if value is None else value
@@ -62,8 +67,14 @@ class YearEditForm(YearForm):
 class ReportForm(forms.Form):
     expected = forms.IntegerField(min_value=0, widget=forms.HiddenInput)
     count = forms.IntegerField(label="Völkerzahl", min_value=0, max_value=colonies.MAX_COUNT)
-    reason = forms.CharField(label="Grund / Nachweis", required=False, max_length=300,
-                             help_text="Pflicht bei Korrekturen und Erfassung durch die Verwaltung.")
+    reason = forms.CharField(
+        label="Grund / Nachweis", required=False, max_length=300,
+        help_text="Pflicht bei Korrekturen, später Erfassung/Nachmeldung und Erfassung durch die Verwaltung.",
+    )
+    late_report_exception = forms.BooleanField(
+        label=entry_rules.COLONY_LATE_REPORT_LABEL, required=False,
+        help_text=entry_rules.COLONY_LATE_REPORT_HELP,
+    )
 
 
 class AnnualReportForm(ReportForm):
@@ -215,6 +226,15 @@ def index(request):
         "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
         "can_batch": can_batch, "change_request_count": request_count,
         "today": reporting_clock.today(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
+        "deadline_note": entry_rules.COLONY_DEADLINE_NOTE,
+        "deadline_warning": entry_rules.COLONY_DEADLINE_WARNING,
+        "deadline_after_cutoff": bool(year and entry_rules.colony_deadline_after_cutoff(year.year, year.closes_on)),
+        "late_report": entry_rules.late_report_state(
+            year.year, year.closes_on, reporting_clock.today(),
+        ) if year else None,
+        "late_report_warning": entry_rules.COLONY_LATE_REPORT_WARNING if year and entry_rules.late_report_state(
+            year.year, year.closes_on, reporting_clock.today(),
+        )["late"] else "",
         "unconfirmed": unconfirmed, "optional": optional,
         "can_manage_types": type_admin.can_list(request) if stats and (stats["optional"] or stats["unconfirmed"]) else False,
     }, status=400 if request.method == "POST" else 200)
@@ -252,11 +272,25 @@ def year_edit(request, year):
                                         reveal_account=True)
     entries = [{
         "title": "Meldejahr geändert", "actor": labels[event.actor_id], "created_at": event.created_at,
-        "target": f"Meldejahr {year}", "notes": [{"label": "Grund", "value": event.reason}],
+        "target": f"Meldejahr {year}", "notes": [
+            {"label": "Grund", "value": event.reason},
+            {"label": "Fachliche Abgrenzung", "value": entry_rules.COLONY_DEADLINE_SCOPE},
+        ],
         "changes": snapshot_changes(event.before, event.after, colonies.YEAR_FIELDS),
     } for event in events]
+    bound_deadline = getattr(form, "cleaned_data", {}).get("closes_on") if form.is_bound else None
+    late_report = entry_rules.late_report_state(
+        campaign.pk, bound_deadline or campaign.closes_on, reporting_clock.today(),
+    )
     return render(request, "members/colony_year_edit.html", {
         "year": campaign, "form": form, "entries": entries, "audit_page": page,
+        "deadline_note": entry_rules.COLONY_DEADLINE_NOTE,
+        "deadline_warning": entry_rules.COLONY_DEADLINE_WARNING,
+        "deadline_after_cutoff": entry_rules.colony_deadline_after_cutoff(
+            campaign.pk, bound_deadline or campaign.closes_on,
+        ),
+        "late_report": late_report,
+        "late_report_warning": entry_rules.COLONY_LATE_REPORT_WARNING if late_report["late"] else "",
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -289,7 +323,8 @@ def _report_page(request, member, *, administrator, editable):
     today = reporting_clock.today()
     member_at_reference = bool(year and colonies.membership_at_reference(member, year, administrator=administrator))
     eligible = member_at_reference and colonies.reporting_dates_allow(year, today, administrator=administrator)
-    allowed = editable and eligible
+    open_own_period = bool(year and colonies.reporting_deadline_open(year, today))
+    direct_allowed = bool(editable and eligible and (administrator or open_own_period))
     reporting_rule = (
         colonies.required_at(type(member).objects.filter(pk=member.pk), year.reference_date)
         .values_list("report_required", flat=True).get() if year else None
@@ -297,6 +332,8 @@ def _report_page(request, member, *, administrator, editable):
     issue_actor = request.user.pk if can_issue and request.method in {"GET", "HEAD"} else None
     state = annual.projection(member, year, issue_actor=issue_actor) if year and member_at_reference else None
     integrated = bool(state and state.get("schedule"))
+    assessed = state["assessment"] if state else None
+    request_allowed = bool(editable and eligible and integrated and assessed)
     if request.method == "POST" and request.POST.get("action") == "decide_change":
         if not can_adjust or request.POST.get("confirm") != "on":
             raise PermissionDenied
@@ -325,9 +362,13 @@ def _report_page(request, member, *, administrator, editable):
             else:
                 messages.success(request, "Nachmeldung als Korrekturposten erfasst.")
         return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
-    if request.method == "POST" and not allowed:
-        raise PermissionDenied
-    assessed = state["assessment"] if state else None
+    if request.method == "POST" and not direct_allowed:
+        is_change_request_post = bool(
+            not administrator and request_allowed
+            and request.POST.get("action") in {"request", "preview"}
+        )
+        if not is_change_request_post:
+            raise PermissionDenied
     current_option_labels = []
     labels = {}
     if assessed:
@@ -361,7 +402,7 @@ def _report_page(request, member, *, administrator, editable):
         and (not administrator and editable
              or administrator and member_admin.allowed(request, member, member_admin.MANAGE))
     )
-    can_request_change = bool(assessed and integrated and allowed and not pending_change and not unbilled_change)
+    can_request_change = bool(request_allowed and not pending_change and not unbilled_change)
     show_change_form = bool(can_request_change and (request.GET.get("aenderung") == "1" or request.method == "POST"))
     initial = {"expected": current.pk if current else 0, "count": current.count if current else None}
     bound = request.POST if request.method == "POST" else None
@@ -375,6 +416,9 @@ def _report_page(request, member, *, administrator, editable):
         form = AnnualReportForm(state, bound, initial=initial)
     else:
         form = ReportForm(bound, initial=initial)
+    if not administrator:
+        # Members cannot self-confirm the internal 30.09 increase exception.
+        form.fields.pop("late_report_exception", None)
     preview_only = request.method == "POST" and (
         request.headers.get("X-Fee-Preview") == "1" or request.POST.get("action") == "preview"
     )
@@ -459,10 +503,16 @@ def _report_page(request, member, *, administrator, editable):
         for item in correction_page:
             item.amount_label = presentation.money(item.amount_cents)
             item.delta_label = presentation.money(item.delta_cents)
+    late_report = entry_rules.late_report_state(
+        year.pk, year.closes_on, today,
+    ) if year else None
     return render(request, "members/colony_report.html", {
+        "late_report": late_report,
+        "late_report_warning": entry_rules.COLONY_LATE_REPORT_WARNING if late_report and late_report["late"] else "",
         "correction": correction, "correction_page": correction_page, "can_adjust": can_adjust,
         "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
-        "year": year, "current": current, "report_form": form if allowed and (not assessed or show_change_form) else None,
+        "year": year, "current": current,
+        "report_form": form if show_change_form or (direct_allowed and not assessed) else None,
         "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
         "can_withdraw_change": can_withdraw_change,
         "current_option_labels": current_option_labels, "delivery_history": delivery_history,
@@ -471,6 +521,9 @@ def _report_page(request, member, *, administrator, editable):
         "assessment_amount": presentation.money(state["assessment"].amount_cents)
         if state and state["assessment"] else None,
         "editable": editable, "today": today,
+        "deadline_note": entry_rules.COLONY_DEADLINE_NOTE,
+        "deadline_warning": entry_rules.COLONY_DEADLINE_WARNING,
+        "deadline_after_cutoff": bool(year and entry_rules.colony_deadline_after_cutoff(year.year, year.closes_on)),
         "page_obj": page, "filter_query": f"jahr={year.pk}" if year else "",
     }, status=400 if request.method == "POST" and not preview_only else 200)
 

@@ -13,8 +13,9 @@ from .models import OrderExportRun
 MAX_BYTES = 256 * 1024
 AGGREGATION_COLUMNS = (
     "Kampagne", "Produkt", "Kategorie", "Lieferant", "Einheit",
-    "Reserviert (unbestätigt)", "Bestätigt gesamt", "Davon bezahlt",
-    "Davon offen/unbezahlt", "Storniert",
+    "Verbindlich bestellt (Preis ausstehend)",
+    "Unverbindlicher Altbestand (Preis ausstehend)", "Bestätigt gesamt",
+    "Davon bezahlt", "Davon offen/unbezahlt", "Storniert",
 )
 
 
@@ -42,8 +43,8 @@ def aggregation_csv(request, *, campaign_id="", actor=None):
         unit_label = f"{unit.name} ({unit.abbreviation})" if unit.abbreviation else unit.name
         rows.append([
             row["campaign"].title, row["product"].name, row["category"].name,
-            row["supplier"].name, unit_label, row["reserved"], row["confirmed"],
-            row["paid"], row["unpaid"], row["cancelled"],
+            row["supplier"].name, unit_label, row["reserved"], row["legacy_reserved"],
+            row["confirmed"], row["paid"], row["unpaid"], row["cancelled"],
         ])
     content = _csv_content(AGGREGATION_COLUMNS, rows)
     if actor is None:

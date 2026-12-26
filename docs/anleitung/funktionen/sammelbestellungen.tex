@@ -40,7 +40,7 @@ Bevor Du Produkte anlegen kannst, müssen die passenden Grunddaten vorhanden sei
   \item Trage \textbf{Titel} und \textbf{Beschreibung} ein. Wähle die \textbf{Sichtbarkeit} (teilnahmeberechtigte Mitglieder oder nur Verwaltung) und das \textbf{Preismodell}:
   \begin{itemize}
     \item \emph{Fixpreis:} Der Preis steht sofort fest und wird mit der Bestellung verbindlich.
-    \item \emph{Variables Preismodell:} Die Preise werden über Staffeln nach Gesamtmenge ermittelt; Mitglieder reservieren zunächst unverbindlich.
+    \item \emph{Variables Preismodell:} Die Bestellung ist ebenfalls ab dem Absenden verbindlich; der endgültige Staffelpreis wird erst nach Bestellschluss über die Gesamtmenge aller verbindlichen Bestellungen je Produkt festgestellt.
   \end{itemize}
   \item Lege \textbf{Bestellbeginn} und \textbf{Bestellschluss} mit Datum, Uhrzeit und Angabe zur doppelten Uhrzeit fest.
   \item Wähle die \textbf{Zahlungsfälligkeit}: ein festes Fälligkeitsdatum oder eine Zahlungsfrist in Tagen nach Bestätigung.
@@ -71,11 +71,11 @@ Auf der Kampagnendetailseite siehst Du Status, Bestellfenster, Preismodell, Zahl
 
 \begin{enumerate}
   \item \textbf{Veröffentlichen:} erst wenn mindestens ein Produkt vollständig gepflegt ist. Die Kampagne wird für teilnahmeberechtigte Mitglieder bestellbar.
-  \item \textbf{Bestellschluss setzen:} beendet die Bestellphase.
-  \item \textbf{Endpreise feststellen:} nur beim variablen Preismodell nötig; die endgültigen Staffelpreise werden aus der Gesamtmenge berechnet.
-  \item \textbf{Abwicklung starten:} nach Bestellschluss und ggf. Preis feststellung.
+  \item \textbf{Bestellschluss setzen:} beendet die Bestellphase. Mitglieder können ihre Bestellungen danach nicht mehr selbst ändern oder stornieren.
+  \item \textbf{Endpreise feststellen:} nur beim variablen Preismodell nötig; die endgültigen Staffelpreise werden über die Gesamtmenge aller nicht stornierten verbindlichen Bestellungen je Produkt berechnet. Vor der Bestätigung zeigt die Seite die \glqq Vorschau Endpreise und Forderungen\grqq{} mit Produktmengen/Endpreisen, den automatisch zu bestätigenden Bestellungen (Bestellnummer, Mitglied, Forderung, Fälligkeit) und der Summe der Forderungen. Prüfe die Vorschau und klicke auf \schaltflaeche{Endpreise feststellen}. Die Bestätigung ist an diese Vorschau, die Kampagnenrevision und das Tagesdatum gebunden; bei zwischenzeitlichen Änderungen oder Tageswechsel musst Du die Seite neu laden. Gemischte Kampagnen mit neuen verbindlichen Bestellungen und Altreservierungen werden mit einer Meldung blockiert, bis die Altreservierungen storniert oder fachlich geklärt sind. Danach werden alle offenen neuen verbindlichen Bestellungen automatisch mit dem exakten Endpreis bestätigt und als Forderungen im Finanzbereich erzeugt; Altreservierungen aus früherem Bestellstand werden nicht automatisch bestätigt und müssen danach ausdrücklich bestätigt werden. Die Ergebnisse sind unveränderlich. Eine zusätzliche Mitgliederbestätigung ist für neue Bestellungen nicht erforderlich. Für alle betroffenen Bestellungen wird Dein Mitglieds-Berechtigungsbereich geprüft.
+  \item \textbf{Abwicklung starten:} nach Bestellschluss und ggf. Preisfeststellung.
   \item \textbf{Kampagne abschließen:} wenn die Abwicklung beendet ist.
-  \item \textbf{Kampagne stornieren:} mit Begründung und ausdrücklicher Bestätigung, falls die Kampagne nicht stattfindet.
+  \item \textbf{Kampagne stornieren:} mit Begründung und ausdrücklicher Bestätigung, falls die Kampagne nicht stattfindet; nur ohne verbindliche Bestellungen und vor der Preisfeststellung möglich. Kampagnen mit verbindlichen Bestellungen können nicht pauschal storniert werden; storniere die Bestellungen einzeln. Altreservierungen aus früherem Bestellstand werden beim Kampagnenstorno mit Grund und Protokoll mitstorniert; dafür muss Dein Mitglieds-Berechtigungsbereich jedes betroffenen Altmitglieds umfassen, sonst wird der Storno insgesamt abgelehnt.
 \end{enumerate}
 
 \screenshot[0.78]{30-sammelbestellung-kampagne.png}{Kampagnendetail mit Status, Aktionen und Produktliste.}
@@ -84,10 +84,35 @@ Auf der Kampagnendetailseite siehst Du Status, Bestellfenster, Preismodell, Zahl
 
 \begin{enumerate}
   \item Öffne \schaltflaeche{Bestellungen}. In der Liste filterst Du nach Kampagne und Status.
-  \item Klicke bei einer Bestellung auf \schaltflaeche{Ansehen}, um Positionen, Zahlungsstatus, Fälligkeit, Abholung und Verlauf zu prüfen.
-  \item Für eine Bestellung, die nicht im Mitgliederbereich abgegeben wurde, klicke auf \schaltflaeche{Offline erfassen}. Wähle die Kampagne und das Mitglied, trage die Mengen ein und bestätige die Bestellung.
-  \item Bestehende Bestellungen kannst Du im zulässigen Zeitraum über \schaltflaeche{Bearbeiten} ändern. Verbindliche Bestellungen und Forderungen werden bei Bedarf mit Grund durch die Verwaltung geändert oder storniert.
+  \item Klicke bei einer Bestellung auf \schaltflaeche{Ansehen}, um Positionen, Zahlungsstatus, Fälligkeit, Abholung und Verlauf zu prüfen. Nach der Preisfeststellung zeigt das Bestelldetail den Link \schaltflaeche{Rechnung} zur druckbaren Rechnung (HTML-Druckansicht); Altreservierungen ohne Festpreis haben keine Rechnung. Die Rechnung weist den unveränderlichen Ursprungsbeleg sowie getrennt Korrekturen/Nachtrag, Gutschriften/Fehlmengen und den aktuellen Forderungs- und Zahlungsstand (Ledger) aus. Statusangaben wie \glqq Offen / unbezahlt\grqq, \glqq Teilweise gutgeschrieben\grqq, \glqq Durch Gutschrift ausgeglichen\grqq{} und \glqq Storniert\grqq{} erscheinen in der Rechnung; nach Storno oder vollständiger Gutschrift wird keine fälschliche Zahlungsfälligkeit angezeigt (zum Beispiel \glqq Keine Zahlungsfälligkeit (storniert)\grqq{} oder \glqq Keine Zahlungsfälligkeit (durch Gutschrift ausgeglichen)\grqq). Für Mitglieder nicht sichtbare Kampagnentitel (Vorstandskampagne oder entfallene Teilnahmeberechtigung) erscheinen als \glqq Geschützte Kampagne\grqq. Altgutschriften ohne historischen Nachweis werden als \glqq Bestand ohne historischen Nachweis\grqq{} gekennzeichnet. Der Zugriff ist auf Deinen Mitglieds-Berechtigungsbereich beschränkt.
+  \item Für eine Bestellung, die nicht im Mitgliederbereich abgegeben wurde, klicke auf \schaltflaeche{Offline erfassen}. Wähle die Kampagne und das Mitglied, trage die Mengen ein und klicke auf \schaltflaeche{Bestellung erfassen}. Auch diese Bestellung ist ab dem Absenden verbindlich; bei variablem Preismodell wird der voraussichtliche Betrag als Spanne \glqq von--bis\grqq{} angezeigt, eine Forderung entsteht erst mit der Preisfeststellung.
+  \item Offene verbindliche Bestellungen vor der Preisfeststellung sowie bestätigte Bestellungen (Fixpreis auch mit Positionsänderungen; variabel nach Preisfeststellung) kannst Du über \schaltflaeche{Bestellung korrigieren} ändern; Details stehen unten. Bestellungen mit Grund und Audit stornierst Du über \schaltflaeche{Bestellung stornieren}; eine bereits erzeugte Forderung wird über die bestehende Ledger-Korrektur reduziert, sofern sie noch nicht zugeordnet ist. Es erfolgt keine automatische Erstattung oder Auszahlung. Nach einer dokumentierten (Teil-)Abholung ist das Storno gesperrt. Mitglieder mit ruhenden Rechten können ihre eigenen Bestellungen nicht ändern oder stornieren; als Verwaltung kannst Du weiterhin mit Grund korrigieren oder stornieren.
 \end{enumerate}
+
+\subsubsection{Altbestellungen verbindlich bestätigen}
+Bei einer Altreservierung aus früherem Bestellstand zeigt das Bestelldetail nach der Preisfeststellung den Bereich \glqq Altbestellung verbindlich bestätigen\grqq; die Bestellung ist als \glqq Unverbindlicher Altbestand (Preis ausstehend)\grqq{} gekennzeichnet und in Detail/Export von neuen verbindlichen Bestellungen getrennt. Prüfe Endpreis und Mengen in der Vorschau, setze das Häkchen \glqq Verbindlichen Endpreis und Mengen ausdrücklich bestätigen\grqq{} (der Grund/Hinweis ist optional) und klicke auf \schaltflaeche{Bestellung verbindlich bestätigen}. Dabei wird die Forderung genau einmal im Finanzledger erzeugt. Neue verbindliche Bestellungen werden automatisch bestätigt; für sie ist eine zusätzliche Bestätigung gesperrt.
+
+\subsubsection{Bestellungen korrigieren}
+Bestätigte Bestellungen änderst Du über \schaltflaeche{Bestellung korrigieren}:
+\begin{itemize}
+  \item \textbf{Bestätigte Fixpreis-Bestellungen:} Du kannst bestehende Mengen ändern, eine Position durch Menge 0 entfernen und neue Katalogpositionen zum Fixpreis hinzufügen. Die ursprünglichen Positions-Snapshots bleiben unverändert; Änderungen werden als auditierte Deltas mit Grund im Änderungsprotokoll gespeichert.
+  \item \textbf{Bestätigte variable Bestellungen nach Preisfeststellung:} Du kannst bestehende Positionen zum festgestellten End-Einzelpreis ändern; die Staffel wird nicht neu berechnet.
+\end{itemize}
+Gib die Mengen und im Pflichtfeld \textbf{Grund der Korrektur} einen Grund ein, klicke zuerst auf \schaltflaeche{Vorschau berechnen} und danach auf \schaltflaeche{Korrektur speichern}. Eine abweichende Menge ohne gültige Vorschau wird abgelehnt. Gesamtbetrag und Forderung werden über eine unveränderliche Ledger-Anpassung korrigiert und im Änderungsprotokoll dokumentiert. Die Korrektur ist gesperrt, sobald eine Abholung begonnen wurde, die Forderung bereits einer Zahlung zugeordnet ist oder eine Fehlmengen-Gutschrift erfasst wurde. Bereits zugeordnete Zahlungen blockieren die Korrektur; es erfolgt keine automatische Erstattung.
+
+\subsubsection{Fehlmengen gutschreiben und ausgleichen}
+Fehlmengen-Gutschriften sind nur während der Abwicklung (Kampagnenstatus in Abwicklung) für bestätigte oder abgeholte Bestellungen und nur für die tatsächlich noch fehlende Menge zulässig (bestellt minus abgeholt minus gutgeschrieben). Bei vollständig abgeholten Positionen ist keine Gutschrift mehr möglich. Zusätzlich zur Bestellverwaltung im Kampagnen- und Mitglieds-Scope benötigst Du die globale Finanzberechtigung \glqq Zahlungen verwalten\grqq{} und eine frische Zwei-Faktor-Bestätigung. Im Bestelldetail findest Du den Bereich \glqq Fehlmenge gutschreiben\grqq{} mit den Spalten \textbf{Wirksam bestellt / gutgeschrieben / offen (abholbar oder fehlend)} sowie \textbf{Fehlmenge}. Gehe so vor:
+\begin{enumerate}
+  \item Trage je betroffener Position die \textbf{Fehlmenge} ein (höchstens die noch offene Menge).
+  \item Trage im Feld \textbf{Nachweisreferenz der endgültigen Minderlieferung} die Referenz ein (z. B. Lieferschein-, Wareneingangs- oder Übergabereferenz), setze das Häkchen \glqq Endgültige Minderlieferung ausdrücklich bestätigt\grqq, gib im Feld \textbf{Grund der Fehlmengen-Gutschrift} einen Grund ein und setze das Häkchen \glqq Fehlmengen-Gutschrift ausdrücklich bestätigen\grqq.
+  \item Klicke auf \schaltflaeche{Vorschau und Freigabeplan berechnen}. Die \glqq Gutschriftvorschau\grqq{} zeigt Positionen, Gutschrift gesamt, Forderung bisher/danach, zugeordneten Betrag und ggf. \glqq Freizugebende Zuordnungen\grqq{} bzw. den \glqq Freigabeplan\grqq.
+  \item Klicke anschließend auf \schaltflaeche{Fehlmengen-Gutschrift speichern}. Ohne gültige Vorschau bzw. gültigen Freigabeplan wird nicht gebucht; ändert sich der Bestell- oder Forderungsstand, berechne die Vorschau erneut.
+\end{enumerate}
+Die Gutschrift berechnet sich anteilig mit dem festgestellten Positions-Einzelpreis der Bestellung. Sie mindert die Forderung im Finanzledger. Bei bereits zugeordneter manueller Zahlung (Bank oder Barzahlung, ohne Spendenanteil und ohne Rückbuchung) werden Zuordnungen von neuesten beginnend nur nach dem angezeigten Freigabeplan freigegeben; überschüssiges Guthaben bleibt auf der Zahlung beim Mitglied. Provider-Zahlungen/Captures, Spenden oder anderweitig gebundene Zuordnungen blockieren die automatische Freigabe fail-closed und müssen in der Finanzverwaltung geklärt werden. Es erfolgt keine automatische Auszahlung. Originalbestand, Positions-Snapshot und Staffel bleiben unverändert. Erfasste Gutschriften erscheinen unveränderlich und separat unter \glqq Fehlmengen-Gutschriften\grqq{} (mit Datum, Akteur, Grund, Nachweis, Position, Fehlmenge, Einzelpreis, Betrag und \glqq Gutschrift gesamt\grqq) und im Änderungsprotokoll; eine wiederholte Bestätigung mit gleicher Vorgangskennung erzeugt keine zweite Buchung. Altgutschriften ohne historischen Nachweis werden als \glqq Bestand ohne historischen Nachweis\grqq{} gekennzeichnet. Nach einer Gutschrift sind Storno und Korrektur der Bestellung gesperrt.
+
+Sind alle offenen Mengen gutgeschrieben, zeigt das Bestelldetail statt \schaltflaeche{Gesamte offene Menge abholen} die Schaltfläche \schaltflaeche{Fehlmenge ausgleichen}. Mit der ausdrücklichen Bestätigung wird die Bestellung mit dem Status \glqq Fehlmenge ausgeglichen\grqq{} abgeschlossen; dabei entsteht bewusst kein Abholbeleg und keine Abholung. Auch wenn eine Bestellung teilweise abgeholt und der Rest gutgeschrieben wurde, endet die vollständige Abholung im Status \glqq Fehlmenge ausgeglichen\grqq.
+
+Bei Fehlmengen oder Nichtabholung entstehen keine automatischen Gebühren oder Erstattungen; Fehlmengen werden über die Fehlmengen-Gutschrift dokumentiert, Nichtabholung bleibt ohne Automatik. Die Staffel bleibt auf der Bestellmenge, nicht auf der Liefermenge.
 
 \screenshot[0.78]{62-bestellungen-liste.png}{Bestellliste mit Filtern nach Kampagne und Status.}
 
@@ -98,8 +123,8 @@ Auf der Kampagnendetailseite siehst Du Status, Bestellfenster, Preismodell, Zahl
 \subsection{Abwicklung, Auswertung und Export}
 
 \begin{itemize}
-  \item \textbf{Bestellabwicklung:} Unter \schaltflaeche{Bestellabwicklung} verwaltest Du Lieferantenbestellungen, den Wareneingang und Abholmitteilungen. Markiere Bestellungen als abholbereit und dokumentiere die Abholung.
-  \item \textbf{Mengenauswertung:} Unter \schaltflaeche{Mengenauswertung} siehst Du die zusammengefassten Mengen je Produkt. Mit \schaltflaeche{Mengen als CSV exportieren} lädst Du die Auswertung herunter.
+  \item \textbf{Bestellabwicklung:} Unter \schaltflaeche{Bestellabwicklung} verwaltest Du Lieferantenbestellungen, den Wareneingang und Abholmitteilungen. Markiere Bestellungen als abholbereit und dokumentiere die Abholung; Fehlmengen-Gutschriften sind nur in der Abwicklung und mit den oben genannten Nachweisen/Rechten zulässig.
+  \item \textbf{Mengenauswertung:} Unter \schaltflaeche{Mengenauswertung} siehst Du die zusammengefassten Mengen je Produkt, getrennt nach \glqq Verbindlich bestellt (Preis ausstehend)\grqq{} und \glqq Unverbindlicher Altbestand (Preis ausstehend)\grqq. Mit \schaltflaeche{Mengen als CSV exportieren} lädst Du die Auswertung herunter.
   \item \textbf{Änderungsprotokoll:} Jede Kampagnen- und Bestelländerung wird auf der jeweiligen Detailseite protokolliert.
 \end{itemize}
 

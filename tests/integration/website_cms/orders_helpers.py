@@ -28,6 +28,46 @@ def request_for(user, client, *, method="post", path="/"):
     return request
 
 
+def order_preview_token(campaign, member, quantities, source="member"):
+    return services.issue_order_preview_token(campaign, member, source, quantities)
+
+
+def finalization_preview_token(request, campaign):
+    return services.finalize_campaign_preview(
+        request, campaign.pk, campaign.revision,
+    )["preview_token"]
+
+
+def amendment_preview_token(request, order, quantities, *, admin=False, expected=None):
+    return services.order_amendment_preview(
+        request, order.pk,
+        order.revision if expected is None else expected,
+        quantities, admin=admin,
+    )["preview_token"]
+
+
+def advance_to_fulfilling(request, campaign):
+    campaign.refresh_from_db()
+    if campaign.status == "open":
+        services.close_campaign(request, campaign.pk, campaign.revision)
+        campaign.refresh_from_db()
+    if campaign.status == "closed":
+        services.start_fulfilling(request, campaign.pk, campaign.revision)
+        campaign.refresh_from_db()
+    return campaign
+
+
+def shortfall_preview_token(
+    request, order, quantities, submission_id, reason,
+    *, reference="Lieferschein synthetisch", confirmed=True,
+):
+    return services.shortfall_credit_preview(
+        request, order.pk, order.revision, quantities, submission_id, reason,
+        short_delivery_reference=reference,
+        final_short_delivery_confirmed=confirmed,
+    )["release_token"]
+
+
 def ensure_types():
     for key, name in (
         ("ORDINARY", "Ordentliches Mitglied"),
@@ -56,7 +96,7 @@ def approve_orders(kind_key, eligible, *, actor, valid_from=None):
     )
 
 def make_member(name, **options):
-    allowed = {"codes", "scope", "online", "active", "kind_key"}
+    allowed = {"codes", "scope", "online", "active", "kind_key", "rights_suspended"}
     if not set(options) <= allowed:
         raise TypeError("Unbekannte Mitgliedsoption.")
     codes = options.get("codes", ())
@@ -69,6 +109,7 @@ def make_member(name, **options):
     member = Member.objects.create(
         member_number=f"IV-{name}", given_names="Demo", family_name=name,
         user=user if online else None, contact_email=user.email if online else "",
+        rights_suspended=options.get("rights_suspended", False),
     )
     day = timezone.localdate()
     kind = MembershipType.objects.get(key=kind_key)

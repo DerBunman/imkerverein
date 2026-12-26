@@ -10,8 +10,8 @@
 
 \begin{itemize}
   \item \textbf{Ansehen und bestellen:} Die Kampagne ist noch nicht von Dir bestellt.
-  \item \textbf{Reservierung ändern} oder \textbf{Bestellung ändern}: Du hast bereits bestellt und kannst die Mengen innerhalb des erlaubten Zeitraums anpassen.
-  \item \textbf{Bestellung ansehen}: Deine Bestellung kann derzeit nicht geändert werden; Du kannst sie aber einsehen.
+  \item \textbf{Bestellung ändern:} Du hast bereits bestellt und kannst die Mengen innerhalb der Bestellfrist anpassen.
+  \item \textbf{Bestellung ansehen:} Deine Bestellung kann derzeit nicht geändert werden; Du kannst sie aber einsehen.
 \end{itemize}
 
 \subsection{Kampagne ansehen und bestellen}
@@ -26,10 +26,16 @@ Wenn Du noch nicht bestellt hast, erscheint an dieser Stelle der Bereich \glqq W
 \begin{enumerate}
   \item Trage bei den gewünschten Produkten die Menge ein. Beachte die angegebene Mindest- und Höchstmenge.
   \item Prüfe die Preis- und Mengenvorschau. Mit \schaltflaeche{Vorschau berechnen} lässt sich die Vorschau auch ohne automatische Aktualisierung berechnen.
-  \item Klicke auf \schaltflaeche{Bestellung verbindlich abschließen} bzw. bei einem variablen Preismodell auf \schaltflaeche{Unverbindlich reservieren}.
+  \item Klicke auf \schaltflaeche{Bestellung verbindlich abschließen}.
 \end{enumerate}
 
-Bei einem Fixpreis wird die Bestellung mit dem Abschluss sofort verbindlich; Preis- und Mengenstand werden unveränderlich gespeichert und eine Forderung im Finanzbereich erzeugt. Bei einem variablen Preismodell bleibt die Reservierung zunächst unverbindlich; nach dem Bestellschluss wird der endgültige Staffelpreis festgestellt und Du bestätigst den Endpreis ausdrücklich.
+Die Preise werden immer auf dem Server berechnet. Bei einem variablen Preismodell ist die Vorschau an die eingegebenen Mengen gebunden; änderst Du die Mengen oder ist die Vorschau abgelaufen, klicke erneut auf \schaltflaeche{Vorschau berechnen}, bevor Du die Bestellung verbindlich abschließt. Auch ohne JavaScript funktioniert der Zweischritt \glqq Vorschau berechnen\grqq{} \(\rightarrow\) \glqq Bestellung verbindlich abschließen\grqq.
+
+Bei einem Fixpreis wird die Bestellung mit dem Abschluss sofort verbindlich; Preis- und Mengenstand werden unveränderlich gespeichert und eine Forderung im Finanzbereich erzeugt.
+
+Bei einem variablen Preismodell wird die Bestellung ebenfalls mit dem Abschluss verbindlich. Der endgültige Staffelpreis steht erst nach Bestellschluss fest und wird dann über die Gesamtmenge aller verbindlichen Bestellungen je Produkt ermittelt. Die Vorschau zeigt Dir vorher den voraussichtlichen Rechnungsbetrag verbindlich als Spanne \glqq von--bis\grqq{} (günstigste bis teuerste mögliche Staffelstufe). Eine Forderung entsteht erst mit der Preisfeststellung; nach Bestellschluss prüft die Bestellverwaltung eine Vorschau der Endpreise und Forderungen und stellt die Endpreise fest. Die Bestellung wird dann mit dem exakten Endpreis und der Fälligkeit automatisch verbindlich abgerechnet. Eine zusätzliche Bestätigung durch Dich ist dafür nicht erforderlich.
+
+Nur bei einer Altreservierung aus einem früheren Bestellstand erscheint im Bestelldetail der Bereich \glqq Altbestellung verbindlich bestätigen\grqq; die Bestellung ist dort als \glqq Unverbindlicher Altbestand (Preis ausstehend)\grqq{} gekennzeichnet. Neue Bestellungen sind davon nicht betroffen und werden nach der Preisfeststellung automatisch abgerechnet.
 
 \hinweis{Produktangaben beachten}{Bei Arzneimitteln und Mitteln zur Bienenbehandlung wie Ameisensäure gelten die Angaben der Packungsbeilage und die Vorschriften zum Einsatz von Tierarzneimitteln. Bestelle nur Mengen, die Du tatsächlich benötigst.}
 
@@ -46,9 +52,17 @@ Klicke auf \schaltflaeche{Ansehen}, um eine Bestellung im Detail zu öffnen.
 Auf der Detailseite siehst Du:
 \begin{itemize}
   \item den Bestellstatus und den Stand der Abholung,
-  \item Gesamtbetrag, offenen Betrag und Zahlungsfälligkeit,
+  \item bei variablem Preismodell vor der Preisfeststellung den voraussichtlichen Rechnungsbetrag als Spanne \glqq von--bis\grqq, danach den Gesamtbetrag,
+  \item den offenen Betrag und die Zahlungsfälligkeit,
   \item die bestellten Positionen mit Menge, Einzelpreis, Summe und Abholstand,
+  \item bei Altreservierungen nach der Preisfeststellung den Bereich \glqq Altbestellung verbindlich bestätigen\grqq,
+  \item nach der Preisfeststellung den Link \schaltflaeche{Rechnung} zur druckbaren Rechnung (nicht bei Altreservierungen ohne Festpreis). Die Rechnung weist den unveränderlichen Ursprungsbeleg und getrennt davon Korrekturen, Gutschriften sowie den aktuellen Forderungs- und Zahlungsstand (Ledger) aus. Dort erscheinen auch Statusangaben wie \glqq Offen / unbezahlt\grqq, \glqq Teilweise gutgeschrieben\grqq, \glqq Durch Gutschrift ausgeglichen\grqq{} oder \glqq Storniert\grqq; nach Storno oder vollständiger Gutschrift wird keine fälschliche Zahlungsfälligkeit angezeigt. Ist eine Kampagne für Dich nicht sichtbar (zum Beispiel Vorstandskampagne oder entfallene Teilnahmeberechtigung), erscheint ihr Titel als \glqq Geschützte Kampagne\grqq,
+  \item dokumentierte Fehlmengen-Gutschriften unter \glqq Fehlmengen-Gutschriften\grqq{} sowie bei vollständigem Ausgleich den Status \glqq Fehlmenge ausgeglichen\grqq. Altgutschriften ohne historischen Nachweis werden als \glqq Bestand ohne historischen Nachweis\grqq{} gekennzeichnet,
   \item den Verlauf der Bestellung.
 \end{itemize}
 
-Solange die Bestellung bearbeitbar ist, kannst Du über \schaltflaeche{Reservierung ändern} bzw. \schaltflaeche{Bestellung ändern} die Mengen anpassen. Unverbindliche Reservierungen kannst Du während der offenen Bestellphase selbst stornieren. Verbindliche Bestellungen und Forderungen werden bei Bedarf durch die Verwaltung mit Grund storniert oder geändert. Die Zahlung erfolgt manuell per Überweisung oder Barzahlung über die Finanzverwaltung; eine Online-Zahlung ist nicht Teil des Bestellvorgangs.
+Solange die Bestellfrist läuft und die Abholung noch nicht begonnen hat, kannst Du Deine Bestellung über \schaltflaeche{Bestellung ändern} anpassen. Verbindliche Bestellungen kannst Du bis zum Bestellschluss außerdem über \schaltflaeche{Bestellung stornieren} mit Grund und ausdrücklicher Bestätigung selbst stornieren; bei einer bereits erzeugten Forderung wird diese über die Finanzverwaltung korrigiert, sofern sie noch nicht zugeordnet ist. Eine automatische Erstattung erfolgt nicht.
+
+Hast Du Deine Mitgliedsrechte ruhen lassen, kannst Du Deine Bestellungen zwar ansehen, aber nicht selbst ändern oder stornieren; wende Dich in diesem Fall an die Bestellverwaltung.
+
+Nach Bestellschluss sowie für variable Bestellungen nach der Preisfeststellung kannst Du Bestellungen nicht mehr selbst ändern oder stornieren. Wende Dich in diesem Fall an die Bestellverwaltung; sie kann offene Bestellungen vor der Preisfeststellung, bestätigte Fixpreis-Bestellungen und bestätigte variable Bestellungen nach der Preisfeststellung mit Grund korrigieren sowie Bestellungen mit Grund und Protokoll stornieren. Fehlmengen kann die Bestellverwaltung in der Abwicklung bei endgültiger Minderlieferung mit Nachweis als Gutschrift dokumentieren; diese mindert Deine Forderung und erscheint im Bestelldetail unter \glqq Fehlmengen-Gutschriften\grqq. Sind alle offenen Mengen gutgeschrieben, wird die Bestellung als \glqq Fehlmenge ausgeglichen\grqq{} abgeschlossen. Altgutschriften ohne historischen Nachweis werden im Bestelldetail und in der Rechnung als \glqq Bestand ohne historischen Nachweis\grqq{} gekennzeichnet. Die Zahlung erfolgt manuell per Überweisung oder Barzahlung über die Finanzverwaltung; eine Online-Zahlung ist nicht Teil des Bestellvorgangs.

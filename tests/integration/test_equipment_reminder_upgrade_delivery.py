@@ -21,7 +21,7 @@ from notifications import outbox
 from notifications.models import OutboxMessage, RestoreQuarantine
 
 PREVIOUS = ("equipment", "0002_equipment_loans")
-REMINDERS = ("equipment", "0003_reminder_settings_and_intervals")
+REMINDERS = ("equipment", "0007_equipmentasset_public_location")
 
 
 def migrate(*targets):

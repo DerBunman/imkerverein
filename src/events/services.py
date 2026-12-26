@@ -11,7 +11,7 @@ from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from members import member_admin
 from members.models import Member
-from members.selectors import active_member
+from members.selectors import active_member, member_rights_suspended
 from notifications import preferences as notification_preferences
 from notifications.models import OutboxMessage
 from notifications.outbox import QueueFull
@@ -127,7 +127,7 @@ def _promote(event, actor):
     available = event.capacity - _confirmed_count(event)
     if available <= 0:
         return
-    waiting = list(event.registrations.filter(state="waiting").select_related(
+    waiting = list(event.registrations.filter(state="waiting", member__rights_suspended=False).select_related(
         "member__user",
     ).order_by("created_at", "pk")[:min(available, MAX_PROMOTIONS_PER_WRITE + 1)])
     if len(waiting) > MAX_PROMOTIONS_PER_WRITE:
@@ -247,6 +247,10 @@ def register_self(request, event_id):
     event = _locked_event(event_id)
     _audience(request, actor, event)
     _open(event)
+    if member_rights_suspended(member):
+        raise ValidationError(
+            "Deine Mitgliedsrechte ruhen derzeit. Eine Anmeldung zu Veranstaltungen ist nicht möglich."
+        )
     existing = Registration.objects.filter(event=event, member=member).first()
     if existing is not None and existing.state != "cancelled":
         return existing
@@ -285,6 +289,11 @@ def confirm_member(request, event_id, member_id, *, allow_overbooking=False):
     _manage(request, actor, event.pk)
     _open(event)
     _audience(request, actor, event)
+    if member_rights_suspended(member):
+        raise ValidationError(
+            "Die Mitgliedsrechte dieses Mitglieds ruhen derzeit. "
+            "Eine Anmeldung oder Bestätigung zu Veranstaltungen ist nicht möglich."
+        )
     registration = Registration.objects.filter(event=event, member=member).first()
     if registration and registration.state == "confirmed":
         return registration

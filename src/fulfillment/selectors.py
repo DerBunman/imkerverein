@@ -6,7 +6,12 @@ from django.utils import timezone
 from notifications.models import OutboxMessage
 from orders import access as order_access
 from orders import selectors as order_selectors
-from orders.models import Campaign
+from orders.models import (
+    Campaign,
+    OrderShortfallCredit,
+    apply_effective_quantities,
+    shortfall_credited_quantities,
+)
 
 from . import access, aggregation
 from .models import (
@@ -305,11 +310,15 @@ def _legacy_pickup_marker(order):
         return None
 
 
-def _pickup_display(order, legacy_marker, partial):
+def _pickup_display(order, legacy_marker, partial, *, all_full=False, any_credited=False):
     if order.status == "fulfilled":
+        if order.pickup_status == "shortfall":
+            return "Fehlmenge ausgeglichen", "shortfall", "success"
         if legacy_marker is not None:
             return "Abholung vor #65 dokumentiert", "legacy", "success"
         return "Vollständig abgeholt", "complete", "success"
+    if order.status == "confirmed" and all_full and any_credited:
+        return "Fehlmenge gutgeschrieben – Abschluss ausstehend", "shortfall_pending", "warning"
     if partial:
         return "Teilweise abgeholt – offen", "partial", "warning"
     if order.status == "confirmed" and order.pickup_status == "ready":
@@ -319,22 +328,32 @@ def _pickup_display(order, legacy_marker, partial):
     return order.get_pickup_status_display(), order.pickup_status, "neutral"
 
 
-def decorate_order_items(order, items):
+def decorate_order_items(order, items, credits=None):
     """Attach Soll/Ist/open quantities and partial-pickup display to order items."""
     items = list(items)
+    if not all(hasattr(item, "effective_quantity") for item in items):
+        items = apply_effective_quantities(items)
     totals = order_pickup_totals(order)
     legacy_marker = _legacy_pickup_marker(order)
+    credit_rows = (
+        list(OrderShortfallCredit.objects.filter(order=order)) if credits is None else list(credits)
+    )
+    credited_totals = shortfall_credited_quantities(credit_rows)
     any_picked = False
     all_full = bool(items)
     for item in items:
-        baseline = item.quantity if legacy_marker is not None else 0
+        effective = getattr(item, "effective_quantity", item.quantity)
+        baseline = effective if legacy_marker is not None else 0
         picked = totals.get(item.pk, 0) + baseline
+        credited = credited_totals.get(str(item.campaign_product_id), 0)
+        expected = max(effective - credited, 0)
         item.picked_quantity = picked
-        item.open_quantity = max(item.quantity - picked, 0)
-        item.over_quantity = max(picked - item.quantity, 0)
+        item.credited_quantity = credited
+        item.open_quantity = max(effective - picked - credited, 0)
+        item.over_quantity = max(picked - expected, 0)
         if picked > 0:
             any_picked = True
-        if picked < item.quantity:
+        if picked + credited < effective:
             all_full = False
     cancelled = order.status == "cancelled"
     if cancelled:
@@ -343,14 +362,18 @@ def decorate_order_items(order, items):
     partial = (
         order.status == "confirmed"
         and order.pickup_status == "ready"
-        and any_picked
+        and (any_picked or any(item.credited_quantity for item in items))
         and not all_full
     )
-    pickup_label, pickup_key, pickup_tone = _pickup_display(order, legacy_marker, partial)
+    pickup_label, pickup_key, pickup_tone = _pickup_display(
+        order, legacy_marker, partial, all_full=all_full,
+        any_credited=any(item.credited_quantity for item in items),
+    )
     return {
         "items": items,
-        "total_ordered": sum(item.quantity for item in items),
+        "total_ordered": sum(getattr(item, "effective_quantity", item.quantity) for item in items),
         "total_picked": sum(item.picked_quantity for item in items),
+        "total_credited": sum(item.credited_quantity for item in items),
         "total_open": sum(item.open_quantity for item in items) if not cancelled else 0,
         "total_over": sum(item.over_quantity for item in items),
         "partial": partial,
@@ -440,13 +463,23 @@ def notice_status(notice, order=None):
         if order is not None and order.status == "cancelled":
             state = ("cancelled", "Bestellung storniert – keine Abholmitteilung", "neutral", False)
         elif order is not None and order.status == "fulfilled":
+            done_label = (
+                "Fehlmenge ausgeglichen – Mitteilung beendet"
+                if order.pickup_status == "shortfall"
+                else "Abholung erfolgt – Mitteilung beendet"
+            )
+            open_label = (
+                "Fehlmenge ausgeglichen – keine offene Aufgabe"
+                if order.pickup_status == "shortfall"
+                else "Abholung erfolgt – keine offene Aufgabe"
+            )
             if notice.state == "done":
-                state = ("done", "Abholung erfolgt – Mitteilung beendet", "success", False)
+                state = ("done", done_label, "success", False)
             else:
-                state = ("fulfilled", "Abholung erfolgt – keine offene Aufgabe", "success", False)
+                state = ("fulfilled", open_label, "success", False)
         elif notice.state == "done":
             if (
-                notice.close_reason in {"pickup_completed", "order_cancelled"}
+                notice.close_reason in {"pickup_completed", "order_cancelled", "shortfall"}
                 and order is not None and order.status == "confirmed"
             ):
                 state = (

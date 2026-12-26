@@ -36,6 +36,7 @@ from members import (
     colony_history,
     import_service,
     member_admin,
+    member_directory,
     profile,
     profile_requests,
     protected_documents,
@@ -331,6 +332,18 @@ def pending_equipment_loan_notice_count(request):
     return _equipment_pending(request)["loan_notices"]
 
 
+def pending_equipment_loan_transfer_count(request):
+    return _equipment_pending(request)["loan_transfers"]
+
+
+def pending_equipment_member_transfer_count(request):
+    if request.method in {"GET", "HEAD"} and not render_navigation_permissions(request).get(
+        "equipment",
+    ):
+        return 0
+    return equipment_selectors.pending_member_transfer_count_for_user(request.user)
+
+
 def _order_member_count(request):
     if request.method in {"GET", "HEAD"}:
         if not render_navigation_permissions(request).get("orders"):
@@ -470,12 +483,13 @@ def _tasks_for_state(request, state):
         return state.tasks
     is_read = request.method in {"GET", "HEAD"}
     equipment_enabled = True
+    equipment_member_enabled = True
     if is_read:
         # The shared navigation projection already answered this fresh;
-        # skip all four equipment task queries when no grant exists.
-        equipment_enabled = bool(
-            render_navigation_permissions(request).get("equipment-admin"),
-        )
+        # skip all equipment task queries when no matching grant exists.
+        navigation = render_navigation_permissions(request)
+        equipment_enabled = bool(navigation.get("equipment-admin"))
+        equipment_member_enabled = bool(navigation.get("equipment"))
     projected = render_navigation_permissions(request) if is_read else {}
     orders_member_enabled = projected.get("orders", True) if is_read else True
     orders_admin_enabled = projected.get("orders-admin", True) if is_read else True
@@ -491,7 +505,15 @@ def _tasks_for_state(request, state):
         _orders_pending(request)
     state.tasks = tuple(
         (key, source, count) for key, source in TASKS.items()
-        if not (is_read and key.startswith("equipment-") and not equipment_enabled)
+        if not (
+            is_read and key.startswith("equipment-")
+            and not key.startswith("equipment-member")
+            and not equipment_enabled
+        )
+        and not (
+            is_read and key.startswith("equipment-member")
+            and not equipment_member_enabled
+        )
         and not (is_read and key == "orders-member" and not orders_member_enabled)
         and not (is_read and key == "orders-admin" and not orders_admin_enabled)
         and not (is_read and key == "fulfillment-notices" and not fulfillment_admin_enabled)
@@ -624,6 +646,7 @@ def navigation_permissions(request):
         # Prime the cached GET/HEAD projection for the finance-scoped task adapter.
         annualcycle_projections.portal_visible(request, finance=True)
     projected["equipment"] = equipment_member
+    projected["member-directory"] = equipment_member
     projected["equipment-admin"] = bool(granted.intersection(set(equipment_access.EQUIPMENT_CODES)))
     projected["orders"] = equipment_member
     projected["orders-admin"] = order_access.MANAGE in granted
@@ -876,6 +899,10 @@ register_navigation(NavigationAdapter(
     colonies.can_read_own, route_matches("accounts", "colonies"), icon="calendar",
 ))
 register_navigation(NavigationAdapter(
+    "member-directory", "member", "accounts:member_directory", "Mitgliederübersicht",
+    member_directory.can_view, route_matches("accounts", "member_directory"), icon="member",
+))
+register_navigation(NavigationAdapter(
     "events-calendar", "member", "events:calendar", "Termine",
     event_access.can_calendar, route_matches("events", "calendar", "create", "create_series", "detail",
                                             "series_detail", "feed_settings"), icon="calendar",
@@ -1025,10 +1052,21 @@ register_task("equipment-loan_notices", TaskSource(
     pending_equipment_loan_notice_count, "Manuelle Mitteilungen zu Ausleihen dokumentieren.",
     "?art=leihe",
 ))
+register_task("equipment-member_transfers", TaskSource(
+    "equipment", "Offene Geräteübernahmen", "equipment:my_transfers",
+    pending_equipment_member_transfer_count,
+    "Übernahme einer Weiterverleihung bestätigen oder ablehnen.",
+))
+register_task("equipment-loan_transfers", TaskSource(
+    "equipment-admin", "Offene Weiterverleihungs-Entlastungen", "equipment_admin:loan_list",
+    pending_equipment_loan_transfer_count,
+    "Bestätigte Übernahmen prüfen und Entlastung entscheiden.",
+    "?weiterverleihungen=1",
+))
 register_task("orders-member", TaskSource(
     "orders", "Bestellreservierungen bestätigen", "orders:my_orders",
     pending_order_member_count,
-    "Endpreise prüfen und unverbindliche Reservierungen bestätigen oder stornieren.",
+    "Endpreise prüfen und Altbestellungen ausdrücklich bestätigen.",
     "?status=reserved",
 ))
 register_task("orders-admin", TaskSource(

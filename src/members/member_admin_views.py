@@ -1,7 +1,7 @@
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
-from django.db.models import Exists, OuterRef
+from django.db.models import Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
@@ -17,13 +17,16 @@ from . import (
     audit_history,
     colony_history,
     entry_history,
+    entry_rules,
     lifecycle,
     member_account_filters,
     member_accounts,
     member_admin,
     member_invites,
     member_list,
+    member_rights,
     protected_documents,
+    reentry_history,
 )
 from .lifecycle_forms import ACTIONS, LifecycleForm
 from .member_admin_forms import (
@@ -134,18 +137,60 @@ def detail(request, key):
             messages.success(request, "Stammdaten gespeichert.")
             return redirect("member_admin:detail", key=key)
     can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
-    audit = member.changes.select_related("actor").order_by("-created_at", "-pk")
-    if not can_read_account:
-        audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation",
-                                          "account_locked", "account_unlocked", "email_changed", "lifecycle_access_revoked"))
-    audit_page = Paginator(audit, 20).get_page(request.GET.get("audit_page"))
-    lifecycle_events = list(member.lifecycle_events.select_related("actor").annotate(corrected=Exists(
+    today = timezone.localdate()
+    reentry = reentry_history.reentry_history(member, today)
+    rejoins = reentry_history.rejoin_dates(member)
+    cutoff = reentry_history.expired_cutoff(member, today, rejoins=rejoins)
+
+    def date_hidden(reference_day):
+        return reference_day is not None and cutoff is not None and reference_day <= cutoff
+
+    reentry_expired = bool(
+        reentry and (reentry["has_hidden_periods"] or not reentry["visible"])
+    )
+    lifecycle_events_qs = member.lifecycle_events.select_related("actor").annotate(corrected=Exists(
         MemberLifecycleEvent.objects.filter(kind__in=lifecycle.CORRECTION_KINDS, related_event_id=OuterRef("pk")),
-    )).order_by("-created_at", "-pk")[:20])
-    types = list(member.memberships.select_related("membership_type", "recorded_by").order_by("-valid_from", "-pk")[:50])
-    statuses = list(member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")[:50])
-    actors = {event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]}
-    actors.update({period.recorded_by_id: period.recorded_by for period in [*types, *statuses]})
+    )).order_by("-created_at", "-pk")
+    types_qs = member.memberships.select_related(
+        "membership_type", "recorded_by",
+    ).order_by("-valid_from", "-pk")
+    statuses_qs = member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")
+    hidden_lifecycle_ids = set()
+    if cutoff is not None:
+        lifecycle_events_qs = lifecycle_events_qs.filter(effective_date__gt=cutoff)
+        types_qs = types_qs.exclude(valid_until__isnull=False, valid_until__lte=cutoff)
+        statuses_qs = statuses_qs.exclude(valid_until__isnull=False, valid_until__lte=cutoff)
+        hidden_lifecycle_ids = set(
+            member.lifecycle_events.filter(effective_date__lte=cutoff).values_list("pk", flat=True)
+        )
+    lifecycle_events = list(lifecycle_events_qs[:20])
+    types = list(types_qs[:50])
+    statuses = list(statuses_qs[:50])
+    audit_qs = member.changes.select_related("actor").order_by("-created_at", "-pk")
+    if not can_read_account:
+        audit_qs = audit_qs.exclude(action__in=("invitation", "login_reminder", "account_activation",
+                                                "account_locked", "account_unlocked", "email_changed", "lifecycle_access_revoked"))
+    if cutoff is not None:
+        cutoff_iso = cutoff.isoformat()
+        missing_date = ~Q(details__has_key="date")
+        old_lifecycle = Q(action="lifecycle") & (
+            Q(details__date__lte=cutoff_iso) | missing_date
+        )
+        old_admission = Q(action__in=("admission", "manual_admission", "import_create")) & (
+            Q(details__date__lte=cutoff_iso) | missing_date
+        )
+        hidden_q = old_lifecycle | old_admission
+        if hidden_lifecycle_ids:
+            hidden_q |= Q(action="lifecycle_access_revoked", details__event__in=hidden_lifecycle_ids)
+        audit_qs = audit_qs.exclude(hidden_q)
+        audit_qs = audit_history.filter_historical_audit(audit_qs, cutoff)
+    audit_page = Paginator(audit_qs, 20).get_page(request.GET.get("audit_page"))
+    actors = {
+        event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]
+    }
+    actors.update({
+        period.recorded_by_id: period.recorded_by for period in [*types, *statuses]
+    })
     display_scopes = member_admin.detail_display_scopes(request)
     labels = audit_history.actor_labels(request, actors, reveal_account=editable, display_scopes=display_scopes)
     for event in lifecycle_events:
@@ -160,21 +205,69 @@ def detail(request, key):
     return render(request, "members/member_detail.html", {
         "member": member, "form": form, "editable": editable,
         **personal_document_context(request, member),
-        "colony_history": colony_history.annual_history(member, timezone.localdate()),
+        "colony_history": colony_history.annual_history(member, today),
         "can_classify_person": member_admin.can_classify(request, member),
         "rights": role_admin_views.rights_panel(request, member.user, member=member),
         "can_read_account": can_read_account,
         **member_admin.detail_action_flags(request, member, display_scopes=display_scopes),
         "account_control": member_accounts.panel(request, member),
         "account_state": member_invites.state(member) if can_read_account else None,
-        "snapshot": membership_snapshot(member, timezone.localdate()),
+        "snapshot": membership_snapshot(member, today),
         "types": types, "statuses": statuses,
         "audit": audit_history.member_entries(member, audit_page, labels, editable=editable,
-                                               account_read=can_read_account, lifecycle_by_id=lifecycle_by_id),
+                                               account_read=can_read_account, lifecycle_by_id=lifecycle_by_id,
+                                               date_hidden=date_hidden if cutoff is not None else None),
         "audit_page": audit_page, "lifecycle_events": lifecycle_events,
         "pending_resignation": lifecycle.correctable_resignation(member),
         "correctable_event": lifecycle.correctable_event(member),
+        "rights_control": member_rights.panel(request, member),
+        "reentry_history": reentry,
+        "reentry_expired": reentry_expired,
+        "can_view_history_archive": bool(editable and reentry_expired),
+        "history_archive_url": reverse("member_admin:history_archive", kwargs={"key": member.pk})
+        if editable and reentry_expired else "",
     }, status=400 if request.method == "POST" else 200)
+
+
+@never_cache
+@require_safe
+def history_archive(request, key):
+    """Privileged full membership history beyond the regular 10-year display rule."""
+    member = get_object_or_404(member_admin.visible(request).select_related("user"), pk=key)
+    if not member_admin.allowed(request, member, member_admin.MANAGE):
+        raise PermissionDenied
+    can_read_account = member_admin.allowed(request, member, member_admin.ACCOUNT_READ)
+    audit = member.changes.select_related("actor").order_by("-created_at", "-pk")
+    if not can_read_account:
+        audit = audit.exclude(action__in=("invitation", "login_reminder", "account_activation",
+                                          "account_locked", "account_unlocked", "email_changed", "lifecycle_access_revoked"))
+    audit_page = Paginator(audit, 20).get_page(request.GET.get("audit_page"))
+    lifecycle_events = list(member.lifecycle_events.select_related("actor").annotate(corrected=Exists(
+        MemberLifecycleEvent.objects.filter(kind__in=lifecycle.CORRECTION_KINDS, related_event_id=OuterRef("pk")),
+    )).order_by("-created_at", "-pk")[:50])
+    types = list(member.memberships.select_related(
+        "membership_type", "recorded_by",
+    ).order_by("-valid_from", "-pk")[:50])
+    statuses = list(member.status_periods.select_related("recorded_by").order_by("-valid_from", "-pk")[:50])
+    actors = {event.actor_id: event.actor for event in [*audit_page, *lifecycle_events]}
+    actors.update({period.recorded_by_id: period.recorded_by for period in [*types, *statuses]})
+    display_scopes = member_admin.detail_display_scopes(request)
+    labels = audit_history.actor_labels(request, actors, reveal_account=True, display_scopes=display_scopes)
+    for event in lifecycle_events:
+        event.audit_actor = labels[event.actor_id]
+    for period in [*types, *statuses]:
+        period.audit_actor = labels[period.recorded_by_id]
+    lifecycle_ids = [event.details.get("event") for event in audit_page if event.action == "lifecycle"]
+    lifecycle_by_id = {event.pk: event for event in member.lifecycle_events.filter(pk__in=lifecycle_ids).annotate(
+        corrected=Exists(MemberLifecycleEvent.objects.filter(kind__in=lifecycle.CORRECTION_KINDS,
+                                                             related_event_id=OuterRef("pk"))),
+    )}
+    return render(request, "members/member_history_archive.html", {
+        "member": member, "types": types, "statuses": statuses,
+        "lifecycle_events": lifecycle_events, "audit_page": audit_page,
+        "audit": audit_history.member_entries(member, audit_page, labels, editable=True,
+                                               account_read=can_read_account, lifecycle_by_id=lifecycle_by_id),
+    })
 
 
 @never_cache
@@ -286,6 +379,7 @@ def lifecycle_change(request, key):
         "current": current, "honorary": honorary, "snapshot": snapshot, "today": today,
         "death_correction": death_correction, "death_event": death_event,
         "resignation": resignation, "correction_event": correction_event,
+        "rejoin_late_entry_warning": entry_rules.REJOIN_LATE_ENTRY_WARNING,
     }, status=400 if request.method == "POST" else 200)
 
 
@@ -296,6 +390,28 @@ def lifecycle_change(request, key):
 def rights(request, key):
     role_admin_views.save_account_rights(request, member_key=key)
     return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-rights")
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_POST
+@role_admin_views.explain_denial
+def rights_suspension(request, key):
+    try:
+        suspended = member_rights.change(
+            request, key, action=request.POST.get("action"), expected=request.POST.get("expected"),
+            reason=request.POST.get("reason"), confirmed=request.POST.get("confirm") == "on",
+        )
+    except ValidationError as error:
+        messages.error(request, error.messages[0])
+    else:
+        messages.success(
+            request,
+            "Mitgliedsrechte ruhen jetzt. Portalzugang, eigene Daten und Völkermeldung bleiben möglich."
+            if suspended else "Ruhen der Mitgliedsrechte aufgehoben. Die Mitgliedsrechte sind wieder aktiv.",
+        )
+    return redirect(reverse("member_admin:detail", kwargs={"key": key}) + "#member-rights-status")
 
 
 @never_cache

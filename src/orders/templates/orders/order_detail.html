@@ -3,8 +3,9 @@
 {% block content %}
 <p><a class="icon-label" href="{% url 'orders:my_orders' %}">{% include "website/components/portal_icon.html" with icon="arrow-left" only %} Meine Bestellungen</a></p>
 <header class="admin-heading">
-  <div><p class="eyebrow muted">Mitgliederbereich · Bestellung</p><h1>{{ order.order_number }}</h1><p class="muted">{% if campaign_visible %}{{ campaign.title }} · {% endif %}erfasst {{ order.created_at|date:"d.m.Y H:i" }} · {{ order.get_source_display }}</p></div>
-  {% if can_edit %}<a class="button secondary" href="{% url 'orders:order_edit' order.pk %}">{% if order.status == "confirmed" %}Bestellung ändern{% else %}Reservierung ändern{% endif %}</a>{% endif %}
+  <div><p class="eyebrow muted">Mitgliederbereich · Bestellung</p><h1>{{ order.order_number }}</h1><p class="muted">{% if campaign_visible %}{{ campaign.title }} · {% endif %}erfasst {{ order.created_at|date:"d.m.Y H:i" }} · {{ order.get_source_display }}</p>{% if order.status == "reserved" and not order.binding %}<p class="notice" role="note">Unverbindlicher Altbestand (Preis ausstehend): keine Forderung, keine automatische Bestätigung bei Preisfeststellung.</p>{% endif %}</div>
+  {% if can_view_invoice %}<a class="button secondary" href="{% url 'orders:invoice' order.pk %}">Rechnung</a>{% endif %}
+  {% if can_edit %}<a class="button secondary" href="{% url 'orders:order_edit' order.pk %}">Bestellung ändern</a>{% endif %}
 </header>
 {% if error_message %}<p role="alert" class="notice">{% include "website/components/status_inline.html" with icon="alert-circle" tone="error" label=error_message only %}</p>{% endif %}
 <div class="portal-detail-grid">
@@ -13,9 +14,15 @@
     <dl class="portal-fields">
       <div><dt>Bestellstatus</dt><dd>{% include "orders/_order_status.html" with order=order only %}</dd></div>
       <div><dt>Abholung</dt><dd>{{ pickup.pickup_label }}{% if order.status != "reserved" and order.status != "cancelled" %}<br><small>Abgeholt {{ pickup.total_picked }} von {{ pickup.total_ordered }} · offen {{ pickup.total_open }}{% if pickup.total_over %} · über {{ pickup.total_over }}{% endif %}</small>{% endif %}{% if pickup.legacy_pickup %}<br><small>{{ pickup.legacy_pickup_note }}</small>{% endif %}</dd></div>
+      {% if order.total_cents is not None %}
       <div><dt>Gesamtbetrag</dt><dd>{{ order.total_label }}</dd></div>
+      {% elif price_preview %}
+      <div><dt>Voraussichtlicher Rechnungsbetrag</dt><dd>{{ price_preview.total_label }}</dd></div>
+      {% else %}
+      <div><dt>Gesamtbetrag</dt><dd>{{ order.total_label }}</dd></div>
+      {% endif %}
       <div><dt>Offener Betrag</dt><dd>{{ order.open_label }}</dd></div>
-      <div><dt>Zahlungsfälligkeit</dt><dd>{{ order.due_on|date:"d.m.Y"|default:"Wird nach Bestätigung festgelegt" }}</dd></div>
+      <div><dt>Zahlungsfälligkeit</dt><dd>{% if order.due_on %}{{ order.due_on|date:"d.m.Y" }}{% elif order.status == "reserved" %}Wird nach Preisfeststellung festgelegt{% else %}—{% endif %}</dd></div>
     </dl>
     {% if order.status == "confirmed" or order.status == "fulfilled" %}<p class="muted">Zahlung manuell per Überweisung oder Barzahlung über die Finanzverwaltung; die Forderung wird im gemeinsamen Ledger geführt.</p>{% endif %}
   </section>
@@ -32,42 +39,68 @@
   {% endif %}
 </div>
 <section class="card portal-table-card">
-  <h2>{% if order.confirmed_at %}{% if can_edit %}Positionen (Preis- und Mengenstand nach Bestätigung; bis Bestellschluss änderbar){% else %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% endif %}{% else %}Positionen (unverbindliche Reservierung){% endif %}</h2>
+  <h2>{% if order.confirmed_at %}{% if can_edit %}Positionen (Preis- und Mengenstand nach Bestätigung; bis Bestellschluss änderbar){% else %}Positionen (unveränderlicher Preis- und Mengenstand nach Bestätigung){% endif %}{% elif order.status == "reserved" and order.binding %}Positionen (verbindliche Bestellung, Preis ausstehend){% elif order.status == "reserved" %}Positionen (unverbindlicher Altbestand, Preis ausstehend){% else %}Positionen{% endif %}</h2>
   <div class="portal-table-wrap" tabindex="0">
-    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt</th><th scope="col">Abgeholt</th><th scope="col">Offen</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
+    <table class="portal-table"><thead><tr><th scope="col">Produkt</th><th scope="col">Lieferant / Einheit</th><th scope="col">Bestellt</th><th scope="col">Gutgeschrieben</th><th scope="col">Abgeholt</th><th scope="col">Offen</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Summe</th></tr></thead>
     <tbody>{% for item in items %}<tr>
-      <th scope="row">{{ item.product_name }}</th>
+      <th scope="row">{{ item.product_name }}{% if item.correction_quantity %}<small>Ursprünglich {{ item.quantity }}, Korrektur {{ item.correction_quantity }}</small>{% endif %}</th>
       <td>{{ item.supplier_name }} · {{ item.unit_name }}{% if item.unit_abbreviation %} ({{ item.unit_abbreviation }}){% endif %}</td>
-      <td>{{ item.quantity }}</td>
+      <td>{{ item.effective_quantity }}</td>
+      <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.credited_quantity|default:0 }}{% endif %}</td>
       <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.picked_quantity }}{% if item.over_quantity %} <small>Überabholung {{ item.over_quantity }}</small>{% endif %}{% endif %}</td>
       <td>{% if order.status == "reserved" or order.status == "cancelled" %}—{% else %}{{ item.open_quantity }}{% endif %}</td>
       <td class="portal-amount">{{ item.unit_price_label }}</td>
       <td class="portal-amount">{{ item.line_total_label }}</td>
-    </tr>{% empty %}<tr><td colspan="7">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
+    </tr>{% empty %}<tr><td colspan="8">Keine Positionen.</td></tr>{% endfor %}</tbody></table>
   </div>
 </section>
+{% if shortfall_credits %}
+<section class="card portal-table-card" id="shortfall-credits">
+  <h2>Fehlmengen-Gutschriften</h2>
+  <p class="muted">Dokumentierte Gutschriften mindern die Forderung; Bestellbetrag und Positions-Snapshot der Originalbestellung bleiben unverändert.</p>
+  {% for credit in shortfall_credits %}
+  <div class="portal-table-wrap" tabindex="0" aria-label="Fehlmengen-Gutschrift {{ forloop.counter }}">
+    <table class="portal-table"><thead><tr><th scope="col">Datum / Grund</th><th scope="col">Position</th><th scope="col">Fehlmenge</th><th scope="col" class="portal-amount">Einzelpreis</th><th scope="col" class="portal-amount">Betrag</th></tr></thead>
+    <tbody>{% for row in credit.position_rows %}<tr>
+      <th scope="row">{% if forloop.first %}{{ credit.created_at|date:"d.m.Y H:i" }}<small>{{ credit.reason }}{% if credit.short_delivery_reference %} · Nachweis {{ credit.short_delivery_reference }}{% endif %}{% if credit.legacy_without_evidence_label %} · {{ credit.legacy_without_evidence_label }}{% endif %}</small>{% endif %}</th>
+      <td>{{ row.product_name }} · {{ row.unit_name }}{% if row.unit_abbreviation %} ({{ row.unit_abbreviation }}){% endif %}</td>
+      <td>{{ row.quantity }}</td>
+      <td class="portal-amount">{{ row.unit_price_label }}</td>
+      <td class="portal-amount">{{ row.amount_label }}</td>
+    </tr>{% endfor %}</tbody></table>
+  </div>
+  <p class="portal-review-total"><span>Gutschrift gesamt</span><strong>{{ credit.total_label }}</strong></p>
+  {% endfor %}
+</section>
+{% endif %}
 {% if can_confirm %}
 <section class="card" id="confirm-order">
-  <h2>Endpreis ausdrücklich bestätigen</h2>
-  <p>Die Kampagne ist geschlossen und die Staffelpreise sind festgestellt. Erst mit deiner ausdrücklichen Bestätigung wird die Bestellung verbindlich und eine Forderung im Finanzledger erzeugt.</p>
+  <h2>Altbestellung verbindlich bestätigen</h2>
+  <p>Der endgültige Staffelpreis ist festgestellt. Bitte Endpreis und Mengen ausdrücklich bestätigen; dabei wird die Forderung genau einmal im Finanzledger erzeugt.</p>
   {% if confirmation_preview %}<div data-order-preview-result>{% include "orders/_preview.html" with preview=confirmation_preview only %}</div>{% endif %}
   <form method="post" class="admin-form">{% csrf_token %}
     {{ confirm_form.expected }}{{ confirm_form.expected.errors }}{{ confirm_form.non_field_errors }}
-    {% if confirm_form.reason %}{% include "website/components/form_field.html" with field=confirm_form.reason only %}{% endif %}
+    {% include "website/components/form_field.html" with field=confirm_form.reason only %}
     {% include "website/components/form_field.html" with field=confirm_form.confirm only %}
-    <button type="submit" name="action" value="confirm">Verbindlich bestätigen</button>
+    <button type="submit" class="button" name="action" value="confirm">Bestellung verbindlich bestätigen</button>
   </form>
+</section>
+{% endif %}
+{% if price_preview %}
+<section class="card" id="expected-amount">
+  <h2>Voraussichtlicher Rechnungsbetrag</h2>
+  <div data-order-preview-result>{% include "orders/_preview.html" with preview=price_preview only %}</div>
 </section>
 {% endif %}
 {% if can_cancel %}
 <section class="card" id="cancel-order">
-  <h2>Unverbindliche Reservierung stornieren</h2>
-  <p>Unbestätigte Reservierungen können nur während der offenen Bestellphase selbst storniert werden. Nach Bestellschluss sowie für verbindliche Bestellungen oder Forderungen storniert die Verwaltung mit Grund und Audit.</p>
+  <h2>Verbindliche Bestellung stornieren</h2>
+  <p>Verbindliche Bestellungen können bis zum Bestellschluss selbst storniert werden. Nach Bestellschluss sowie nach Preisfeststellung und für Forderungen storniert die Verwaltung mit Grund und Audit. Bei bereits erzeugter Forderung wird diese über die bestehende Ledger-Korrektur reduziert, sofern sie noch nicht zugeordnet ist; es erfolgt keine automatische Erstattung.</p>
   <form method="post" class="admin-form">{% csrf_token %}
     {{ cancel_form.expected }}{{ cancel_form.expected.errors }}{{ cancel_form.non_field_errors }}
     {% include "website/components/form_field.html" with field=cancel_form.reason only %}
     {% include "website/components/form_field.html" with field=cancel_form.confirm only %}
-    <button type="submit" class="button secondary" name="action" value="cancel">Reservierung stornieren</button>
+    <button type="submit" class="button secondary" name="action" value="cancel">Bestellung stornieren</button>
   </form>
 </section>
 {% endif %}

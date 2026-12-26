@@ -1,0 +1,16 @@
+{% if contact %}
+<dl class="portal-fields">
+  <div><dt>Name</dt><dd>{{ contact.name }}</dd></div>
+  {% if contact.contact_restricted %}
+  <div><dt>Kontakt</dt><dd>Kontaktdaten nicht freigegeben (abgelaufene Reservierung oder ausgeschiedenes Mitglied)</dd></div>
+  {% else %}
+  {% if contact.street or contact.postal_code or contact.locality %}
+  <div><dt>Anschrift</dt><dd>{% if contact.street %}{{ contact.street }}{% if contact.postal_code or contact.locality %}<br>{% endif %}{% endif %}{% if contact.postal_code %}{{ contact.postal_code }} {% endif %}{{ contact.locality }}</dd></div>
+  {% endif %}
+  {% if contact.phone %}<div><dt>Telefon</dt><dd>{% if contact.phone_href %}<a href="{{ contact.phone_href }}">{{ contact.phone }}</a>{% else %}{{ contact.phone }}{% endif %}</dd></div>{% endif %}
+  {% if contact.mobile %}<div><dt>Mobil</dt><dd>{% if contact.mobile_href %}<a href="{{ contact.mobile_href }}">{{ contact.mobile }}</a>{% else %}{{ contact.mobile }}{% endif %}</dd></div>{% endif %}
+  {% if contact.email %}<div><dt>E-Mail</dt><dd>{% if contact.email_href %}<a href="{{ contact.email_href }}">{{ contact.email }}</a>{% else %}{{ contact.email }}{% endif %}</dd></div>{% endif %}
+  {% if not contact.street and not contact.postal_code and not contact.locality and not contact.phone and not contact.mobile and not contact.email %}<div><dt>Kontakt</dt><dd>Keine Kontaktdaten gepflegt</dd></div>{% endif %}
+  {% endif %}
+</dl>
+{% endif %}

@@ -61,6 +61,12 @@
       "slug": "10-suche-benachrichtigungen"
     },
     {
+      "number": 11,
+      "title": "Mitgliederübersicht",
+      "file": "kapitel/11-mitgliederuebersicht.tex",
+      "slug": "11-mitgliederuebersicht"
+    },
+    {
       "number": 1,
       "title": "Geräteverwaltung",
       "file": "funktionen/geraeteverwaltung.tex",
@@ -162,7 +168,8 @@
         "07-meine-beitraege",
         "08-nachrichten",
         "09-dokumente",
-        "10-suche-benachrichtigungen"
+        "10-suche-benachrichtigungen",
+        "11-mitgliederuebersicht"
       ],
       "slug": "mitglied"
     },
