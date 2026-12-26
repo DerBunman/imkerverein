@@ -227,4 +227,6 @@ CONTACT_RECIPIENT = ""
 
 NOTIFICATION_ORIGIN = os.environ.get("DJANGO_NOTIFICATION_ORIGIN", "")
 
-MEMBER_APPLICATIONS_ENABLED = False
+# Pilot Mailpit enables membership applications for synthetic test addresses only.
+# Form and submission still accept only @example.invalid; production stays disabled.
+MEMBER_APPLICATIONS_ENABLED = PILOT_MAILPIT_ENABLED

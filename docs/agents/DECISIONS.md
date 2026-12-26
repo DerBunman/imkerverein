@@ -286,6 +286,12 @@ Owner-Entscheidung 2026-12-23: Der Footer zeigt nur noch „© 2026 Imkerverein 
 
 Umfang/Betroffene Regel: Footer/Lizenzhinweis #76; [ASSET-LICENSES.md](../../ASSET-LICENSES.md), [UI_GUIDELINES.md](../UI_GUIDELINES.md), `src/website/context.py`, `src/website/templates/website/components/legal_footer.html`, `src/website/templates/website/license.html`.
 
+### 2026-12-26 — Mitgliedsanträge im Pilot-Mailpit-Modus (nur synthetisch)
+
+Owner-Anweisung 2026-12-26: Der öffentliche Mitgliedsantrag wird im technischen Pilotbetrieb auf Wunsch des Owners für synthetische Testanträge freigeschaltet, damit das Formular auf der Pilotseite erreichbar ist. Die Freischaltung gilt ausschließlich bei explizit aktivem Pilot-Mailpit-Modus (`IMKERVEREIN_OPERATIONS_ENABLED=1` und `IMKERVEREIN_MAILPIT=1`; `MEMBER_APPLICATIONS_ENABLED=PILOT_MAILPIT_ENABLED`). Formular und Annahme akzeptieren weiterhin ausschließlich `@example.invalid`-Adressen; Bestätigungsmails werden ausschließlich in Mailpit abgelegt und nicht extern zugestellt. Berechtigte Verwaltungskonten benötigen weiterhin `members.applications` (und für Entscheidungen `members.manage`) mit MFA. Produktion, Live-SMTP, echte Antragsdaten, Aufnahme/Kontoanlage sowie G1–G5a/G5b, B07/B08, Datenschutzfreigabe und der unabhängige Review bleiben unverändert gesperrt/offen.
+
+Umfang/Betroffene Regel: Mitgliedsanträge #38 im Pilot #76; [PILOT_LOCAL.md](../PILOT_LOCAL.md), [INSTALLATION.md](../INSTALLATION.md), [CONFIGURATION.md](../CONFIGURATION.md), [ADMINISTRATION.md](../ADMINISTRATION.md), [ADR-0023](../adr/0023-local-pilot-operations.md).
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):

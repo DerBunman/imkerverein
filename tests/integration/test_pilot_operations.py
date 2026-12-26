@@ -11,8 +11,19 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts import mfa, role_admin
-from accounts.models import MFADevice, RoleAdministration, RoleAuditEvent, RoleControl, User
-from notifications import mail
+from accounts.models import (
+    DirectPermissionGrant,
+    MFADevice,
+    RoleAdministration,
+    RoleAuditEvent,
+    RoleControl,
+    User,
+)
+from accounts.permissions import PermissionCode
+from members import applications
+from members.models import MembershipApplication
+from notifications import mail, outbox
+from notifications.models import OutboxMessage, RestoreQuarantine
 
 pytestmark = pytest.mark.django_db
 
@@ -119,3 +130,56 @@ def test_pilot_mailpit_accepts_real_recipients_only_in_explicit_pilot_mode():
         "accounts.role_admin.production_operations_enabled", return_value=False,
     ):
         assert not mail.address_allowed("member@example.org")
+
+
+def test_pilot_mailpit_enables_synthetic_membership_applications_and_review():
+    RestoreQuarantine.objects.get_or_create(pk=1, defaults={"active": False})
+    pilot_settings = dict(
+        PILOT_MAILPIT_ENABLED=True,
+        MEMBER_APPLICATIONS_ENABLED=True,
+        EMAIL_BACKEND="notifications.mail.GuardedMailpitBackend",
+        EMAIL_HOST="mailpit",
+        EMAIL_PORT=1025,
+        EMAIL_USE_TLS=False,
+        EMAIL_USE_SSL=False,
+        EMAIL_HOST_USER="",
+        EMAIL_HOST_PASSWORD="",
+        EMAIL_TIMEOUT=5,
+        DEFAULT_FROM_EMAIL="pilot@example.invalid",
+        CONTACT_FORM_TEST_MODE=False,
+        NOTIFICATION_ORIGIN="https://pilot.example",
+        ALLOWED_HOSTS=["testserver", "pilot.example"],
+    )
+    with _production_operations(), _local_mode_disabled(), override_settings(**pilot_settings):
+        assert applications.available()
+        client = Client()
+        home = client.get(reverse("website:home"))
+        assert home.status_code == HTTPStatus.OK
+        apply_url = reverse("member_applications:apply")
+        assert apply_url.encode() in home.content
+        form = client.get(apply_url)
+        assert form.status_code == HTTPStatus.OK
+        assert b"@example.invalid-Testadressen" in form.content
+        payload = {
+            "given_names": "Demo", "family_name": "Biene", "email": "visitor@example.invalid",
+            "person_kind": "adult", "privacy": "on", "statute_acknowledged": "on",
+            "postal_code": "01234", "street": "Teststraße 1", "locality": "Testort",
+            "beekeeping": "planning", "website": "",
+        }
+        response = client.post(apply_url, payload)
+        assert response.status_code == HTTPStatus.FOUND
+        application = MembershipApplication.objects.get(email="visitor@example.invalid")
+        assert application.verified_at is None
+        job = OutboxMessage.objects.get(kind="application")
+        assert outbox.decode(job)["recipients"] == ["visitor@example.invalid"]
+        rejected = client.post(apply_url, {**payload, "email": "real@example.org"})
+        assert rejected.status_code == HTTPStatus.BAD_REQUEST
+        assert b"@example.invalid-Adressen" in rejected.content
+        assert MembershipApplication.objects.count() == 1
+        assert OutboxMessage.objects.filter(kind="application").count() == 1
+        admin = User.objects.create_user("admin@example.org", password=PASSWORD)
+        DirectPermissionGrant.objects.create(user=admin, permission=PermissionCode.MEMBERS_APPLICATIONS)
+        reviewer = _verified_client(admin)
+        review = reviewer.get(reverse("member_application_admin:index"))
+        assert review.status_code == HTTPStatus.OK
+        assert b"visitor@example.invalid" in review.content
