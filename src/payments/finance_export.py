@@ -908,6 +908,10 @@ def export_snapshot():
     The outer transaction uses REPEATABLE READ before the first query so later
     sections cannot observe writes that the earlier sections did not see. In
     nested/test transaction blocks the surrounding transaction owns isolation.
+    Authorization (actor, MFA and base plus export grants) happened before this
+    snapshot in its own RoleControl-serialized transaction; per the agreed
+    "authorization before snapshot" contract (Option A), a revocation after
+    that authorization commits affects follow-up requests, not this export.
     """
     outer = not connection.in_atomic_block
     with transaction.atomic():

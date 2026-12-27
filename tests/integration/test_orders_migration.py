@@ -1,13 +1,18 @@
 """Rehearse the #53-#57 orders migration on isolated PostgreSQL with data and reverse guard."""
+import json
 from datetime import timedelta
+from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, transaction
 from django.db.migrations.executor import MigrationExecutor
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from website_cms.helpers import account
 from website_cms.orders_helpers import (
@@ -23,14 +28,16 @@ from website_cms.orders_helpers import (
 from accounts.models import RoleControl, User
 from members.models import Member, Membership, MembershipStatusPeriod, MembershipType
 from notifications.models import RestoreQuarantine
-from orders import services
+from orders import invariants, services
 from orders.models import (
     Campaign,
     CampaignProduct,
     Order,
+    OrderAmendment,
     OrderAudit,
     OrderExportRun,
     OrderItem,
+    OrderItemCorrection,
     OrderShortfallCredit,
     Product,
     ProductCategory,
@@ -41,6 +48,8 @@ from payments import ledger
 from payments.models import Receivable, ReceivableAdjustment
 
 ORDERS_V1 = ("orders", "0001_initial")
+ORDERS_0007 = ("orders", "0007_b05_third_review")
+ORDERS_0008 = ("orders", "0008_order_amendment_consistency")
 ORDERS = ("orders", "0009_ledger_and_pickup_invariants")
 ORDERS_BINDING = ("orders", "0004_order_binding_policy")
 FULFILLMENT = (
@@ -537,5 +546,283 @@ def test_orders_0007_upgrade_marks_legacy_shortfall_without_invented_evidence():
                 adjustment=adjustment,
             ).save()
         assert kind and receivable.amount_cents == EXISTING_RECEIVABLE_CENTS
+    finally:
+        migrate(*latest)
+
+
+def _synthetic_order_receivable(actor, member, reference, amount_cents):
+    return ledger.issue_receivable(
+        member=member, source="synthetic-order-audit", reference=reference,
+        amount_cents=amount_cents, description="Synthetische Audit-Forderung",
+        due_on=timezone.localdate(), actor=actor,
+    )
+
+
+def _seed_confirmed_audit_order(
+    old_apps, actor, member, campaign, row, product, category, unit, supplier, *,
+    number, quantity=4, price=500,
+):
+    OldOrder = old_apps.get_model("orders", "Order")
+    OldOrderItem = old_apps.get_model("orders", "OrderItem")
+    total_cents = quantity * price
+    receivable = _synthetic_order_receivable(
+        actor, member, f"receivable-{number}", total_cents,
+    )
+    now = timezone.now()
+    order = OldOrder.objects.create(
+        order_number=number, member_id=member.pk, campaign_id=campaign.pk,
+        status="confirmed", pickup_status="not_ready", source="member", binding=True,
+        submission_id=uuid4(), total_cents=total_cents, due_on=timezone.localdate(),
+        payment_receivable_id=receivable.pk, created_by_id=actor.pk,
+        confirmed_by_id=actor.pk, confirmed_at=now, revision=1,
+    )
+    item = OldOrderItem.objects.create(
+        order_id=order.pk, campaign_product_id=row.pk, product_name=product.name,
+        category_name=category.name, supplier_name=supplier.name,
+        unit_name=unit.name, unit_abbreviation=unit.abbreviation,
+        quantity=quantity, unit_price_cents=price, line_total_cents=total_cents,
+    )
+    return order, item, receivable
+
+
+def _seed_audit_adjustment(actor, receivable, reference, delta_cents):
+    return ReceivableAdjustment.objects.create(
+        receivable_id=receivable.pk, source="synthetic-order-audit",
+        reference=reference, delta_cents=delta_cents,
+        reason="Synthetische Forderungskorrektur", actor=actor,
+    )
+
+
+def _seed_legacy_amendment(
+    old_apps, actor, order, item, *, reason, total_before_cents,
+    total_after_cents, delta_cents, adjustment,
+):
+    OldAmendment = old_apps.get_model("orders", "OrderAmendment")
+    OldCorrection = old_apps.get_model("orders", "OrderItemCorrection")
+    with transaction.atomic():
+        amendment = OldAmendment.objects.create(
+            order_id=order.pk, actor_id=actor.pk, source="verwaltung", reason=reason,
+            total_before_cents=total_before_cents,
+            total_after_cents=total_after_cents, delta_cents=delta_cents,
+            adjustment_id=adjustment.pk if adjustment is not None else None,
+        )
+        OldCorrection.objects.create(
+            amendment_id=amendment.pk, order_item_id=item.pk,
+            quantity_delta=1, before_quantity=item.quantity,
+            after_quantity=item.quantity + 1,
+            unit_price_cents=item.unit_price_cents,
+            amount_delta_cents=item.unit_price_cents,
+        )
+    return amendment
+
+
+def _seed_legacy_shortfall(
+    old_apps, actor, order, payment_receivable, adjustment_receivable,
+    *, total_cents, adjustment_delta_cents, reference,
+):
+    OldCredit = old_apps.get_model("orders", "OrderShortfallCredit")
+    adjustment = _seed_audit_adjustment(
+        actor, adjustment_receivable, f"shortfall-{reference}",
+        adjustment_delta_cents,
+    )
+    credit = OldCredit.objects.create(
+        order_id=order.pk, submission_id=uuid4(), reason="Synthetische Altgutschrift",
+        actor_id=actor.pk, positions=[], total_cents=total_cents,
+        short_delivery_reference=f"LS-{reference}",
+        final_short_delivery_confirmed=True, legacy_without_evidence=False,
+        payment_receivable_id=payment_receivable.pk, adjustment_id=adjustment.pk,
+    )
+    return credit, adjustment
+
+
+@pytest.mark.django_db(transaction=True)
+def test_audit_order_invariants_command_is_clean_without_findings():
+    assert connection.vendor == "postgresql"
+    out = StringIO()
+    call_command("audit_order_invariants", stdout=out)
+    assert json.loads(out.getvalue()) == {"ok": True, "findings": {}}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_orders_0009_upgrade_preserves_legacy_rows_and_audit_detects_violations():
+    assert connection.vendor == "postgresql"
+    latest = MigrationExecutor(connection).loader.graph.leaf_nodes()
+    marker = "SYNTHETIC-RAW-DETAIL-MUST-NOT-LEAK"
+    try:
+        migrate(("orders", None))
+        migrate(ORDERS_0007, FULFILLMENT)
+        actor, member, _kind, unrelated_receivable = seed_unrelated_data()
+        (
+            _order, _audit, campaign, row, product, category, unit, supplier,
+        ) = seed_order_data(actor, member)
+        apps_0007 = MigrationExecutor(connection).loader.project_state(ORDERS_0007).apps
+
+        a1_order, a1_item, a1_receivable = _seed_confirmed_audit_order(
+            apps_0007, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-A1",
+        )
+        a1_adjustment = _seed_audit_adjustment(
+            actor, a1_receivable, "amend-total-mismatch", 1000,
+        )
+        a1 = _seed_legacy_amendment(
+            apps_0007, actor, a1_order, a1_item, reason=marker,
+            total_before_cents=2000, total_after_cents=3000, delta_cents=1000,
+            adjustment=a1_adjustment,
+        )
+        a2_order, a2_item, _a2_receivable = _seed_confirmed_audit_order(
+            apps_0007, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-A2",
+        )
+        a2_adjustment = _seed_audit_adjustment(
+            actor, unrelated_receivable, "amend-receivable-mismatch", 500,
+        )
+        a2 = _seed_legacy_amendment(
+            apps_0007, actor, a2_order, a2_item, reason=marker,
+            total_before_cents=2000, total_after_cents=2500, delta_cents=500,
+            adjustment=a2_adjustment,
+        )
+
+        migrate(ORDERS_0008)
+        apps_0008 = MigrationExecutor(connection).loader.project_state(ORDERS_0008).apps
+
+        a0_order, a0_item, a0_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-A0",
+        )
+        a0_adjustment = _seed_audit_adjustment(
+            actor, a0_receivable, "amend-valid", 500,
+        )
+        a0 = _seed_legacy_amendment(
+            apps_0008, actor, a0_order, a0_item, reason="Gültige Altkorrektur",
+            total_before_cents=2000, total_after_cents=2500, delta_cents=500,
+            adjustment=a0_adjustment,
+        )
+        a3_order, a3_item, _a3_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-A3",
+        )
+        a3 = _seed_legacy_amendment(
+            apps_0008, actor, a3_order, a3_item, reason=marker,
+            total_before_cents=2000, total_after_cents=2500, delta_cents=500,
+            adjustment=None,
+        )
+        a4_order, a4_item, a4_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-A4",
+        )
+        a4_adjustment = _seed_audit_adjustment(
+            actor, a4_receivable, "amend-delta-mismatch", 100,
+        )
+        a4 = _seed_legacy_amendment(
+            apps_0008, actor, a4_order, a4_item, reason=marker,
+            total_before_cents=2000, total_after_cents=2500, delta_cents=500,
+            adjustment=a4_adjustment,
+        )
+
+        s0_order, _s0_item, s0_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-S0",
+        )
+        s0, s0_adjustment = _seed_legacy_shortfall(
+            apps_0008, actor, s0_order, s0_receivable, s0_receivable,
+            total_cents=300, adjustment_delta_cents=-300, reference="valid",
+        )
+        s1_order, _s1_item, _s1_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-S1",
+        )
+        s1_other = _synthetic_order_receivable(
+            actor, member, "shortfall-other-1", 300,
+        )
+        s1, _s1_adjustment = _seed_legacy_shortfall(
+            apps_0008, actor, s1_order, s1_other, s1_other,
+            total_cents=300, adjustment_delta_cents=-300,
+            reference="order-mismatch",
+        )
+        s2_order, _s2_item, s2_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-S2",
+        )
+        s2_other = _synthetic_order_receivable(
+            actor, member, "shortfall-other-2", 300,
+        )
+        s2, s2_adjustment = _seed_legacy_shortfall(
+            apps_0008, actor, s2_order, s2_receivable, s2_other,
+            total_cents=300, adjustment_delta_cents=-300,
+            reference="adjustment-mismatch",
+        )
+        s3_order, _s3_item, s3_receivable = _seed_confirmed_audit_order(
+            apps_0008, actor, member, campaign, row, product, category, unit, supplier,
+            number="SB-LEG-S3",
+        )
+        s3, s3_adjustment = _seed_legacy_shortfall(
+            apps_0008, actor, s3_order, s3_receivable, s3_receivable,
+            total_cents=300, adjustment_delta_cents=-100, reference="delta-mismatch",
+        )
+
+        migrate(ORDERS, FULFILLMENT)
+
+        valid_amendment = OrderAmendment.objects.get(pk=a0.pk)
+        assert valid_amendment.delta_cents == 500
+        assert valid_amendment.adjustment_id == a0_adjustment.pk
+        assert OrderItemCorrection.objects.filter(
+            amendment_id=a0.pk, amount_delta_cents=500,
+        ).count() == 1
+        valid_credit = OrderShortfallCredit.objects.get(pk=s0.pk)
+        assert valid_credit.total_cents == 300
+        assert valid_credit.adjustment_id == s0_adjustment.pk
+        assert valid_credit.payment_receivable_id == s0_receivable.pk
+
+        # Existing invalid rows are preserved by the migration and never repaired.
+        assert OrderAmendment.objects.get(pk=a1.pk).delta_cents == 1000
+        assert OrderItemCorrection.objects.filter(amendment_id=a1.pk).count() == 1
+        assert OrderAmendment.objects.get(pk=a2.pk).adjustment_id == a2_adjustment.pk
+        assert OrderAmendment.objects.get(pk=a3.pk).adjustment_id is None
+        assert OrderAmendment.objects.get(pk=a4.pk).adjustment_id == a4_adjustment.pk
+        assert OrderShortfallCredit.objects.get(pk=s1.pk).payment_receivable_id == s1_other.pk
+        assert OrderShortfallCredit.objects.get(pk=s2.pk).adjustment_id == s2_adjustment.pk
+        assert OrderShortfallCredit.objects.get(pk=s3.pk).adjustment_id == s3_adjustment.pk
+
+        expected = {
+            "amendment_total_delta_mismatch": {
+                "count": 1, "sample_ids": [str(a1.pk)],
+            },
+            "amendment_missing_adjustment": {
+                "count": 1, "sample_ids": [str(a3.pk)],
+            },
+            "amendment_adjustment_receivable_mismatch": {
+                "count": 1, "sample_ids": [str(a2.pk)],
+            },
+            "amendment_adjustment_delta_mismatch": {
+                "count": 1, "sample_ids": [str(a4.pk)],
+            },
+            "shortfall_order_receivable_mismatch": {
+                "count": 1, "sample_ids": [str(s1.pk)],
+            },
+            "shortfall_adjustment_receivable_mismatch": {
+                "count": 1, "sample_ids": [str(s2.pk)],
+            },
+            "shortfall_adjustment_delta_mismatch": {
+                "count": 1, "sample_ids": [str(s3.pk)],
+            },
+        }
+        assert invariants.scan() == expected
+        out = StringIO()
+        with CaptureQueriesContext(connection) as queries:
+            with pytest.raises(CommandError):
+                call_command("audit_order_invariants", stdout=out)
+        assert json.loads(out.getvalue()) == {"ok": False, "findings": expected}
+        assert marker not in out.getvalue()
+        assert "SB-LEG-A1" not in out.getvalue()
+        statements = [query["sql"].lstrip().upper() for query in queries.captured_queries]
+        assert statements
+        assert not any(
+            sql.startswith((
+                "INSERT ", "UPDATE ", "DELETE ", "ALTER ", "DROP ", "CREATE ", "TRUNCATE ",
+            ))
+            for sql in statements
+        )
+        assert OrderAmendment.objects.filter(pk=a1.pk, delta_cents=1000).exists()
+        assert OrderShortfallCredit.objects.filter(pk=s3.pk, total_cents=300).exists()
     finally:
         migrate(*latest)

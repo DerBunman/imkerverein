@@ -3,12 +3,10 @@
 import re
 from datetime import date
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
-from accounts import role_admin
-from members import member_admin
 from payments import access
 
 from . import catalog
@@ -32,12 +30,7 @@ def latest():
 
 
 def locked_actor(request):
-    role_admin.lock_control()
-    actor = member_admin.actor_for(request, lock=True)
-    if actor is None:
-        raise PermissionDenied
-    access.require(request, manage=True)
-    return actor
+    return access.locked_actor(request)
 
 
 def normalize_iban(value):

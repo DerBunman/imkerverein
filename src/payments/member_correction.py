@@ -5,8 +5,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F
 
-from accounts import role_admin
-from members import member_admin
 from members.models import Member
 
 from . import access, balances, ledger
@@ -46,11 +44,7 @@ def token_for(actor, payment, target, releases, reference):
 
 @transaction.atomic
 def execute(request, payment_id, target_id, token, reason):
-    role_admin.lock_control()
-    actor = member_admin.actor_for(request, lock=True)
-    if actor is None:
-        raise PermissionDenied
-    access.require(request, manage=True)
+    actor = access.locked_actor(request)
     try:
         submitted, reference = signing.loads(token, salt=SALT, max_age=1800)
     except signing.BadSignature as error:

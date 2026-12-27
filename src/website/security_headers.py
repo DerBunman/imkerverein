@@ -1,7 +1,7 @@
-"""Report-only baseline pending browser qualification; no external report service."""
+"""Enforced HTML Content-Security-Policy baseline; PDFs use stricter sandbox CSPs."""
 
 
-class ContentSecurityPolicyReportOnly:
+class ContentSecurityPolicy:
     policy = (
         "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; "
@@ -14,5 +14,5 @@ class ContentSecurityPolicyReportOnly:
     def __call__(self, request):
         response = self.get_response(request)
         if response.get("Content-Type", "").startswith("text/html"):
-            response["Content-Security-Policy-Report-Only"] = self.policy
+            response["Content-Security-Policy"] = self.policy
         return response

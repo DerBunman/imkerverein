@@ -426,16 +426,6 @@ def create_loan_reminder(loan, kind, *, scheduled_for):
     return notice
 
 
-def create_due_soon_notice(loan, scheduled_for):
-    return create_loan_reminder(loan, "loan_due_soon", scheduled_for=scheduled_for)
-
-
-def create_overdue_notice(loan, scheduled_for=None):
-    return create_loan_reminder(
-        loan, "loan_overdue", scheduled_for=scheduled_for or loan.due_at,
-    )
-
-
 def steward_cancellation_notice(reservation, audit):
     """Steward task after a member cancels a confirmed reservation."""
     return EquipmentNotice.objects.create(

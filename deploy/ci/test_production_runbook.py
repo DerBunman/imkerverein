@@ -31,6 +31,18 @@ class ProductionRunbookTests(unittest.TestCase):
         self.assertIn("--auth-local=trust --auth-host=scram-sha-256", init_pg)
         self.assertIn("host all all 0.0.0.0/0 scram-sha-256", init_pg)
 
+    def test_database_network_boundary_is_documented_and_guarded(self):
+        compose = (ROOT / "compose.production.yaml").read_text(encoding="utf-8")
+        init_pg = (PRODUCTION / "init-pg.sh").read_text(encoding="utf-8")
+        operations = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8")
+        db_service = compose.split("  db:\n", 1)[1].split("  app:\n", 1)[0]
+        self.assertIn("networks: [backend]", db_service)
+        self.assertNotIn("ports:", db_service)
+        self.assertIn("backend:\n    internal: true", compose)
+        self.assertIn("private Compose network boundary is the", init_pg)
+        self.assertIn("internal Compose network `backend` (`internal: true`)", operations)
+        self.assertIn("publishes no database port", operations)
+
     def test_operations_script_locks_pauses_writers_and_is_fail_closed(self):
         ops = (PRODUCTION / "ops.sh").read_text(encoding="utf-8")
         lib = (PRODUCTION / "lib.sh").read_text(encoding="utf-8")

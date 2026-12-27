@@ -323,14 +323,7 @@ def invite_selected(request):
         messages.success(request, f"{count} persönliche Mailaufträge gespeichert.")
     return redirect("member_admin:index")
 
-@never_cache
-@csrf_protect
-@sensitive_post_parameters()
-@require_http_methods(["GET", "HEAD", "POST"])
-def lifecycle_change(request, key):
-    member = get_object_or_404(member_admin.visible(request), pk=key)
-    if not lifecycle.can_manage(request, member):
-        raise PermissionDenied
+def _lifecycle_selection(request, member):
     selected = request.POST.get("kind") if request.method == "POST" else request.GET.get("vorgang", "type_change")
     today = timezone.localdate()
     snapshot = membership_snapshot(member, today)
@@ -338,7 +331,10 @@ def lifecycle_change(request, key):
     if selected == "death_correct" or (request.method != "POST" and selected == "death" and deceased):
         selected = "death"
     death_correction = selected == "death" and deceased
-    death_event = lifecycle.correctable_death(member) if death_correction else None
+    return today, snapshot, deceased, selected, death_correction
+
+
+def _lifecycle_actions(member, selected, deceased):
     actions = [{"key": code, "label": "Todesfall korrigieren" if code == "death" and deceased else label,
                 "description": description} for code, label, description in ACTIONS]
     resignation = lifecycle.correctable_resignation(member)
@@ -350,30 +346,84 @@ def lifecycle_change(request, key):
         actions.append({"key": "event_correct", "label": "Letzten Vorgang korrigieren",
                         "description": "Fehlerhaften Eintrag mit Nachweis korrigieren."})
     current = next((action for action in actions if action["key"] == selected), None)
+    return actions, resignation, correction_event, current
+
+
+def _lifecycle_reactivation_event(death_event, death_correction, correction_event, selected):
+    if death_correction:
+        return death_event
+    if (selected == "event_correct" and correction_event
+            and correction_event.kind in {"resign", "exclude", "dissolve"}):
+        return correction_event
+    return None
+
+
+def _lifecycle_correction_available(
+    selected, *, death_correction, death_event, resignation, correction_event,
+):
+    if death_correction and not death_event:
+        return False
+    if selected == "resign_correct" and not resignation:
+        return False
+    return selected != "event_correct" or bool(correction_event)
+
+
+def _lifecycle_form(request, member, page):
+    if request.method != "POST" and (
+        page["honorary"] or not _lifecycle_correction_available(
+            page["selected"], death_correction=page["death_correction"], death_event=page["death_event"],
+            resignation=page["resignation"], correction_event=page["correction_event"],
+        )
+    ):
+        return None
+    return LifecycleForm(
+        request.POST if request.method == "POST" else None, can_reactivate=page["can_reactivate"],
+        initial={"expected": lifecycle.revision(member),
+                 "kind": "death_correct" if page["death_correction"] else page["selected"],
+                 "effective_date": page["today"], "notice_date": page["today"]},
+    )
+
+
+def _lifecycle_submission(request, key, form, *, can_reactivate):
+    if form is None or not form.is_valid():
+        return None
+    try:
+        if request.POST.get("reactivate_account") and not can_reactivate:
+            raise PermissionDenied
+        event = lifecycle.apply(request, key, form.cleaned_data)
+    except ValidationError as error:
+        form.add_error(None, error)
+        return None
+    messages.success(request, f"{event.get_kind_display()} dokumentiert.")
+    return redirect("member_admin:detail", key=key)
+
+
+@never_cache
+@csrf_protect
+@sensitive_post_parameters()
+@require_http_methods(["GET", "HEAD", "POST"])
+def lifecycle_change(request, key):
+    member = get_object_or_404(member_admin.visible(request), pk=key)
+    if not lifecycle.can_manage(request, member):
+        raise PermissionDenied
+    today, snapshot, deceased, selected, death_correction = _lifecycle_selection(request, member)
+    death_event = lifecycle.correctable_death(member) if death_correction else None
+    actions, resignation, correction_event, current = _lifecycle_actions(member, selected, deceased)
     honorary = request.method != "POST" and selected == "honorary"
-    reactivation_event = death_event if death_correction else (
-        correction_event if selected == "event_correct" and correction_event
-        and correction_event.kind in {"resign", "exclude", "dissolve"} else None
+    reactivation_event = _lifecycle_reactivation_event(
+        death_event, death_correction, correction_event, selected,
     )
     can_reactivate = bool(reactivation_event and lifecycle.correction_account_allowed(request, member))
-    form = None if honorary or (request.method != "POST" and (
-        (death_correction and not death_event) or (selected == "resign_correct" and not resignation)
-        or (selected == "event_correct" and not correction_event)
-    )) else LifecycleForm(
-        request.POST if request.method == "POST" else None, can_reactivate=can_reactivate,
-        initial={"expected": lifecycle.revision(member), "kind": "death_correct" if death_correction else selected,
-                 "effective_date": today, "notice_date": today},
-    )
-    if request.method == "POST" and form.is_valid():
-        try:
-            if request.POST.get("reactivate_account") and not can_reactivate:
-                raise PermissionDenied
-            event = lifecycle.apply(request, key, form.cleaned_data)
-        except ValidationError as error:
-            form.add_error(None, error)
-        else:
-            messages.success(request, f"{event.get_kind_display()} dokumentiert.")
-            return redirect("member_admin:detail", key=key)
+    page = {
+        "selected": selected, "death_correction": death_correction, "death_event": death_event,
+        "resignation": resignation, "correction_event": correction_event, "honorary": honorary,
+        "can_reactivate": can_reactivate, "today": today,
+    }
+    form = _lifecycle_form(request, member, page)
+    if request.method == "POST":
+        response = _lifecycle_submission(request, key, form, can_reactivate=can_reactivate)
+        if response is not None:
+            return response
     return render(request, "members/lifecycle.html", {
         "member": member, "form": form, "actions": actions, "selected": selected,
         "current": current, "honorary": honorary, "snapshot": snapshot, "today": today,

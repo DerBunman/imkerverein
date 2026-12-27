@@ -18,7 +18,7 @@ Zielumgebung (Planung, nicht praktisch validiert): Linux (Debian 13 minimal), 1 
 
 - **Ports:** Nur Caddy veröffentlicht TCP 80, TCP 443 und UDP 443. App, Worker und PostgreSQL veröffentlichen **keinen** Port; die DB liegt im internen Netz `backend`, App/Worker sind nicht direkt erreichbar. SSH nur eingeschränkt (Host-/Firewall-Sache, nicht im Repo).
 - **TLS:** Caddy terminiert HTTPS für `DOMAIN` und verwaltet Zertifikate automatisch (Caddyfile `deploy/caddy/Caddyfile`, `admin off`, Request-Limit 5 MB, Reverse Proxy auf `app:8000`). Zertifikatszustand liegt im Volume `imkerverein-prod-caddy-data`; vor Verlust schützen (Backup/Neuausstellung). HSTS ist laut [`SECURITY_CONCEPT.md`](SECURITY_CONCEPT.md) erst nach Validierung zu aktivieren; die praktische TLS-/Domain-/ACME-Prüfung steht aus.
-- **Proxy-Vertrauen:** `DJANGO_TRUST_PROXY=1` und `SECURE_PROXY_SSL_HEADER` nur hinter dem kontrollierten Caddy setzen; niemals bei direkt exponierter App. Cookies sind in Produktion (`DEBUG=0`) `Secure`/`HttpOnly` mit `SameSite=Lax`; CSP ist derzeit Report-Only und vor Go-live zu prüfen/bewerten.
+- **Proxy-Vertrauen:** `DJANGO_TRUST_PROXY=1` und `SECURE_PROXY_SSL_HEADER` nur hinter dem kontrollierten Caddy setzen; niemals bei direkt exponierter App. Cookies sind in Produktion (`DEBUG=0`) `Secure`/`HttpOnly` mit `SameSite=Lax`; die HTML-Richtlinie wird als `Content-Security-Policy` erzwungen (PDF-Antworten behalten ihre strengere Sandbox-CSP). Die Browser-/UI-Qualifikation der erzwungenen Richtlinie (öffentliche Seiten, Anmeldung/MFA, Editor, Medien) ist als Abnahmepunkt dokumentiert; keine pauschalen Ausnahmen für Inline-Skripte.
 - **Firewall:** Eingehend nur TCP 80/443, UDP 443 und eingeschränktes SSH; ausgehend nur benötigte Ziele (Updates/Registry/ACME; kein Mailversand aktiv). Firewallregeln gehören in das freigegebene Host-Konzept und sind nicht im Repo.
 
 ## 3. Passwörter, Secrets und Schlüssel
@@ -78,7 +78,7 @@ Zielumgebung (Planung, nicht praktisch validiert): Linux (Debian 13 minimal), 1 
 ## 11. Logs, Redaktion und Diagnosedaten
 
 - **Gunicorn (Produktion):** Access-Logformat `"%(m)s %(s)s %(L)s"` (Methode, Status, Latenz) ohne Pfad, Query, Header – vermeidet Reset-Token im Log.
-- **Django:** Handler/Filter redigieren Reset-/Einladungs-/Bewerbungs-Tokenpfade, Termin-/Portal-Suchqueries und Kalender-Feed-Tokens; Logger `django.server`, `django.request`, `website.media` konfiguriert.
+- **Django:** Handler/Filter redigieren Reset-/Einladungs-/E-Mail-Wechsel-/Bewerbungs-Tokenpfade, Termin-/Portal-Suchqueries und Kalender-Feed-Tokens; Logger `django.server`, `django.request`, `website.media` konfiguriert.
 - **Caddy:** JSON-Logformat mit Filter für `request>uri` und `request>headers>Referer`; Query-Strings und Token-Pfade werden redigiert; `admin off`.
 - **Worker/Container:** Logs auf stdout/stderr. Im Produktions-/Dev-Compose ist keine automatische Logrotation im Repository konfiguriert; die Pilot-Compose begrenzt `json-file` auf `max-size: 10m`/`max-file: 3`. Host-/Betriebsrotation und Aufbewahrung sind zu konfigurieren. Keine Ausweitung der Protokollierung von Tokens/Passwörtern/Inhaltsdaten; bei Diagnose nur minimierte/redigierte Ausschnitte teilen.
 - Keine Gewähr, dass Logs keinerlei personenbezogene Daten enthalten (z. B. Zugriffszeiten/Metadaten); Zugriff beschränken und Aufbewahrung definieren.

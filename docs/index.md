@@ -39,6 +39,7 @@ Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP
 | Produktions-Scaffold und Guards | [`../deploy/production/README.md`](../deploy/production/README.md), [`OPERATIONS.md`](OPERATIONS.md#persistent-volumes-and-deployment-safeguards) |
 | Architektur und Datenmodell | [`ARCHITECTURE.md`](ARCHITECTURE.md), [`DATA_MODEL.md`](DATA_MODEL.md), [`MODULE_CONTRACTS.md`](MODULE_CONTRACTS.md), [`LASTENHEFT.md`](LASTENHEFT.md), [`PFLICHTENHEFT.md`](PFLICHTENHEFT.md) |
 | Lokale Entwicklung, Make-Ziele und Schutzmechanismen | [`LOCAL_DEVELOPMENT.md`](LOCAL_DEVELOPMENT.md) |
+| Historische Nachweise aus Kerndokumenten | Historienanhang in [`../CHANGELOG.md`](../CHANGELOG.md#historische-nachweise) (verlagerte Status-, Mess-, Implementierungs- und CI-Nachweise; aktuelle Regeln bleiben in den Kerndokumenten) |
 | Freigaben und Produktivsperren | [`RELEASE_GATES.md`](RELEASE_GATES.md) |
 | CI-, Security- und Testkonzept | [`CI_SECURITY.md`](CI_SECURITY.md), [`TEST_CONCEPT.md`](TEST_CONCEPT.md), [`SECURITY_FINDINGS_REVIEW.md`](SECURITY_FINDINGS_REVIEW.md), [`CODE_QUALITY.md`](CODE_QUALITY.md), [`PERFORMANCE_GUIDELINES.md`](PERFORMANCE_GUIDELINES.md) |
 | Sicherheits- und Datenschutzkonzept | [`SECURITY_CONCEPT.md`](SECURITY_CONCEPT.md), [`PRIVACY_CONCEPT.md`](PRIVACY_CONCEPT.md), [`../SECURITY.md`](../SECURITY.md) |
@@ -57,3 +58,4 @@ Freigaben und Abhängigkeiten: [`RELEASE_GATES.md`](RELEASE_GATES.md), [`ROADMAP
 - Befehle unterscheiden zwischen **lokaler Entwicklung**, **Test** und **vorbereiteter Produktion**. Produktionsnahe Schritte sind bis zur Freigabe ausdrücklich **nicht praktisch validiert**.
 - Destruktive Befehle (`make reset`, `make restore`, `make backup-prune`) verlangen `CONFIRM=local-dev` und arbeiten ausschließlich auf lokalen, synthetischen Daten.
 - Wo bestehende Dokumente und Code voneinander abweichen (z. B. Worker „inaktiv“ gegenüber tatsächlich weiterlaufenden Planeraufgaben, Summe der Container-Limits 832 MiB gegenüber 750-MiB-Ziel, nicht durchgereichte optionale Settings wie `DJANGO_NOTIFICATION_ORIGIN`), wird der tatsächliche Stand in den jeweiligen Dokumenten transparent benannt und nicht stillschweigend vereinheitlicht.
+- Historische Status-, Mess-, Implementierungs- und CI-Blöcke aus den Kerndokumenten sind im Historienanhang von [`../CHANGELOG.md`](../CHANGELOG.md#historische-nachweise) gesammelt und dort als historisch gekennzeichnet; die Kerndokumente enthalten die aktuell gültigen Regeln und verweisen auf den Anhang.

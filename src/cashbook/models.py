@@ -22,14 +22,6 @@ LEDGER_LINK_MESSAGE = "Ledger-Verknüpfungen werden nur über den Storno-Dienst 
 BULK_ARG_UPDATE_CONFLICTS = 3
 
 
-def signed_expression():
-    return models.Case(
-        models.When(direction="in", then=F("amount_cents")),
-        default=-F("amount_cents"),
-        output_field=models.BigIntegerField(),
-    )
-
-
 class ImmutableQuerySet(models.QuerySet):
     message = "Dieser Kassenbeleg ist unveränderlich."
 

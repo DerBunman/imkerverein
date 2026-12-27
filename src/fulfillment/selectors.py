@@ -73,12 +73,6 @@ def _campaign_in_scope(scope, campaign_id, *, require_eligible=True):
     return campaign
 
 
-def campaign_in_scope(request, campaign_id, *, require_eligible=True):
-    return _campaign_in_scope(
-        _supplier_scope(request), campaign_id, require_eligible=require_eligible,
-    )
-
-
 def supplier_order_campaign_eligible(campaign):
     if campaign.status not in {"closed", "fulfilling"}:
         return False
@@ -583,22 +577,6 @@ def pending_manual_notice_count(
         order__campaign__in=Campaign.objects.filter(access.scope_filter(scope)),
         order__member__in=members,
     ).count()
-
-
-def manual_notice(request, notice_id):
-    actor, scope, members = _visible_notice_scope(request)
-    key = _as_uuid(notice_id)
-    if key is None:
-        raise PermissionDenied
-    notice = (
-        OrderNotice.objects.select_related("order", "order__campaign", "order__member")
-        .filter(pk=key, order__member__in=members,
-                order__campaign__in=Campaign.objects.filter(access.scope_filter(scope)))
-        .first()
-    )
-    if notice is None:
-        raise PermissionDenied
-    return notice
 
 
 def supplier_order_export_scope(request, supplier_order_id):

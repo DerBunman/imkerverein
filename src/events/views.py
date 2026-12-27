@@ -259,122 +259,199 @@ def series_detail(request, event_id):
     }, status=400 if request.method == "POST" else 200)
 
 
+def _submit_simple_event_action(request, event, action):
+    if action == "register":
+        services.register_self(request, event.pk)
+    elif action == "cancel_registration":
+        services.cancel_self(request, event.pk)
+    else:
+        services.publish_event(request, event.pk)
+
+
+def _submit_cancel_event(request, event):
+    if request.POST.get("confirm") != "yes":
+        raise ValidationError("Bitte die Terminabsage ausdrücklich bestätigen.")
+    services.cancel_event(request, event.pk)
+
+
+def _submit_member_registration(request, event):
+    member_form = MemberRegistrationForm(request.POST)
+    if not member_form.is_valid():
+        raise ValidationError("Bitte eine gültige Person auswählen.")
+    target = member_admin.visible(request).filter(
+        pk=member_form.cleaned_data["member"],
+    ).first()
+    if target is None:
+        raise PermissionDenied
+    if not (
+        member_admin.allowed(request, target, member_admin.READ)
+        or member_admin.allowed(request, target, member_admin.MANAGE)
+    ):
+        raise PermissionDenied
+    services.confirm_member(
+        request, event.pk, target.pk,
+        allow_overbooking=member_form.cleaned_data["allow_overbooking"],
+    )
+
+
+def _submit_member_removal(request, event):
+    if request.POST.get("confirm") != "yes":
+        raise ValidationError("Bitte die Abmeldung ausdrücklich bestätigen.")
+    member_form = MemberRegistrationForm(request.POST)
+    if not member_form.is_valid():
+        raise ValidationError("Bitte eine gültige Person auswählen.")
+    services.cancel_member(request, event.pk, member_form.cleaned_data["member"])
+
+
+def _submit_guest_removal(request, event):
+    if request.POST.get("confirm") != "yes":
+        raise ValidationError("Bitte die Abmeldung ausdrücklich bestätigen.")
+    from uuid import UUID
+
+    try:
+        guest_id = UUID(request.POST.get("guest", ""))
+    except ValueError as error:
+        raise ValidationError("Ungültige Gastkennung.") from error
+    services.cancel_guest(request, event.pk, guest_id)
+
+
+def _submit_participant_action(request, event, action, guest_form):
+    if action == "guest":
+        if not guest_form.is_valid():
+            raise ValidationError("Bitte die Gastangaben prüfen.")
+        services.confirm_guest(request, event.pk, **guest_form.cleaned_data)
+    elif action == "member":
+        _submit_member_registration(request, event)
+    elif action == "remove_member":
+        _submit_member_removal(request, event)
+    else:
+        _submit_guest_removal(request, event)
+
+
+def _submit_reminder_action(request, event, manager, reminder_form):
+    if not manager:
+        raise PermissionDenied
+    if not reminder_form.is_valid():
+        raise ValidationError("Bitte die Erinnerungsangaben prüfen.")
+    services.set_reminder(
+        request, event.pk,
+        enabled=reminder_form.cleaned_data["reminder_enabled"],
+        hours=reminder_form.cleaned_data["reminder_hours"],
+    )
+
+
+def _submit_capacity_action(request, event):
+    capacity_form = CapacityForm(request.POST)
+    if not capacity_form.is_valid():
+        raise ValidationError("Bitte eine gültige Kapazität angeben.")
+    services.set_capacity(request, event.pk, capacity_form.cleaned_data["capacity"])
+
+
+def _submit_detail_action(request, event, manager, guest_form, reminder_form):
+    action = request.POST.get("action")
+    if action in {"register", "cancel_registration", "publish"}:
+        _submit_simple_event_action(request, event, action)
+    elif action == "cancel_event":
+        _submit_cancel_event(request, event)
+    elif action in {"guest", "member", "remove_member", "remove_guest"}:
+        _submit_participant_action(request, event, action, guest_form)
+    elif action == "reminder":
+        _submit_reminder_action(request, event, manager, reminder_form)
+    elif action == "capacity":
+        _submit_capacity_action(request, event)
+    else:
+        raise PermissionDenied
+
+
+def _detail_member_candidates(request, manager):
+    search = request.GET.get("q", "").strip()[:120]
+    candidates = []
+    if manager and request.method == "GET" and len(search) >= 2 and member_admin.can_list(request):
+        candidates = colonies._members_at(
+            member_admin.visible(request), timezone.localdate(),
+        ).filter(
+            Q(given_names__icontains=search) | Q(family_name__icontains=search)
+            | Q(organization_name__icontains=search),
+        ).order_by("family_name", "given_names", "pk")[:20]
+    return search, candidates
+
+
+def _detail_managed_pages(request, event, manager):
+    if not manager:
+        return None, None
+    managed_members = Paginator(event.registrations.filter(
+        state__in=("confirmed", "waiting"),
+    ).select_related("member").order_by("created_at", "pk"), 20).get_page(
+        request.GET.get("members_page"),
+    )
+    managed_guests = Paginator(
+        event.guests.filter(state="confirmed").order_by("created_at", "pk"), 20,
+    ).get_page(request.GET.get("guests_page"))
+    return managed_members, managed_guests
+
+
+def _detail_audit_context(request, event, manager):
+    if not manager:
+        return None, [], ""
+    audit_page, audit = audit_history.paginated_audit(
+        request, selectors.event_audit_queryset(request, event=event),
+    )
+    query = request.GET.copy()
+    query.pop("audit_page", None)
+    return audit_page, audit, query.urlencode()
+
+
+def _detail_forms(request, event):
+    form = GuestForm(
+        request.POST if request.method == "POST" else None,
+        initial={"guest_id": uuid4()},
+    )
+    reminder_form = ReminderForm(
+        request.POST if request.method == "POST" and request.POST.get("action") == "reminder" else None,
+        initial={"reminder_enabled": event.reminder_enabled, "reminder_hours": event.reminder_hours},
+    )
+    return form, reminder_form
+
+
+def _detail_visible_state(request, event, member):
+    participants = selectors.participant_projection(request, event.pk) if event.published else None
+    own = event.registrations.filter(member=member).first() if member else None
+    return participants, own
+
+
+def _detail_can_search_members(request, manager):
+    return manager and member_admin.can_list(request)
+
+
 @never_cache
 @csrf_protect
 @require_http_methods(["GET", "POST"])
 def detail(request, event_id):
     event, member, manager = selectors.event_detail(request, event_id)
-    form = GuestForm(request.POST if request.method == "POST" else None, initial={"guest_id": uuid4()})
-    reminder_form = ReminderForm(
-        request.POST if request.method == "POST" and request.POST.get("action") == "reminder" else None,
-        initial={"reminder_enabled": event.reminder_enabled, "reminder_hours": event.reminder_hours},
-    )
+    form, reminder_form = _detail_forms(request, event)
     if request.method == "POST":
-        action = request.POST.get("action")
         try:
-            if action == "register":
-                services.register_self(request, event.pk)
-            elif action == "cancel_registration":
-                services.cancel_self(request, event.pk)
-            elif action == "publish":
-                services.publish_event(request, event.pk)
-            elif action == "cancel_event":
-                if request.POST.get("confirm") != "yes":
-                    raise ValidationError("Bitte die Terminabsage ausdrücklich bestätigen.")
-                services.cancel_event(request, event.pk)
-            elif action == "guest" and form.is_valid():
-                services.confirm_guest(request, event.pk, **form.cleaned_data)
-            elif action == "reminder" and manager:
-                if not reminder_form.is_valid():
-                    raise ValidationError("Bitte die Erinnerungsangaben prüfen.")
-                services.set_reminder(
-                    request, event.pk,
-                    enabled=reminder_form.cleaned_data["reminder_enabled"],
-                    hours=reminder_form.cleaned_data["reminder_hours"],
-                )
-            elif action == "member":
-                member_form = MemberRegistrationForm(request.POST)
-                if not member_form.is_valid():
-                    raise ValidationError("Bitte eine gültige Person auswählen.")
-                target = member_admin.visible(request).filter(pk=member_form.cleaned_data["member"]).first()
-                if target is None:
-                    raise PermissionDenied
-                if not (member_admin.allowed(request, target, member_admin.READ)
-                        or member_admin.allowed(request, target, member_admin.MANAGE)):
-                    raise PermissionDenied
-                services.confirm_member(
-                    request, event.pk, target.pk,
-                    allow_overbooking=member_form.cleaned_data["allow_overbooking"],
-                )
-            elif action == "capacity":
-                capacity_form = CapacityForm(request.POST)
-                if not capacity_form.is_valid():
-                    raise ValidationError("Bitte eine gültige Kapazität angeben.")
-                services.set_capacity(request, event.pk, capacity_form.cleaned_data["capacity"])
-            elif action == "remove_member":
-                if request.POST.get("confirm") != "yes":
-                    raise ValidationError("Bitte die Abmeldung ausdrücklich bestätigen.")
-                member_form = MemberRegistrationForm(request.POST)
-                if not member_form.is_valid():
-                    raise ValidationError("Bitte eine gültige Person auswählen.")
-                services.cancel_member(request, event.pk, member_form.cleaned_data["member"])
-            elif action == "remove_guest":
-                if request.POST.get("confirm") != "yes":
-                    raise ValidationError("Bitte die Abmeldung ausdrücklich bestätigen.")
-                from uuid import UUID
-
-                try:
-                    guest_id = UUID(request.POST.get("guest", ""))
-                except ValueError as error:
-                    raise ValidationError("Ungültige Gastkennung.") from error
-                services.cancel_guest(request, event.pk, guest_id)
-            elif action != "guest":
-                raise PermissionDenied
-            else:
-                raise ValidationError("Bitte die Gastangaben prüfen.")
+            _submit_detail_action(request, event, manager, form, reminder_form)
         except ValidationError as error:
             form.add_error(None, error)
         else:
             return redirect("events:detail", event_id=event.pk)
-    participants = selectors.participant_projection(request, event.pk) if event.published else None
-    own = event.registrations.filter(member=member).first() if member else None
-    search = request.GET.get("q", "").strip()[:120]
-    candidates = []
-    if manager and request.method == "GET" and len(search) >= 2 and member_admin.can_list(request):
-        from django.utils import timezone
-
-        candidates = colonies._members_at(member_admin.visible(request), timezone.localdate()).filter(
-            Q(given_names__icontains=search) | Q(family_name__icontains=search)
-            | Q(organization_name__icontains=search),
-        ).order_by("family_name", "given_names", "pk")[:20]
-    managed_members = managed_guests = None
-    if manager:
-        managed_members = Paginator(event.registrations.filter(
-            state__in=("confirmed", "waiting"),
-        ).select_related("member").order_by("created_at", "pk"), 20).get_page(request.GET.get("members_page"))
-        managed_guests = Paginator(event.guests.filter(state="confirmed").order_by("created_at", "pk"), 20).get_page(
-            request.GET.get("guests_page"),
-        )
+    participants, own = _detail_visible_state(request, event, member)
+    search, candidates = _detail_member_candidates(request, manager)
+    managed_members, managed_guests = _detail_managed_pages(request, event, manager)
     member_query = request.GET.copy()
     guest_query = request.GET.copy()
     member_query.pop("members_page", None)
     guest_query.pop("guests_page", None)
-    audit = []
-    audit_page = None
-    audit_query = ""
-    if manager:
-        audit_page, audit = audit_history.paginated_audit(
-            request, selectors.event_audit_queryset(request, event=event),
-        )
-        query = request.GET.copy()
-        query.pop("audit_page", None)
-        audit_query = query.urlencode()
+    audit_page, audit, audit_query = _detail_audit_context(request, event, manager)
+    calendar_access = access.can_calendar(request)
+    can_search_members = _detail_can_search_members(request, manager)
     return render(request, "events/detail.html", {
         "event": event, "member": member, "manager": manager, "participants": participants,
         "own": own, "guest_form": form, "reminder_form": reminder_form,
-        "calendar_access": access.can_calendar(request),
+        "calendar_access": calendar_access,
         "member_search": search, "member_candidates": candidates,
-        "can_search_members": manager and member_admin.can_list(request),
+        "can_search_members": can_search_members,
         "managed_members": managed_members, "managed_guests": managed_guests,
         "member_query": member_query.urlencode(), "guest_query": guest_query.urlencode(),
         "audit": audit, "audit_page": audit_page, "audit_query": audit_query,

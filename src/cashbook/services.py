@@ -272,18 +272,6 @@ def _locked_accounts(*ids):
     return list(CashAccount.objects.select_for_update().filter(pk__in=ids).order_by("pk"))
 
 
-def _entry_values(entry):
-    return {
-        "account_id": entry.account_id, "booking_date": entry.booking_date,
-        "amount_cents": entry.amount_cents, "direction": entry.direction,
-        "category": entry.category, "reference": entry.reference, "purpose": entry.purpose,
-        "counterparty": entry.counterparty, "payment_id": entry.payment_id,
-        "refund_id": entry.refund_id, "reason": entry.reason,
-        "transfer_id": entry.transfer_id, "reversal_of_id": entry.reversal_of_id,
-        "corrects_id": entry.corrects_id,
-    }
-
-
 def _same_entry(entry, values):
     if any(getattr(entry, key) != value for key, value in values.items()):
         raise ValidationError("Vorgangsreferenz wurde bereits mit anderen Angaben verwendet.")

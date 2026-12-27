@@ -135,74 +135,142 @@ def editor_link_check(request, key):
     return JsonResponse({"warnings": warnings})
 
 
-def editor_context(request, key, *, form=None, message=None):
+def _editor_document_state(request, key):
     edit, publish = rights(request, key)
     doc = current_document(key)
     draft = cms.checked_revision(doc, doc.draft) if doc else None
     current = draft.payload if draft else cms.default_payload(key)
     archived_page = bool(doc and cms.is_page(key) and doc.archived_at)
-    if archived_page:
-        edit = False
-        form = None
-    expected = draft.pk if draft else 0
-    history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
-    publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
+    return edit and not archived_page, publish, doc, draft, current, archived_page
+
+
+def _editor_form_state(key, current, expected, edit, form):
     if edit and form is None:
-        form = editor_form(key, payload=current, expected=expected)
+        return editor_form(key, payload=current, expected=expected)
+    return form
+
+
+def _editor_initial_rich(edit, current, form):
     initial_rich = current.get("rich")
     if edit and form is not None and form.is_bound:
         candidate = getattr(form, "cleaned_data", {}).get("rich")
         if candidate is not None:
             initial_rich = candidate
+    if initial_rich is None:
+        return None
     try:
-        initial_rich = richtext.validate_document(initial_rich, enforce_link_limit=False) if initial_rich is not None else None
+        return richtext.validate_document(initial_rich, enforce_link_limit=False)
     except ValidationError:
-        initial_rich = None
-    if edit and cms.is_news(key) and form is not None:
-        field = form.fields["audience"]
-        choices = [
-            (audience, label) for audience, label in cms.AUDIENCES.items()
-            if audience not in cms.READ_CODES or cms.has_permission(request, key, cms.READ_CODES[audience])
-        ]
-        field.choices = [("", "Bitte Sichtbarkeit wählen")] + choices
-        available = {audience for audience, _ in choices}
-        missing = [cms.READ_CODES[audience].label for audience in cms.READ_CODES if audience not in available]
-        field.help_text = "Nur Zielgruppen mit passendem Leserecht stehen zur Auswahl."
-        if missing:
-            field.help_text += " Fehlende Rechte: " + ", ".join(missing) + ". Bitte über die Rollenverwaltung zuweisen lassen."
-        if not form.is_bound and current.get("audience") not in available:
-            # Never silently change a private default to public.
-            form.initial["audience"] = ""
-    targets = list_editor_targets(request, current) if edit and key != "theme" else []
+        return None
+
+
+def _configure_audience_options(request, key, form, current):
+    field = form.fields["audience"]
+    choices = [
+        (audience, label) for audience, label in cms.AUDIENCES.items()
+        if (audience not in cms.READ_CODES
+            or cms.has_permission(request, key, cms.READ_CODES[audience]))
+    ]
+    field.choices = [("", "Bitte Sichtbarkeit wählen")] + choices
+    available = {audience for audience, _ in choices}
+    missing = [
+        cms.READ_CODES[audience].label
+        for audience in cms.READ_CODES
+        if audience not in available
+    ]
+    field.help_text = "Nur Zielgruppen mit passendem Leserecht stehen zur Auswahl."
+    if missing:
+        field.help_text += (
+            " Fehlende Rechte: " + ", ".join(missing)
+            + ". Bitte über die Rollenverwaltung zuweisen lassen."
+        )
+    if not form.is_bound and current.get("audience") not in available:
+        # Never silently change a private default to public.
+        form.initial["audience"] = ""
+
+
+def _editor_link_warnings(request, key, current, form, initial_rich):
     audience = current.get("audience", "public")
     if form is not None and form.is_bound and cms.is_news(key):
         audience = getattr(form, "cleaned_data", {}).get("audience", audience)
     if audience not in cms.AUDIENCES:
         audience = "public"
-    warnings = richtext.link_warnings(initial_rich, request=request, source_audience=audience)
-    state = publication_state(key, doc, timezone.now())
+    return richtext.link_warnings(initial_rich, request=request, source_audience=audience)
+
+
+def _editor_archive_flags(key, doc, publish, archived_page):
+    archivable = publish and cms.can_archive_page(key)
     return {
-        "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
-        "can_unpublish": bool(publish and cms.is_page(key) and key not in cms.RESTRICTED and state.effective),
-        "archived_page": archived_page,
-        "can_archive_page": bool(publish and cms.can_archive_page(key) and not archived_page
+        "can_archive_page": bool(archivable and not archived_page
                                  and not (doc and (doc.published_id or doc.scheduled_id))),
-        "can_restore_page": bool(publish and archived_page and cms.can_archive_page(key)),
-        "draft": draft, "expected": expected, "history": history, "publications": publications,
+        "can_restore_page": bool(archivable and archived_page),
+    }
+
+
+def _editor_can_discard(key, doc, edit):
+    return bool(
+        doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
+        and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()
+    )
+
+
+def _editor_publication_context(key, doc, edit, publish, archived_page):
+    state = publication_state(key, doc, timezone.now())
+    archive_flags = _editor_archive_flags(key, doc, publish, archived_page)
+    can_unpublish = bool(
+        publish and cms.is_page(key) and key not in cms.RESTRICTED and state.effective
+    )
+    return {
+        "can_unpublish": can_unpublish,
+        "can_archive_page": archive_flags["can_archive_page"],
+        "can_restore_page": archive_flags["can_restore_page"],
         "publication_version": doc.publication_version if doc else 0,
         "effective_revision": state.effective,
         "pending_schedule": state.planned is not None,
         "planned_revision": state.planned,
         "draft_status": state.draft_status,
-        "can_discard": bool(doc and cms.is_news(key) and edit and not doc.draft_id and not doc.published_id
-                            and not doc.scheduled_id and not doc.revisions.exists() and not doc.media_assets.exists()),
+        "can_discard": _editor_can_discard(key, doc, edit),
+        "theme_pending": state.pending_publication if key == "theme" else False,
+        "pending_publication": state.pending_publication,
+    }
+
+
+def _editor_can_manage_identity(request, key):
+    return key == "theme" and cms.can_manage_identity(request)
+
+
+def editor_context(request, key, *, form=None, message=None):
+    edit, publish, doc, draft, current, archived_page = _editor_document_state(request, key)
+    expected = draft.pk if draft else 0
+    history = Revision.objects.filter(document_id=key).select_related("author").order_by("-pk")[:50]
+    publications = Publication.objects.filter(revision__document_id=key).select_related("actor").order_by("-pk")[:50]
+    form = None if archived_page else _editor_form_state(key, current, expected, edit, form)
+    initial_rich = _editor_initial_rich(edit, current, form)
+    if edit and cms.is_news(key) and form is not None:
+        _configure_audience_options(request, key, form, current)
+    targets = list_editor_targets(request, current) if edit and key != "theme" else []
+    warnings = _editor_link_warnings(request, key, current, form, initial_rich)
+    publication = _editor_publication_context(key, doc, edit, publish, archived_page)
+    return {
+        "key": key, "heading": cms.heading(key), "is_news": cms.is_news(key), "document": doc,
+        "can_unpublish": publication["can_unpublish"],
+        "archived_page": archived_page,
+        "can_archive_page": publication["can_archive_page"],
+        "can_restore_page": publication["can_restore_page"],
+        "draft": draft, "expected": expected, "history": history, "publications": publications,
+        "publication_version": publication["publication_version"],
+        "effective_revision": publication["effective_revision"],
+        "pending_schedule": publication["pending_schedule"],
+        "planned_revision": publication["planned_revision"],
+        "draft_status": publication["draft_status"],
+        "can_discard": publication["can_discard"],
         "can_edit": edit, "can_publish": publish, "restricted": key in cms.RESTRICTED,
         "form": form, "message": message,
         "editor_targets": targets, "editor_target_groups": group_editor_targets(targets),
         "editor_initial": initial_rich, "link_warnings": warnings,
-        "theme_pending": state.pending_publication if key == "theme" else False,
-        "pending_publication": state.pending_publication,
-        "can_manage_identity": key == "theme" and cms.can_manage_identity(request),
+        "theme_pending": publication["theme_pending"],
+        "pending_publication": publication["pending_publication"],
+        "can_manage_identity": _editor_can_manage_identity(request, key),
     }
 
 

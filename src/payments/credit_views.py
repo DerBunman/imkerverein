@@ -13,8 +13,6 @@ from django.views.decorators.csrf import csrf_protect
 from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
-from accounts import role_admin
-from members import member_admin
 from members.models import Member
 
 from . import access, credit
@@ -52,11 +50,7 @@ def preview(request):
 
 @transaction.atomic
 def execute(request, token):
-    role_admin.lock_control()
-    actor = member_admin.actor_for(request, lock=True)
-    access.require(request, manage=True)
-    if actor is None:
-        raise PermissionDenied
+    actor = access.locked_actor(request)
     try:
         data = signing.loads(token, salt=SALT, max_age=1800)
     except signing.BadSignature as error:

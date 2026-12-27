@@ -52,6 +52,8 @@ def assert_page_contract(response, preset, *, portal=False):
     assert not any(link.startswith(("http://", "https://", "//", "javascript:")) for link in page.links)
     assert response["Referrer-Policy"] == "same-origin"
     assert "no-store" in response["Cache-Control"]
+    assert response["Content-Security-Policy"].startswith("default-src 'self';")
+    assert "Content-Security-Policy-Report-Only" not in response
     return page
 
 

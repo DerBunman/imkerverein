@@ -140,6 +140,139 @@ def _withdraw_change_post(request, member, year, *, administrator):
     return redirect(route + f"?jahr={year.pk}")
 
 
+def _colony_index_year_form(request, manage):
+    form = YearForm(request.POST if request.method == "POST" else None)
+    if request.method != "POST":
+        return form, None
+    if manage is not None:
+        raise PermissionDenied
+    if form.is_valid():
+        try:
+            campaign = colonies.create_year(request, **form.cleaned_data)
+        except ValidationError as error:
+            form.add_error(None, error)
+        else:
+            messages.success(request, "Meldejahr eingerichtet.")
+            return form, redirect(reverse("member_admin:colony_index") + f"?jahr={campaign.pk}")
+    return form, None
+
+
+def _colony_index_year(request, *, manage):
+    if request.GET.get("status") == "ueberfaellig" and not request.GET.get("jahr"):
+        if manage is not None and not manage:
+            raise PermissionDenied
+        managed = member_admin.visible_from_scopes(manage, frozenset())
+        year = colonies.overdue_years(managed, reporting_clock.today()).order_by("closes_on", "year").first()
+        return year or _selected_year(request)
+    return _selected_year(request)
+
+
+def _colony_index_filter_flags(request):
+    status = request.GET.get("status")
+    return (
+        status == "ueberfaellig", status == "fehlend",
+        status == "ungeklaert", status == "freiwillig",
+    )
+
+
+def _colony_index_overdue_members(members, manage, overdue):
+    if not overdue:
+        return members
+    if manage is not None and not manage:
+        raise PermissionDenied
+    return member_admin.visible_from_scopes(manage, frozenset())
+
+
+def _colony_index_overview(members, year):
+    if not year:
+        return members.none(), None
+    rows = colonies.overview(members, year)
+    return rows, colonies.totals(rows)
+
+
+def _colony_index_visible_rows(rows, year, flags):
+    overdue, missing, unconfirmed, optional = flags
+    if not year:
+        return rows
+    if overdue and year.closes_on >= reporting_clock.today():
+        return rows.none()
+    if missing or overdue:
+        return rows.filter(report_required=True, reported_count__isnull=True)
+    if unconfirmed:
+        return rows.filter(report_required__isnull=True)
+    if optional:
+        return rows.filter(report_required=False)
+    return rows
+
+
+def _colony_index_batch_state(request, members, *, year):
+    fee_grants = fee_access.global_permissions(request, codes=batch.CODES) if year else ()
+    can_batch = bool(fee_grants)
+    request_count = change_requests.pending(members).count() if batch.ADJUST in fee_grants else None
+    return can_batch, request_count
+
+
+def _colony_index_annotations(rows, year, *, can_batch):
+    if not year:
+        return rows
+    selection = AnnualSelection.objects.filter(member_id=OuterRef("pk"), campaign=year).order_by("-number")
+    rows = rows.annotate(
+        annual_choice=Subquery(selection.values("items")[:1]),
+    )
+    if not can_batch:
+        return rows
+    assessed = AnnualAssessment.objects.filter(member_id=OuterRef("pk"), campaign=year)
+    corrected = AnnualCorrection.objects.filter(
+        assessment__member_id=OuterRef("pk"), assessment__campaign=year,
+    ).order_by("-pk")
+    reported = ColonyCount.objects.filter(member_id=OuterRef("pk"), reporting_year=year)
+    return rows.annotate(
+        annual_id=Subquery(assessed.values("pk")[:1]),
+        annual_amount=Coalesce(Subquery(corrected.values("amount_cents")[:1]),
+                               Subquery(assessed.values("amount_cents")[:1])),
+        annual_revision=Coalesce(Subquery(corrected.values("colony_revision_id")[:1]),
+                                 Subquery(assessed.values("colony_revision_id")[:1])),
+        current_colony_revision=Subquery(reported.values("current_revision_id")[:1]),
+    )
+
+
+def _colony_index_deadlines(year):
+    return {
+        "deadline_after_cutoff": bool(year and entry_rules.colony_deadline_after_cutoff(year.year, year.closes_on)),
+        "late_report": entry_rules.late_report_state(
+            year.year, year.closes_on, reporting_clock.today(),
+        ) if year else None,
+        "late_report_warning": entry_rules.COLONY_LATE_REPORT_WARNING if year and entry_rules.late_report_state(
+            year.year, year.closes_on, reporting_clock.today(),
+        )["late"] else "",
+    }
+
+
+def _colony_index_context(request, state):
+    read, manage = state["read"], state["manage"]
+    year, stats, page, form = state["year"], state["stats"], state["page"], state["form"]
+    flags, members = state["flags"], state["members"]
+    overdue, missing, unconfirmed, optional = flags
+    return {
+        "years": colonies.reporting_years()[:100],
+        "year": year, "stats": stats, "page_obj": page,
+        "club_history": colony_history.club_history(timezone.localdate(), members=members),
+        "club_history_scoped": not (manage is None if overdue else read is None or manage is None),
+        "year_form": form if manage is None else None,
+        "missing": missing, "filter_query": state["query"].urlencode(),
+        "can_batch": state["can_batch"], "change_request_count": state["request_count"],
+        "today": reporting_clock.today(), "overdue": overdue,
+        "can_manage_reports": manage is None or bool(manage),
+        "deadline_note": entry_rules.COLONY_DEADLINE_NOTE,
+        "deadline_warning": entry_rules.COLONY_DEADLINE_WARNING,
+        **_colony_index_deadlines(year),
+        "unconfirmed": unconfirmed, "optional": optional,
+        "can_manage_types": type_admin.can_list(request) if stats and (
+            stats["optional"] or stats["unconfirmed"]
+        ) else False,
+    }
+
+
 @never_cache
 @csrf_protect
 @sensitive_post_parameters()
@@ -149,95 +282,34 @@ def index(request):
     read, manage = scopes[member_admin.READ], scopes[member_admin.MANAGE]
     if read is not None and manage is not None and not (read or manage):
         raise PermissionDenied
-    form = YearForm(request.POST if request.method == "POST" else None)
-    if request.method == "POST":
-        if manage is not None:
-            raise PermissionDenied
-        if form.is_valid():
-            try:
-                campaign = colonies.create_year(request, **form.cleaned_data)
-            except ValidationError as error:
-                form.add_error(None, error)
-            else:
-                messages.success(request, "Meldejahr eingerichtet.")
-                return redirect(reverse("member_admin:colony_index") + f"?jahr={campaign.pk}")
+    form, response = _colony_index_year_form(request, manage)
+    if response is not None:
+        return response
     members = member_admin.visible_from_scopes(read, manage)
     try:
-        if request.GET.get("status") == "ueberfaellig" and not request.GET.get("jahr"):
-            if manage is not None and not manage:
-                raise PermissionDenied
-            managed = member_admin.visible_from_scopes(manage, frozenset())
-            year = colonies.overdue_years(managed, reporting_clock.today()).order_by("closes_on", "year").first()
-            year = year or _selected_year(request)
-        else:
-            year = _selected_year(request)
+        year = _colony_index_year(request, manage=manage)
     except ValidationError as error:
         return render(request, "members/colony_index.html", {"error": error.messages[0]}, status=400)
-    overdue = request.GET.get("status") == "ueberfaellig"
-    if overdue:
-        if manage is not None and not manage:
-            raise PermissionDenied
-        members = member_admin.visible_from_scopes(manage, frozenset())
-    rows = colonies.overview(members, year) if year else members.none()
-    stats = colonies.totals(rows) if year else None
-    missing = request.GET.get("status") == "fehlend"
-    unconfirmed = request.GET.get("status") == "ungeklaert"
-    optional = request.GET.get("status") == "freiwillig"
-    if overdue and year and year.closes_on >= reporting_clock.today():
-        rows = rows.none()
-    elif (missing or overdue) and year:
-        rows = rows.filter(report_required=True, reported_count__isnull=True)
-    elif unconfirmed and year:
-        rows = rows.filter(report_required__isnull=True)
-    elif optional and year:
-        rows = rows.filter(report_required=False)
-    fee_grants = fee_access.global_permissions(request, codes=batch.CODES) if year else ()
-    can_batch = bool(fee_grants)
-    request_count = change_requests.pending(members).count() if batch.ADJUST in fee_grants else None
-    if year:
-        selection = AnnualSelection.objects.filter(member_id=OuterRef("pk"), campaign=year).order_by("-number")
-        rows = rows.annotate(
-            annual_choice=Subquery(selection.values("items")[:1]),
-        )
-        if can_batch:
-            assessed = AnnualAssessment.objects.filter(member_id=OuterRef("pk"), campaign=year)
-            corrected = AnnualCorrection.objects.filter(
-                assessment__member_id=OuterRef("pk"), assessment__campaign=year,
-            ).order_by("-pk")
-            reported = ColonyCount.objects.filter(member_id=OuterRef("pk"), reporting_year=year)
-            rows = rows.annotate(
-                annual_id=Subquery(assessed.values("pk")[:1]),
-                annual_amount=Coalesce(Subquery(corrected.values("amount_cents")[:1]),
-                                       Subquery(assessed.values("amount_cents")[:1])),
-                annual_revision=Coalesce(Subquery(corrected.values("colony_revision_id")[:1]),
-                                         Subquery(assessed.values("colony_revision_id")[:1])),
-                current_colony_revision=Subquery(reported.values("current_revision_id")[:1]),
-            )
+    flags = _colony_index_filter_flags(request)
+    overdue = flags[0]
+    members = _colony_index_overdue_members(members, manage, overdue)
+    rows, stats = _colony_index_overview(members, year)
+    rows = _colony_index_visible_rows(rows, year, flags)
+    can_batch, request_count = _colony_index_batch_state(request, members, year=year)
+    rows = _colony_index_annotations(rows, year, can_batch=can_batch)
     page = Paginator(rows, 25).get_page(request.GET.get("page"))
     if can_batch:
         for item in page:
             item.annual_amount_label = presentation.money(item.annual_amount)
     query = request.GET.copy()
     query.pop("page", None)
-    return render(request, "members/colony_index.html", {
-        "years": colonies.reporting_years()[:100], "year": year, "stats": stats, "page_obj": page,
-        "club_history": colony_history.club_history(timezone.localdate(), members=members),
-        "club_history_scoped": not (manage is None if overdue else read is None or manage is None),
-        "year_form": form if manage is None else None, "missing": missing, "filter_query": query.urlencode(),
-        "can_batch": can_batch, "change_request_count": request_count,
-        "today": reporting_clock.today(), "overdue": overdue, "can_manage_reports": manage is None or bool(manage),
-        "deadline_note": entry_rules.COLONY_DEADLINE_NOTE,
-        "deadline_warning": entry_rules.COLONY_DEADLINE_WARNING,
-        "deadline_after_cutoff": bool(year and entry_rules.colony_deadline_after_cutoff(year.year, year.closes_on)),
-        "late_report": entry_rules.late_report_state(
-            year.year, year.closes_on, reporting_clock.today(),
-        ) if year else None,
-        "late_report_warning": entry_rules.COLONY_LATE_REPORT_WARNING if year and entry_rules.late_report_state(
-            year.year, year.closes_on, reporting_clock.today(),
-        )["late"] else "",
-        "unconfirmed": unconfirmed, "optional": optional,
-        "can_manage_types": type_admin.can_list(request) if stats and (stats["optional"] or stats["unconfirmed"]) else False,
-    }, status=400 if request.method == "POST" else 200)
+    state = {
+        "read": read, "manage": manage, "year": year, "stats": stats, "page": page,
+        "form": form, "flags": flags, "members": members, "can_batch": can_batch,
+        "request_count": request_count, "query": query,
+    }
+    return render(request, "members/colony_index.html", _colony_index_context(request, state),
+                  status=400 if request.method == "POST" else 200)
 
 
 @never_cache
@@ -294,81 +366,140 @@ def year_edit(request, year):
     }, status=400 if request.method == "POST" else 200)
 
 
-def _report_page(request, member, *, administrator, editable):
-    if request.method == "POST" and not request.GET.get("jahr"):
+def _colony_member_report_route(member, year):
+    return reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}"
+
+
+def _report_issue_post(request, member, year, *, can_issue):
+    if request.method != "POST" or request.POST.get("action") != "issue":
+        return None
+    if not can_issue or request.POST.get("confirm") != "on":
         raise PermissionDenied
+    route = _colony_member_report_route(member, year)
     try:
-        year = _selected_year(request, own_member=member if not administrator and editable else None)
+        created = annual.issue(
+            request, member, year, token=request.POST.get("issue_preview", ""),
+            confirm_options=request.POST.get("confirm_options") == "on",
+        )
     except ValidationError as error:
-        return render(request, "members/colony_report.html", {"error": error.messages[0]}, status=400)
-    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
-    can_issue = batch.GENERATE in granted
-    can_adjust = batch.ADJUST in granted
-    if request.method == "POST" and request.POST.get("action") == "issue":
-        if not can_issue or request.POST.get("confirm") != "on":
-            raise PermissionDenied
-        route = reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}"
-        try:
-            created = annual.issue(
-                request, member, year, token=request.POST.get("issue_preview", ""),
-                confirm_options=request.POST.get("confirm_options") == "on",
-            )
-        except ValidationError as error:
-            messages.error(request, " ".join(error.messages))
-            return redirect(route)
-        messages.success(request, "Jahresabrechnung erstellt." if created else "Jahresabrechnung liegt bereits vor.")
+        messages.error(request, " ".join(error.messages))
         return redirect(route)
+    messages.success(request, "Jahresabrechnung erstellt." if created else "Jahresabrechnung liegt bereits vor.")
+    return redirect(route)
+
+
+def _report_year(request, member, *, administrator, editable):
+    try:
+        own_member = member if not administrator and editable else None
+        return _selected_year(request, own_member=own_member), None
+    except ValidationError as error:
+        return None, error.messages[0]
+
+
+def _report_permissions(request, year, *, administrator):
+    granted = fee_access.global_permissions(request, codes=batch.CODES) if administrator and year else ()
+    return batch.GENERATE in granted, batch.ADJUST in granted
+
+
+def _report_record_state(member, year):
     report = colonies.report_for(member, year) if year else None
     current = report.current_revision if report else None
-    today = reporting_clock.today()
+    return report, current
+
+
+def _report_eligibility(member, year, today, *, administrator, editable):
     member_at_reference = bool(year and colonies.membership_at_reference(member, year, administrator=administrator))
     eligible = member_at_reference and colonies.reporting_dates_allow(year, today, administrator=administrator)
     open_own_period = bool(year and colonies.reporting_deadline_open(year, today))
     direct_allowed = bool(editable and eligible and (administrator or open_own_period))
-    reporting_rule = (
+    return member_at_reference, eligible, direct_allowed
+
+
+def _reporting_rule(member, year):
+    if not year:
+        return None
+    return (
         colonies.required_at(type(member).objects.filter(pk=member.pk), year.reference_date)
-        .values_list("report_required", flat=True).get() if year else None
+        .values_list("report_required", flat=True).get()
     )
+
+
+def _annual_report_state(request, member, year, member_at_reference, *, can_issue):
     issue_actor = request.user.pk if can_issue and request.method in {"GET", "HEAD"} else None
     state = annual.projection(member, year, issue_actor=issue_actor) if year and member_at_reference else None
     integrated = bool(state and state.get("schedule"))
     assessed = state["assessment"] if state else None
-    request_allowed = bool(editable and eligible and integrated and assessed)
-    if request.method == "POST" and request.POST.get("action") == "decide_change":
-        if not can_adjust or request.POST.get("confirm") != "on":
-            raise PermissionDenied
-        decision = ChangeDecisionForm(request.POST)
-        if decision.is_valid():
-            try:
-                change_requests.decide(request, member, year, **decision.cleaned_data)
-            except ValidationError as error:
-                messages.error(request, " ".join(error.messages))
-            else:
-                messages.success(request, "Änderungsantrag entschieden. Eine Beitragskorrektur ist separat abzurechnen.")
+    return state, integrated, assessed
+
+
+def _report_request_allowed(editable, eligible, integrated, assessed):
+    return bool(editable and eligible and integrated and assessed)
+
+
+def _report_decision_post(request, member, year, *, can_adjust):
+    if request.method != "POST" or request.POST.get("action") != "decide_change":
+        return None
+    if not can_adjust or request.POST.get("confirm") != "on":
+        raise PermissionDenied
+    decision = ChangeDecisionForm(request.POST)
+    if decision.is_valid():
+        try:
+            change_requests.decide(request, member, year, **decision.cleaned_data)
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
         else:
-            messages.error(request, "Bitte eine gültige Entscheidung und Begründung angeben.")
-        return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
-    if request.method == "POST" and request.POST.get("action") == "adjust":
-        if not can_adjust or request.POST.get("confirm") != "on":
-            raise PermissionDenied
-        form = CorrectionForm(request.POST)
-        if not form.is_valid():
-            messages.error(request, "Bitte gültige Korrekturangaben und eine Begründung angeben.")
+            messages.success(request, "Änderungsantrag entschieden. Eine Beitragskorrektur ist separat abzurechnen.")
+    else:
+        messages.error(request, "Bitte eine gültige Entscheidung und Begründung angeben.")
+    return redirect(_colony_member_report_route(member, year))
+
+
+def _report_adjust_post(request, member, year, *, can_adjust):
+    if request.method != "POST" or request.POST.get("action") != "adjust":
+        return None
+    if not can_adjust or request.POST.get("confirm") != "on":
+        raise PermissionDenied
+    form = CorrectionForm(request.POST)
+    if not form.is_valid():
+        messages.error(request, "Bitte gültige Korrekturangaben und eine Begründung angeben.")
+    else:
+        try:
+            corrections.apply(request, member, year, **form.cleaned_data)
+        except ValidationError as error:
+            messages.error(request, " ".join(error.messages))
         else:
-            try:
-                corrections.apply(request, member, year, **form.cleaned_data)
-            except ValidationError as error:
-                messages.error(request, " ".join(error.messages))
-            else:
-                messages.success(request, "Nachmeldung als Korrekturposten erfasst.")
-        return redirect(reverse("member_admin:colony_member", args=[member.pk]) + f"?jahr={year.pk}")
-    if request.method == "POST" and not direct_allowed:
-        is_change_request_post = bool(
-            not administrator and request_allowed
-            and request.POST.get("action") in {"request", "preview"}
-        )
-        if not is_change_request_post:
-            raise PermissionDenied
+            messages.success(request, "Nachmeldung als Korrekturposten erfasst.")
+    return redirect(_colony_member_report_route(member, year))
+
+
+def _require_report_post_allowed(request, *, administrator, direct_allowed, request_allowed):
+    if request.method != "POST" or direct_allowed:
+        return
+    is_change_request_post = bool(
+        not administrator and request_allowed
+        and request.POST.get("action") in {"request", "preview"}
+    )
+    if not is_change_request_post:
+        raise PermissionDenied
+
+
+def _report_change_posts(request, report_page):
+    member, year = report_page["member"], report_page["year"]
+    can_adjust = report_page["can_adjust"]
+    decide_response = _report_decision_post(request, member, year, can_adjust=can_adjust)
+    if decide_response is not None:
+        return decide_response
+    adjust_response = _report_adjust_post(request, member, year, can_adjust=can_adjust)
+    if adjust_response is not None:
+        return adjust_response
+    _require_report_post_allowed(
+        request, administrator=report_page["administrator"],
+        direct_allowed=report_page["direct_allowed"], request_allowed=report_page["request_allowed"],
+    )
+    return None
+
+
+def _report_option_labels(state, assessed):
     current_option_labels = []
     labels = {}
     if assessed:
@@ -376,6 +507,10 @@ def _report_page(request, member, *, administrator, editable):
         labels.update({item["id"]: item["label"] for item in state["options"]})
         if state["selection"]:
             current_option_labels = [labels.get(key, f"Tarifposition #{key}") for key in state["selection"].items]
+    return labels, current_option_labels
+
+
+def _report_change_requests(assessed, labels, *, can_adjust):
     requests = list(change_requests.with_billing_state(
         assessed.change_requests.select_related("actor", "base_revision", "base_selection", "withdrawn_by"),
     ).order_by("-pk")[:5]) if assessed else []
@@ -384,26 +519,65 @@ def _report_page(request, member, *, administrator, editable):
         item.billed_amount_label = presentation.money(item.billed_cents)
     delivery_history = notices.history(assessed, requests) if assessed and can_adjust else []
     pending_change = next((item for item in requests if item.status == "pending"), None)
+    return requests, delivery_history, pending_change
+
+
+def _report_has_unbilled_change(assessed, current, state, latest_correction):
+    if not assessed:
+        return False
+    current_revision_id = current.pk if current else None
+    expected_revision_id = (
+        latest_correction.colony_revision_id if latest_correction else assessed.colony_revision_id
+    )
+    if current_revision_id != expected_revision_id:
+        return True
+    current_selection_id = state["selection"].pk if state["selection"] else None
+    expected_selection_id = latest_correction.selection_id if latest_correction else assessed.selection_id
+    return current_selection_id != expected_selection_id
+
+
+def _describe_pending_change(pending_change, assessed, latest_correction, labels):
+    if not pending_change:
+        return
+    pending_change.assessment = assessed
+    change_requests.describe(
+        pending_change, latest_correction.amount_cents if latest_correction else assessed.amount_cents, labels,
+    )
+
+
+def _report_change_overview(state, current, *, can_adjust):
+    assessed = state["assessment"] if state else None
+    labels, current_option_labels = _report_option_labels(state, assessed)
+    requests, delivery_history, pending_change = _report_change_requests(
+        assessed, labels, can_adjust=can_adjust,
+    )
     latest_correction = corrections.latest_for(assessed) if assessed else None
-    unbilled_change = bool(assessed and (
-        (current.pk if current else None) != (
-            latest_correction.colony_revision_id if latest_correction else assessed.colony_revision_id
-        ) or (state["selection"].pk if state["selection"] else None) != (
-            latest_correction.selection_id if latest_correction else assessed.selection_id
-        )
-    ))
-    if pending_change:
-        pending_change.assessment = assessed
-        change_requests.describe(
-            pending_change, latest_correction.amount_cents if latest_correction else assessed.amount_cents, labels,
-        )
-    can_withdraw_change = bool(
+    unbilled_change = _report_has_unbilled_change(assessed, current, state, latest_correction)
+    _describe_pending_change(pending_change, assessed, latest_correction, labels)
+    return {
+        "current_option_labels": current_option_labels, "requests": requests,
+        "delivery_history": delivery_history, "pending_change": pending_change,
+        "unbilled_change": unbilled_change,
+    }
+
+
+def _report_change_withdrawable(request, member, pending_change, *, administrator, editable):
+    return bool(
         pending_change and pending_change.actor_id == request.user.pk
         and (not administrator and editable
              or administrator and member_admin.allowed(request, member, member_admin.MANAGE))
     )
+
+
+def _report_change_visibility(request, request_allowed, pending_change, unbilled_change):
     can_request_change = bool(request_allowed and not pending_change and not unbilled_change)
-    show_change_form = bool(can_request_change and (request.GET.get("aenderung") == "1" or request.method == "POST"))
+    show_change_form = bool(
+        can_request_change and (request.GET.get("aenderung") == "1" or request.method == "POST")
+    )
+    return can_request_change, show_change_form
+
+
+def _report_form(request, current, state, *, integrated, administrator):
     initial = {"expected": current.pk if current else 0, "count": current.count if current else None}
     bound = request.POST if request.method == "POST" else None
     if integrated:
@@ -419,113 +593,286 @@ def _report_page(request, member, *, administrator, editable):
     if not administrator:
         # Members cannot self-confirm the internal 30.09 increase exception.
         form.fields.pop("late_report_exception", None)
+    return form
+
+
+def _report_preview(request, form, report_page):
     preview_only = request.method == "POST" and (
         request.headers.get("X-Fee-Preview") == "1" or request.POST.get("action") == "preview"
     )
-    if preview_only:
-        if not integrated:
-            raise PermissionDenied
-        if form.is_valid():
-            state = annual.projection(member, year, proposed=(form.cleaned_data["count"], form.cleaned_data["options"]))
-        if request.headers.get("X-Fee-Preview") == "1":
-            response = render(request, "members/annual_preview.html", {"annual": state, "report_form": form},
-                              status=400 if state["error"] or form.errors else 200)
-            response["X-Fee-Preview"] = "1"
-            return response
-    elif request.method == "POST" and form.is_valid():
-        try:
-            if integrated:
-                if assessed and request.POST.get("action") != "request":
-                    raise ValidationError("Abrechnung vorhanden. Bitte ausdrücklich einen Änderungsantrag stellen.")
-                result = annual.record(
-                    request, member, year, administrator=administrator, submission=form.cleaned_data,
-                )
-            else:
-                if "schedule_id" in request.POST:
-                    raise ValidationError("Der Jahrestarif ist nicht mehr verfügbar. Bitte neu laden.")
-                colonies.record(request, year=year.pk, member_id=member.pk if administrator else None,
-                                **form.cleaned_data)
-        except ValidationError as error:
-            form.add_error(None, error)
-        else:
-            if integrated and isinstance(result, AnnualChangeRequest):
-                message = (
-                    "Dieser Formularaufruf wurde bereits zurückgenommen; es wurde kein neuer Antrag eröffnet."
-                    if result.status == "withdrawn"
-                    else "Änderungsantrag eingereicht. Meldung und Abrechnung bleiben bis zur Prüfung unverändert."
-                )
-                messages.success(request, message)
-            else:
-                messages.success(request, "Jahresmeldung gespeichert." if integrated else "Völkermeldung gespeichert.")
-            route = reverse("member_admin:colony_member", args=[member.pk]) if administrator else reverse("accounts:colonies")
-            return redirect(route + f"?jahr={year.pk}")
-    if integrated and form.is_bound and not preview_only:
-        cleaned = getattr(form, "cleaned_data", {})
-        state = annual.projection(member, year, proposed=(cleaned.get("count"), cleaned.get("options", [])))
+    if not preview_only:
+        return None, report_page["state"], False
+    if not report_page["integrated"]:
+        raise PermissionDenied
+    state = report_page["state"]
+    if form.is_valid():
+        state = annual.projection(
+            report_page["member"], report_page["year"],
+            proposed=(form.cleaned_data["count"], form.cleaned_data["options"]),
+        )
+    if request.headers.get("X-Fee-Preview") == "1":
+        response = render(request, "members/annual_preview.html", {"annual": state, "report_form": form},
+                          status=400 if state["error"] or form.errors else 200)
+        response["X-Fee-Preview"] = "1"
+        return response, state, True
+    return None, state, True
+
+
+def _perform_report_record(request, form, report_page):
+    member, year = report_page["member"], report_page["year"]
+    integrated = report_page["integrated"]
+    administrator, assessed = report_page["administrator"], report_page["assessed"]
+    if integrated:
+        if assessed and request.POST.get("action") != "request":
+            raise ValidationError("Abrechnung vorhanden. Bitte ausdrücklich einen Änderungsantrag stellen.")
+        return annual.record(request, member, year, administrator=administrator, submission=form.cleaned_data)
+    if "schedule_id" in request.POST:
+        raise ValidationError("Der Jahrestarif ist nicht mehr verfügbar. Bitte neu laden.")
+    colonies.record(request, year=year.pk, member_id=member.pk if administrator else None, **form.cleaned_data)
+    return None
+
+
+def _report_record_success(request, result, report_page):
+    member, year = report_page["member"], report_page["year"]
+    integrated, administrator = report_page["integrated"], report_page["administrator"]
+    if integrated and isinstance(result, AnnualChangeRequest):
+        message = (
+            "Dieser Formularaufruf wurde bereits zurückgenommen; es wurde kein neuer Antrag eröffnet."
+            if result.status == "withdrawn"
+            else "Änderungsantrag eingereicht. Meldung und Abrechnung bleiben bis zur Prüfung unverändert."
+        )
+        messages.success(request, message)
+    else:
+        messages.success(request, "Jahresmeldung gespeichert." if integrated else "Völkermeldung gespeichert.")
+    route = (
+        reverse("member_admin:colony_member", args=[member.pk])
+        if administrator else reverse("accounts:colonies")
+    )
+    return redirect(route + f"?jahr={year.pk}")
+
+
+def _report_record(request, form, report_page):
+    if request.method != "POST" or not form.is_valid():
+        return None
+    try:
+        result = _perform_report_record(request, form, report_page)
+    except ValidationError as error:
+        form.add_error(None, error)
+        return None
+    return _report_record_success(request, result, report_page)
+
+
+def _refresh_report_state(report_page, form, preview_only):
+    if not (report_page["integrated"] and form.is_bound and not preview_only):
+        return report_page["state"]
+    cleaned = getattr(form, "cleaned_data", {})
+    return annual.projection(
+        report_page["member"], report_page["year"],
+        proposed=(cleaned.get("count"), cleaned.get("options", [])),
+    )
+
+
+def _report_submission_phase(request, report_page):
+    form = _report_form(
+        request, report_page["current"], report_page["state"],
+        integrated=report_page["integrated"], administrator=report_page["administrator"],
+    )
+    preview_response, state, preview_only = _report_preview(request, form, report_page)
+    report_page["state"] = state
+    if preview_response is not None:
+        return preview_response, preview_only
+    if not preview_only:
+        record_response = _report_record(request, form, report_page)
+        if record_response is not None:
+            return record_response, preview_only
+    report_page["form"] = form
+    report_page["preview_only"] = preview_only
+    report_page["state"] = _refresh_report_state(report_page, form, preview_only)
+    return None, preview_only
+
+
+def _report_history(request, report_page):
+    report = report_page["report"]
     history = report.revisions.select_related("author").order_by("-number") if report else []
     page = Paginator(history, 25).get_page(request.GET.get("page"))
     entries = list(page.object_list)
     page.object_list = entries
-    labels = audit_history.actor_labels(
-        request, {item.author_id: item.author for item in entries}, reveal_account=editable,
-    ) if administrator else {}
+    if report_page["administrator"]:
+        labels = audit_history.actor_labels(
+            request, {item.author_id: item.author for item in entries},
+            reveal_account=report_page["editable"],
+        )
+    else:
+        labels = {}
     for item in entries:
-        item.author_label = labels.get(item.author_id, "Du" if item.author_id == request.user.pk else "Mitgliederverwaltung")
-    correction = None
-    correction_page = None
+        item.author_label = labels.get(
+            item.author_id, "Du" if item.author_id == request.user.pk else "Mitgliederverwaltung",
+        )
+    return page
+
+
+def _report_correction_labels(correction):
+    change = correction["change"]
+    if not change:
+        return
+    correction.update(
+        previous_label=presentation.money(change.previous),
+        total_label=presentation.money(change.total), delta_label=presentation.money(change.delta),
+    )
+
+
+def _report_correction_release(request, correction, assessment, current, latest):
+    if payment_access.MANAGE not in payment_access.global_permissions(request):
+        correction["error"] = "Die Beitragsminderung erfordert zusätzlich das Recht zur Zahlungsverwaltung."
+        return
+    plan = correction["release_plan"]
+    correction["release_token"] = corrections.release_token(
+        request.user, assessment, current, latest, correction["change"], plan,
+    )
+    correction["released_label"] = presentation.money(sum(row[2] for row in plan))
+    correction["release_rows"] = [
+        {"payment_id": row[1], "allocation_id": row[0], "amount": presentation.money(row[2])}
+        for row in plan
+    ]
+
+
+def _report_correction_values(correction, assessment, latest):
+    correction["current_total"] = presentation.money(latest.amount_cents if latest else assessment.amount_cents)
+    receivable = latest.receivable if latest else assessment.receivable
+    correction["outstanding"] = presentation.money(balances.outstanding(receivable) if receivable else 0)
+
+
+def _report_correction_page(request, assessment):
+    page = Paginator(
+        assessment.corrections.select_related("actor", "colony_revision").order_by("-pk"), 25,
+    ).get_page(request.GET.get("correction_page"))
+    for item in page:
+        item.amount_label = presentation.money(item.amount_cents)
+        item.delta_label = presentation.money(item.delta_cents)
+    return page
+
+
+def _report_correction_context(request, report_page):
+    state = report_page["state"]
+    if not (state and state["assessment"]):
+        return None, None
+    assessment = state["assessment"]
+    correction = corrections.projection(assessment, report_page["current"], state["selection"])
+    if correction["change"]:
+        _report_correction_labels(correction)
+    latest = correction["latest"]
+    if correction["release_plan"] and report_page["can_adjust"]:
+        _report_correction_release(request, correction, assessment, report_page["current"], latest)
+    _report_correction_values(correction, assessment, latest)
+    return correction, _report_correction_page(request, assessment)
+
+
+def _report_late_report(year, today):
+    late_report = entry_rules.late_report_state(year.pk, year.closes_on, today) if year else None
+    warning = entry_rules.COLONY_LATE_REPORT_WARNING if late_report and late_report["late"] else ""
+    return late_report, warning
+
+
+def _report_form_context(report_page):
+    if report_page["show_change_form"] or (
+        report_page["direct_allowed"] and not report_page["assessed"]
+    ):
+        return report_page["form"]
+    return None
+
+
+def _report_assessment_amount(state):
     if state and state["assessment"]:
-        assessment = state["assessment"]
-        correction = corrections.projection(assessment, current, state["selection"])
-        if correction["change"]:
-            change = correction["change"]
-            correction.update(previous_label=presentation.money(change.previous),
-                              total_label=presentation.money(change.total), delta_label=presentation.money(change.delta))
-        latest = correction["latest"]
-        if correction["release_plan"] and can_adjust:
-            if payment_access.MANAGE not in payment_access.global_permissions(request):
-                correction["error"] = "Die Beitragsminderung erfordert zusätzlich das Recht zur Zahlungsverwaltung."
-            else:
-                plan = correction["release_plan"]
-                correction["release_token"] = corrections.release_token(
-                    request.user, assessment, current, latest, correction["change"], plan,
-                )
-                correction["released_label"] = presentation.money(sum(row[2] for row in plan))
-                correction["release_rows"] = [
-                    {"payment_id": row[1], "allocation_id": row[0], "amount": presentation.money(row[2])}
-                    for row in plan
-                ]
-        correction["current_total"] = presentation.money(latest.amount_cents if latest else assessment.amount_cents)
-        receivable = latest.receivable if latest else assessment.receivable
-        correction["outstanding"] = presentation.money(balances.outstanding(receivable) if receivable else 0)
-        correction_page = Paginator(
-            assessment.corrections.select_related("actor", "colony_revision").order_by("-pk"), 25,
-        ).get_page(request.GET.get("correction_page"))
-        for item in correction_page:
-            item.amount_label = presentation.money(item.amount_cents)
-            item.delta_label = presentation.money(item.delta_cents)
-    late_report = entry_rules.late_report_state(
-        year.pk, year.closes_on, today,
-    ) if year else None
-    return render(request, "members/colony_report.html", {
+        return presentation.money(state["assessment"].amount_cents)
+    return None
+
+
+def _report_deadline_after_cutoff(year):
+    return bool(year and entry_rules.colony_deadline_after_cutoff(year.year, year.closes_on))
+
+
+def _report_filter_query(year):
+    return f"jahr={year.pk}" if year else ""
+
+
+def _report_render_context(report_page):
+    year = report_page["year"]
+    late_report, late_report_warning = _report_late_report(year, report_page["today"])
+    return {
         "late_report": late_report,
-        "late_report_warning": entry_rules.COLONY_LATE_REPORT_WARNING if late_report and late_report["late"] else "",
-        "correction": correction, "correction_page": correction_page, "can_adjust": can_adjust,
-        "member": member, "administrator": administrator, "years": colonies.reporting_years()[:100],
-        "year": year, "current": current,
-        "report_form": form if show_change_form or (direct_allowed and not assessed) else None,
-        "change_requests": requests, "pending_change": pending_change, "can_request_change": can_request_change, "unbilled_change": unbilled_change,
-        "can_withdraw_change": can_withdraw_change,
-        "current_option_labels": current_option_labels, "delivery_history": delivery_history,
-        "reporting_rule": reporting_rule, "member_at_reference": member_at_reference,
-        "annual": state, "integrated": integrated,
-        "assessment_amount": presentation.money(state["assessment"].amount_cents)
-        if state and state["assessment"] else None,
-        "editable": editable, "today": today,
+        "late_report_warning": late_report_warning,
+        "correction": report_page["correction"], "correction_page": report_page["correction_page"],
+        "can_adjust": report_page["can_adjust"],
+        "member": report_page["member"], "administrator": report_page["administrator"],
+        "years": colonies.reporting_years()[:100],
+        "year": year, "current": report_page["current"],
+        "report_form": _report_form_context(report_page),
+        "change_requests": report_page["requests"], "pending_change": report_page["pending_change"],
+        "can_request_change": report_page["can_request_change"], "unbilled_change": report_page["unbilled_change"],
+        "can_withdraw_change": report_page["can_withdraw_change"],
+        "current_option_labels": report_page["current_option_labels"],
+        "delivery_history": report_page["delivery_history"],
+        "reporting_rule": report_page["reporting_rule"],
+        "member_at_reference": report_page["member_at_reference"],
+        "annual": report_page["state"], "integrated": report_page["integrated"],
+        "assessment_amount": _report_assessment_amount(report_page["state"]),
+        "editable": report_page["editable"], "today": report_page["today"],
         "deadline_note": entry_rules.COLONY_DEADLINE_NOTE,
         "deadline_warning": entry_rules.COLONY_DEADLINE_WARNING,
-        "deadline_after_cutoff": bool(year and entry_rules.colony_deadline_after_cutoff(year.year, year.closes_on)),
-        "page_obj": page, "filter_query": f"jahr={year.pk}" if year else "",
-    }, status=400 if request.method == "POST" and not preview_only else 200)
+        "deadline_after_cutoff": _report_deadline_after_cutoff(year),
+        "page_obj": report_page["history_page"], "filter_query": _report_filter_query(year),
+    }
+
+
+def _report_page(request, member, *, administrator, editable):
+    if request.method == "POST" and not request.GET.get("jahr"):
+        raise PermissionDenied
+    year, year_error = _report_year(request, member, administrator=administrator, editable=editable)
+    if year_error is not None:
+        return render(request, "members/colony_report.html", {"error": year_error}, status=400)
+    can_issue, can_adjust = _report_permissions(request, year, administrator=administrator)
+    issue_response = _report_issue_post(request, member, year, can_issue=can_issue)
+    if issue_response is not None:
+        return issue_response
+    report, current = _report_record_state(member, year)
+    today = reporting_clock.today()
+    member_at_reference, eligible, direct_allowed = _report_eligibility(
+        member, year, today, administrator=administrator, editable=editable,
+    )
+    reporting_rule = _reporting_rule(member, year)
+    state, integrated, assessed = _annual_report_state(
+        request, member, year, member_at_reference, can_issue=can_issue,
+    )
+    request_allowed = _report_request_allowed(editable, eligible, integrated, assessed)
+    report_page = {
+        "member": member, "year": year, "administrator": administrator, "editable": editable,
+        "can_adjust": can_adjust, "report": report, "current": current, "today": today,
+        "member_at_reference": member_at_reference, "eligible": eligible,
+        "direct_allowed": direct_allowed, "reporting_rule": reporting_rule,
+        "state": state, "integrated": integrated, "assessed": assessed,
+        "request_allowed": request_allowed,
+    }
+    change_response = _report_change_posts(request, report_page)
+    if change_response is not None:
+        return change_response
+    report_page.update(_report_change_overview(state, current, can_adjust=can_adjust))
+    report_page["can_withdraw_change"] = _report_change_withdrawable(
+        request, member, report_page["pending_change"],
+        administrator=administrator, editable=editable,
+    )
+    can_request_change, show_change_form = _report_change_visibility(
+        request, request_allowed, report_page["pending_change"], report_page["unbilled_change"],
+    )
+    report_page.update(can_request_change=can_request_change, show_change_form=show_change_form)
+    response, preview_only = _report_submission_phase(request, report_page)
+    if response is not None:
+        return response
+    report_page["history_page"] = _report_history(request, report_page)
+    report_page["correction"], report_page["correction_page"] = _report_correction_context(
+        request, report_page,
+    )
+    return render(request, "members/colony_report.html", _report_render_context(report_page),
+                  status=400 if request.method == "POST" and not preview_only else 200)
 
 
 @never_cache

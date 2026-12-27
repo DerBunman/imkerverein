@@ -58,3 +58,28 @@ Ausgeführt auf dem Arbeitsstand (isolierte PostgreSQL-Testinstanz, uncommitted 
 - Neue PostgreSQL-Suiten: `tests/integration/test_fulfillment_migration.py`, `tests/integration/website_cms/test_fulfillment_supplier_orders.py`, `test_fulfillment_receipts_pickup.py`, `test_fulfillment_notifications.py`, `test_fulfillment_concurrency.py`, `test_fulfillment_queries.py` (zusammen 56 Tests, inkl. 0002-/0003-Upgrade-, Legacy-/Korrektur-, DB-Trigger-, Lock-Reihenfolge- und Guard-Tests). Zusätzlich gezielt geprüft: `tests/integration/test_orders_migration.py`, `test_orders_campaigns.py`, `test_orders_checkout.py`, `test_orders_overview_aggregation.py`, `test_orders_review_access.py`, `test_orders_review_robustness.py`, `test_orders_sol_review.py`, `test_portal_tasks.py`, `test_mail_outbox.py`, `test_performance_queries.py`.
 - Vollständige lokale Suite mit `pytest -n 6 --dist load -p no:cacheprovider` auf separater PostgreSQL-Testinstanz (Repo-Mount inkl. `docs/tools`): 1301 passed, 3 skipped (451,14 s). Die bestehende `tests/integration/test_orders_migration.py` wurde für die neue abhängige `fulfillment`-Migration (`0003` als Ziel) angepasst (Reapply der leeren abhängigen Migration nach erwartetem fehlgeschlagenem Orders-Reverse-Guard); alle Assertions bleiben erhalten. Lokaler erweiterter Ruff-Vergleich gegen `origin/main` mit derselben Auswahl (`C90,PLR,SIM,B,PERF,DJ,PIE`): 2366 → 2366 Befunde, 0 hinzugefügt, 0 entfernt (auch neue Dateien ohne Befund). `make quality-check QUALITY_BASE=...` verlangt einen sauberen Commit und wird daher erst vom Parent am finalen Kandidaten ausgeführt; die Vergleichserhebung erfolgte lokal auf Basis-/Arbeitsbaum-Snapshot.
 - `make quality-check QUALITY_BASE=c865947dc89359e2fa471f67af04fc6e99276190` wurde am finalen Kandidaten mit 0 neuen/0 entfernten Befunden bestätigt; die vollständige lokale Suite mit Repo-Mount inkl. `docs/tools` lief mit 1301 bestandenen und 3 übersprungenen Tests. Das lokale `make check-all` scheitert in dieser Umgebung weiterhin an einem vorbestehenden Test-Image-Problem (`docs/tools` fehlt im Compose-Test-Image, 16 Kollektionsfehler in `tests/unit/test_agent_rule_tools.py`, unabhängig von #64/#65); die PR-CI ist der reguläre Gesamtlauf. Keine Produktions-/CI-/Freigabebehauptung.
+
+## Modulaufteilung der Abwicklungsservices (AUD-14, 2026-12-28)
+
+`fulfillment.services` ist als öffentliche Fassade erhalten geblieben; die transaktionale Fachlogik aus #64/#65 ist entlang der bestehenden Verantwortungsgrenzen in fokussierte Module unter `src/fulfillment/` gegliedert. Alle bisherigen Top-Level-Namen (öffentliche Services, Konstanten und interne Helfer/Seams) bleiben aus `fulfillment.services` importierbar; `NOTICE_CLOSE_REASONS` bleibt dasselbe Objekt. Die bestehenden Idempotenz-/Digest-/Sperr-/Audit-/Statusregeln und Transaktionsgrenzen wurden nicht verändert:
+
+- `services.py`: Fassade, Reexports und Kompatibilitäts-Wrapper für `_supplier_order_number` (der bisherige `monkeypatch`-Seam auf `services.uuid4` bleibt wirksam).
+- `services_common.py`: gemeinsame Konstanten, Eingabe-/Mengenvalidierung, Digest-/Audit-Helfer und `_required_submission_key`.
+- `services_supplier.py`: Lieferantenbestellung, Bestellmengen-Korrektur, Wareneingang und Wareneingangs-Korrektur.
+- `services_pickup.py`: Abholung, Abholkorrektur, Restmengenprojektion und `record_full_pickup_locked`; `_apply_pickup_transition` nimmt intern `full`/`any_credited` statt sechs Parametern entgegen (semantisch gleich, bestehende Aufrufer angepasst).
+- `services_notices.py`: Schließen offener Abholmitteilungen samt Outbox-Lockreihenfolge und manueller Abschluss.
+
+Vorher/Nachher-Metrik (Top-Level-Funktionen AST-vergleichend gegen `b911c23`; alle übrigen Funktionen sind AST-identisch, größte Funktionen unverändert `record_pickup`/`correct_pickup`; eigene AST-Zyklomatik unverändert max. 20):
+
+| Stand | Datei | Zeilen | Bytes |
+|---|---|---:|---:|
+| vorher | `services.py` | 1.198 | 48.760 |
+| nachher | `services.py` (Fassade) | 188 | 5.379 |
+| nachher | `services_common.py` | 130 | 3.911 |
+| nachher | `services_supplier.py` | 485 | 20.388 |
+| nachher | `services_pickup.py` | 468 | 18.664 |
+| nachher | `services_notices.py` | 169 | 7.120 |
+
+Die Fassade schrumpft um 1.010 Zeilen (−84,3 %), die größte Einzeldatei von 1.198 auf 485 Zeilen (−59,5 %). Gesamtzeilen steigen durch Modulrahmen und explizite Reexports von 1.198 auf 1.440 (kein fachlicher Zugewinn). Die neue Regression `tests/unit/test_portal_fulfillment_api.py` prüft Reexports, Konstanten, Statusübergänge und den UUID-Seam ohne Datenbank.
+
+Lokale Prüfungen dieses Arbeitsstands: `py_compile`, `ruff check` auf geänderte/neue Module und Testdatei (blockierend und ergänzend `C90,PLR,SIM,B,PERF,DJ,PIE`) sowie `pytest -q tests/unit/test_portal_fulfillment_api.py` (**5 passed**). Die PostgreSQL-Abwicklungs-/Migrations-/Nebenläufigkeitstests und die Query-Budgets wurden wegen der Vorgabe „keine parallelen DB-Tests“ in diesem Arbeitspaket nicht ausgeführt und bleiben nach Integration nachzuweisen. Unabhängiger OpenAI-Review nach R28 steht aus.

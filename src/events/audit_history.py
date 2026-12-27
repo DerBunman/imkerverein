@@ -156,13 +156,22 @@ def _delta(entry, label, before, after):
     entry["changes"].append({"label": label, "before": _value(before), "after": _value(after)})
 
 
+def _is_pair(pair):
+    return isinstance(pair, dict) and "before" in pair and "after" in pair
+
+
 def _pair(entry, label, details, key, formatter=None):
     pair = details.get(key)
-    if not isinstance(pair, dict) or "before" not in pair or "after" not in pair:
+    if not _is_pair(pair):
         return False
     convert = formatter or (lambda value: value)
     _delta(entry, label, convert(pair["before"]), convert(pair["after"]))
     return True
+
+
+def _pair_or_missing(entry, label, details, key, formatter=None):
+    if not _pair(entry, label, details, key, formatter):
+        _missing_pair(entry)
 
 
 def _missing_pair(entry):
@@ -176,133 +185,180 @@ def _person_notes(entry, audit, details, member_names):
         _note(entry, "Betroffener Gast", details.get("name"))
 
 
-def _event_details(entry, action, details, audit):
-    if action == "created":
-        _note(entry, "Titel bei Anlage", details.get("title"))
-        _note(entry, "Beginn", _datetime(details.get("starts_at")))
-        _note(entry, "Ende", _datetime(details.get("ends_at")))
-        _note(entry, "Zielgruppe", _audience(details.get("audience")))
-        _note(entry, "Teilnahmeplätze", details.get("capacity"))
-        if "published" in details:
-            _note(entry, "Veröffentlicht", details.get("published"))
-        if "reminder" in details:
-            _note(entry, "Erinnerung", _reminder(details.get("reminder")))
-    elif action == "published":
-        if not _pair(entry, "Veröffentlicht", details, "published"):
-            _missing_pair(entry)
-    elif action == "reminder_changed":
-        reminder = details.get("reminder")
-        if isinstance(reminder, dict) and "before" in reminder and "after" in reminder:
-            _delta(entry, "Erinnerung", _reminder(reminder["before"]), _reminder(reminder["after"]))
-        else:
-            _missing_pair(entry)
-    elif action == "capacity_changed":
-        if not _pair(entry, "Teilnahmeplätze", details, "capacity"):
-            _missing_pair(entry)
-    elif action in {"registered", "cancelled_registration", "promoted"}:
-        if not _pair(entry, "Anmeldestatus", details, "state", _state):
-            _missing_pair(entry)
-        if action == "promoted":
-            _note(entry, "Auslösung", "Automatischer Lauf" if details.get("automatic") else None)
-    elif action == "manual_confirmation":
-        if not _pair(entry, "Anmeldestatus", details, "state", _state):
-            _missing_pair(entry)
-        if details.get("overbooking") is True:
-            _note(entry, "Überbuchung", "Ausdrücklich bestätigt")
-        if details.get("waitlist_override") is True:
-            _note(entry, "Wartelistenplatz", "Vorzeitig bestätigt")
-        if "confirmed_before" in details:
-            _note(entry, "Bestätigte Teilnahmen vorher", details.get("confirmed_before"))
-        if "capacity" in details:
-            _note(entry, "Kapazität", details.get("capacity"))
-    elif action in {"guest_confirmed", "guest_cancelled"}:
-        if not _pair(entry, "Anmeldestatus", details, "state", _state):
-            _missing_pair(entry)
-        if details.get("overbooking") is True:
-            _note(entry, "Überbuchung", "Ausdrücklich bestätigt")
-        if "confirmed_before" in details:
-            _note(entry, "Bestätigte Teilnahmen vorher", details.get("confirmed_before"))
-        if "capacity" in details:
-            _note(entry, "Kapazität", details.get("capacity"))
-        if "email_recorded" in details:
-            _note(entry, "E-Mail hinterlegt", details.get("email_recorded"))
-    elif action == "event_cancelled":
-        if not _pair(entry, "Abgesagt", details, "cancelled"):
-            _missing_pair(entry)
-        if "recipient_count" in details:
-            _note(entry, "Betroffene Empfänger", details.get("recipient_count"))
-    elif action in {"notice_created", "notice_superseded"}:
-        if action == "notice_created":
-            if not _pair(entry, "Status", details, "state", _state):
-                _missing_pair(entry)
-        else:
-            if not _pair(entry, "Status", details, "state", _state):
-                _missing_pair(entry)
-        if "notice_id" in details:
-            _note(entry, "Zustellvorgang", f"#{details['notice_id']}")
-        if "kind" in details:
-            _note(entry, "Mitteilung", _field_value("kind", details.get("kind")))
-        if action == "notice_created" and details.get("automatic"):
-            _note(entry, "Auslösung", "Automatischer Lauf")
-    elif action == "notice_delivered":
-        if not _pair(entry, "Status", details, "state", _state):
-            _missing_pair(entry)
-        if "notice_id" in details:
-            _note(entry, "Zustellvorgang", f"#{details['notice_id']}")
-        if "method" in details:
-            _note(entry, "Zustellweg", _field_value("method", details.get("method")))
-        if "occurred_on" in details:
-            _note(entry, "Datum der Zustellung", _date(details.get("occurred_on")))
-        if "note" in details:
-            _note(entry, "Nachweis / Hinweis", details.get("note"))
-        if "recorded_at" in details:
-            _note(entry, "Erfasst am", _datetime(details.get("recorded_at")))
-    elif action == "notice_corrected":
-        changes = details.get("changes")
-        if isinstance(changes, dict):
-            for field in ("method", "note", "occurred_on"):
-                if field not in changes:
-                    continue
-                pair = changes[field]
-                if not isinstance(pair, dict) or "before" not in pair or "after" not in pair:
-                    continue
-                if field == "occurred_on":
-                    _delta(entry, FIELD_LABELS[field], _date(pair["before"]), _date(pair["after"]))
-                elif field == "method":
-                    _delta(
-                        entry, FIELD_LABELS[field],
-                        METHOD_LABELS.get(pair["before"], pair["before"]),
-                        METHOD_LABELS.get(pair["after"], pair["after"]),
-                    )
-                else:
-                    _delta(entry, FIELD_LABELS[field], pair["before"], pair["after"])
-        else:
-            _missing_pair(entry)
-        if "notice_id" in details:
-            _note(entry, "Zustellvorgang", f"#{details['notice_id']}")
-        _note(entry, "Grund der Korrektur", details.get("reason"))
-        _note(entry, "Korrigiert am", _datetime(details.get("recorded_at")))
-    elif action == "series_attached":
-        _note(entry, "Serienkennung", details.get("series_id"))
-        _note(entry, "Position", details.get("position"))
-    elif action in {"series_title_changed", "series_changed"}:
-        changes = details.get("changes")
-        if isinstance(changes, dict):
-            for field in SERIES_FIELDS:
-                if field not in changes:
-                    continue
-                pair = changes[field]
-                if not isinstance(pair, dict) or "before" not in pair or "after" not in pair:
-                    continue
-                _delta(
-                    entry, FIELD_LABELS[field],
-                    _field_value(field, pair["before"]), _field_value(field, pair["after"]),
-                )
-        else:
-            _missing_pair(entry)
-        _note(entry, "Änderungsbereich", SCOPE_LABELS.get(details.get("scope")))
+def _created_details(entry, action, details):
+    _note(entry, "Titel bei Anlage", details.get("title"))
+    _note(entry, "Beginn", _datetime(details.get("starts_at")))
+    _note(entry, "Ende", _datetime(details.get("ends_at")))
+    _note(entry, "Zielgruppe", _audience(details.get("audience")))
+    _note(entry, "Teilnahmeplätze", details.get("capacity"))
+    if "published" in details:
+        _note(entry, "Veröffentlicht", details.get("published"))
+    if "reminder" in details:
+        _note(entry, "Erinnerung", _reminder(details.get("reminder")))
+
+
+def _published_details(entry, action, details):
+    _pair_or_missing(entry, "Veröffentlicht", details, "published")
+
+
+def _reminder_changed_details(entry, action, details):
+    reminder = details.get("reminder")
+    if _is_pair(reminder):
+        _delta(entry, "Erinnerung", _reminder(reminder["before"]), _reminder(reminder["after"]))
     else:
-        _note(entry, "Details", "Für diesen Vorgang sind keine weiteren Änderungswerte gespeichert.")
+        _missing_pair(entry)
+
+
+def _capacity_changed_details(entry, action, details):
+    _pair_or_missing(entry, "Teilnahmeplätze", details, "capacity")
+
+
+def _registration_details(entry, action, details):
+    _pair_or_missing(entry, "Anmeldestatus", details, "state", _state)
+    if action == "promoted":
+        _note(entry, "Auslösung", "Automatischer Lauf" if details.get("automatic") else None)
+
+
+def _manual_confirmation_details(entry, action, details):
+    _pair_or_missing(entry, "Anmeldestatus", details, "state", _state)
+    if details.get("overbooking") is True:
+        _note(entry, "Überbuchung", "Ausdrücklich bestätigt")
+    if details.get("waitlist_override") is True:
+        _note(entry, "Wartelistenplatz", "Vorzeitig bestätigt")
+    if "confirmed_before" in details:
+        _note(entry, "Bestätigte Teilnahmen vorher", details.get("confirmed_before"))
+    if "capacity" in details:
+        _note(entry, "Kapazität", details.get("capacity"))
+
+
+def _guest_details(entry, action, details):
+    _pair_or_missing(entry, "Anmeldestatus", details, "state", _state)
+    if details.get("overbooking") is True:
+        _note(entry, "Überbuchung", "Ausdrücklich bestätigt")
+    if "confirmed_before" in details:
+        _note(entry, "Bestätigte Teilnahmen vorher", details.get("confirmed_before"))
+    if "capacity" in details:
+        _note(entry, "Kapazität", details.get("capacity"))
+    if "email_recorded" in details:
+        _note(entry, "E-Mail hinterlegt", details.get("email_recorded"))
+
+
+def _event_cancelled_details(entry, action, details):
+    _pair_or_missing(entry, "Abgesagt", details, "cancelled")
+    if "recipient_count" in details:
+        _note(entry, "Betroffene Empfänger", details.get("recipient_count"))
+
+
+def _notice_state_details(entry, action, details):
+    _pair_or_missing(entry, "Status", details, "state", _state)
+    if "notice_id" in details:
+        _note(entry, "Zustellvorgang", f"#{details['notice_id']}")
+    if "kind" in details:
+        _note(entry, "Mitteilung", _field_value("kind", details.get("kind")))
+    if action == "notice_created" and details.get("automatic"):
+        _note(entry, "Auslösung", "Automatischer Lauf")
+
+
+def _notice_delivered_details(entry, action, details):
+    _pair_or_missing(entry, "Status", details, "state", _state)
+    if "notice_id" in details:
+        _note(entry, "Zustellvorgang", f"#{details['notice_id']}")
+    if "method" in details:
+        _note(entry, "Zustellweg", _field_value("method", details.get("method")))
+    if "occurred_on" in details:
+        _note(entry, "Datum der Zustellung", _date(details.get("occurred_on")))
+    if "note" in details:
+        _note(entry, "Nachweis / Hinweis", details.get("note"))
+    if "recorded_at" in details:
+        _note(entry, "Erfasst am", _datetime(details.get("recorded_at")))
+
+
+def _notice_correction_changes(entry, changes):
+    for field in ("method", "note", "occurred_on"):
+        if field not in changes:
+            continue
+        pair = changes[field]
+        if not _is_pair(pair):
+            continue
+        if field == "occurred_on":
+            _delta(entry, FIELD_LABELS[field], _date(pair["before"]), _date(pair["after"]))
+        elif field == "method":
+            _delta(
+                entry, FIELD_LABELS[field],
+                METHOD_LABELS.get(pair["before"], pair["before"]),
+                METHOD_LABELS.get(pair["after"], pair["after"]),
+            )
+        else:
+            _delta(entry, FIELD_LABELS[field], pair["before"], pair["after"])
+
+
+def _notice_corrected_details(entry, action, details):
+    changes = details.get("changes")
+    if isinstance(changes, dict):
+        _notice_correction_changes(entry, changes)
+    else:
+        _missing_pair(entry)
+    if "notice_id" in details:
+        _note(entry, "Zustellvorgang", f"#{details['notice_id']}")
+    _note(entry, "Grund der Korrektur", details.get("reason"))
+    _note(entry, "Korrigiert am", _datetime(details.get("recorded_at")))
+
+
+def _series_attached_details(entry, action, details):
+    _note(entry, "Serienkennung", details.get("series_id"))
+    _note(entry, "Position", details.get("position"))
+
+
+def _series_change_fields(entry, changes):
+    for field in SERIES_FIELDS:
+        if field not in changes:
+            continue
+        pair = changes[field]
+        if not _is_pair(pair):
+            continue
+        _delta(
+            entry, FIELD_LABELS[field],
+            _field_value(field, pair["before"]), _field_value(field, pair["after"]),
+        )
+
+
+def _series_changed_details(entry, action, details):
+    changes = details.get("changes")
+    if isinstance(changes, dict):
+        _series_change_fields(entry, changes)
+    else:
+        _missing_pair(entry)
+    _note(entry, "Änderungsbereich", SCOPE_LABELS.get(details.get("scope")))
+
+
+def _unhandled_details(entry, action, details):
+    _note(entry, "Details", "Für diesen Vorgang sind keine weiteren Änderungswerte gespeichert.")
+
+
+_EVENT_DETAIL_HANDLERS = {
+    "created": _created_details,
+    "published": _published_details,
+    "reminder_changed": _reminder_changed_details,
+    "capacity_changed": _capacity_changed_details,
+    "registered": _registration_details,
+    "cancelled_registration": _registration_details,
+    "promoted": _registration_details,
+    "manual_confirmation": _manual_confirmation_details,
+    "guest_confirmed": _guest_details,
+    "guest_cancelled": _guest_details,
+    "event_cancelled": _event_cancelled_details,
+    "notice_created": _notice_state_details,
+    "notice_superseded": _notice_state_details,
+    "notice_delivered": _notice_delivered_details,
+    "notice_corrected": _notice_corrected_details,
+    "series_attached": _series_attached_details,
+    "series_title_changed": _series_changed_details,
+    "series_changed": _series_changed_details,
+}
+
+
+def _event_details(entry, action, details, audit):
+    _EVENT_DETAIL_HANDLERS.get(action, _unhandled_details)(entry, action, details)
 
 
 def event_entries(audits, labels, member_names):

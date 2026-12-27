@@ -348,12 +348,6 @@ def complete(version):
     return version is not None and all(type(getattr(version, field)) is bool for field, _ in FLAGS)
 
 
-def flag_rows(version):
-    if version is None:
-        return []
-    return [(label, getattr(version, name)) for name, label in FLAGS]
-
-
 def effective_flags(kind, version):
     values = {field: getattr(version, field, None) for field, _ in FLAGS}
     if values["colony_reporting_required"] is None:

@@ -1,5 +1,3 @@
-from datetime import timedelta
-
 import pytest
 from django.test import Client
 from django.urls import reverse
@@ -118,7 +116,9 @@ def test_legacy_lock_requires_recovery_and_terminal_status_blocks_unlock(local_c
     assert manager.post(path(member), data).status_code == 403
     role_admin.bootstrap_local(actor.email)
     session = manager.session
-    session[mfa.MARKER] = {**session[mfa.MARKER], "at": int((timezone.now() - timedelta(hours=1)).timestamp())}
+    session[mfa.MARKER] = {
+        **session[mfa.MARKER], "at": int(timezone.now().timestamp()) - mfa.RECENT_SECONDS - 1,
+    }
     session.save()
     assert manager.post(path(member), data).status_code == 403
     session = manager.session
@@ -162,7 +162,9 @@ def test_account_step_up_returns_to_member_without_replaying_change(local_cms):
     user.save(update_fields=["is_active"])
     role_admin.bootstrap_local(actor.email)
     session = manager.session
-    session[mfa.MARKER] = {**session[mfa.MARKER], "at": int((timezone.now() - timedelta(hours=1)).timestamp())}
+    session[mfa.MARKER] = {
+        **session[mfa.MARKER], "at": int(timezone.now().timestamp()) - mfa.RECENT_SECONDS - 1,
+    }
     session.save()
     destination = detail(member) + "#member-online-account"
     challenge = reverse("accounts:mfa_challenge")

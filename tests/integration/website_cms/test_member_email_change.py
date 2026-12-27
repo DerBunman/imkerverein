@@ -119,7 +119,9 @@ def test_change_requires_recent_mfa_and_rejects_credential_change(local_cms):
     assert client.post(url("mfa_challenge"), {"code": pyotp.TOTP(seed).now()}).url == url("email_change")
     link = issue(client)
     session = client.session
-    session[mfa.MARKER] = {**session[mfa.MARKER], "at": int((timezone.now() - timedelta(hours=1)).timestamp())}
+    session[mfa.MARKER] = {
+        **session[mfa.MARKER], "at": int(timezone.now().timestamp()) - mfa.RECENT_SECONDS - 1,
+    }
     session.save()
     client.get(link)
     assert client.post(url("email_change_confirm"), {"password": PASSWORD}).url == url("mfa_challenge")

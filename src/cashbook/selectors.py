@@ -332,8 +332,7 @@ def accounts_overview(limit=MAX_ACCOUNTS):
     return accounts, overflow
 
 
-def period_summary(year, account_ids=None, *, cutoff=None):
-    """Bounded per-account annual projection from the same immutable rows."""
+def _period_summary_accounts(year, account_ids):
     start = date(year, 1, 1)
     end = date(year, 12, 31)
     account_query = CashAccount.objects.filter(opening_on__lte=end).order_by("name", "pk")
@@ -342,8 +341,11 @@ def period_summary(year, account_ids=None, *, cutoff=None):
     accounts = list(account_query[:MAX_ACCOUNTS + 1])
     if len(accounts) > MAX_ACCOUNTS:
         raise ValueError(f"Mehr als {MAX_ACCOUNTS} Kassenkonten. Bitte Auswahl eingrenzen.")
-    ids = [account.pk for account in accounts]
-    before = {
+    return start, end, accounts
+
+
+def _period_opening_before(ids, start):
+    return {
         row["account_id"]: (row["delta"] or 0)
         for row in CashEntry.objects.filter(account_id__in=ids, booking_date__lt=start)
         .values("account_id").annotate(delta=Sum(Case(
@@ -352,6 +354,9 @@ def period_summary(year, account_ids=None, *, cutoff=None):
             output_field=models.BigIntegerField(),
         )))
     }
+
+
+def _period_grouped_entries(ids, start, end):
     groups = defaultdict(lambda: defaultdict(int))
     grouped = CashEntry.objects.filter(
         account_id__in=ids, booking_date__gte=start, booking_date__lte=end,
@@ -361,84 +366,138 @@ def period_summary(year, account_ids=None, *, cutoff=None):
     for row in grouped:
         key = (row["category"], row["direction"], row["reversal_of__category"])
         groups[row["account_id"]][key] += row["amount"]
+    return groups
+
+
+def _period_category_sum(values, category, direction, original=None):
+    total = 0
+    for (entry_category, entry_direction, entry_original), amount in values.items():
+        if entry_category != category or entry_direction != direction:
+            continue
+        if original is not None and entry_original != original:
+            continue
+        total += amount
+    return total
+
+
+def _period_account_totals(values):
+    gross_income = _period_category_sum(values, "income", "in")
+    income_reversal = _period_category_sum(values, "reversal", "out", "income")
+    gross_expense = _period_category_sum(values, "expense", "out")
+    expense_reversal = _period_category_sum(values, "reversal", "in", "expense")
+    transfer_in = _period_category_sum(values, "transfer", "in")
+    transfer_out = _period_category_sum(values, "transfer", "out")
+    ledger_payment = _period_category_sum(values, "ledger_payment", "in")
+    ledger_payment_reversal = _period_category_sum(values, "reversal", "out", "ledger_payment")
+    ledger_refund = _period_category_sum(values, "ledger_refund", "out")
+    ledger_refund_reversal = _period_category_sum(values, "reversal", "in", "ledger_refund")
+    delta = sum(
+        amount if direction == "in" else -amount
+        for (_, direction, _), amount in values.items()
+    )
+    return {
+        "gross_income": gross_income,
+        "income_reversal": income_reversal,
+        "gross_expense": gross_expense,
+        "expense_reversal": expense_reversal,
+        "transfer_in": transfer_in,
+        "transfer_out": transfer_out,
+        "ledger_payment": ledger_payment,
+        "ledger_payment_reversal": ledger_payment_reversal,
+        "ledger_refund": ledger_refund,
+        "ledger_refund_reversal": ledger_refund_reversal,
+        "delta": delta,
+    }
+
+
+def _period_bounds(account, before_cents, delta, start, end):
+    opening_before = account.opening_cents if account.opening_on <= start else 0
+    opening_initial = (
+        account.opening_cents if start < account.opening_on <= end else 0
+    )
+    opening = opening_before + before_cents
+    closing = opening + opening_initial + delta
+    if opening < 0 or closing < 0:
+        raise ValueError("Kassenbestand ist negativ; Datenintegrität prüfen.")
+    if opening > MAX_CENTS or closing > MAX_CENTS:
+        raise ValueError("Kassenbestand überschreitet den zulässigen Höchstbetrag.")
+    return opening, opening_initial, closing
+
+
+def _period_account_summary(account, totals, *, event, reconciliation, bounds):
+    opening, opening_initial, closing = bounds
+    if event is not None:
+        event.balance_label = (
+            money(event.balance_cents) if event.balance_cents is not None else "—"
+        )
+    period_closed = bool(event and event.kind == "close")
+    period_mismatch = bool(period_closed and event.balance_cents != closing)
+    gross_income = totals["gross_income"]
+    income_reversal = totals["income_reversal"]
+    gross_expense = totals["gross_expense"]
+    expense_reversal = totals["expense_reversal"]
+    transfer_in = totals["transfer_in"]
+    transfer_out = totals["transfer_out"]
+    ledger_payment = totals["ledger_payment"]
+    ledger_payment_reversal = totals["ledger_payment_reversal"]
+    ledger_refund = totals["ledger_refund"]
+    ledger_refund_reversal = totals["ledger_refund_reversal"]
+    delta = totals["delta"]
+    return {
+        "account": account,
+        "opening_cents": opening,
+        "opening_label": money(opening),
+        "opening_initial_cents": opening_initial,
+        "opening_initial_label": money(opening_initial),
+        "gross_income_cents": gross_income,
+        "income_reversal_cents": income_reversal,
+        "income_cents": gross_income - income_reversal,
+        "income_label": money(gross_income - income_reversal),
+        "gross_expense_cents": gross_expense,
+        "expense_reversal_cents": expense_reversal,
+        "expense_cents": gross_expense - expense_reversal,
+        "expense_label": money(gross_expense - expense_reversal),
+        "transfer_in_cents": transfer_in,
+        "transfer_out_cents": transfer_out,
+        "transfer_in_label": money(transfer_in),
+        "transfer_out_label": money(transfer_out),
+        "transfer_hint": f"Abgang {money(transfer_out)}",
+        "ledger_payment_cents": ledger_payment - ledger_payment_reversal,
+        "ledger_refund_cents": ledger_refund - ledger_refund_reversal,
+        "ledger_payment_label": money(ledger_payment - ledger_payment_reversal),
+        "ledger_refund_label": money(ledger_refund - ledger_refund_reversal),
+        "ledger_hint": f"Rückbuchungen {money(ledger_refund - ledger_refund_reversal)}",
+        "closing_cents": closing,
+        "closing_label": money(closing),
+        "delta_cents": delta,
+        "delta_label": money(delta),
+        "reconciliation": reconciliation,
+        "period_event": event,
+        "period_closed": period_closed,
+        "period_mismatch": period_mismatch,
+    }
+
+
+def period_summary(year, account_ids=None, *, cutoff=None):
+    """Bounded per-account annual projection from the same immutable rows."""
+    start, end, accounts = _period_summary_accounts(year, account_ids)
+    ids = [account.pk for account in accounts]
+    before = _period_opening_before(ids, start)
+    groups = _period_grouped_entries(ids, start, end)
     reconciliations = latest_reconciliations(ids, as_of=end)
     periods = latest_period_events(ids, year, cutoff=cutoff)
     result = []
     for account in accounts:
-        values = groups.get(account.pk, {})
-        gross_income = sum(amount for (category, direction, _), amount in values.items()
-                           if category == "income" and direction == "in")
-        income_reversal = sum(amount for (category, direction, original), amount in values.items()
-                              if category == "reversal" and direction == "out" and original == "income")
-        gross_expense = sum(amount for (category, direction, _), amount in values.items()
-                            if category == "expense" and direction == "out")
-        expense_reversal = sum(amount for (category, direction, original), amount in values.items()
-                               if category == "reversal" and direction == "in" and original == "expense")
-        transfer_in = sum(amount for (category, direction, _), amount in values.items()
-                          if category == "transfer" and direction == "in")
-        transfer_out = sum(amount for (category, direction, _), amount in values.items()
-                           if category == "transfer" and direction == "out")
-        ledger_payment = sum(amount for (category, direction, _), amount in values.items()
-                             if category == "ledger_payment" and direction == "in")
-        ledger_payment_reversal = sum(amount for (category, direction, original), amount in values.items()
-                                      if category == "reversal" and direction == "out"
-                                      and original == "ledger_payment")
-        ledger_refund = sum(amount for (category, direction, _), amount in values.items()
-                            if category == "ledger_refund" and direction == "out")
-        ledger_refund_reversal = sum(amount for (category, direction, original), amount in values.items()
-                                     if category == "reversal" and direction == "in"
-                                     and original == "ledger_refund")
-        delta = sum(
-            amount if direction == "in" else -amount
-            for (_, direction, _), amount in values.items()
+        totals = _period_account_totals(groups.get(account.pk, {}))
+        bounds = _period_bounds(
+            account, before.get(account.pk, 0), totals["delta"], start, end,
         )
-        opening_before = account.opening_cents if account.opening_on <= start else 0
-        opening_initial = (account.opening_cents
-                           if start < account.opening_on <= end else 0)
-        opening = opening_before + before.get(account.pk, 0)
-        closing = opening + opening_initial + delta
-        if opening < 0 or closing < 0:
-            raise ValueError("Kassenbestand ist negativ; Datenintegrität prüfen.")
-        if opening > MAX_CENTS or closing > MAX_CENTS:
-            raise ValueError("Kassenbestand überschreitet den zulässigen Höchstbetrag.")
-        event = periods.get(account.pk)
-        if event is not None:
-            event.balance_label = money(event.balance_cents) if event.balance_cents is not None else "—"
-        period_closed = bool(event and event.kind == "close")
-        period_mismatch = bool(period_closed and event.balance_cents != closing)
-        account.summary = {
-            "account": account,
-            "opening_cents": opening,
-            "opening_label": money(opening),
-            "opening_initial_cents": opening_initial,
-            "opening_initial_label": money(opening_initial),
-            "gross_income_cents": gross_income,
-            "income_reversal_cents": income_reversal,
-            "income_cents": gross_income - income_reversal,
-            "income_label": money(gross_income - income_reversal),
-            "gross_expense_cents": gross_expense,
-            "expense_reversal_cents": expense_reversal,
-            "expense_cents": gross_expense - expense_reversal,
-            "expense_label": money(gross_expense - expense_reversal),
-            "transfer_in_cents": transfer_in,
-            "transfer_out_cents": transfer_out,
-            "transfer_in_label": money(transfer_in),
-            "transfer_out_label": money(transfer_out),
-            "transfer_hint": f"Abgang {money(transfer_out)}",
-            "ledger_payment_cents": ledger_payment - ledger_payment_reversal,
-            "ledger_refund_cents": ledger_refund - ledger_refund_reversal,
-            "ledger_payment_label": money(ledger_payment - ledger_payment_reversal),
-            "ledger_refund_label": money(ledger_refund - ledger_refund_reversal),
-            "ledger_hint": f"Rückbuchungen {money(ledger_refund - ledger_refund_reversal)}",
-            "closing_cents": closing,
-            "closing_label": money(closing),
-            "delta_cents": delta,
-            "delta_label": money(delta),
-            "reconciliation": reconciliations.get(account.pk),
-            "period_event": event,
-            "period_closed": period_closed,
-            "period_mismatch": period_mismatch,
-        }
+        account.summary = _period_account_summary(
+            account, totals,
+            event=periods.get(account.pk),
+            reconciliation=reconciliations.get(account.pk),
+            bounds=bounds,
+        )
         result.append(account)
     return result
 
@@ -626,11 +685,6 @@ def audit_entries(account=None, limit=25, *, account_ids=None, year=None):
         row.action_label = AUDIT_ACTION_LABELS.get(row.action, "Änderung")
         row.detail_lines = _audit_lines(row)
     return result
-
-
-def period_status(account, year):
-    event = CashPeriodEvent.objects.filter(account=account, year=year).order_by("-pk").first()
-    return event
 
 
 def periodic_balances(account, year):
