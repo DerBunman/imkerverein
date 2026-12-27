@@ -254,3 +254,36 @@ Recovery #89/#94 (17.12.2026): unreferenzierte Mitgliedschaftstypen dauerhaft ar
 ## Benutzeranleitung und Demo-Instanz (#208, v0.9.0)
 
 #208 ist als Core-Aufgabe in v0.9.0 aufgenommen (`depends: 68`); `77-prep` setzt #208 zusätzlich voraus, und L-12 umfasst #208. Die Anleitung umfasst ein vollständiges Mitglieder-PDF (alle normalen Mitgliedsfunktionen: Anmeldung/Konto, Nachrichten, Dokumente, Völker/Jahresmeldungen, Beiträge, Termine, Geräte, Sammelbestellungen) sowie geschlossene Funktions-PDFs je Verwaltungsfunktion (Geräteverwaltung, Sammelbestellungen, Redaktionssystem, Termine, Mitgliederverwaltung, Rollen/Rechte, Finanzen, Vereinsauftritt, Dokumente, Rundschreiben, Jahresablauf/Völkermeldungen), erzeugt aus `funktionen.json`, mit idempotent befüllbarer lokaler Demo-Instanz (IV-Brohltal-Branding, Theme A, `DEV_ANNUAL_DATE=2027-01-02`, synthetische Daten). Die Pflege ist über R23 und `tests/test_anleitung_demo.py` abgesichert. Keine Rollen-PDFs mehr, keine Änderungen an `src/`, keine Produktion und keine CI-Änderungen. Weitere Funktionen folgen erst nach ausdrücklicher Owner-Freigabe. Für die Dokumentation werden ausschließlich DeepSeek-Agenten verwendet. Siehe `docs/anleitung/README-AGENTEN.md` und `docs/agents/DECISIONS.md`.
+
+## Ergebnisoffene Repository-Prüfung 2026-12-27
+
+Die unabhängigen Prüfungen (DeepSeek Flash MAX und OpenAI Sol) sowie Gegenprüfung/Besprechung sind in [`docs/audits/2026-12-27-pruefung-flash.md`](audits/2026-12-27-pruefung-flash.md), [`docs/audits/2026-12-27-pruefung-sol.md`](audits/2026-12-27-pruefung-sol.md) und [`docs/audits/2026-12-27-pruefung-besprechung.md`](audits/2026-12-27-pruefung-besprechung.md) dokumentiert. Die daraus abgeleiteten Aufgaben stehen in [`docs/audits/2026-12-27-pruefung-aufgaben.md`](audits/2026-12-27-pruefung-aufgaben.md).
+
+Die 22 Aufgaben sind in `roadmap.json` als **optionale** v0.9.0-Knoten (`audit-*`) aufgenommen, um die Owner-Entscheidung über Umfang und Umsetzung abzubilden; die bestehenden Gates werden dadurch **nicht** verändert. **Owner-Freigabe 2026-12-28 (Grill):** Alle 22 Aufgaben werden im Integrationsbatch auf Branch `feature/255-audit-2026-12-27` und Tracking-Issue #255 umgesetzt; Merge/Deployment bleiben separat offen (siehe `docs/agents/DECISIONS.md`, Eintrag 2026-12-28). Sicherheitsrelevante Aufgaben (AUD-01, AUD-02, AUD-17, AUD-18, AUD-19) haben kein öffentliches GitHub-Issue und werden über GitHub Private Vulnerability Reporting bzw. vertraulich beim Owner verfolgt. Nicht-geheime Aufgaben sind als Issues #238–#254 angelegt; kritische Aufgaben sind mit `needs-independent-review` gekennzeichnet. Nichts davon ist umgesetzt oder abgenommen.
+
+| Audit-ID | Issue | Priorität | Kritisch (R28) | Kurzbeschreibung |
+|---|---|---|---|---|
+| AUD-01 | vertraulich | hoch | ja | Zentrale MFA-Frische für Finanzmutationen gemäß Aktionsmatrix |
+| AUD-02 | vertraulich | mittel | ja | Finanzexport-Schutzgrenze, Vertrag und Widerrufstest |
+| AUD-03 | [#238](https://github.com/DerBunman/imkerverein/issues/238) | mittel | ja | orders.0009: Bestandsprüfung und Upgrade-Test |
+| AUD-04 | [#239](https://github.com/DerBunman/imkerverein/issues/239) | mittel | ja | Bestellvorschau/CSV: Materialisierung messen und reduzieren |
+| AUD-05 | [#240](https://github.com/DerBunman/imkerverein/issues/240) | mittel | ja | orders/services.py fachlich schneiden |
+| AUD-06 | [#241](https://github.com/DerBunman/imkerverein/issues/241) | niedrig | ja | Kanonische Digest-Serialisierung teilen |
+| AUD-07 | [#242](https://github.com/DerBunman/imkerverein/issues/242) | mittel | ja | Komplexitäts-Hotspots Mitglieder-/Beitragsberichte |
+| AUD-08 | [#243](https://github.com/DerBunman/imkerverein/issues/243) | mittel | ja | Komplexitäts-Hotspots Events/Geräte/Kassenbuch |
+| AUD-09 | [#244](https://github.com/DerBunman/imkerverein/issues/244) | mittel | ja | editor_context im CMS zerlegen |
+| AUD-10 | [#245](https://github.com/DerBunman/imkerverein/issues/245) | mittel | ja | Geräte-Großdateien schneiden |
+| AUD-11 | [#246](https://github.com/DerBunman/imkerverein/issues/246) | mittel | ja | payments/finance_integrity.py schneiden |
+| AUD-12 | [#247](https://github.com/DerBunman/imkerverein/issues/247) | mittel | ja | fees/association_views.py + membership_reports.py schneiden |
+| AUD-13 | [#248](https://github.com/DerBunman/imkerverein/issues/248) | mittel | ja | orders/selectors.py, admin_views.py, models.py prüfen |
+| AUD-14 | [#249](https://github.com/DerBunman/imkerverein/issues/249) | mittel | ja | website/portal.py + fulfillment/services.py schneiden |
+| AUD-15 | [#250](https://github.com/DerBunman/imkerverein/issues/250) | niedrig | ja (Rechte-/Policy-Kandidaten) | Unreferenzierte Top-Level-Definitionen prüfen/bereinigen |
+| AUD-16 | [#251](https://github.com/DerBunman/imkerverein/issues/251) | niedrig | nein | Format-/E501-Policy entscheiden und dokumentieren |
+| AUD-17 | vertraulich | niedrig | ja | E-Mail-Wechsel-Pfad in Django-Logredaktion ergänzen |
+| AUD-18 | vertraulich | niedrig | ja | HTML-CSP-Enforcing qualifizieren und einführen |
+| AUD-19 | vertraulich | niedrig | ja | pg_hba.conf begrenzen oder Netzabhängigkeit dokumentieren/testen |
+| AUD-20 | [#252](https://github.com/DerBunman/imkerverein/issues/252) | mittel | nein | Doku-Widersprüche B06/Architektur/Benchmark bereinigen |
+| AUD-21 | [#253](https://github.com/DerBunman/imkerverein/issues/253) | niedrig | nein | Kerndokumente strukturieren, historische Blöcke verlagern |
+| AUD-22 | [#254](https://github.com/DerBunman/imkerverein/issues/254) | niedrig | nein | CI-/Pilot-Überschneidung nur nach Messung bewerten |
+
+Offene Owner-Entscheidungen aus der Prüfung (FIN-01-Aktionsmatrix, SOL-S01-Exportvertrag, Umgang mit Sicherheitsbefunden, E501-Policy, Umfang der Großdateien-Schnitte) stehen in [`docs/audits/2026-12-27-pruefung-aufgaben.md`](audits/2026-12-27-pruefung-aufgaben.md) und [`docs/agents/DECISIONS.md`](agents/DECISIONS.md). Die Besprechung protokolliert den offenen Komplexitätsnoten-Widerspruch (Flash 4, Sol 3) ungeglättet.
