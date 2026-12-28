@@ -68,6 +68,7 @@ def execute(request, payment_id, target_id, token, reason):
         raise ValidationError("Mitglied nicht gefunden.")
     ledger.check_payment_owner(payment)
     target = next(member for member in members if member.pk == target_id)
+    access.require_fresh(request, actor)
     releases = plan(payment)
     if submitted != identity(actor, payment, target, releases):
         raise ValidationError("Zahlungszuordnung inzwischen geändert. Bitte Vorschau neu öffnen.")

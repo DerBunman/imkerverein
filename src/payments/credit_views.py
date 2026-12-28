@@ -60,6 +60,7 @@ def execute(request, token):
     operation = data["operation"]
     expected = data["plans"]
     keys = list(Member.objects.filter(pk__in=expected).order_by("pk").select_for_update().values_list("pk", flat=True))
+    access.require_fresh(request, actor)
     if Allocation.objects.filter(source=credit.SOURCE, reference__startswith=f"{operation}:").exists():
         return {"amount": money(0), "count": 0, "skipped": 0, "repeated": True}
     current = credit.plans(keys)

@@ -151,12 +151,12 @@ def projection(assessment, revision, selection):
 @transaction.atomic
 def apply(request, member, campaign, *, expected_revision, expected_previous, reason, release_token_value=""):
     actor = catalog.locked_actor(request, permission=ADJUST)
-    mfa.require_recent(request, actor)
     member = Member.objects.select_for_update().get(pk=member.pk)
     if not (member_admin.allowed(request, member, member_admin.READ)
             or member_admin.allowed(request, member, member_admin.MANAGE)):
         raise PermissionDenied
     campaign = ColonyReportingYear.objects.select_for_update().get(pk=campaign.pk)
+    mfa.require_recent(request, actor)
     assessment = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
     if assessment is None:
         raise ValidationError("Keine Basisabrechnung vorhanden.")

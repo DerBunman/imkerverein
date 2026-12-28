@@ -521,7 +521,8 @@ Nach `make update` als lokales synthetisches Konto mit MFA und globalem `payment
   verrechnet Überzahlungen nicht mit offenen Positionen anderer Empfänger, exportiert `opening_reference`, gespeicherte Abgleichswerte mit getrennt markiertem
   aktuellem Buchbestand und pseudonymisiert UUID-Referenzen aller Formate inkl. kompakt deterministisch (`ID-<hash>`, joinbar, keine rohen UUIDs, kein
   pauschales `[UUID-redigiert]`, Dublettenkandidaten auf Payment-Referenz abgebildet); Export+Audit sind atomar und konsistent, beide Rechte werden frisch und
-  gemeinsam unter `RoleControl` vor dem Snapshot geprüft (Widerruf beider Richtungen → 403 ohne Audit). Strukturierte PII/Bankdaten und Gegenparteitext werden
+  gemeinsam unter `RoleControl` vor dem Snapshot geprüft (Widerruf beider Richtungen während der Autorisierungsprüfung → 403 ohne Audit; Widerruf nach deren
+  Commit wirkt erst auf Folgeanfragen und nicht mehr auf den laufenden Export). Strukturierte PII/Bankdaten und Gegenparteitext werden
   nicht exportiert, Freitext nur mit notwendigen Angaben pflegen (kann PII enthalten). Migrationen `cashbook.0003`/`0004` prüfen bestehende
   Transfer-/Ledger-Konsistenz und `CashLedgerLink`-Unveränderlichkeit fail-closed und verstärken die Trigger.
 - Migrationsprobe: `tests/integration/test_finance_cashbook_migration.py`; fachliche PostgreSQL-Suiten: `tests/integration/website_cms/test_cashbook.py`,

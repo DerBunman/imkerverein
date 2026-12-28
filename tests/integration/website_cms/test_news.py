@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from http import HTTPStatus
 from unittest.mock import patch
 
 import pytest
@@ -434,7 +435,7 @@ def test_editor_error_paths_preserve_audience_options_and_link_warnings(local_cm
     _, editor = account("editor-error-context", EDIT_CONTENT, PUBLISH_CONTENT,
                         PermissionCode.CONTENT_READ_INTERNAL)
     target_key, target = create_news(editor, title="Internes Ziel", audience="internal")
-    assert publish(editor, target_key, target).status_code == 302
+    assert publish(editor, target_key, target).status_code == HTTPStatus.FOUND
     source_key, source = create_news(editor, title="Öffentliche Quelle", audience="public")
     rich = rich_document({"type": "paragraph", "content": [{
         "type": "clubLink",
@@ -445,7 +446,7 @@ def test_editor_error_paths_preserve_audience_options_and_link_warnings(local_cm
         "audience": "internal", "rich": json.dumps(rich),
     }
     response = editor.post(path("edit", source_key), data)
-    assert response.status_code == 200
+    assert response.status_code == HTTPStatus.OK
     assert response.context["form"].errors
     assert response.context["editor_initial"] == rich
     assert response.context["link_warnings"] == []
@@ -456,7 +457,7 @@ def test_editor_error_paths_preserve_audience_options_and_link_warnings(local_cm
     }
     assert "Vorstandsnachrichten lesen" in form.fields["audience"].help_text
     failed = editor.post(path("publish", source_key), {"expected": source.pk, "confirm": ""})
-    assert failed.status_code == 409
+    assert failed.status_code == HTTPStatus.CONFLICT
     assert failed.context["message"] == "Bitte die Veröffentlichung ausdrücklich bestätigen."
     assert failed.context["can_edit"] and failed.context["can_publish"]
     assert failed.context["expected"] == source.pk
@@ -473,7 +474,7 @@ def test_editor_context_query_count_does_not_grow_with_history(local_cms):
     key, _ = create_news(editor, title="Historie", audience="public")
     url = path("edit", key)
     with CaptureQueriesContext(connection) as small:
-        assert editor.get(url).status_code == 200
+        assert editor.get(url).status_code == HTTPStatus.OK
     for index in range(5):
         revision = Revision.objects.create(
             document_id=key, author=user,
@@ -482,5 +483,5 @@ def test_editor_context_query_count_does_not_grow_with_history(local_cms):
         )
         Publication.objects.create(revision=revision, actor=user, effective_at=timezone.now())
     with CaptureQueriesContext(connection) as large:
-        assert editor.get(url).status_code == 200
+        assert editor.get(url).status_code == HTTPStatus.OK
     assert len(large) == len(small)

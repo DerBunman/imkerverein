@@ -566,7 +566,7 @@ sind unverändert. Es gibt weiterhin keine Reparaturfunktion und keine Schreibop
 - `finance_integrity_annual.py`: Jahresabrechnungs-/Korrektur-Snapshot- und Forderungsprüfungen.
 - `finance_integrity_association.py`: Verbandsnachweis-/Verbindlichkeitshelfer und SQL-Gegenproben.
 
-Alle nach AUD-10 verbliebenen öffentlichen/Seam-Top-Level-Namen aus `finance_integrity` (Funktionen, Konstanten,
+Alle nach AUD-10/AUD-15 verbliebenen öffentlichen/Seam-Top-Level-Namen aus `finance_integrity` (Funktionen, Konstanten,
 SQL-Konstanten und interne Helfer) bleiben aus `payments.finance_integrity` importierbar; `_synthetic_liability_id` wurde unter AUD-15 entfernt. Die
 bestehenden Patch-/Test-Seams `_association_billed`, `_scan_evidence_bases`, `_db_billed_rows`,
 `_db_remitted_rows` und `_apply_adjustment_row` bleiben Funktionen der Fassade und werden von der
@@ -574,8 +574,8 @@ Assoziations-Orchestrierung dort aufgelöst; bestehende Tests bleiben unverände
 Prüfregeln, Stichprobengrößen, Schwellen, Ausgaben, Queries, Transaktionsgrenzen oder Schreibpfade
 geändert.
 
-Vorher/Nachher-Metrik (alle 65 Top-Level-Funktionen/-Klassen AST-identisch, größte Funktion
-unverändert 56 Zeilen `_correction_findings`; Ruff-Projektprofil und ergänzende
+Vorher/Nachher-Metrik (alle 64 nach AUD-15 verbliebenen Top-Level-Funktionen/-Klassen AST-identisch, größte Funktion
+unverändert 56 Zeilen `_correction_findings`; die fünfte Definition `_synthetic_liability_id` wurde unter AUD-15 entfernt; Ruff-Projektprofil und ergänzende
 Komplexitätsprüfung `C901`/`PLR0911`/`PLR0912`/`PLR0913`/`PLR0915` ohne Befund):
 
 | Stand | Datei | Zeilen | Bytes |
@@ -590,7 +590,7 @@ Komplexitätsprüfung `C901`/`PLR0911`/`PLR0912`/`PLR0913`/`PLR0915` ohne Befund
 
 Die Fassade schrumpft um 1.137 Zeilen (−77,4 %); die größte Einzeldatei sinkt von 1.469 auf 380
 Zeilen (−74,0 %). Die Gesamtzeilen steigen durch Modul-Rahmen und explizite Reexports von 1.469 auf
-1.613; das ist kein fachlicher Zugewinn an Logik. Die neue API-/Import-Regression
+1.594; das ist kein fachlicher Zugewinn an Logik. Die neue API-/Import-Regression
 `tests/unit/test_finance_integrity_api.py` prüft Reexports, Seam-Auflösung und die 25er-Stichprobe
 ohne Datenbankzugriff.
 

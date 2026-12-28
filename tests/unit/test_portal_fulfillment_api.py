@@ -81,29 +81,30 @@ PORTAL_PUBLIC_NAMES = (
     "news_section",
 )
 
-NAVIGATION_KEYS = {
-    "annual-cycle", "circulars", "colony-admin", "colony-own", "contact-settings",
-    "equipment", "equipment-admin", "event-delivery", "events-calendar", "fees",
-    "fees-own", "finances", "fulfillment-admin", "identity", "internal", "member-admin",
-    "member-applications", "member-directory", "member-import", "membership-types", "news",
-    "notifications", "orders", "orders-admin", "pages", "profile", "protected-docs",
-    "protected-docs-admin", "protected-docs-shared", "roles", "security", "theme",
-}
+NAVIGATION_KEYS = (
+    "internal", "protected-docs", "protected-docs-shared", "protected-docs-admin",
+    "fees-own", "colony-own", "member-directory", "events-calendar", "pages", "news",
+    "contact-settings", "member-admin", "colony-admin", "member-applications",
+    "member-import", "fees", "finances", "annual-cycle", "event-delivery", "circulars",
+    "membership-types", "identity", "theme", "roles", "profile", "security",
+    "notifications", "equipment", "equipment-admin", "orders", "orders-admin",
+    "fulfillment-admin",
+)
 
-TASK_KEYS = {
-    "annual-assessments", "annual-changes", "annual-cycle", "annual-delivery",
-    "colony-admin", "colony-own", "equipment-extensions", "equipment-inventory",
-    "equipment-loan_extensions", "equipment-loan_notices", "equipment-loan_overdue",
-    "equipment-loan_transfers", "equipment-member_transfers", "equipment-notices",
-    "equipment-requests", "event-delivery", "fee-reminders", "fees-own",
-    "fulfillment-notices", "membership-applications", "orders-admin", "orders-member",
-    "profile-requests",
-}
+TASK_KEYS = (
+    "equipment-requests", "equipment-extensions", "equipment-notices",
+    "equipment-inventory", "equipment-loan_overdue", "equipment-loan_extensions",
+    "equipment-loan_notices", "equipment-member_transfers", "equipment-loan_transfers",
+    "orders-member", "orders-admin", "fulfillment-notices", "fees-own", "colony-own",
+    "colony-admin", "annual-assessments", "annual-changes", "annual-delivery",
+    "fee-reminders", "annual-cycle", "event-delivery", "profile-requests",
+    "membership-applications",
+)
 
-DASHBOARD_SECTION_KEYS = {
-    "board-equipment", "board-events", "board-fees", "board-finances", "board-orders",
-    "colony-information", "internal-news", "public-news", "tasks",
-}
+DASHBOARD_SECTION_KEYS = (
+    "tasks", "colony-information", "internal-news", "public-news", "board-finances",
+    "board-fees", "board-equipment", "board-orders", "board-events",
+)
 
 EXPECTED_MAX_TEXT = 300
 EXPECTED_MAX_SUPPLIER_ORDER_LINES = 500
@@ -132,9 +133,9 @@ def test_portal_facade_reexports_public_api_and_registries():
     assert portal.NAVIGATION is portal_registry.NAVIGATION
     assert portal.DASHBOARD is portal_registry.DASHBOARD
     assert portal.TASKS is portal_registry.TASKS
-    assert set(portal.NAVIGATION) == NAVIGATION_KEYS
-    assert set(portal.TASKS) == TASK_KEYS
-    assert set(portal.DASHBOARD) == DASHBOARD_SECTION_KEYS
+    assert tuple(portal.NAVIGATION) == NAVIGATION_KEYS
+    assert tuple(portal.TASKS) == TASK_KEYS
+    assert tuple(portal.DASHBOARD) == DASHBOARD_SECTION_KEYS
     assert portal.TASKS["fulfillment-notices"].count is portal.pending_fulfillment_notice_count
     assert portal.read_projection is portal_state.read_projection
     assert portal.render_navigation_permissions is portal_navigation.render_navigation_permissions

@@ -2,7 +2,8 @@ from html.parser import HTMLParser
 from unittest.mock import patch
 
 import pytest
-from django.test import Client
+from django.conf import settings
+from django.test import Client, RequestFactory
 from django.urls import reverse
 
 from accounts.models import User
@@ -55,6 +56,20 @@ def assert_page_contract(response, preset, *, portal=False):
     assert response["Content-Security-Policy"].startswith("default-src 'self';")
     assert "Content-Security-Policy-Report-Only" not in response
     return page
+
+
+def test_early_upload_limit_html_error_keeps_enforced_csp():
+    from website.media import UploadLimitMiddleware
+    from website.security_headers import ContentSecurityPolicy
+
+    assert settings.MIDDLEWARE.index("website.security_headers.ContentSecurityPolicy") < (
+        settings.MIDDLEWARE.index("website.media.UploadLimitMiddleware")
+    )
+    request = RequestFactory().post(reverse("website:media_upload", kwargs={"key": "theme"}))
+    request.META["CONTENT_LENGTH"] = str(100 * 1024 * 1024)
+    response = ContentSecurityPolicy(UploadLimitMiddleware(lambda _request: None))(request)
+    assert response.status_code == 413
+    assert response["Content-Security-Policy"].startswith("default-src 'self';")
 
 
 @pytest.mark.parametrize("preset", ["a", "b", "c"])

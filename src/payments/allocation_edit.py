@@ -66,6 +66,7 @@ def execute(request, payment_id, action, data):
     require_manual(payment)
     ledger.lock_member(payment.member_id)
     ledger.check_payment_owner(payment)
+    access.require_fresh(request, actor)
     reference = reference_for(actor, payment, action, data["token"])
     source = f"manual-{action}"
     cents = ledger.amount(data["amount_cents"])

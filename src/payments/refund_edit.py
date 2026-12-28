@@ -18,6 +18,7 @@ def execute(request, payment_id, data):
         ledger.check_payment_owner(payment)
     else:
         payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    access.require_fresh(request, actor)
     reference = allocation_edit.reference_for(actor, payment, "refund", data["token"])
     if not data["confirm"] or data["occurred_on"] is None:
         raise ValidationError("Tatsächlichen Geldabfluss bestätigen und Datum angeben.")

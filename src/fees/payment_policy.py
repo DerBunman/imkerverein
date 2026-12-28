@@ -50,6 +50,7 @@ def normalize_iban(value):
 @transaction.atomic
 def record(request, *, expected, valid_from, recipient, iban, before_days, after_days, reason):
     actor = locked_actor(request)
+    access.require_fresh(request, actor)
     reason = catalog.required_reason(reason)
     previous = latest()
     if expected != (previous.pk if previous else 0):

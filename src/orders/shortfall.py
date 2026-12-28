@@ -325,9 +325,9 @@ def shortfall_credit_preview(
 ):
     actor = _lock_actor(request)
     payment_access.require(request, manage=True)
-    mfa.require_recent(request, actor)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
     _require_member_scope(request, member)
+    mfa.require_recent(request, actor)
     existing, prepared = _shortfall_prepare(
         request, actor, order, campaign, member, expected, quantities, submission_id, reason,
         short_delivery_reference, final_short_delivery_confirmed,
@@ -397,9 +397,9 @@ def credit_shortfall(
 ):
     actor = _lock_actor(request)
     payment_access.require(request, manage=True)
-    mfa.require_recent(request, actor)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
     _require_member_scope(request, member)
+    mfa.require_recent(request, actor)
     existing, prepared = _shortfall_prepare(
         request, actor, order, campaign, member, expected, quantities, submission_id, reason,
         short_delivery_reference, final_short_delivery_confirmed,

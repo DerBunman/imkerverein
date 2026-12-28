@@ -39,17 +39,25 @@ def require(request, *, manage=False):
 
 
 def locked_actor(request):
-    """Serialize a finance write and recheck actor, global permission and fresh MFA."""
+    """Serialize a finance write and recheck actor and global permission."""
     role_admin.lock_control()
     actor = member_admin.actor_for(request, lock=True)
     if actor is None:
         raise PermissionDenied
     require(request, manage=True)
-    mfa.require_recent(request, actor)
     return actor
+
+
+def require_fresh(request, actor):
+    """Recheck the central MFA freshness after the write locks are held."""
+    mfa.require_recent(request, actor)
 
 
 @transaction.atomic
 def record(request, booking):
     actor = locked_actor(request)
+    if booking.member is not None:
+        from . import ledger
+        ledger.lock_member(booking.member.pk)
+    require_fresh(request, actor)
     return manual.book(actor, booking)

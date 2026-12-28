@@ -13,7 +13,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.debug import sensitive_variables
 
-from accounts import role_admin
+from accounts import mfa, role_admin
 from accounts.request_cache import read_cached
 from members import colony_reminders
 from notifications import mail, outbox
@@ -206,6 +206,7 @@ def record_manual(request, key, phase, *, expected, reason):
             raise ValidationError("Nachhaltung bereits dokumentiert.")
     if expected != (event.pk if event else 0):
         raise ValidationError("Erinnerungsstatus inzwischen geändert. Bitte neu laden.")
+    mfa.require_recent(request, actor)
     state = job.state if job else event.mail_state if event else ""
     if state in {"pending", "sending", "sent"}:
         raise ValidationError("Mailauftrag noch in Bearbeitung oder bereits angenommen.")
