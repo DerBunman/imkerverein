@@ -335,16 +335,16 @@ def shortfall_credit_preview(
         request, actor, order, campaign, member, expected, quantities, submission_id, reason,
         short_delivery_reference, final_short_delivery_confirmed,
     )
+    _require_campaign_scope(request, actor, campaign)
+    _require_member_scope(request, member)
+    payment_access.require(request, manage=True)
+    mfa.require_recent(request, actor)
     if existing is not None:
         return {
             "existing": existing, "release_plan": [], "total_cents": existing.total_cents,
             "release_token": "",  # nosec B105 - signed preview, not a password
             "positions": existing.positions,
         }
-    _require_campaign_scope(request, actor, campaign)
-    _require_member_scope(request, member)
-    payment_access.require(request, manage=True)
-    mfa.require_recent(request, actor)
     token = _shortfall_release_token(prepared["identity"])
     plan_rows = []
     plan = prepared["release_plan"]
@@ -413,12 +413,12 @@ def credit_shortfall(
         request, actor, order, campaign, member, expected, quantities, submission_id, reason,
         short_delivery_reference, final_short_delivery_confirmed,
     )
-    if existing is not None:
-        return existing
     _require_campaign_scope(request, actor, campaign)
     _require_member_scope(request, member)
     payment_access.require(request, manage=True)
     mfa.require_recent(request, actor)
+    if existing is not None:
+        return existing
     _verify_shortfall_release_token(release_token, prepared["identity"])
     positions = prepared["positions"]
     total_cents = prepared["total_cents"]
