@@ -178,7 +178,7 @@ Offen und nicht durch automatisierte Tests ersetzt:
 
 ## Modulaufteilung des Portals (AUD-14, 2026-12-28)
 
-`website.portal` bleibt die öffentliche Fassade und registriert beim Import weiterhin alle bisherigen 32 Navigationsadapter, 23 Aufgabenadapter und 9 Dashboard-Provider in derselben Reihenfolge. Registries (`NAVIGATION`, `DASHBOARD`, `TASKS`), Adaptertypen, Funktionsnamen und interne Seams bleiben aus `website.portal` importierbar und behalten dieselben Objektidentitäten. Sichtbarkeits-/Rechteprojektionen, Aufgaben-/Dashboard-Zähler, Navigation/CTAs, Read-Projection- und MFA-Regeln, Query-Budgets und Fehlercodes wurden nicht verändert; die Aufteilung trennt nur die Verantwortlichkeiten:
+`website.portal` bleibt die öffentliche Fassade und registriert beim Import weiterhin alle bisherigen 32 Navigationsadapter, 23 Aufgabenadapter und 9 Dashboard-Provider in derselben Reihenfolge. Registries (`NAVIGATION`, `DASHBOARD`, `TASKS`), Adaptertypen und die öffentlichen Funktionsnamen bleiben aus `website.portal` importierbar und behalten dieselben Objektidentitäten. Interne Modul-Globals sind keine zugesagten Monkeypatch-Ziele mehr (insbesondere `_READ_STATE` wird nicht reexportiert); geprüfte Registries/Seams bleiben stabil. Sichtbarkeits-/Rechteprojektionen, Aufgaben-/Dashboard-Zähler, Navigation/CTAs, Read-Projection- und MFA-Regeln, Query-Budgets und Fehlercodes wurden nicht verändert; die Aufteilung trennt nur die Verantwortlichkeiten:
 
 - `portal.py`: stabile Fassade mit Reexports und einmaliger Registrierungsinitialisierung.
 - `portal_registry.py`: `GROUPS`, `NavigationAdapter`, `TaskSource`, Registries, `register_*` und `route_matches`.

@@ -35,5 +35,3 @@ def ledger_violations():
         ~Q(payment__method__in=["bank", "cash"]) | Q(payment__donation_cents__gt=0),
     )
     return result
-
-

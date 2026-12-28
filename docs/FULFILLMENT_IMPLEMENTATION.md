@@ -61,15 +61,15 @@ Ausgeführt auf dem Arbeitsstand (isolierte PostgreSQL-Testinstanz, uncommitted 
 
 ## Modulaufteilung der Abwicklungsservices (AUD-14, 2026-12-28)
 
-`fulfillment.services` ist als öffentliche Fassade erhalten geblieben; die transaktionale Fachlogik aus #64/#65 ist entlang der bestehenden Verantwortungsgrenzen in fokussierte Module unter `src/fulfillment/` gegliedert. Alle bisherigen Top-Level-Namen (öffentliche Services, Konstanten und interne Helfer/Seams) bleiben aus `fulfillment.services` importierbar; `NOTICE_CLOSE_REASONS` bleibt dasselbe Objekt. Die bestehenden Idempotenz-/Digest-/Sperr-/Audit-/Statusregeln und Transaktionsgrenzen wurden nicht verändert:
+`fulfillment.services` ist als öffentliche Fassade erhalten geblieben; die transaktionale Fachlogik aus #64/#65 ist entlang der bestehenden Verantwortungsgrenzen in fokussierte Module unter `src/fulfillment/` gegliedert. Alle früheren eigenen Top-Level-Funktionen/Konstanten und geprüften Seams bleiben aus `fulfillment.services` importierbar; `NOTICE_CLOSE_REASONS` bleibt dasselbe Objekt. Nicht mehr alle früher transitiv importierten Fremdnamen (z. B. `SupplierOrder`, `OrderNotice`, `timezone`, `transaction`, `access`) werden reexportiert; im Repository gibt es dafür keine Zugriffe. Die bestehenden Idempotenz-/Digest-/Sperr-/Audit-/Statusregeln und Transaktionsgrenzen wurden nicht verändert:
 
-- `services.py`: Fassade, Reexports und Kompatibilitäts-Wrapper für `_supplier_order_number` (der bisherige `monkeypatch`-Seam auf `services.uuid4` bleibt wirksam).
+- `services.py`: Fassade, Reexports und Kompatibilitäts-Wrapper für `_supplier_order_number` (der Seam `services.uuid4` wirkt beim direkten Aufruf des Wrappers; `create_supplier_order` nutzt den modul-lokalen Helfer).
 - `services_common.py`: gemeinsame Konstanten, Eingabe-/Mengenvalidierung, Digest-/Audit-Helfer und `_required_submission_key`.
 - `services_supplier.py`: Lieferantenbestellung, Bestellmengen-Korrektur, Wareneingang und Wareneingangs-Korrektur.
-- `services_pickup.py`: Abholung, Abholkorrektur, Restmengenprojektion und `record_full_pickup_locked`; `_apply_pickup_transition` nimmt intern `full`/`any_credited` statt sechs Parametern entgegen (semantisch gleich, bestehende Aufrufer angepasst).
+- `services_pickup.py`: Abholung, Abholkorrektur, Restmengenprojektion und `record_full_pickup_locked`; der private Helfer `_apply_pickup_transition` nimmt intern `full`/`any_credited` statt sechs Parametern entgegen (semantisch gleich, bestehende Aufrufer angepasst; nicht als stabile externe Signatur zugesagt).
 - `services_notices.py`: Schließen offener Abholmitteilungen samt Outbox-Lockreihenfolge und manueller Abschluss.
 
-Vorher/Nachher-Metrik (Top-Level-Funktionen AST-vergleichend gegen `b911c23`; alle übrigen Funktionen sind AST-identisch, größte Funktionen unverändert `record_pickup`/`correct_pickup`; eigene AST-Zyklomatik unverändert max. 20):
+Vorher/Nachher-Metrik (Top-Level-Funktionen AST-vergleichend gegen `b911c23`; bis auf `_apply_pickup_transition`, `_supplier_order_number` und deren Aufrufer in `record_pickup`/`correct_pickup` sind die Funktionen AST-identisch; eigene AST-Zyklomatik unverändert max. 20):
 
 | Stand | Datei | Zeilen | Bytes |
 |---|---|---:|---:|

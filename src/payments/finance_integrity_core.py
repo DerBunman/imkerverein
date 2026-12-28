@@ -134,5 +134,3 @@ def _valid_positive_int(value):
 
 def _valid_optional_rate(value):
     return value is None or _valid_nonneg_int(value, MAX_RATE_CENTS)
-
-

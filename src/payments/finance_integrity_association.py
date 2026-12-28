@@ -332,5 +332,3 @@ def _check_liability_year(year, sources, skip_billed, invalid):
         or python["open"] > python["due"] or python["overpaid"] > python["paid"]
     ):
         invalid.add(_synthetic_year_id(year))
-
-

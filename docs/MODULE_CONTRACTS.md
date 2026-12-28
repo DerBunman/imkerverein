@@ -914,7 +914,8 @@ Details: `docs/FULFILLMENT_IMPLEMENTATION.md`.
   korrelierter SQL-Summe; bounded Queries und Wachstumstests.
 - Finanzexport `/verwaltung/finanzen/export/` (#67): zusätzlich zu globalem `payments.read`/`payments.manage` das globale privilegierte MFA-Recht
   `payments.export` (gescopte Grants genügen nicht); beide Rechte frisch und gemeinsam in einer unter `RoleControl` serialisierten Autorisierungstransaktion vor
-  dem Export-Snapshot (Widerruf in beide Richtungen → 403 ohne Export/Audit), CSRF-POST, GET-Formular lesend (inkl. `jahr`-Alias).
+  dem Export-Snapshot (Widerruf in beide Richtungen → 403 ohne Export/Audit; ein Widerruf nach Abschluss der Autorisierungstransaktion wirkt auf Folgeanfragen,
+  nicht mehr auf den laufenden Export), CSRF-POST, GET-Formular lesend (inkl. `jahr`-Alias).
   - Stichtagsbezogener deterministischer CSV-/XLSX-Export mit fester 20-Spalten-Allowlist (`MAX_COLUMNS=20`), Abschnitten für
     Forderungen/Revisionen/Korrekturen, Zahlungen (Brutto/Gebühr/Netto/Währung; unbekannt statt 0), Zuordnungen/Rücknahmen, Guthaben/Spenden, Rückbuchungen,
     Kontokorrekturen/Dubletten/Prüffälle, Kassenkonten (inkl. `opening_reference`)/Belege/laufende Salden/Transfers/Bestände/Abschlüsse/Abgleiche (gespeicherte
@@ -928,7 +929,8 @@ Details: `docs/FULFILLMENT_IMPLEMENTATION.md`.
     32-Hex-Formate) werden durch deterministische Pseudonyme `ID-<hash>` ersetzt (keine rohen UUIDs, kein pauschales `[UUID-redigiert]`, joinbar über
     Payment/Kassenbeleg/Zuordnung/Rücknahme/Rückbuchung/Guthaben/Umbuchung/Beitragsreferenz; Dublettenkandidaten werden auf die pseudonymisierte
     Payment-Referenz abgebildet), Freitextfelder als potenziell PII-haltige operatorgepflegte Geschäftsdaten dokumentiert und UI-Aussage angeglichen;
-    `FinanceExportRun`-Audit ohne Dateiinhalt/PII; Export+Audit atomar in PostgreSQL-`REPEATABLE READ`-Transaktion; keine echten Bank-/PayPal-Daten.
+    `FinanceExportRun`-Audit ohne Dateiinhalt/PII; Export+Audit atomar in PostgreSQL-`REPEATABLE READ`-Transaktion (ein Widerruf nach Abschluss der
+    Autorisierungstransaktion wirkt auf Folgeanfragen, nicht mehr auf den laufenden Export); keine echten Bank-/PayPal-Daten.
 - UI: gemeinsame Portal-Komponenten/Tables/Status/Forms/Pagination, Deutsch, Tastatur, 360px, keine doppelten IDs; bestehende Navigation „Finanzen“ deckt
   Kassenrouten ab; bewusst kein neuer Task-Adapter (keine Doppelzählung mit Zahlungserinnerungen). Details/Annahmen/offene Punkte:
   `docs/FINANCE_CASHBOOK_IMPLEMENTATION.md`.

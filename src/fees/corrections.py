@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F
 
+from accounts import mfa
 from accounts.permissions import PermissionCode
 from members import colonies, member_admin, reporting_clock, selectors
 from members.models import ColonyReportingYear, Member
@@ -150,6 +151,7 @@ def projection(assessment, revision, selection):
 @transaction.atomic
 def apply(request, member, campaign, *, expected_revision, expected_previous, reason, release_token_value=""):
     actor = catalog.locked_actor(request, permission=ADJUST)
+    mfa.require_recent(request, actor)
     member = Member.objects.select_for_update().get(pk=member.pk)
     if not (member_admin.allowed(request, member, member_admin.READ)
             or member_admin.allowed(request, member, member_admin.MANAGE)):

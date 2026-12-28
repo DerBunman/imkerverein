@@ -566,8 +566,8 @@ sind unverändert. Es gibt weiterhin keine Reparaturfunktion und keine Schreibop
 - `finance_integrity_annual.py`: Jahresabrechnungs-/Korrektur-Snapshot- und Forderungsprüfungen.
 - `finance_integrity_association.py`: Verbandsnachweis-/Verbindlichkeitshelfer und SQL-Gegenproben.
 
-Alle bisherigen Top-Level-Namen aus `finance_integrity` (öffentliche Funktionen, Konstanten,
-SQL-Konstanten und interne Helfer) bleiben aus `payments.finance_integrity` importierbar. Die
+Alle nach AUD-10 verbliebenen öffentlichen/Seam-Top-Level-Namen aus `finance_integrity` (Funktionen, Konstanten,
+SQL-Konstanten und interne Helfer) bleiben aus `payments.finance_integrity` importierbar; `_synthetic_liability_id` wurde unter AUD-15 entfernt. Die
 bestehenden Patch-/Test-Seams `_association_billed`, `_scan_evidence_bases`, `_db_billed_rows`,
 `_db_remitted_rows` und `_apply_adjustment_row` bleiben Funktionen der Fassade und werden von der
 Assoziations-Orchestrierung dort aufgelöst; bestehende Tests bleiben unverändert. Es wurden keine
@@ -581,14 +581,14 @@ Komplexitätsprüfung `C901`/`PLR0911`/`PLR0912`/`PLR0913`/`PLR0915` ohne Befund
 | Stand | Datei | Zeilen | Bytes |
 |---|---|---:|---:|
 | vorher | `finance_integrity.py` | 1.469 | 54.206 |
-| nachher | `finance_integrity.py` (Fassade) | 333 | 16.788 |
-| nachher | `finance_integrity_core.py` | 138 | 4.359 |
-| nachher | `finance_integrity_ledger.py` | 39 | 1.535 |
-| nachher | `finance_integrity_cashbook.py` | 377 | 13.398 |
-| nachher | `finance_integrity_annual.py` | 382 | 14.650 |
-| nachher | `finance_integrity_association.py` | 344 | 11.900 |
+| nachher | `finance_integrity.py` (Fassade) | 332 | 16.694 |
+| nachher | `finance_integrity_core.py` | 136 | 4.357 |
+| nachher | `finance_integrity_ledger.py` | 37 | 1.533 |
+| nachher | `finance_integrity_cashbook.py` | 375 | 13.396 |
+| nachher | `finance_integrity_annual.py` | 380 | 14.648 |
+| nachher | `finance_integrity_association.py` | 334 | 11.689 |
 
-Die Fassade schrumpft um 1.136 Zeilen (−77,3 %); die größte Einzeldatei sinkt von 1.469 auf 382
+Die Fassade schrumpft um 1.137 Zeilen (−77,4 %); die größte Einzeldatei sinkt von 1.469 auf 380
 Zeilen (−74,0 %). Die Gesamtzeilen steigen durch Modul-Rahmen und explizite Reexports von 1.469 auf
 1.613; das ist kein fachlicher Zugewinn an Logik. Die neue API-/Import-Regression
 `tests/unit/test_finance_integrity_api.py` prüft Reexports, Seam-Auflösung und die 25er-Stichprobe

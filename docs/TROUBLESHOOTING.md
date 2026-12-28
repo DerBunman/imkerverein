@@ -172,7 +172,7 @@ Für Produktion entsprechend `docker compose --project-directory "$PWD" --env-fi
 ## 12. MFA und Recovery
 
 - **Symptome:** TOTP wird abgelehnt, Wiederherstellungscode ungültig, MFA-Einrichtung/Ersatz fehlerhaft, Sitzung abgelaufen.
-- **Wahrscheinliche Ursachen:** Zeitabweichung/bereits genutzter Code (Replay-Schutz innerhalb 30 s), falsches Geheimnis/QR-Code nicht gescannt, Code verbraucht, Sitzung braucht erneute MFA-Bestätigung (z. B. Verwaltungsdelegation innerhalb 30 min), Recovery-Codes bereits verwendet.
+- **Wahrscheinliche Ursachen:** Zeitabweichung/bereits genutzter Code (Replay-Schutz innerhalb 30 s), falsches Geheimnis/QR-Code nicht gescannt, Code verbraucht, Sitzung braucht erneute MFA-Bestätigung (z. B. Verwaltungsdelegation innerhalb von 2 Stunden), Recovery-Codes bereits verwendet.
 - **Diagnose:** Keine Ausgabe von Seeds/Codes/QR! Lokal Logs prüfen (`dc_local logs --tail=100 app`), Konto-/MFA-Status über die vorhandene Kontooberfläche; Verwaltungsfunktionen nur mit lokalem synthetischem Konto.
 - **Sichere Lösung:** Uhrzeit/Gerät prüfen, unbenutzten Wiederherstellungscode verwenden, neu anmelden und frische MFA-Bestätigung durchführen; kein Zurücksetzen per E-Mail und keine manuelle DB-Manipulation. Keine Screenshots/Weitergabe von QR-/Wiederherstellungscodes. Bei produktivem Verlust: Recovery-Prozess ist offen/#73.
 - **Prüfung:** Anmeldung mit frischem TOTP/Recovery-Code, abgelaufene Sitzung erneut bestätigt.

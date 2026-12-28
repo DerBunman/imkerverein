@@ -373,5 +373,3 @@ def cashbook_findings(findings):
         "cashbook_invalid_state", CASHBOOK_INVALID_STATE,
         (MAX_CENTS, MAX_CENTS, today, MAX_CENTS, MAX_CENTS),
     )
-
-

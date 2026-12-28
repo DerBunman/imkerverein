@@ -378,5 +378,3 @@ def annual_findings(findings):
     adjustment_totals = _annual_adjustment_totals()
     _assessment_findings(findings, adjustment_totals)
     _correction_findings(findings, adjustment_totals)
-
-

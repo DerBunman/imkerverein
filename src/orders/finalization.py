@@ -2,8 +2,8 @@
 
 The preview, CSV and price finalization flow writes one consistent snapshot
 token, keeps the existing locks/guards and transactional boundaries, and keeps
-legacy patch seams (``orders.services.FINALIZATION_*`` and
-``orders.services._finalization_products``) effective through the facade.
+the legacy facade seams for the ``orders.services.FINALIZATION_*`` constants
+and ``orders.services._finalization_products`` effective through the facade.
 """
 import csv
 import hashlib
@@ -105,7 +105,7 @@ def _finalization_products(campaign, *, lock=False):
     totals = dict(
         OrderItem.objects.filter(
             campaign_product__campaign=campaign,
-            order__status__in=FINALIZATION_ACTIVE_STATUSES,
+            order__status__in=_service_module().FINALIZATION_ACTIVE_STATUSES,
         ).annotate(
             correction_delta=Coalesce(correction_subquery, Value(0), output_field=IntegerField()),
         ).annotate(
@@ -285,7 +285,7 @@ def _finalization_snapshot(
         page_size = _service_module().FINALIZATION_PREVIEW_ORDER_LIMIT
     active_orders = list(
         Order.objects.filter(
-            campaign=campaign, status__in=FINALIZATION_ACTIVE_STATUSES,
+            campaign=campaign, status__in=_service_module().FINALIZATION_ACTIVE_STATUSES,
         ).values("pk", "binding"),
     )
     binding_active = [row for row in active_orders if row["binding"]]
@@ -351,7 +351,9 @@ def _finalization_snapshot(
 
 
 def _finalization_token(data):
-    return signing.dumps(data["snapshot"], salt=FINALIZATION_PREVIEW_SALT, compress=True)
+    return signing.dumps(
+        data["snapshot"], salt=_service_module().FINALIZATION_PREVIEW_SALT, compress=True,
+    )
 
 
 def _finalization_preview_data_unlocked(request, campaign_id, expected, *, page=1):
@@ -417,6 +419,7 @@ def finalization_preview_csv(request, campaign_id, expected):
         count = 0
         total_receivable = 0
         max_rows = _service_module().FINALIZATION_CSV_MAX_ROWS
+        max_bytes = _service_module().FINALIZATION_CSV_MAX_BYTES
         for row in _iter_finalization_full_rows(campaign, price_map, due_on):
             count += 1
             if count > max_rows:
@@ -434,15 +437,15 @@ def finalization_preview_csv(request, campaign_id, expected):
                 import_csv.spreadsheet_safe_cell(campaign.title),
                 import_csv.spreadsheet_safe_cell(str(campaign.revision)),
             ])
-            if buffer.tell() > FINALIZATION_CSV_MAX_BYTES:
+            if buffer.tell() > max_bytes:
                 raise ValidationError(
-                    f"Die CSV-Vorschau ist größer als {FINALIZATION_CSV_MAX_BYTES // 1024} KiB. "
+                    f"Die CSV-Vorschau ist größer als {max_bytes // 1024} KiB. "
                     "Bitte Kampagne eingrenzen.",
                 )
         content = buffer.getvalue().encode("utf-8-sig")
-        if len(content) > FINALIZATION_CSV_MAX_BYTES:
+        if len(content) > max_bytes:
             raise ValidationError(
-                f"Die CSV-Vorschau ist größer als {FINALIZATION_CSV_MAX_BYTES // 1024} KiB. "
+                f"Die CSV-Vorschau ist größer als {max_bytes // 1024} KiB. "
                 "Bitte Kampagne eingrenzen.",
             )
         if (
@@ -469,8 +472,10 @@ def _verify_finalization_token(token, snapshot):
             "Bitte zuerst die Vorschau der Endpreise, Forderungen und Fälligkeiten laden und bestätigen.",
         )
     try:
+        service_module = _service_module()
         submitted = signing.loads(
-            token, salt=FINALIZATION_PREVIEW_SALT, max_age=FINALIZATION_PREVIEW_MAX_AGE,
+            token, salt=service_module.FINALIZATION_PREVIEW_SALT,
+            max_age=service_module.FINALIZATION_PREVIEW_MAX_AGE,
         )
     except signing.BadSignature:
         raise ValidationError(
