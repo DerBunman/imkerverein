@@ -1,12 +1,111 @@
 """Static safety checks for the #73 production provisioning and operations scripts."""
 from __future__ import annotations
 
+import json
 import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 PRODUCTION = ROOT / "deploy" / "production"
+INIT_NETWORK_BOUNDARY = "private Compose network boundary is the"
+OPERATIONS_NETWORK_BOUNDARIES = (
+    "internal Compose network `backend` (`internal: true`)",
+    "publishes no database port",
+)
+COMPOSE_CONFIG_COMMAND = (
+    "docker",
+    "compose",
+    "-f",
+    "compose.production.yaml",
+    "config",
+    "--no-interpolate",
+    "--format",
+    "json",
+)
+
+
+def _compose_config():
+    """Return normalized Compose JSON without interpolating environment values."""
+    try:
+        result = subprocess.run(
+            COMPOSE_CONFIG_COMMAND, cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+    except FileNotFoundError as error:
+        raise RuntimeError(
+            "Docker Compose ist für den Produktionsnetz-Guard erforderlich; "
+            "`docker compose` wurde nicht gefunden.",
+        ) from error
+    if result.returncode != 0:
+        detail = result.stderr.strip()[:1000] or "keine Fehlerausgabe"
+        raise RuntimeError(
+            "Docker Compose konnte compose.production.yaml nicht normalisieren "
+            f"(Exit {result.returncode}): {detail}",
+        )
+    try:
+        config = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        raise RuntimeError("Docker Compose lieferte kein gültiges JSON.") from error
+    if not isinstance(config, dict):
+        raise RuntimeError("Docker Compose lieferte kein JSON-Objekt.")
+    return config
+
+
+def _network_names(value):
+    if isinstance(value, dict):
+        keys = tuple(value)
+        return set(keys) if all(isinstance(key, str) for key in keys) else None
+    if isinstance(value, list) and all(isinstance(item, str) for item in value):
+        return set(value)
+    return None
+
+
+def _database_network_boundary_problems(config):
+    problems = []
+    services = config.get("services")
+    db_service = services.get("db") if isinstance(services, dict) else None
+    if not isinstance(db_service, dict):
+        problems.append("Compose-Service `db` fehlt oder ist kein Mapping.")
+    else:
+        networks = _network_names(db_service.get("networks"))
+        if networks is None:
+            problems.append("Netzwerke des `db`-Service sind nicht strukturell auswertbar.")
+        elif networks != {"backend"}:
+            problems.append(
+                "Der `db`-Service muss ausschließlich im internen `backend`-Netz liegen; "
+                f"gefunden: {sorted(networks)!r}.",
+            )
+        if db_service.get("ports"):
+            problems.append("Der `db`-Service darf keine Ports veröffentlichen.")
+        if db_service.get("network_mode") not in (None, ""):
+            problems.append("Der `db`-Service darf kein `network_mode` setzen.")
+    networks = config.get("networks")
+    backend = networks.get("backend") if isinstance(networks, dict) else None
+    if not isinstance(backend, dict) or backend.get("internal") is not True:
+        problems.append("Das Top-Level-Netz `backend` muss `internal: true` definieren.")
+    return problems
+
+
+def _database_network_documentation_problems(init_pg, operations):
+    problems = []
+    if INIT_NETWORK_BOUNDARY not in init_pg:
+        problems.append("init-pg.sh dokumentiert die private Compose-Netzgrenze nicht.")
+    problems.extend(
+        f"OPERATIONS.md dokumentiert die Netzgrenze nicht: {phrase!r}."
+        for phrase in OPERATIONS_NETWORK_BOUNDARIES
+        if phrase not in operations
+    )
+    return problems
+
+
+def _compose_config_fixture(*, db_fields=None, networks=None):
+    return {
+        "services": {
+            "db": {"networks": {"backend": None}} if db_fields is None else db_fields,
+        },
+        "networks": {"backend": {"internal": True}} if networks is None else networks,
+    }
 
 
 class ProductionRunbookTests(unittest.TestCase):
@@ -32,16 +131,81 @@ class ProductionRunbookTests(unittest.TestCase):
         self.assertIn("host all all 0.0.0.0/0 scram-sha-256", init_pg)
 
     def test_database_network_boundary_is_documented_and_guarded(self):
-        compose = (ROOT / "compose.production.yaml").read_text(encoding="utf-8")
+        config = _compose_config()
         init_pg = (PRODUCTION / "init-pg.sh").read_text(encoding="utf-8")
         operations = (ROOT / "docs" / "OPERATIONS.md").read_text(encoding="utf-8")
-        db_service = compose.split("  db:\n", 1)[1].split("  app:\n", 1)[0]
-        self.assertIn("networks: [backend]", db_service)
-        self.assertNotIn("ports:", db_service)
-        self.assertIn("backend:\n    internal: true", compose)
-        self.assertIn("private Compose network boundary is the", init_pg)
-        self.assertIn("internal Compose network `backend` (`internal: true`)", operations)
-        self.assertIn("publishes no database port", operations)
+        self.assertEqual(_database_network_boundary_problems(config), [])
+        self.assertEqual(
+            _database_network_documentation_problems(init_pg, operations), [],
+        )
+
+    def test_database_network_boundary_rejects_normalized_deviations(self):
+        cases = {
+            "additional-network": _compose_config_fixture(
+                db_fields={"networks": {"backend": None, "frontend": None}},
+            ),
+            "missing-db-service": {
+                "services": {},
+                "networks": {"backend": {"internal": True}},
+            },
+            "missing-networks": _compose_config_fixture(db_fields={}),
+            "unparseable-networks": _compose_config_fixture(db_fields={"networks": 42}),
+            "published-ports": _compose_config_fixture(db_fields={
+                "networks": {"backend": None},
+                "ports": [{"target": 5432, "published": "5432"}],
+            }),
+            "network-mode-host": _compose_config_fixture(db_fields={
+                "networks": {"backend": None},
+                "network_mode": "host",
+            }),
+            "backend-internal-false": _compose_config_fixture(
+                networks={"backend": {"internal": False}},
+            ),
+            "backend-internal-string": _compose_config_fixture(
+                networks={"backend": {"internal": "true"}},
+            ),
+            "backend-network-missing": _compose_config_fixture(networks={"frontend": None}),
+        }
+        for name, config in cases.items():
+            with self.subTest(name=name):
+                self.assertTrue(_database_network_boundary_problems(config))
+
+    def test_database_network_documentation_guard_rejects_missing_boundaries(self):
+        init_pg = "private Compose network boundary is the"
+        operations = (
+            "internal Compose network `backend` (`internal: true`)\n"
+            "publishes no database port\n"
+        )
+        self.assertEqual(
+            _database_network_documentation_problems(init_pg, operations), [],
+        )
+        cases = {
+            "missing-init-guard": ("", operations),
+            "missing-port-statement": (
+                init_pg, operations.replace("publishes no database port", ""),
+            ),
+            "wrong-internal-wording": (
+                init_pg, operations.replace("`internal: true`", "`internal: false`"),
+            ),
+        }
+        for name, (broken_init, broken_operations) in cases.items():
+            with self.subTest(name=name):
+                self.assertTrue(
+                    _database_network_documentation_problems(broken_init, broken_operations),
+                )
+
+    def test_compose_config_failure_is_explicit(self):
+        with (
+            mock.patch("subprocess.run", side_effect=FileNotFoundError),
+            self.assertRaisesRegex(RuntimeError, "Docker Compose"),
+        ):
+            _compose_config()
+        failed = subprocess.CompletedProcess([], 1, "", "compose unavailable")
+        with (
+            mock.patch("subprocess.run", return_value=failed),
+            self.assertRaisesRegex(RuntimeError, "Exit 1"),
+        ):
+            _compose_config()
 
     def test_operations_script_locks_pauses_writers_and_is_fail_closed(self):
         ops = (PRODUCTION / "ops.sh").read_text(encoding="utf-8")
