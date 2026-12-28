@@ -72,6 +72,7 @@ REPLAY_SERVICES = ("preview", "credit")
 RACE_TIMEOUT_SECONDS = 20
 LOCK_POLL_SECONDS = 0.01
 GRANT_VALID_FROM_MARGIN = timedelta(minutes=5)
+GRANT_EXPIRY_WINDOW = timedelta(seconds=60)
 FEE_REFERENCE_DAY = date(2043, 1, 1)
 FEE_TODAY = date(2043, 1, 2)
 FEE_TOTAL_10_CENTS = 2200
@@ -97,10 +98,16 @@ class _Clock:
 
 
 @contextmanager
-def _mfa_expiry(monkeypatch):
+def _controlled_clock(monkeypatch):
     clock = _Clock(timezone.now())
     with monkeypatch.context() as patch:
         patch.setattr(mfa.timezone, "now", clock)
+        yield clock
+
+
+@contextmanager
+def _mfa_expiry(monkeypatch):
+    with _controlled_clock(monkeypatch) as clock:
         yield lambda: clock.advance(mfa.RECENT_SECONDS + 1)
 
 
@@ -244,26 +251,15 @@ def _grant_update_invalidator(grant_ids, values):
     return invalidate
 
 
-def _direct_grant_invalidation(user_id, invalidation, *permissions):
+def _direct_grant_revocation(user_id, *permissions):
     grant_ids = _active_grant_ids(user_id, *permissions)
-    if invalidation == "grant_revoked":
-        revoked_at = timezone.now()
-        invalidate = _grant_update_invalidator(grant_ids, {"revoked_at": revoked_at})
-
-        def verify():
-            assert DirectPermissionGrant.objects.filter(
-                pk__in=grant_ids, revoked_at=revoked_at,
-            ).count() == len(grant_ids)
-
-        return invalidate, verify
-    expires_at = timezone.now()
-    invalidate = _grant_update_invalidator(grant_ids, {"valid_until": expires_at})
+    revoked_at = timezone.now()
+    invalidate = _grant_update_invalidator(grant_ids, {"revoked_at": revoked_at})
 
     def verify():
         assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, valid_until=expires_at, revoked_at__isnull=True,
+            pk__in=grant_ids, revoked_at=revoked_at,
         ).count() == len(grant_ids)
-        assert expires_at <= timezone.now()
 
     return invalidate, verify
 
@@ -283,12 +279,27 @@ def _run_denied_write(monkeypatch, invalidation, scenario, *permissions):
     if invalidation == "mfa":
         with _mfa_expiry(monkeypatch) as expire:
             outcome = _run_locked_write(actor_id, client, hold_lock, perform, expire)
-    else:
-        invalidate, verify = _direct_grant_invalidation(
-            actor_id, invalidation, *permissions,
-        )
+    elif invalidation == "grant_revoked":
+        invalidate, verify = _direct_grant_revocation(actor_id, *permissions)
         outcome = _run_locked_write(actor_id, client, hold_lock, perform, invalidate)
         verify()
+    else:
+        grant_ids = _active_grant_ids(actor_id, *permissions)
+        expires_at = timezone.now() + GRANT_EXPIRY_WINDOW
+        updated = DirectPermissionGrant.objects.filter(
+            pk__in=grant_ids, valid_until__isnull=True, revoked_at__isnull=True,
+        ).update(valid_until=expires_at)
+        assert updated == len(grant_ids)
+        with _controlled_clock(monkeypatch) as clock:
+            assert expires_at > timezone.now()
+            outcome = _run_locked_write(
+                actor_id, client, hold_lock, perform,
+                lambda: setattr(clock, "now", expires_at),
+            )
+            assert expires_at <= timezone.now()
+        assert DirectPermissionGrant.objects.filter(
+            pk__in=grant_ids, valid_until=expires_at, revoked_at__isnull=True,
+        ).count() == len(grant_ids)
     _assert_lock_denied(outcome, invalidation)
 
 
