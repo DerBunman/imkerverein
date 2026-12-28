@@ -360,6 +360,19 @@ Owner-Entscheidungen 2026-12-28 aus dem Grill zur Umsetzung der 22 Audit-Aufgabe
 
 Umfang/Betroffene Regel: Umsetzung der Prüfung 2026-12-27, MFA-Frische, Aufgaben/Ticketpflege, CI-Freigabe; [Aufgaben](../audits/2026-12-27-pruefung-aufgaben.md), [Besprechung](../audits/2026-12-27-pruefung-besprechung.md), #255, #238–#254.
 
+### 2026-12-28 — Grill vor Merge (PR #256)
+
+Owner-Entscheidungen aus dem Grill vor Merge des Integrationsbatches #255. Sie ändern keine Produktions-/Release-Gates; Merge und Pilot-Deployment bleiben getrennte, ausdrücklich freigegebene Schritte.
+
+- **Qualitätsratchet:** Gezielter Rest-Pass statt vollständiger Bereinigung. Sechs eindeutig sichere `src/`-Befunde wurden in `4d1f67a` behoben; 42 verbleibende `src/`-Befunde (überwiegend verschobene Bestandsfunktionen mit Komplexitäts-/Parameterbefunden in Finanz-, Order-, MFA-/Locking- und Gerätepfaden) sowie explizite Testwerte und verschobene Befunde sind als dokumentierte Owner-Ausnahme akzeptiert. Keine `noqa`-/Ignore-/Baseline-/Gate-Änderung; #178 bleibt offen. Stand am Kandidaten `bc299c9`: gegen festen Checkpoint `ef334a9` 1821 added / 147 removed (1208 → 2882), gegen Branch-Basis `4691612` 87 added / 80 removed (2875 → 2882); die neuen P3-Tests erzeugen keine zusätzlichen erweiterten Ruff-Befunde.
+- **P3-Nachweise:** Die sicherheitsnahen P3-Punkte wurden in `bc299c9` umgesetzt: echte Zwei-Verbindungs-Tests für MFA-/Grant-Ablauf während Sperrwartezeit auf sechs Finanzpfaden (`tests/integration/website_cms/test_finance_lock_rechecks.py`) und Compose-Netzguard mit kanonischer Normalisierung über `docker compose config --no-interpolate --format json` (`deploy/ci/test_production_runbook.py`). Die übrigen P3-Test-/UI-Nachweise werden als Follow-up in #258 verfolgt.
+- **CSP-Browserqualifikation:** Die erzwungene HTML-CSP wurde am 2026-12-28 vor Merge lokal auf einem synthetischen Stack in einem echten Browser qualifiziert: öffentliche Seiten (`/`, `/kontakt/`, `/mitglied-werden/`, `/nachrichten/`, `/lizenz/`), Anmeldung/MFA, Dashboard, CMS-Editor mit Texteingabe, Bild-Upload und Entwurfsspeicherung sowie Theme-/Identitätsseiten; Desktop 1366 px und Mobil 360 px, Keyboard-Tab-Fokus; keine CSP-Verstöße, keine JavaScript-Konsolenfehler durch CSP, kein horizontaler Überlauf. Die übergreifende Editor-E2E-/Screenreader-Qualifikation bleibt in #258 offen.
+- **Sicherheits-Tracking:** Die vertraulichen Aufgaben AUD-01/02/17/18/19 werden nach Merge mit Umsetzungs-/Reviewnachweis privat geschlossen; kein öffentliches Advisory, solange keine Ausnutzung oder Exposition belegt ist.
+- **Merge und Issues:** Merge von PR #256 per Merge Commit, anschließend Branch löschen und die Aufgabenissues #238/#240–#253 mit Merge-Nachweis schließen; Tracking-Issue #255 danach schließen. Die Merge-Freigabe steht unter dem Vorbehalt der vorherigen grünen Prüfungen einschließlich finalem unabhängigem Sol-Review.
+- **Pilot-Deployment:** Nach Merge ist das technische Pilot-Deployment auf dem VPS über `deploy-pilot.yml` ausdrücklich freigegeben. Kein Produktionsbetrieb, kein Live-SMTP, keine Live-Zahlungen und keine echten Mitgliederimporte; die Abgrenzungen aus ADR-0024 und RELEASE_GATES bleiben bestehen. `audit_order_invariants` bleibt vor jedem späteren Orders-Deployment auf realem Bestand durch den Betreiber auszuführen.
+
+Umfang/Betroffene Regel: Grill vor Merge von #255/PR #256, Qualitätsratchet, P3-Nachweise, CSP-Abnahme, Sicherheits-Tracking, Merge und Pilot-Deployment; [Aufgaben](../audits/2026-12-27-pruefung-aufgaben.md), #255, #258.
+
 ## Owner-bestätigte aus Audit 2026-12-18 abgeleitete Invarianten
 
 Am 2026-12-18 durch den Owner bestätigt; Quelle: [docs/audits/2026-12-18-audit-report.md](../audits/2026-12-18-audit-report.md). Die Regeln stehen in [DOMAIN_RULES.md](DOMAIN_RULES.md#aus-audit-2026-12-18-abgeleitete-invarianten-owner-bestätigt-2026-12-18):
