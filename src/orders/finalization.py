@@ -303,7 +303,6 @@ def _finalization_snapshot(
             pending_base.select_for_update(of=("self",)).select_related("member").order_by("pk"),
         )
         pending_member_ids = {order.member_id for order in pending_orders}
-        _finalization_member_access(request, pending_member_ids)
         if pending_member_ids:
             members = {
                 member.pk: member for member in Member.objects.select_for_update().filter(
@@ -312,6 +311,7 @@ def _finalization_snapshot(
             }
             for order in pending_orders:
                 order.member = members[order.member_id]
+        _finalization_member_access(request, pending_member_ids)
     else:
         pending_member_ids = set(pending_base.values_list("member_id", flat=True).distinct())
         _finalization_member_access(request, pending_member_ids)
@@ -502,6 +502,7 @@ def finalize_campaign_prices(request, campaign_id, expected, preview_token=""): 
     _verify_finalization_token(preview_token, data["snapshot"])
     if not access.can_manage_campaign_for(request, actor, campaign):
         raise PermissionDenied
+    _finalization_member_access(request, {order.member_id for order in data["pending_orders"]})
     mfa.require_recent(request, actor)
     details = []
     for row_data in data["product_rows"]:

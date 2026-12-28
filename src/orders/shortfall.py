@@ -25,6 +25,7 @@ from .services_common import (
     _lock_actor,
     _member_details,
     _parse_order_quantity,
+    _require_campaign_scope,
     _require_member_scope,
     _require_reason,
     _submission_key,
@@ -326,6 +327,7 @@ def shortfall_credit_preview(
     actor = _lock_actor(request)
     payment_access.require(request, manage=True)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
+    _require_campaign_scope(request, actor, campaign)
     _require_member_scope(request, member)
     payment_access.require(request, manage=True)
     mfa.require_recent(request, actor)
@@ -339,6 +341,10 @@ def shortfall_credit_preview(
             "release_token": "",  # nosec B105 - signed preview, not a password
             "positions": existing.positions,
         }
+    _require_campaign_scope(request, actor, campaign)
+    _require_member_scope(request, member)
+    payment_access.require(request, manage=True)
+    mfa.require_recent(request, actor)
     token = _shortfall_release_token(prepared["identity"])
     plan_rows = []
     plan = prepared["release_plan"]
@@ -399,6 +405,7 @@ def credit_shortfall(
     actor = _lock_actor(request)
     payment_access.require(request, manage=True)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
+    _require_campaign_scope(request, actor, campaign)
     _require_member_scope(request, member)
     payment_access.require(request, manage=True)
     mfa.require_recent(request, actor)
@@ -408,6 +415,10 @@ def credit_shortfall(
     )
     if existing is not None:
         return existing
+    _require_campaign_scope(request, actor, campaign)
+    _require_member_scope(request, member)
+    payment_access.require(request, manage=True)
+    mfa.require_recent(request, actor)
     _verify_shortfall_release_token(release_token, prepared["identity"])
     positions = prepared["positions"]
     total_cents = prepared["total_cents"]
