@@ -13,6 +13,7 @@ from .membership_report_constants import (
     MAX_HISTORY_ROWS,
     MAX_LEGACY_REVIEW_BYTES,
     MAX_MEMBERS,
+    SNAPSHOT_DIGEST_VERSION,
 )
 from .membership_report_legacy_tokens import legacy_report_metadata
 from .membership_report_snapshots import snapshot_digest, valid_snapshot_payload
@@ -34,7 +35,8 @@ def _validate_legacy_evidence(report, *, allow_verified):
         return
     if not (allow_verified and report.snapshot_evidence_status == "verified"
             and report.snapshot_count is not None and report.snapshot_digest is not None
-            and report.snapshot_digest_version == 2 and report.snapshot_key_id is not None):
+            and report.snapshot_digest_version == SNAPSHOT_DIGEST_VERSION
+            and report.snapshot_key_id is not None):
         raise ValidationError("Nur ein unveränderter bekannter Altbericht ohne Integritätsnachweis kann geprüft werden.")
 
 
@@ -148,7 +150,8 @@ def _legacy_coverage_links(known_ids, *, lock):
 def _known_report_digest_key(item, rows):
     if (item.snapshot_evidence_status != "verified" or item.snapshot_count is None
             or item.snapshot_count != len(rows) or item.snapshot_digest is None
-            or item.snapshot_digest_version != 2 or item.snapshot_key_id is None):
+            or item.snapshot_digest_version != SNAPSHOT_DIGEST_VERSION
+            or item.snapshot_key_id is None):
         raise ValidationError("Ein anderer Stand der Vorgänger-/Nachfolgerkette ist nicht vollständig belegt.")
     return next(
         (key for key_id, key in settings.MEMBERSHIP_REPORT_HMAC_KEYS

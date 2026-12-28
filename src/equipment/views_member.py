@@ -178,7 +178,7 @@ def _member_target_choices(member, search):
 def _member_loan_transfers(member, all_transfers):
     return [
         transfer for transfer in all_transfers
-        if transfer.from_member_id == member.pk or transfer.to_member_id == member.pk
+        if member.pk in (transfer.from_member_id, transfer.to_member_id)
     ]
 
 

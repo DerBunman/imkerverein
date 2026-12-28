@@ -155,10 +155,7 @@ def update_asset(request, asset_id, **fields):
         "condition": (fields["condition"] or "").strip(),
         "accessories": (fields["accessories"] or "").strip(),
         "storage_location": (fields["storage_location"] or "").strip(),
-        "public_location": (
-            fields["public_location"] if "public_location" in fields
-            else asset.public_location
-        ).strip(),
+        "public_location": fields.get("public_location", asset.public_location).strip(),
         "max_loan_days": max_loan_days,
     }
     changes = {

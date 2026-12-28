@@ -7,7 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.utils.crypto import constant_time_compare
 
-from .membership_report_constants import MAX_HISTORY_ROWS, MAX_MEMBERS
+from .membership_report_constants import MAX_HISTORY_ROWS, MAX_MEMBERS, SNAPSHOT_DIGEST_VERSION
 from .models import AssociationReport, AssociationReportCoverage, AssociationReportRow
 from .report_baseline import MAX_REPORTS, effective_snapshot
 
@@ -42,7 +42,8 @@ def previous_snapshot(campaign, recipient, reports, predecessor):
             continue
         rows = rows_by_report[report.pk]
         if (report.snapshot_evidence_status != "verified" or report.snapshot_count is None
-                or report.snapshot_digest is None or report.snapshot_digest_version != 2
+                or report.snapshot_digest is None
+                or report.snapshot_digest_version != SNAPSHOT_DIGEST_VERSION
                 or report.snapshot_key_id is None):
             raise ValidationError("Für diesen historischen Meldestand fehlt ein geprüfter Integritätsnachweis; bitte manuell dokumentiert klären.")
         if len(rows) != report.snapshot_count:

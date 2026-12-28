@@ -13,6 +13,7 @@ from members.models import ColonyReportingYear
 from .membership_report_constants import (
     LEGACY_ATTESTATION_SALT,
     LEGACY_ATTESTATION_TOKEN_AGE,
+    SNAPSHOT_DIGEST_VERSION,
 )
 from .membership_report_legacy_review import legacy_report_review_data
 from .membership_report_legacy_tokens import (
@@ -98,7 +99,7 @@ def record_legacy_attestation(request, campaign_id, report_id, token, review_tok
         )
         if (prior is not None and report.snapshot_count == payload.get("snapshot_count")
                 and report.snapshot_digest == payload.get("snapshot_digest")
-                and report.snapshot_digest_version == 2
+                and report.snapshot_digest_version == SNAPSHOT_DIGEST_VERSION
                 and report.snapshot_key_id == payload.get("snapshot_key_id")
                 and matching_key is not None
                 and constant_time_compare(
