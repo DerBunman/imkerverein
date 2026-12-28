@@ -22,7 +22,7 @@ MARKER = "club_mfa_verified"
 PENDING = "club_mfa_pending"
 LOGIN_PENDING = "club_login_pending"
 ENROLLMENT_SECONDS = 600
-RECENT_SECONDS = 1800
+RECENT_SECONDS = 7200
 PRIVILEGED = tuple(code for code, rule in CATALOG.items() if rule.privileged)
 
 
@@ -130,7 +130,7 @@ class RecentMFARequired(PermissionDenied):
 
 
 def require_recent(request, user, *, message=(
-    "Für diese Finanzaktion ist eine in den letzten 30 Minuten bestätigte MFA erforderlich."
+    "Für diese Finanzaktion ist eine in den letzten 2 Stunden bestätigte MFA erforderlich."
 )):
     """Single central freshness gate (FIN-01), called under the action lock."""
     if user is None or not verified_for(request, user, recent=True):

@@ -127,10 +127,6 @@ def _completion_statuses(years):
     return result
 
 
-def _completion_status(year):
-    return _completion_statuses({year}).get(year, {})
-
-
 def _responsible_label(step):
     parts = []
     if step.responsible_role_id and step.responsible_role:

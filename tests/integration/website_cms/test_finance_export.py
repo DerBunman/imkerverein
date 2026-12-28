@@ -928,6 +928,69 @@ def test_export_revocation_of_base_right_between_checks_blocks(local_cms, monkey
     assert not FinanceExportRun.objects.exists()
 
 
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize(
+    ("base_code", "revoked_code"),
+    [
+        (MANAGE, EXPORT),
+        (READ, READ),
+    ],
+    ids=("revoke-export-right", "revoke-base-right"),
+)
+def test_export_revocation_after_authorization_commit_keeps_running_export(
+    local_cms, monkeypatch, base_code, revoked_code,
+):
+    """Document the deliberate Option A boundary after the authorization commit.
+
+    ``require_export_actor`` commits its own RoleControl-serialized
+    authorization transaction before ``build_export`` opens the REPEATABLE READ
+    snapshot. A revocation committed in that window therefore must not abort
+    the already authorized export (CSV plus exactly one audit row), but it must
+    block every follow-up request without creating another audit row.
+    """
+    actor, client = account(
+        f"export-revoke-after-auth-{revoked_code.value}", base_code, EXPORT,
+    )
+    original_build = finance_export.build_export
+    revoked = []
+
+    def revoke_then_build(actor_user, data):
+        assert not connection.in_atomic_block
+        assert actor_user.pk == actor.pk
+
+        def revoke():
+            close_old_connections()
+            try:
+                updated = DirectPermissionGrant.objects.filter(
+                    user_id=actor.pk, permission=revoked_code,
+                ).update(revoked_at=timezone.now())
+                assert updated == 1
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pool.submit(revoke).result(timeout=30)
+        revoked.append(revoked_code)
+        return original_build(actor_user, data)
+
+    monkeypatch.setattr(finance_export, "build_export", revoke_then_build)
+    url = reverse("payments:finance_export")
+    response = client.post(url, export_data())
+    assert revoked == [revoked_code]
+    assert response.status_code == HTTPStatus.OK
+    assert response["Content-Type"].startswith("text/csv")
+    assert response["Content-Disposition"].endswith('.csv"')
+    header, rows = parse_csv(response.content)
+    assert header == list(finance_export.COLUMNS)
+    run = FinanceExportRun.objects.get()
+    assert run.actor == actor and run.file_format == "csv"
+    assert run.row_count == len(rows)
+    assert FinanceExportRun.objects.count() == 1
+    follow_up = client.post(url, export_data())
+    assert follow_up.status_code == HTTPStatus.FORBIDDEN
+    assert FinanceExportRun.objects.count() == 1
+
+
 def test_export_cutoff_filters_receivable_creation_period_events_and_refund_release(local_cms):
     actor, client = account("export-stichtag-consistent", MANAGE, EXPORT)
     today = timezone.localdate()

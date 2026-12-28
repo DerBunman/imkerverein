@@ -18,7 +18,7 @@ from accounts.request_cache import read_cached
 from members import colony_reminders
 from notifications import mail, outbox
 from notifications.models import OutboxMessage
-from payments import balances, ledger
+from payments import access, balances, ledger
 from payments.models import Receivable
 
 from . import catalog, payment_policy
@@ -200,10 +200,11 @@ def record_manual(request, key, phase, *, expected, reason):
         raise ValidationError("Forderung inzwischen erledigt.")
     if event:
         event = FeeReminderEvent.objects.select_for_update().get(pk=event.pk)
-        if event.manual_at:
-            if event.manual_by_id == actor.pk and event.manual_reason == reason:
-                return event
-            raise ValidationError("Nachhaltung bereits dokumentiert.")
+    access.require_fresh(request, actor)
+    if event and event.manual_at:
+        if event.manual_by_id == actor.pk and event.manual_reason == reason:
+            return event
+        raise ValidationError("Nachhaltung bereits dokumentiert.")
     if expected != (event.pk if event else 0):
         raise ValidationError("Erinnerungsstatus inzwischen geändert. Bitte neu laden.")
     state = job.state if job else event.mail_state if event else ""

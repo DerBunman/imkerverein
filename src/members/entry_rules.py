@@ -135,11 +135,6 @@ def validate_late_entry_exception(day, confirmed, reason=None):
     return {"late_entry_exception": True, "late_entry_reason": reason_text}
 
 
-def require_late_entry_exception(day, confirmed, reason=None):
-    """Compatibility helper returning whether a validated late entry exception applies."""
-    return validate_late_entry_exception(day, confirmed, reason)["late_entry_exception"]
-
-
 def report_after_cutoff(year, today):
     """Whether a report/change actually happens after the internal 30 September rule date."""
     if year is None or today is None:

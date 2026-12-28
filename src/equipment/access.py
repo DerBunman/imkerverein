@@ -89,19 +89,6 @@ def _covers(scopes, *keys):
     return any(str(key) in scopes for key in keys if key is not None)
 
 
-def can_manage_type(request, type_):
-    return _covers(scopes(request, INVENTORY_MANAGE), type_.pk)
-
-
-def can_manage_asset(request, asset):
-    return _covers(scopes(request, INVENTORY_MANAGE), asset.pk, asset.equipment_type_id)
-
-
-def can_manage_reservations(request, asset):
-    """Reservation stewardship scope for one asset (global, asset or type scope)."""
-    return _covers(scopes(request, RESERVATION_MANAGE), asset.pk, asset.equipment_type_id)
-
-
 def can_manage_reservations_for(request, user, asset):
     """Reservation stewardship scope for an already-resolved actor."""
     return _covers(object_scopes_for(request, user, RESERVATION_MANAGE), asset.pk,

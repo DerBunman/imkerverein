@@ -10,7 +10,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from accounts import invitations
+from accounts import invitations, mfa
 from accounts.models import DirectPermissionGrant, User
 from accounts.permissions import PermissionCode
 from fees import (
@@ -179,6 +179,27 @@ def test_stale_preview_and_scoped_access(annual_setup):
     assert AnnualAssessment.objects.get(member=member).amount_cents == 7168
     DirectPermissionGrant.objects.filter(user=actor, permission=GENERATE).update(revoked_at=timezone.now())
     assert confirm(client, campaign, token).status_code == 403
+
+
+def test_annual_correction_requires_fresh_mfa_and_preserves_data_on_rejection(annual_setup):
+    actor, client, schedule, campaign = annual_setup
+    member, own = member_for("batch-correction-fresh-mfa", campaign)
+    report(member, own, schedule, campaign, 10)
+    assert confirm(client, campaign, token_for(client, campaign)).context["outcome"]["created"] == 1
+    assessment = AnnualAssessment.objects.get(member=member)
+    revised = report(member, own, schedule, campaign, 15, reviewer=client)
+    detail = reverse("member_admin:colony_member", args=[member.pk]) + "?jahr=2027"
+    payload = {"action": "adjust", "confirm": "on", "expected_revision": revised.pk,
+               "expected_previous": 0, "reason": "Nachmeldung geprüft"}
+    session = client.session
+    marker = dict(session[mfa.MARKER])
+    marker["at"] = int(timezone.now().timestamp()) - mfa.RECENT_SECONDS
+    session[mfa.MARKER] = marker
+    session.save()
+    response = client.post(detail, payload)
+    assert response.status_code == 403
+    assert not AnnualCorrection.objects.filter(assessment=assessment).exists()
+    assert not ReceivableAdjustment.objects.filter(receivable=assessment.receivable).exists()
 
 
 def test_repeated_corrections_only_book_delta_and_preserve_paid_amount(annual_setup):

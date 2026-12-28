@@ -1,4 +1,3 @@
-from datetime import timedelta
 from unittest.mock import patch
 
 import pytest
@@ -70,7 +69,7 @@ def test_csrf_session_mfa_and_explicit_confirmation(local_cms):
     assert client.post(path("publish"), {"expected": draft.pk}).status_code == 409
     session = client.session
     marker = session[mfa.MARKER]
-    marker["at"] -= int(timedelta(minutes=31).total_seconds())
+    marker["at"] -= mfa.RECENT_SECONDS + 1
     session[mfa.MARKER] = marker
     session.save()
     assert client.get(path("edit")).status_code == 200

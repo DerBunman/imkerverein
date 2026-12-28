@@ -175,3 +175,30 @@ Offen und nicht durch automatisierte Tests ersetzt:
   deterministische Regressionstests, kein Produktionskapazitätsnachweis;
 - Produktion, Deployment und echte Zahlungen/Daten bleiben gemäß
   Freigabegates gesperrt.
+
+## Modulaufteilung des Portals (AUD-14, 2026-12-28)
+
+`website.portal` bleibt die öffentliche Fassade und registriert beim Import weiterhin alle bisherigen 32 Navigationsadapter, 23 Aufgabenadapter und 9 Dashboard-Provider in derselben Reihenfolge. Registries (`NAVIGATION`, `DASHBOARD`, `TASKS`), Adaptertypen und die öffentlichen Funktionsnamen bleiben aus `website.portal` importierbar und behalten dieselben Objektidentitäten. Interne Modul-Globals sind keine zugesagten Monkeypatch-Ziele mehr (insbesondere `_READ_STATE` wird nicht reexportiert); geprüfte Registries/Seams bleiben stabil. Sichtbarkeits-/Rechteprojektionen, Aufgaben-/Dashboard-Zähler, Navigation/CTAs, Read-Projection- und MFA-Regeln, Query-Budgets und Fehlercodes wurden nicht verändert; die Aufteilung trennt nur die Verantwortlichkeiten:
+
+- `portal.py`: stabile Fassade mit Reexports und einmaliger Registrierungsinitialisierung.
+- `portal_registry.py`: `GROUPS`, `NavigationAdapter`, `TaskSource`, Registries, `register_*` und `route_matches`.
+- `portal_state.py`: request-lokaler `read_projection`-Scope, Mitglieds-Scopes/Mitgliedschaftsprüfung und gebundenes Mitglied.
+- `portal_navigation.py`: `navigation_permissions`, Sichtbarkeits-/MFA-Helfer, `content_route` und `navigation_context`.
+- `portal_tasks.py`: alle autorisierten Task-Zählfunktionen sowie `pending_tasks`/`task_section`.
+- `portal_dashboard.py`: Dashboard-Sektionskomposition, Board-/Feedback-/News-Provider und `dashboard_sections`.
+- `portal_registration.py`: code-eigene Adapter- und Provider-Registrierung (Navigation vor Tasks vor Dashboards).
+
+Vorher/Nachher-Metrik gegen `b911c23` (alle nicht genannten Funktionen AST-identisch; `content_route` behält dieselbe Semantik mit zusammengefassten Rückgaben; `_navigation_context` nutzt einen lokalen Import zur Vermeidung eines Zyklus; größte Komplexität unverändert `_tasks_for_state` 38 bzw. `_navigation_context` 30):
+
+| Stand | Datei | Zeilen | Bytes |
+|---|---|---:|---:|
+| vorher | `portal.py` | 1.137 | 47.067 |
+| nachher | `portal.py` (Fassade) | 97 | 6.230 |
+| nachher | `portal_registry.py` | 74 | 2.223 |
+| nachher | `portal_state.py` | 102 | 3.548 |
+| nachher | `portal_navigation.py` | 192 | 8.194 |
+| nachher | `portal_tasks.py` | 341 | 13.313 |
+| nachher | `portal_dashboard.py` | 206 | 8.259 |
+| nachher | `portal_registration.py` | 350 | 16.794 |
+
+Die Fassade schrumpft um 1.040 Zeilen (−91,5 %), die größte Einzeldatei von 1.137 auf 350 Zeilen (−69,2 %). Gesamtzeilen steigen durch Modulrahmen/Reexports von 1.137 auf 1.362. Lokale Prüfungen: `py_compile`, `ruff check` (blockierend und ergänzend `C90,PLR,SIM,B,PERF,DJ,PIE`) ohne Befund, Import-/API-Regression `tests/unit/test_portal_fulfillment_api.py` (**5 passed**). Die PostgreSQL-Portal-/Rechte-/Aufgaben-/Query-/Audit-Suiten wurden wegen der Vorgabe „keine parallelen DB-Tests“ nicht in diesem Arbeitspaket ausgeführt und bleiben nach Integration nachzuweisen. Unabhängiger OpenAI-Review nach R28 steht aus.

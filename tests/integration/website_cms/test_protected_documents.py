@@ -92,6 +92,7 @@ def test_personal_acl_version_history_and_revocation(local_cms):
     assert "no-store" in response["Cache-Control"]
     assert response["Content-Disposition"].startswith("attachment;")
     assert response["X-Content-Type-Options"] == "nosniff"
+    assert response["Content-Security-Policy"] == "sandbox; default-src 'none'"
     assert stranger.get(url).status_code == 404
     assert "Persönlicher Bescheid" not in stranger.get(route("index")).content.decode()
     assert "Persönlicher Bescheid" in client.get(route("own")).content.decode()

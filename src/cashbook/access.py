@@ -61,7 +61,14 @@ def can_export(request):
 
 
 def require_export_actor(request):
-    """Export requires global finance read/manage plus the separate export grant."""
+    """Export requires global finance read/manage plus the separate export grant.
+
+    The POST authorization runs in its own ``RoleControl``-serialized
+    transaction (actor, MFA and base plus export grants) and commits before
+    the caller opens the export snapshot. Per the agreed "authorization before
+    snapshot" contract (Option A), a revocation after this transaction commits
+    applies to follow-up requests, not to the export already authorized.
+    """
     required = frozenset({READ, MANAGE, EXPORT})
     if request.method in {"GET", "HEAD"}:
         if not payment_access.global_permissions(request):

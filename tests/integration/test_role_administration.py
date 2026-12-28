@@ -310,7 +310,7 @@ def test_last_recovery_and_session_mfa(root):
     third = account("third", device=True)
     response = delegate(second_client, third, recovery=True)
     assert response.status_code == 403
-    assert "30 Minuten" in response.content.decode()
+    assert "2 Stunden" in response.content.decode()
     assert not RoleAdministration.objects.filter(user=third).exists()
 
 
@@ -365,7 +365,7 @@ def test_normal_role_changes_use_login_mfa_until_session_expiry(root):
     }).status_code == 302
     session = client.session
     marker = session[mfa.MARKER]
-    marker["at"] -= 21 * 60
+    marker["at"] -= mfa.RECENT_SECONDS
     session[mfa.MARKER] = marker
     session.save()
     response = client.post(url("role_grant"), {

@@ -1,10 +1,7 @@
 """Record already evidenced external manual refunds; never initiate a payout."""
 
-from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.exceptions import ValidationError
 from django.db import transaction
-
-from accounts import role_admin
-from members import member_admin
 
 from . import access, allocation_edit, ledger
 from .models import Payment
@@ -12,11 +9,7 @@ from .models import Payment
 
 @transaction.atomic
 def execute(request, payment_id, data):
-    role_admin.lock_control()
-    actor = member_admin.actor_for(request, lock=True)
-    if actor is None:
-        raise PermissionDenied
-    access.require(request, manage=True)
+    actor = access.locked_actor(request)
     payment = Payment.objects.get(pk=payment_id)
     if payment.method not in {"bank", "cash"}:
         raise ValidationError("Provider-Zahlungen sind hier nicht rückbuchbar.")
@@ -25,6 +18,7 @@ def execute(request, payment_id, data):
         ledger.check_payment_owner(payment)
     else:
         payment = Payment.objects.select_for_update().get(pk=payment.pk)
+    access.require_fresh(request, actor)
     reference = allocation_edit.reference_for(actor, payment, "refund", data["token"])
     if not data["confirm"] or data["occurred_on"] is None:
         raise ValidationError("Tatsächlichen Geldabfluss bestätigen und Datum angeben.")

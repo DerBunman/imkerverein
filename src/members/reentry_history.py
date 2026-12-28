@@ -135,15 +135,6 @@ def _period_output(period):
     }
 
 
-def earlier_periods(member, rejoin_date):
-    """Documented earlier membership intervals, merging contiguous type changes.
-
-    Actual exits and re-entries remain separate periods, even when they fall on the
-    same calendar day. Stored rows are never modified or deleted.
-    """
-    return [_period_output(period) for period in _merged_periods(member, rejoin_date)]
-
-
 def reentry_history(member, day=None):
     """Return the visible earlier membership periods or ``None`` without a re-entry.
 
@@ -175,10 +166,3 @@ def reentry_history(member, day=None):
         "periods": visible_periods if visible else (),
         "has_hidden_periods": bool(len(visible_periods) < len(merged) or not visible),
     }
-
-
-def hidden_cutoff(history):
-    """Rejoin date whose earlier periods must be hidden in regular views, else ``None``."""
-    if history and not history["visible"]:
-        return history["rejoin_date"]
-    return None

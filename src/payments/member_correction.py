@@ -5,8 +5,6 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F
 
-from accounts import role_admin
-from members import member_admin
 from members.models import Member
 
 from . import access, balances, ledger
@@ -46,11 +44,8 @@ def token_for(actor, payment, target, releases, reference):
 
 @transaction.atomic
 def execute(request, payment_id, target_id, token, reason):
-    role_admin.lock_control()
-    actor = member_admin.actor_for(request, lock=True)
-    if actor is None:
-        raise PermissionDenied
-    access.require(request, manage=True)
+    actor = access.locked_actor(request)
+    access.require_fresh(request, actor)
     try:
         submitted, reference = signing.loads(token, salt=SALT, max_age=1800)
     except signing.BadSignature as error:
@@ -74,6 +69,7 @@ def execute(request, payment_id, target_id, token, reason):
         raise ValidationError("Mitglied nicht gefunden.")
     ledger.check_payment_owner(payment)
     target = next(member for member in members if member.pk == target_id)
+    access.require_fresh(request, actor)
     releases = plan(payment)
     if submitted != identity(actor, payment, target, releases):
         raise ValidationError("Zahlungszuordnung inzwischen geändert. Bitte Vorschau neu öffnen.")

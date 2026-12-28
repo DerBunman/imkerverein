@@ -1,12 +1,15 @@
 """Regression tests for the fifth independent review round on B05 collective orders."""
+import json
 from concurrent.futures import ThreadPoolExecutor
 from http import HTTPStatus
+from io import StringIO
 from threading import Event
 from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.core.management import call_command
 from django.db import IntegrityError, close_old_connections, connection, connections, transaction
 from django.urls import reverse
 from django.utils import timezone
@@ -234,6 +237,35 @@ def test_invoice_stays_consistent_during_parallel_payment_and_credit(local_cms):
     stop.set()
     assert results == ["read", "written"]
     assert integrity.scan() == {}
+
+
+@pytest.mark.django_db(transaction=True)
+def test_audit_order_invariants_command_is_clean_for_valid_service_records(local_cms):
+    manager, client, admin_request = _admin("orders-fifth-audit-invariants")
+    campaign, row, _u, _m, _mc, order = _fixed_order(
+        manager, client, "orders-fifth-audit-invariants-member", quantity=4, price=500,
+    )
+    quantities = {str(row.pk): 5}
+    services.update_offline_order(
+        admin_request, order.pk, order.revision, quantities, reason="Gültige Korrektur",
+        preview_token=amendment_preview_token(
+            admin_request, order, quantities, admin=True,
+        ),
+    )
+    campaign = advance_to_fulfilling(admin_request, campaign)
+    order.refresh_from_db()
+    submission = uuid4()
+    services.credit_shortfall(
+        admin_request, order.pk, order.revision, {str(row.pk): 1}, submission,
+        "Gültige Fehlmenge", release_token=shortfall_preview_token(
+            admin_request, order, {str(row.pk): 1}, submission, "Gültige Fehlmenge",
+            reference="LS-AUDIT", confirmed=True,
+        ),
+        short_delivery_reference="LS-AUDIT", final_short_delivery_confirmed=True,
+    )
+    out = StringIO()
+    call_command("audit_order_invariants", stdout=out)
+    assert json.loads(out.getvalue()) == {"ok": True, "findings": {}}
 
 
 def test_amendment_adjustment_delta_and_shortfall_links_are_enforced(local_cms):

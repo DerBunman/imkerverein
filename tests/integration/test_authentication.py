@@ -260,6 +260,23 @@ def test_reset_path_log_redaction():
     assert "[redacted]/[redacted]" in record.getMessage()
 
 
+def test_email_change_path_log_redaction_and_normal_message_unchanged():
+    token = "synthetic-email-change-token"
+    record = logging.LogRecord(
+        "django.server", logging.INFO, "", 0,
+        '"GET %s HTTP/1.1" 302', (f"/konto/email-aendern/link/{token}/",), None,
+    )
+    assert RedactResetPath().filter(record)
+    assert token not in record.getMessage()
+    assert "/konto/email-aendern/link/[redacted]/" in record.getMessage()
+
+    message = "GET /konto/email-aendern/ HTTP/1.1 200"
+    normal = logging.LogRecord("django.server", logging.INFO, "", 0, message, (), None)
+    assert RedactResetPath().filter(normal)
+    assert normal.getMessage() == message
+    assert normal.msg == message
+
+
 @pytest.mark.parametrize("secure", [False, True])
 def test_browser_form_origin_and_referrer_policy(account, secure):
     client = Client(enforce_csrf_checks=True)

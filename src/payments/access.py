@@ -3,7 +3,7 @@
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 
-from accounts import policy, role_admin
+from accounts import mfa, policy, role_admin
 from accounts.permissions import PermissionCode
 from members import member_admin
 
@@ -38,11 +38,27 @@ def require(request, *, manage=False):
     return granted
 
 
-@transaction.atomic
-def record(request, booking):
+def locked_actor(request):
+    """Serialize a finance write and recheck actor and global permission."""
     role_admin.lock_control()
     actor = member_admin.actor_for(request, lock=True)
     if actor is None:
         raise PermissionDenied
     require(request, manage=True)
+    return actor
+
+
+def require_fresh(request, actor):
+    """Recheck authorization and the central MFA freshness after write locks are held."""
+    require(request, manage=True)
+    mfa.require_recent(request, actor)
+
+
+@transaction.atomic
+def record(request, booking):
+    actor = locked_actor(request)
+    if booking.member is not None:
+        from . import ledger
+        ledger.lock_member(booking.member.pk)
+    require_fresh(request, actor)
     return manual.book(actor, booking)

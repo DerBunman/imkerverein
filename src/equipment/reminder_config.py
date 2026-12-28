@@ -78,11 +78,6 @@ def can_configure_for(request, actor):
     )
 
 
-def can_configure(request):
-    actor = access.actor(request)
-    return can_configure_for(request, actor)
-
-
 def _validated_int(value, *, minimum, maximum, message):
     if type(value) is not int or not minimum <= value <= maximum:
         raise ValidationError(message)

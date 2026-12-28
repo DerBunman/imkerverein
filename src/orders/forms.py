@@ -8,7 +8,6 @@ from django import forms
 from django.db.models import Q
 
 from events.local_time import InvalidLocalTime, resolve_berlin_time
-from members.models import Member
 
 from .models import (
     MAX_CENTS,
@@ -521,15 +520,3 @@ class PickupForm(forms.Form):
     note = forms.CharField(label="Notiz zur Abholung (optional)", required=False, max_length=300,
                            widget=forms.Textarea(attrs={"rows": 2}))
     confirm = forms.BooleanField(label="Status ausdrücklich bestätigen")
-
-
-class OfflineMemberForm(forms.Form):
-    member = forms.ModelChoiceField(label="Mitglied", queryset=Member.objects.none())
-
-    def __init__(self, members, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["member"].queryset = members
-
-
-class AggregationFilterForm(forms.Form):
-    campaign = forms.UUIDField(label="Kampagne", required=False)

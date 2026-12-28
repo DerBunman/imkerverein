@@ -246,38 +246,6 @@ def filter_historical_audit(queryset, cutoff):
     return queryset.exclude(old_field_only & ~visible_history)
 
 
-def earlier_history_hidden(event, cutoff=None, *, hidden_lifecycle_ids=(), date_hidden=None):
-    """Whether a regular audit entry exposes earlier membership history after its display window."""
-    if cutoff is None and date_hidden is None:
-        return False
-    details = event.details or {}
-
-    def hidden_day(day):
-        if day is None:
-            return cutoff is not None
-        if date_hidden is not None:
-            return bool(date_hidden(day))
-        return day <= cutoff
-
-    fallback = event.created_at.date() if event.created_at else None
-    if event.action in {"first_entry_corrected", "import_update"}:
-        if event.action == "import_update":
-            fields = set(details.get("fields") or ()) | set((details.get("changes") or {}).keys())
-            if not (fields & EARLIER_HISTORY_FIELDS):
-                return False
-        _, hide_entry = _redact_historical_fields(details, hidden_day)
-        return hide_entry
-    if event.action in {"admission", "manual_admission", "import_create"}:
-        day = _parse_iso_date(details.get("date"))
-        return hidden_day(day if day is not None else fallback)
-    if event.action == "lifecycle":
-        day = _parse_iso_date(details.get("date"))
-        return hidden_day(day if day is not None else fallback)
-    if event.action == "lifecycle_access_revoked":
-        return details.get("event") in hidden_lifecycle_ids
-    return False
-
-
 def display_value(value):
     if value is None or value == "":
         return "Nicht angegeben"
@@ -433,93 +401,132 @@ def _account_changes(entry, event):
         _note(entry, "Versand", "Beauftragt; keine Zustellbestätigung")
 
 
+PROFILE_REQUEST_ACTIONS = frozenset({
+    "profile_request", "profile_request_approved", "profile_request_rejected", "profile_request_withdrawn",
+})
+
+
+def _visible_event_details(event, date_hidden):
+    details = event.details or {}
+    if date_hidden is None:
+        return details, True
+    if event.action in {"first_entry_corrected", "import_update"}:
+        details, hide_entry = _redact_historical_fields(details, date_hidden)
+        return details, not hide_entry
+    if event.action in {"admission", "manual_admission", "import_create", "lifecycle"}:
+        day = _parse_iso_date(details.get("date"))
+        if day is None:
+            day = event.created_at.date() if event.created_at else None
+        return details, not date_hidden(day)
+    return details, True
+
+
+def _member_entry(member, event, labels):
+    return {
+        "title": ACTION_LABELS.get(event.action, f"Vorgang: {event.action}"),
+        "created_at": event.created_at,
+        "actor": labels[event.actor_id], "target": member.display_name,
+        "target_number": member.member_number, "notes": [], "changes": [],
+    }
+
+
+def _first_entry_correction_notes(entry, details, editable):
+    if details.get("fields"):
+        _contact_changes(entry, details, editable)
+    for field, label in (("membership_start", "Mitgliedschaft gültig ab"), ("status_start", "Status gültig ab")):
+        change = details.get("period_changes", {}).get(field)
+        if change:
+            _delta(entry, label, change["before"], change["after"])
+    historical = details.get("period_changes", {})
+    for field, label in (("historical_membership", "Historische Typzuordnung ergänzt"),
+                         ("historical_status", "Historischer aktiver Status ergänzt")):
+        period = historical.get(field)
+        if period:
+            _note(entry, label, f"{period['from']} bis {period['until']} (Ende exklusiv)")
+            if period.get("type"):
+                _note(entry, "Damals geltender Typ", period["type"])
+    if editable:
+        _note(entry, "Grund / Nachweis", details.get("reason"))
+
+
+def _colony_report_notes(entry, details, editable):
+    _note(entry, "Meldejahr", details.get("year"))
+    _note(entry, "Stichtag", details.get("reference_date"))
+    _note(entry, "Revision", details.get("revision"))
+    _delta(entry, "Völkerzahl", details.get("before"), details.get("after"))
+    _note(entry, "Herkunft", "Verwaltung" if details.get("source") == "administration" else "Mitglied")
+    if details.get("late_report_exception"):
+        _note(entry, "Späte Neuaufnahme/Erhöhung (nach 30.09. bzw. Meldefrist)",
+              "Ausdrücklich als Ausnahme bestätigt")
+        _note(entry, "Begründung der Ausnahme", details.get("late_report_reason") or "Nicht dokumentiert")
+    elif details.get("late_report_increase") is False and (
+        details.get("late_report_after_cutoff") or details.get("late_report_after_deadline")
+    ):
+        _note(entry, "Interne 30.09.-Warnregel (Neuaufnahme/Erhöhung)",
+              "Nicht betroffen (keine Neuaufnahme/Erhöhung)")
+    if editable:
+        _note(entry, "Grund", details.get("reason"))
+
+
+def _profile_request_notes(entry, event, details, editable):
+    if event.action == "profile_request_approved":
+        _contact_changes(entry, details, editable)
+    else:
+        for field in details.get("fields", []):
+            if field in FIELD_LABELS:
+                _note(entry, "Beantragtes Feld", FIELD_LABELS[field])
+    _note(entry, "Änderungswunsch", details.get("request"))
+    if editable:
+        _note(entry, "Begründung", details.get("reason"))
+
+
+def _rights_change_notes(entry, event, details, editable):
+    before = details.get("before")
+    after = details.get("after")
+    if before is None or after is None:
+        before, after = event.action == "rights_restored", event.action == "rights_suspended"
+    _delta(entry, "Mitgliedsrechte", "Aktiv" if not before else "Ruhend",
+           "Aktiv" if not after else "Ruhend")
+    if editable:
+        _note(entry, "Grund", details.get("reason"))
+
+
+def _member_event_details(entry, event, details, member, *, editable):
+    action = event.action
+    if action in {"contact", "import_update"}:
+        _contact_changes(entry, details, editable)
+        if details.get("source") == "self_service":
+            _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
+    elif action == "first_entry_corrected":
+        _first_entry_correction_notes(entry, details, editable)
+    elif action == "colony_report":
+        _colony_report_notes(entry, details, editable)
+    elif action in PROFILE_REQUEST_ACTIONS:
+        _profile_request_notes(entry, event, details, editable)
+    elif action in {"admission", "manual_admission", "import_create"}:
+        _admission_notes(entry, member, event, editable)
+    elif action == "person_classified":
+        _classification(entry, details, editable)
+    else:
+        return False
+    return True
+
+
 def member_entries(member, events, labels, *, editable, account_read, lifecycle_by_id, date_hidden=None):
     entries = []
     for event in events:
-        details = event.details or {}
-        if date_hidden is not None:
-            if event.action in {"first_entry_corrected", "import_update"}:
-                details, hide_entry = _redact_historical_fields(details, date_hidden)
-                if hide_entry:
-                    continue
-            elif event.action in {"admission", "manual_admission", "import_create", "lifecycle"}:
-                day = _parse_iso_date(details.get("date"))
-                if day is None:
-                    day = event.created_at.date() if event.created_at else None
-                if date_hidden(day):
-                    continue
-        title = ACTION_LABELS.get(event.action, f"Vorgang: {event.action}")
-        entry = {
-            "title": title, "created_at": event.created_at,
-            "actor": labels[event.actor_id], "target": member.display_name,
-            "target_number": member.member_number, "notes": [], "changes": [],
-        }
-        if event.action in {"contact", "import_update"}:
-            _contact_changes(entry, details, editable)
-            if details.get("source") == "self_service":
-                _note(entry, "Herkunft", "Mitglied hat eigene Kontaktdaten bearbeitet")
-        elif event.action == "first_entry_corrected":
-            if details.get("fields"):
-                _contact_changes(entry, details, editable)
-            for field, label in (("membership_start", "Mitgliedschaft gültig ab"), ("status_start", "Status gültig ab")):
-                change = details.get("period_changes", {}).get(field)
-                if change:
-                    _delta(entry, label, change["before"], change["after"])
-            historical = details.get("period_changes", {})
-            for field, label in (("historical_membership", "Historische Typzuordnung ergänzt"),
-                                 ("historical_status", "Historischer aktiver Status ergänzt")):
-                period = historical.get(field)
-                if period:
-                    _note(entry, label, f"{period['from']} bis {period['until']} (Ende exklusiv)")
-                    if period.get("type"):
-                        _note(entry, "Damals geltender Typ", period["type"])
-            if editable:
-                _note(entry, "Grund / Nachweis", details.get("reason"))
-        elif event.action == "colony_report":
-            _note(entry, "Meldejahr", details.get("year"))
-            _note(entry, "Stichtag", details.get("reference_date"))
-            _note(entry, "Revision", details.get("revision"))
-            _delta(entry, "Völkerzahl", details.get("before"), details.get("after"))
-            _note(entry, "Herkunft", "Verwaltung" if details.get("source") == "administration" else "Mitglied")
-            if details.get("late_report_exception"):
-                _note(entry, "Späte Neuaufnahme/Erhöhung (nach 30.09. bzw. Meldefrist)",
-                      "Ausdrücklich als Ausnahme bestätigt")
-                _note(entry, "Begründung der Ausnahme", details.get("late_report_reason") or "Nicht dokumentiert")
-            elif details.get("late_report_increase") is False and (
-                details.get("late_report_after_cutoff") or details.get("late_report_after_deadline")
-            ):
-                _note(entry, "Interne 30.09.-Warnregel (Neuaufnahme/Erhöhung)",
-                      "Nicht betroffen (keine Neuaufnahme/Erhöhung)")
-            if editable:
-                _note(entry, "Grund", details.get("reason"))
-        elif event.action in {"profile_request", "profile_request_approved", "profile_request_rejected",
-                              "profile_request_withdrawn"}:
-            if event.action == "profile_request_approved":
-                _contact_changes(entry, details, editable)
-            else:
-                for field in details.get("fields", []):
-                    if field in FIELD_LABELS:
-                        _note(entry, "Beantragtes Feld", FIELD_LABELS[field])
-            _note(entry, "Änderungswunsch", details.get("request"))
-            if editable:
-                _note(entry, "Begründung", details.get("reason"))
-        elif event.action in {"admission", "manual_admission", "import_create"}:
-            _admission_notes(entry, member, event, editable)
-        elif event.action == "person_classified":
-            _classification(entry, details, editable)
+        details, visible = _visible_event_details(event, date_hidden)
+        if not visible:
+            continue
+        entry = _member_entry(member, event, labels)
+        if _member_event_details(entry, event, details, member, editable=editable):
+            pass
         elif event.action == "lifecycle":
             _lifecycle_changes(entry, details, lifecycle_by_id, editable=editable, account_read=account_read)
         elif event.action == "lifecycle_access_revoked":
             _revoked_access(entry, details)
         elif event.action in {"rights_suspended", "rights_restored"}:
-            before = details.get("before")
-            after = details.get("after")
-            if before is None or after is None:
-                before, after = event.action == "rights_restored", event.action == "rights_suspended"
-            _delta(entry, "Mitgliedsrechte", "Aktiv" if not before else "Ruhend",
-                   "Aktiv" if not after else "Ruhend")
-            if editable:
-                _note(entry, "Grund", details.get("reason"))
+            _rights_change_notes(entry, event, details, editable)
         else:
             _account_changes(entry, event)
         entries.append(entry)

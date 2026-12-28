@@ -18,8 +18,10 @@ done
 chown -R postgres:postgres "$PGDATA"
 chmod 700 "$PGDATA"
 gosu postgres initdb -D "$PGDATA" --encoding=UTF8 --locale=C.UTF-8 --auth-local=trust --auth-host=scram-sha-256
-# The database has no published host port and runs on an internal Compose network;
-# allow SCRAM-authenticated application connections from that private network only.
+# The database has no published host port and runs on the internal Compose network
+# `backend` (internal: true). PostgreSQL accepts SCRAM-authenticated TCP connections
+# from any reachable address here; the private Compose network boundary is the
+# access control. Do not publish a DB port or attach `db` to a non-internal network.
 printf '%s\n' 'host all all 0.0.0.0/0 scram-sha-256' 'host all all ::/0 scram-sha-256' >> "$PGDATA/pg_hba.conf"
 gosu postgres pg_ctl -D "$PGDATA" -o "-c listen_addresses=" -w start
 psql -v ON_ERROR_STOP=1 --username postgres --dbname postgres <<'SQL'

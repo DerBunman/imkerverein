@@ -7,6 +7,7 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import F
 
+from accounts import mfa
 from accounts.permissions import PermissionCode
 from members import colonies, member_admin, reporting_clock, selectors
 from members.models import ColonyReportingYear, Member
@@ -155,6 +156,11 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
             or member_admin.allowed(request, member, member_admin.MANAGE)):
         raise PermissionDenied
     campaign = ColonyReportingYear.objects.select_for_update().get(pk=campaign.pk)
+    actor = catalog.locked_actor(request, permission=ADJUST)
+    if not (member_admin.allowed(request, member, member_admin.READ)
+            or member_admin.allowed(request, member, member_admin.MANAGE)):
+        raise PermissionDenied
+    mfa.require_recent(request, actor)
     assessment = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
     if assessment is None:
         raise ValidationError("Keine Basisabrechnung vorhanden.")

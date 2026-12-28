@@ -6,9 +6,6 @@ from django.core import signing
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 
-from accounts import role_admin
-from members import member_admin
-
 from . import access, ledger
 from .models import Allocation, Payment, Receivable
 
@@ -64,15 +61,12 @@ def resolve_targets(payment, action, data):
 def execute(request, payment_id, action, data):
     if action not in ACTIONS:
         raise ValidationError("Unbekannte Buchungsaktion.")
-    role_admin.lock_control()
-    actor = member_admin.actor_for(request, lock=True)
-    if actor is None:
-        raise PermissionDenied
-    access.require(request, manage=True)
+    actor = access.locked_actor(request)
     payment = Payment.objects.get(pk=payment_id)
     require_manual(payment)
     ledger.lock_member(payment.member_id)
     ledger.check_payment_owner(payment)
+    access.require_fresh(request, actor)
     reference = reference_for(actor, payment, action, data["token"])
     source = f"manual-{action}"
     cents = ledger.amount(data["amount_cents"])

@@ -549,3 +549,55 @@ keine Restore-Freigabe behauptet.
 - Formale Pico-/Last-/Ressourcenabnahme sowie unabhängige Review-/Sicherheits-/
   Fachabnahme gemäß R24/R28 und B09 bleiben ausdrücklich offen; diese lokalen
   Nachweise sind keine Freigabe.
+
+## 8. Modulaufteilung der Finanzintegritätsdiagnose (AUD-11, 2026-12-28)
+
+Die rein lesende Diagnose aus #182 ist fachlich in eine öffentliche Fassade und fokussierte
+Prüfmodule unter `src/payments/` gegliedert; Verhalten, Grenzen, Ausgabe und Read-only-Charakter
+sind unverändert. Es gibt weiterhin keine Reparaturfunktion und keine Schreiboperation.
+
+- `finance_integrity.py`: öffentliche Fassade, Reexports der bisherigen Modulnamen,
+  Assoziations-Orchestrierung und `scan()`.
+- `finance_integrity_core.py`: gemeinsame Konstanten, JSON-/Wertprüfungen und begrenzte Sammlung
+  (`_Accumulator`, `_Findings`, höchstens 25 Stichproben je Code).
+- `finance_integrity_ledger.py`: Ledger-Prüfgruppe mit den bestehenden zehn Fehlerklassen und den
+  zusätzlichen Erhaltungsprüfungen.
+- `finance_integrity_cashbook.py`: Kassen-SQL und Kassen-Prüfgruppe.
+- `finance_integrity_annual.py`: Jahresabrechnungs-/Korrektur-Snapshot- und Forderungsprüfungen.
+- `finance_integrity_association.py`: Verbandsnachweis-/Verbindlichkeitshelfer und SQL-Gegenproben.
+
+Alle nach AUD-11/AUD-15 verbliebenen öffentlichen/Seam-Top-Level-Namen aus `finance_integrity` (Funktionen, Konstanten,
+SQL-Konstanten und interne Helfer) bleiben aus `payments.finance_integrity` importierbar; `_synthetic_liability_id` wurde unter AUD-15 entfernt. Die
+bestehenden Patch-/Test-Seams `_association_billed`, `_scan_evidence_bases`, `_db_billed_rows`,
+`_db_remitted_rows` und `_apply_adjustment_row` bleiben Funktionen der Fassade und werden von der
+Assoziations-Orchestrierung dort aufgelöst; bestehende Tests bleiben unverändert. Es wurden keine
+Prüfregeln, Stichprobengrößen, Schwellen, Ausgaben, Queries, Transaktionsgrenzen oder Schreibpfade
+geändert.
+
+Vorher/Nachher-Metrik (alle 64 nach AUD-15 verbliebenen Top-Level-Funktionen/-Klassen AST-identisch, größte Funktion
+unverändert 56 Zeilen `_correction_findings`; die eine entfernte Definition `_synthetic_liability_id` wurde unter AUD-15 entfernt; Ruff-Projektprofil und ergänzende
+Komplexitätsprüfung `C901`/`PLR0911`/`PLR0912`/`PLR0913`/`PLR0915` ohne Befund):
+
+| Stand | Datei | Zeilen | Bytes |
+|---|---|---:|---:|
+| vorher | `finance_integrity.py` | 1.469 | 54.206 |
+| nachher | `finance_integrity.py` (Fassade) | 332 | 16.694 |
+| nachher | `finance_integrity_core.py` | 136 | 4.357 |
+| nachher | `finance_integrity_ledger.py` | 37 | 1.533 |
+| nachher | `finance_integrity_cashbook.py` | 375 | 13.396 |
+| nachher | `finance_integrity_annual.py` | 380 | 14.648 |
+| nachher | `finance_integrity_association.py` | 334 | 11.689 |
+
+Die Fassade schrumpft um 1.137 Zeilen (−77,4 %); die größte Einzeldatei sinkt von 1.469 auf 380
+Zeilen (−74,0 %). Die Gesamtzeilen steigen durch Modul-Rahmen und explizite Reexports von 1.469 auf
+1.594; das ist kein fachlicher Zugewinn an Logik. Die neue API-/Import-Regression
+`tests/unit/test_finance_integrity_api.py` prüft Reexports, Seam-Auflösung und die 25er-Stichprobe
+ohne Datenbankzugriff.
+
+Lokale Prüfungen dieses Arbeitsstands: `python3 -m py_compile` auf alle sechs Module, Ruff auf die
+geänderten/neuen Module und die neue Testdatei (inkl. `C901`/`PLR*`), `git diff --check`, ein
+reiner Import-/Reexport- und Hilfsfunktionen-Check ohne DB sowie
+`pytest -q tests/unit/test_finance_integrity_api.py` (**2 passed**, 0,07 s). Die
+PostgreSQL-Finanzintegritäts-/Parallelitäts-/E2E-Suite und Benchmarks wurden wegen der Vorgabe
+„keine parallelen DB-Tests“ nicht in diesem Arbeitspaket ausgeführt und bleiben nach Integration
+nachzuweisen. Unabhängiger OpenAI-Review nach R28 steht aus.

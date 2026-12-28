@@ -1,3 +1,4 @@
+import re
 from datetime import date, timedelta
 
 import pytest
@@ -21,6 +22,13 @@ from members.models import (
 from .helpers import account
 
 pytestmark = [pytest.mark.django_db, pytest.mark.usefixtures("fast_fixture_passwords")]
+
+_CSRF_FIELD = re.compile(rb'<input\b[^>]*\bname="csrfmiddlewaretoken"[^>]*>')
+
+
+def without_csrf_tokens(content):
+    """Remove random CSRF values before asserting on short years or hidden values."""
+    return _CSRF_FIELD.sub(b"", content)
 
 
 def request_for(user, client):
@@ -444,9 +452,10 @@ def test_year_granular_and_mixed_audit_deltas_after_history_window(local_cms):
     for client, editable in ((reader_client, False), (manager_client, True)):
         page = client.get(detail_url)
         assert page.status_code == 200
-        assert b"1990" not in page.content and b"1991" not in page.content
-        assert b"1992" not in page.content and b"1993" not in page.content
-        assert b"Eintrittsjahr" not in page.content
+        content = without_csrf_tokens(page.content)
+        assert b"1990" not in content and b"1991" not in content
+        assert b"1992" not in content and b"1993" not in content
+        assert b"Eintrittsjahr" not in content
         assert not any(entry["title"] == "Ersteintritt korrigiert" for entry in page.context["audit"])
         mixed = [entry for entry in page.context["audit"]
                  if entry["title"] == "Stammdaten durch CSV-Import geändert"]
@@ -461,9 +470,10 @@ def test_year_granular_and_mixed_audit_deltas_after_history_window(local_cms):
     archive_url = reverse("member_admin:history_archive", kwargs={"key": member.pk})
     archive = manager_client.get(archive_url)
     assert archive.status_code == 200
-    assert b"1990" in archive.content and b"1991" in archive.content
-    assert b"1992" in archive.content and b"1993" in archive.content
-    assert b"Eintrittsjahr" in archive.content
+    content = without_csrf_tokens(archive.content)
+    assert b"1990" in content and b"1991" in content
+    assert b"1992" in content and b"1993" in content
+    assert b"Eintrittsjahr" in content
     assert reader_client.get(archive_url).status_code == 403
 
 
@@ -561,14 +571,16 @@ def test_pure_old_correction_and_import_rows_are_filtered_before_pagination(loca
         assert response.context["audit_page"].paginator.count == visible_count
         assert response.context["audit_page"].paginator.num_pages == 2
         assert len(response.context["audit"]) == expected
-        assert b"1900" not in response.content and b"1901" not in response.content
+        content = without_csrf_tokens(response.content)
+        assert b"1900" not in content and b"1901" not in content
 
     _, reader_client = account("reentry-old-corrections-reader", PermissionCode.MEMBERS_READ)
     reader_page = reader_client.get(detail_url)
     assert reader_page.status_code == 200
     assert reader_page.context["audit_page"].paginator.count == visible_count
     assert len(reader_page.context["audit"]) == 20
-    assert b"1900" not in reader_page.content and b"1901" not in reader_page.content
+    content = without_csrf_tokens(reader_page.content)
+    assert b"1900" not in content and b"1901" not in content
     assert any(note["label"] == "Geändertes Feld" and note["value"] == "Ort"
                for entry in reader_page.context["audit"] for note in entry["notes"])
     archive_url = reverse("member_admin:history_archive", kwargs={"key": member.pk})
@@ -577,11 +589,11 @@ def test_pure_old_correction_and_import_rows_are_filtered_before_pagination(loca
     assert archive.context["audit_page"].paginator.count == visible_count + 82
     assert archive.context["audit_page"].paginator.num_pages == 6
     assert len(archive.context["audit"]) == 20
-    assert b"1900" in archive.content
+    assert b"1900" in without_csrf_tokens(archive.content)
     archive_last = manager_client.get(archive_url, {"audit_page": 6})
     assert archive_last.status_code == 200
     assert len(archive_last.context["audit"]) == 3
-    assert b"1901" in archive_last.content
+    assert b"1901" in without_csrf_tokens(archive_last.content)
     assert reader_client.get(archive_url).status_code == 403
 
 
@@ -651,8 +663,9 @@ def test_mixed_before_after_correction_rows_match_redaction_for_pagination(local
         assert response.context["audit_page"].paginator.count == 21
         assert response.context["audit_page"].paginator.num_pages == 2
         assert len(response.context["audit"]) == expected
-        assert old_before.encode() not in response.content
-        assert b"1902" not in response.content
+        content = without_csrf_tokens(response.content)
+        assert old_before.encode() not in content
+        assert b"1902" not in content
     reader_page = reader_client.get(detail_url)
     assert reader_page.status_code == 200
     assert reader_page.context["audit_page"].paginator.count == 21
@@ -663,7 +676,7 @@ def test_mixed_before_after_correction_rows_match_redaction_for_pagination(local
     archive_with_visible = manager_client.get(archive_url)
     assert archive_with_visible.status_code == 200
     assert archive_with_visible.context["audit_page"].paginator.count == 25 + 21 + 2
-    assert b"1902" in archive_with_visible.content
+    assert b"1902" in without_csrf_tokens(archive_with_visible.content)
     archive_hidden = manager_client.get(archive_url, {"audit_page": 2})
     assert archive_hidden.status_code == 200
     assert old_before.encode() in archive_hidden.content

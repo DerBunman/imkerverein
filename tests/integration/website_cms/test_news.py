@@ -1,5 +1,6 @@
 import json
 from datetime import timedelta
+from http import HTTPStatus
 from unittest.mock import patch
 
 import pytest
@@ -428,3 +429,59 @@ def test_normal_internal_news_without_mfa(local_cms):
     assert reader.get(reverse("accounts:security")).status_code == 200
     DirectPermissionGrant.objects.create(user=user, permission=PermissionCode.MEMBERS_MANAGE)
     assert mfa.requires_mfa(user)
+
+
+def test_editor_error_paths_preserve_audience_options_and_link_warnings(local_cms):
+    _, editor = account("editor-error-context", EDIT_CONTENT, PUBLISH_CONTENT,
+                        PermissionCode.CONTENT_READ_INTERNAL)
+    target_key, target = create_news(editor, title="Internes Ziel", audience="internal")
+    assert publish(editor, target_key, target).status_code == HTTPStatus.FOUND
+    source_key, source = create_news(editor, title="Öffentliche Quelle", audience="public")
+    rich = rich_document({"type": "paragraph", "content": [{
+        "type": "clubLink",
+        "attrs": {"target": f"news:{target_key}", "label": "Interner Link", "button": False},
+    }]})
+    data = {
+        "expected": source.pk, "title": "", "description": "", "body": "Text",
+        "audience": "internal", "rich": json.dumps(rich),
+    }
+    response = editor.post(path("edit", source_key), data)
+    assert response.status_code == HTTPStatus.OK
+    assert response.context["form"].errors
+    assert response.context["editor_initial"] == rich
+    assert response.context["link_warnings"] == []
+    form = response.context["form"]
+    assert dict(form.fields["audience"].choices) == {
+        "": "Bitte Sichtbarkeit wählen", "public": "Öffentlich",
+        "internal": "Mitglieder (intern)",
+    }
+    assert "Vorstandsnachrichten lesen" in form.fields["audience"].help_text
+    failed = editor.post(path("publish", source_key), {"expected": source.pk, "confirm": ""})
+    assert failed.status_code == HTTPStatus.CONFLICT
+    assert failed.context["message"] == "Bitte die Veröffentlichung ausdrücklich bestätigen."
+    assert failed.context["can_edit"] and failed.context["can_publish"]
+    assert failed.context["expected"] == source.pk
+    failed_form = failed.context["form"]
+    assert dict(failed_form.fields["audience"].choices) == dict(form.fields["audience"].choices)
+    assert failed_form.fields["audience"].help_text == form.fields["audience"].help_text
+
+
+def test_editor_context_query_count_does_not_grow_with_history(local_cms):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    user, editor = account("editor-query-history", EDIT_CONTENT, PUBLISH_CONTENT)
+    key, _ = create_news(editor, title="Historie", audience="public")
+    url = path("edit", key)
+    with CaptureQueriesContext(connection) as small:
+        assert editor.get(url).status_code == HTTPStatus.OK
+    for index in range(5):
+        revision = Revision.objects.create(
+            document_id=key, author=user,
+            payload={"title": f"Alt {index}", "description": "", "body": "Text",
+                     "audience": "public"},
+        )
+        Publication.objects.create(revision=revision, actor=user, effective_at=timezone.now())
+    with CaptureQueriesContext(connection) as large:
+        assert editor.get(url).status_code == HTTPStatus.OK
+    assert len(large) == len(small)

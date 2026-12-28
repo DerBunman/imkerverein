@@ -9,7 +9,6 @@ service without a privileged code but must be active, bound and eligible.
 """
 from uuid import UUID
 
-from django.core.exceptions import PermissionDenied
 from django.db.models import Exists, OuterRef, Q
 from django.utils import timezone
 
@@ -96,13 +95,6 @@ def can_manage_campaign_for(request, user, campaign):
     return covers(object_scopes_for(request, user), campaign.pk)
 
 
-def is_global(request):
-    user = actor(request)
-    if user is None:
-        return False
-    return object_scopes_for(request, user) is None
-
-
 def has_any_grant(request):
     """Cheap existence check used only to skip a full projection; never authorization."""
     if not request.user.is_authenticated or request.user.pk is None:
@@ -142,8 +134,3 @@ def can_view_member(request, member):
         return False
     return (member_admin.allowed(request, member, member_admin.READ)
             or member_admin.allowed(request, member, member_admin.MANAGE))
-
-
-def require_global_for(request, user):
-    if user is None or object_scopes_for(request, user) is not None:
-        raise PermissionDenied

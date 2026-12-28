@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred. Performance/code quality #172–180 implementation in v0.3.0 merged via PR #181 before dependent development; final #180 evidence and G4 resource/security qualification remain mandatory. Implementation progress is tracked in issues and ROADMAP.md, not inferred from task dependencies. #158 development CI deduplication implemented early on its feature branch; optional scope and #141 unchanged. Owner 16.12.2026: manual finance and generic collective orders in MVP; PayPal/provider reconciliation and bank import after go-live, v1.2.0. Early fee notifications, PDF, own account and association reporting via 95-base/96-base; full reminder/remittance scope remains tracked. No approval gates waived. Owner 16.12.2026: verbindliche Finanzhärtung #62-hardening/#94-hardening v0.3, vollständige Zustellung/Verbandsbasis vor neuen großen Modulen, #66-cash und Abschluss #182 v0.6; #182 explizit vor #68/G3/G4. Keine P0-Finanzlücken im Echtbetrieb; keine zusätzlichen Provider-Abhängigkeiten. Owner 21.12.2026: #208 Benutzeranleitung/Demo-Instanz als v0.9.0/core aufgenommen; Etappe 1 (Pilot) nur drei Mitgliederkapitel, keine Rollenkapitel, keine Produktion; 77-prep setzt #208 voraus. Owner 22.12.2026: Repository öffentlich unter AGPL-3.0-or-later mit ASSET-LICENSES-Abgrenzung; primäres Ziel bleibt das Vereinsportal des Imkervereins Brohltal, Open-Source-Nachnutzung ist sekundär und begründet keine spekulative Generalisierung oder Mandantenfähigkeit. Kostenlose Standard-Runner-CI darf ohne zusätzliche Freigabe genutzt werden; Push/PR/Merge/Deployment und kostenpflichtige Runner/Dienste bleiben freigabepflichtig. Native AMD64-/ARM64-CI ist im Workflow-Code implementiert; vollständiger Qualifikationslauf, unabhängige Reviews und Release bleiben bis zu den bestehenden Gates offen. Keine Produktionsfreigabe.",
+  "notes": "Implementation dependencies; issue suffixes are explicit partial milestones, not new issues. G0 and 147-choice already documented. Remaining questions within B01–B09 follow synthetic board-demo; confirmed statute/owner rules apply during development; board-integration before G1–G4. No gate approval inferred. Performance/code quality #172–180 implementation in v0.3.0 merged via PR #181 before dependent development; final #180 evidence and G4 resource/security qualification remain mandatory. Implementation progress is tracked in issues and ROADMAP.md, not inferred from task dependencies. #158 development CI deduplication implemented early on its feature branch; optional scope and #141 unchanged. Owner 16.12.2026: manual finance and generic collective orders in MVP; PayPal/provider reconciliation and bank import after go-live, v1.2.0. Early fee notifications, PDF, own account and association reporting via 95-base/96-base; full reminder/remittance scope remains tracked. No approval gates waived. Owner 16.12.2026: verbindliche Finanzhärtung #62-hardening/#94-hardening v0.3, vollständige Zustellung/Verbandsbasis vor neuen großen Modulen, #66-cash und Abschluss #182 v0.6; #182 explizit vor #68/G3/G4. Keine P0-Finanzlücken im Echtbetrieb; keine zusätzlichen Provider-Abhängigkeiten. Owner 21.12.2026: #208 Benutzeranleitung/Demo-Instanz als v0.9.0/core aufgenommen; Etappe 1 (Pilot) nur drei Mitgliederkapitel, keine Rollenkapitel, keine Produktion; 77-prep setzt #208 voraus. Owner 22.12.2026: Repository öffentlich unter AGPL-3.0-or-later mit ASSET-LICENSES-Abgrenzung; primäres Ziel bleibt das Vereinsportal des Imkervereins Brohltal, Open-Source-Nachnutzung ist sekundär und begründet keine spekulative Generalisierung oder Mandantenfähigkeit. Kostenlose Standard-Runner-CI darf ohne zusätzliche Freigabe genutzt werden; Push/PR/Merge/Deployment und kostenpflichtige Runner/Dienste bleiben freigabepflichtig. Native AMD64-/ARM64-CI ist im Workflow-Code implementiert; vollständiger Qualifikationslauf, unabhängige Reviews und Release bleiben bis zu den bestehenden Gates offen. Keine Produktionsfreigabe. Owner/Prüfung 27.12.2026: Ergebnisoffene Flash-/Sol-Repository-Prüfung; 22 optionale Audit-Aufgaben (audit-*) in v0.9.0 aufgenommen, keine Gate-Änderung, Umsetzung offen; sicherheitsrelevante Aufgaben ohne öffentliches Issue.",
   "tasks": [
     {
       "id": "16",
@@ -1498,6 +1498,217 @@
         "94-hardening",
         "96-base"
       ]
+    },
+    {
+      "id": "audit-finance-mfa",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "182",
+        "70"
+      ]
+    },
+    {
+      "id": "audit-export-contract",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "182",
+        "70"
+      ]
+    },
+    {
+      "id": "audit-orders-migration",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "182",
+        "72"
+      ],
+      "issue": 238
+    },
+    {
+      "id": "audit-orders-preview",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "172",
+        "180"
+      ],
+      "issue": 239
+    },
+    {
+      "id": "audit-orders-services",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "audit-orders-preview"
+      ],
+      "issue": 240
+    },
+    {
+      "id": "audit-orders-digest",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "audit-orders-services"
+      ],
+      "issue": 241
+    },
+    {
+      "id": "audit-complexity-members-fees",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "180",
+        "182"
+      ],
+      "issue": 242
+    },
+    {
+      "id": "audit-complexity-events-equipment-cashbook",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "180",
+        "182"
+      ],
+      "issue": 243
+    },
+    {
+      "id": "audit-cms-editor-context",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "176",
+        "180"
+      ],
+      "issue": 244
+    },
+    {
+      "id": "audit-equipment-large-files",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178"
+      ],
+      "issue": 245
+    },
+    {
+      "id": "audit-finance-integrity-split",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "182"
+      ],
+      "issue": 246
+    },
+    {
+      "id": "audit-fees-large-files",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "96"
+      ],
+      "issue": 247
+    },
+    {
+      "id": "audit-orders-large-files",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "audit-orders-services"
+      ],
+      "issue": 248
+    },
+    {
+      "id": "audit-portal-fulfillment-large-files",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178",
+        "166",
+        "125"
+      ],
+      "issue": 249
+    },
+    {
+      "id": "audit-unreferenced-definitions",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "178"
+      ],
+      "issue": 250
+    },
+    {
+      "id": "audit-format-policy",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "180"
+      ],
+      "issue": 251
+    },
+    {
+      "id": "audit-log-redaction",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "70"
+      ]
+    },
+    {
+      "id": "audit-csp-enforcing",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "70"
+      ]
+    },
+    {
+      "id": "audit-pg-hba",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "73"
+      ]
+    },
+    {
+      "id": "audit-doc-drift",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "17"
+      ],
+      "issue": 252
+    },
+    {
+      "id": "audit-doc-structure",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "17"
+      ],
+      "issue": 253
+    },
+    {
+      "id": "audit-ci-overlap",
+      "release": "v0.9.0",
+      "scope": "optional",
+      "depends": [
+        "140",
+        "141"
+      ],
+      "issue": 254
     }
   ],
   "requirements": {
