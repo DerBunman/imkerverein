@@ -150,7 +150,7 @@ docker compose exec app python src/manage.py demo_role_admin demo.anna@example.i
 
 Einmalige Initialisierung; keine automatische Rolle oder produktive Berechtigung. Danach anmelden, MFA bestätigen und unter „Administration → Rollen und Rechte“
 die Rollenverwaltung öffnen. Normale Rollenänderungen benötigen eine gültige MFA-bestätigte Anmeldung (maximal acht Stunden, Ende beim Schließen des Browsers).
-Nur die Verwaltungsdelegation erfordert eine Bestätigung innerhalb der letzten 2 Stunden. Rollen bearbeiten oder neue Rollen anlegen, Rollen/Einzelrechte mit
+Im Rollenverwaltungskontext erfordert die Verwaltungsdelegation eine Bestätigung innerhalb der letzten 2 Stunden; global gilt das 2-Stunden-Fenster für alle frischen MFA-Pflichten (u. a. E-Mail-Wechsel, Recovery und Finanzmutationen). Rollen bearbeiten oder neue Rollen anlegen, Rollen/Einzelrechte mit
 optionalem Ablaufdatum anderen Testkonten zuweisen, Zuordnungen widerrufen. Recovery-Administration kann andere MFA-Konten mit ausdrücklich begrenzten
 Verwaltungsrechten ausstatten. Recovery-Administratoren dürfen fachliche Rollen und Einzelrechte für alle zugelassenen Konten einschließlich des eigenen Kontos
 vergeben, bearbeiten und entziehen. Delegierte Administratoren dürfen weder eigene Rechte noch Rechte/Rollen von Verwaltungskonten ändern. Die eigene
@@ -160,7 +160,7 @@ Freigabe vorliegen.
 
 Mehrere Einzelrechte können gleichzeitig gewählt werden. Nicht mehr benötigte Rollen ohne aktuelle oder zukünftige Zuordnung lassen sich archivieren; die
 Historie bleibt erhalten. Bei leerer Delegationsauswahl ein zweites Testkonto mit Passwort und MFA einrichten. Die zusätzliche 2-Stunden-MFA-Prüfung gilt für
-die Verwaltungsdelegation, sicherheitskritische Kontoaktionen und die bestätigten Finanzmutationen.
+die Verwaltungsdelegation und sicherheitskritische Kontoaktionen; global gilt das 2-Stunden-Fenster für alle frischen MFA-Pflichten einschließlich E-Mail-Wechsel, Recovery und bestätigter Finanzmutationen.
 
 ## Designsystem (#30)
 Nach `make update` die Startseite http://localhost:8000/ öffnen. Die lokale Designvorschau wechselt die öffentliche Website zwischen A Natur & Heimat, B Honig &

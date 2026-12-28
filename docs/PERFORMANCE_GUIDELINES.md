@@ -37,7 +37,7 @@ CMS-Validierungsmetadaten sind keine Autorisierungsnachweise. Bei geänderter Re
 
 ## Referenzmessung und verbindliche Query-Budgets
 
-Referenzmessung (nicht „letzter Lauf“): d436b8e, 15.12.2026, 5/25/100 Mitglieder und 50/250/1.000 Nachrichten, sieben Requests je Route; gleiche Query-Anzahl in allen Größen. Ein späterer lokaler Lauf vom 16.12.2026 auf 46c0ff5/7e9bb23 ist im Messcheckpoint in `LOCAL_DEVELOPMENT.md` dokumentiert und führt dieselben Query-Zahlen; die folgende Tabelle bleibt historische Orientierung. p95 bei sieben Samples entspricht dem Maximum und ist nur eine lokale Orientierung, kein Produktions-SLO.
+Referenzmessung (nicht „letzter Lauf“): d436b8e, 15.12.2026, 5/25/100 Mitglieder und 50/250/1.000 Nachrichten, sieben Requests je Route; gleiche Query-Anzahl in allen Größen. Ein späterer lokaler Lauf vom 16.12.2026 auf 46c0ff5/7e9bb23 ist im Historienanhang [`CHANGELOG.md#historische-nachweise`](../CHANGELOG.md#historische-nachweise) dokumentiert und führt dieselben Query-Zahlen; die folgende Tabelle bleibt historische Orientierung. p95 bei sieben Samples entspricht dem Maximum und ist nur eine lokale Orientierung, kein Produktions-SLO.
 
 | Route | Ursprünglich | Gemessen | Testlimit | Lokaler p95 (100 Mitglieder) |
 |---|---:|---:|---:|---:|
