@@ -156,6 +156,7 @@ def apply(request, member, campaign, *, expected_revision, expected_previous, re
             or member_admin.allowed(request, member, member_admin.MANAGE)):
         raise PermissionDenied
     campaign = ColonyReportingYear.objects.select_for_update().get(pk=campaign.pk)
+    actor = catalog.locked_actor(request, permission=ADJUST)
     mfa.require_recent(request, actor)
     assessment = AnnualAssessment.objects.filter(member=member, campaign=campaign).first()
     if assessment is None:

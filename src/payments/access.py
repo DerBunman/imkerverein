@@ -49,7 +49,8 @@ def locked_actor(request):
 
 
 def require_fresh(request, actor):
-    """Recheck the central MFA freshness after the write locks are held."""
+    """Recheck authorization and the central MFA freshness after write locks are held."""
+    require(request, manage=True)
     mfa.require_recent(request, actor)
 
 

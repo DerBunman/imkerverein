@@ -45,6 +45,7 @@ def token_for(actor, payment, target, releases, reference):
 @transaction.atomic
 def execute(request, payment_id, target_id, token, reason):
     actor = access.locked_actor(request)
+    access.require_fresh(request, actor)
     try:
         submitted, reference = signing.loads(token, salt=SALT, max_age=1800)
     except signing.BadSignature as error:

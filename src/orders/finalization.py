@@ -500,6 +500,9 @@ def finalize_campaign_prices(request, campaign_id, expected, preview_token=""): 
     now = timezone.now()
     data = _finalization_snapshot(request, actor, campaign, now, lock=True, page=1)
     _verify_finalization_token(preview_token, data["snapshot"])
+    if not access.can_manage_campaign_for(request, actor, campaign):
+        raise PermissionDenied
+    mfa.require_recent(request, actor)
     details = []
     for row_data in data["product_rows"]:
         row = row_data["row"]

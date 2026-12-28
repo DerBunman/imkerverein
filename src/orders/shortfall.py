@@ -327,6 +327,7 @@ def shortfall_credit_preview(
     payment_access.require(request, manage=True)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
     _require_member_scope(request, member)
+    payment_access.require(request, manage=True)
     mfa.require_recent(request, actor)
     existing, prepared = _shortfall_prepare(
         request, actor, order, campaign, member, expected, quantities, submission_id, reason,
@@ -399,6 +400,7 @@ def credit_shortfall(
     payment_access.require(request, manage=True)
     order, campaign, member = _load_order_locked(request, actor, order_id, admin=True)
     _require_member_scope(request, member)
+    payment_access.require(request, manage=True)
     mfa.require_recent(request, actor)
     existing, prepared = _shortfall_prepare(
         request, actor, order, campaign, member, expected, quantities, submission_id, reason,

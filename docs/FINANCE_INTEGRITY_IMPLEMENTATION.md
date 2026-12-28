@@ -566,7 +566,7 @@ sind unverändert. Es gibt weiterhin keine Reparaturfunktion und keine Schreibop
 - `finance_integrity_annual.py`: Jahresabrechnungs-/Korrektur-Snapshot- und Forderungsprüfungen.
 - `finance_integrity_association.py`: Verbandsnachweis-/Verbindlichkeitshelfer und SQL-Gegenproben.
 
-Alle nach AUD-10/AUD-15 verbliebenen öffentlichen/Seam-Top-Level-Namen aus `finance_integrity` (Funktionen, Konstanten,
+Alle nach AUD-11/AUD-15 verbliebenen öffentlichen/Seam-Top-Level-Namen aus `finance_integrity` (Funktionen, Konstanten,
 SQL-Konstanten und interne Helfer) bleiben aus `payments.finance_integrity` importierbar; `_synthetic_liability_id` wurde unter AUD-15 entfernt. Die
 bestehenden Patch-/Test-Seams `_association_billed`, `_scan_evidence_bases`, `_db_billed_rows`,
 `_db_remitted_rows` und `_apply_adjustment_row` bleiben Funktionen der Fassade und werden von der
@@ -575,7 +575,7 @@ Prüfregeln, Stichprobengrößen, Schwellen, Ausgaben, Queries, Transaktionsgren
 geändert.
 
 Vorher/Nachher-Metrik (alle 64 nach AUD-15 verbliebenen Top-Level-Funktionen/-Klassen AST-identisch, größte Funktion
-unverändert 56 Zeilen `_correction_findings`; die fünfte Definition `_synthetic_liability_id` wurde unter AUD-15 entfernt; Ruff-Projektprofil und ergänzende
+unverändert 56 Zeilen `_correction_findings`; die eine entfernte Definition `_synthetic_liability_id` wurde unter AUD-15 entfernt; Ruff-Projektprofil und ergänzende
 Komplexitätsprüfung `C901`/`PLR0911`/`PLR0912`/`PLR0913`/`PLR0915` ohne Befund):
 
 | Stand | Datei | Zeilen | Bytes |
