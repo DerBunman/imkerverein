@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from threading import Event
 from uuid import uuid4
 
+import pyotp
 import pytest
 from django.core.exceptions import PermissionDenied
 from django.db import close_old_connections, connection, connections, transaction
@@ -15,7 +16,7 @@ from django.test import Client, RequestFactory
 from django.utils import timezone
 
 from accounts import mfa
-from accounts.models import DirectPermissionGrant, User
+from accounts.models import DirectPermissionGrant, MFADevice, User
 from accounts.permissions import PermissionCode
 from fees import annual, corrections, reminders
 from fees.models import (
@@ -52,7 +53,7 @@ from payments.models import (
     ReceivableAdjustment,
 )
 
-from .helpers import account, freeze_business_clock
+from .helpers import freeze_business_clock
 from .orders_helpers import (
     advance_to_fulfilling,
     approve_orders,
@@ -66,9 +67,11 @@ pytestmark = [
     pytest.mark.usefixtures("local_cms"),
 ]
 
-INVALIDATIONS = ("mfa", "grant")
+INVALIDATIONS = ("mfa", "grant_revoked", "grant_expired")
+REPLAY_SERVICES = ("preview", "credit")
 RACE_TIMEOUT_SECONDS = 20
 LOCK_POLL_SECONDS = 0.01
+GRANT_VALID_FROM_MARGIN = timedelta(minutes=5)
 FEE_REFERENCE_DAY = date(2043, 1, 1)
 FEE_TODAY = date(2043, 1, 2)
 FEE_TOTAL_10_CENTS = 2200
@@ -76,6 +79,8 @@ MEMBER_CORRECTION_CLAIM_CENTS = 1000
 MEMBER_CORRECTION_PAYMENT_CENTS = 1500
 SHORTFALL_ORDER_TOTAL_CENTS = 2000
 SHORTFALL_PAYMENT_CENTS = 1500
+SHORTFALL_REASON = "Synthetische Fehlmenge"
+SHORTFALL_REFERENCE = "Lieferschein synthetisch"
 REMINDER_AMOUNT_CENTS = 1000
 MANAGE = PermissionCode.PAYMENTS_MANAGE
 
@@ -97,6 +102,44 @@ def _mfa_expiry(monkeypatch):
     with monkeypatch.context() as patch:
         patch.setattr(mfa.timezone, "now", clock)
         yield lambda: clock.advance(mfa.RECENT_SECONDS + 1)
+
+
+def _create_grant(user, permission, *, scope_resource="", scope_id=""):
+    return DirectPermissionGrant.objects.create(
+        user=user,
+        permission=permission,
+        valid_from=timezone.now() - GRANT_VALID_FROM_MARGIN,
+        scope_resource=scope_resource,
+        scope_id=scope_id,
+    )
+
+
+def _account(name, *codes, verified=True, scope=None):
+    now = timezone.now()
+    user = User.objects.create_user(
+        f"{name}@example.invalid", password="Synthetic cms test passphrase 39!",
+    )
+    for code in codes:
+        _create_grant(
+            user,
+            code,
+            scope_resource=scope[0] if scope else "",
+            scope_id=scope[1] if scope else "",
+        )
+    MFADevice.objects.create(
+        user=user, encrypted_seed=mfa.encrypt_seed(user, pyotp.random_base32()),
+    )
+    client = Client()
+    client.force_login(user)
+    if verified:
+        session = client.session
+        session[mfa.MARKER] = {
+            "user": user.pk,
+            "epoch": user.mfa_epoch,
+            "at": int(now.timestamp()),
+        }
+        session.save()
+    return user, client
 
 
 def _request_for(user_id, client, method="POST"):
@@ -175,19 +218,22 @@ def _run_locked_write(actor_id, client, hold_lock, perform, invalidate):
         pool.shutdown(wait=True)
 
 
-def _direct_grant_revoker(user_id, *permissions):
+def _active_grant_ids(user_id, *permissions):
     grant_ids = list(DirectPermissionGrant.objects.filter(
         user_id=user_id, permission__in=permissions, revoked_at__isnull=True,
     ).values_list("pk", flat=True))
-    assert grant_ids, "Kein aktiver DirectPermissionGrant für den Widerrufstest."
+    assert grant_ids, "Kein aktiver DirectPermissionGrant für den Invalidierungstest."
+    return grant_ids
 
+
+def _grant_update_invalidator(grant_ids, values):
     def invalidate():
         def worker():
             close_old_connections()
             try:
                 updated = DirectPermissionGrant.objects.filter(
                     pk__in=grant_ids, revoked_at__isnull=True,
-                ).update(revoked_at=timezone.now())
+                ).update(**values)
                 assert updated == len(grant_ids)
             finally:
                 connections.close_all()
@@ -195,7 +241,31 @@ def _direct_grant_revoker(user_id, *permissions):
         with ThreadPoolExecutor(max_workers=1) as pool:
             pool.submit(worker).result(timeout=RACE_TIMEOUT_SECONDS)
 
-    return grant_ids, invalidate
+    return invalidate
+
+
+def _direct_grant_invalidation(user_id, invalidation, *permissions):
+    grant_ids = _active_grant_ids(user_id, *permissions)
+    if invalidation == "grant_revoked":
+        revoked_at = timezone.now()
+        invalidate = _grant_update_invalidator(grant_ids, {"revoked_at": revoked_at})
+
+        def verify():
+            assert DirectPermissionGrant.objects.filter(
+                pk__in=grant_ids, revoked_at=revoked_at,
+            ).count() == len(grant_ids)
+
+        return invalidate, verify
+    expires_at = timezone.now()
+    invalidate = _grant_update_invalidator(grant_ids, {"valid_until": expires_at})
+
+    def verify():
+        assert DirectPermissionGrant.objects.filter(
+            pk__in=grant_ids, valid_until=expires_at, revoked_at__isnull=True,
+        ).count() == len(grant_ids)
+        assert expires_at <= timezone.now()
+
+    return invalidate, verify
 
 
 def _assert_lock_denied(outcome, invalidation):
@@ -206,6 +276,20 @@ def _assert_lock_denied(outcome, invalidation):
         assert isinstance(error, mfa.RecentMFARequired)
     else:
         assert not isinstance(error, mfa.RecentMFARequired)
+
+
+def _run_denied_write(monkeypatch, invalidation, scenario, *permissions):
+    actor_id, client, hold_lock, perform = scenario
+    if invalidation == "mfa":
+        with _mfa_expiry(monkeypatch) as expire:
+            outcome = _run_locked_write(actor_id, client, hold_lock, perform, expire)
+    else:
+        invalidate, verify = _direct_grant_invalidation(
+            actor_id, invalidation, *permissions,
+        )
+        outcome = _run_locked_write(actor_id, client, hold_lock, perform, invalidate)
+        verify()
+    _assert_lock_denied(outcome, invalidation)
 
 
 def _set_report(member, campaign, actor, count, *, reason=""):
@@ -229,7 +313,7 @@ def _set_report(member, campaign, actor, count, *, reason=""):
 def test_manual_payment_rechecks_after_member_lock_wait(monkeypatch, invalidation):
     freeze_business_clock(monkeypatch, timezone.localdate())
     tag = uuid4().hex[:8]
-    actor, client = account(f"lock-manual-{tag}", MANAGE)
+    actor, client = _account(f"lock-manual-{tag}", MANAGE)
     member = Member.objects.create(
         member_number=f"MP-{tag}", given_names="Lock", family_name="Payment",
     )
@@ -249,16 +333,9 @@ def test_manual_payment_rechecks_after_member_lock_wait(monkeypatch, invalidatio
         )
         payment_access.record(request, booking)
 
-    if invalidation == "mfa":
-        with _mfa_expiry(monkeypatch) as expire:
-            outcome = _run_locked_write(actor.pk, client, hold_lock, perform, expire)
-    else:
-        grant_ids, revoke = _direct_grant_revoker(actor.pk, MANAGE)
-        outcome = _run_locked_write(actor.pk, client, hold_lock, perform, revoke)
-        assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, revoked_at__isnull=False,
-        ).count() == len(grant_ids)
-    _assert_lock_denied(outcome, invalidation)
+    _run_denied_write(
+        monkeypatch, invalidation, (actor.pk, client, hold_lock, perform), MANAGE,
+    )
     assert not Payment.objects.filter(reference=reference).exists()
     assert not Allocation.objects.exists()
     assert not ManualBookingDecision.objects.exists()
@@ -269,7 +346,7 @@ def test_manual_payment_rechecks_after_member_lock_wait(monkeypatch, invalidatio
 def test_member_correction_rechecks_after_member_lock_wait(monkeypatch, invalidation):
     freeze_business_clock(monkeypatch, timezone.localdate())
     tag = uuid4().hex[:8]
-    actor, client = account(f"lock-correction-{tag}", MANAGE)
+    actor, client = _account(f"lock-correction-{tag}", MANAGE)
     old = Member.objects.create(
         member_number=f"MC-A-{tag}", given_names="Alt", family_name="Konto",
     )
@@ -317,16 +394,9 @@ def test_member_correction_rechecks_after_member_lock_wait(monkeypatch, invalida
             request, payment.pk, new.pk, token, "Falsches Konto",
         )
 
-    if invalidation == "mfa":
-        with _mfa_expiry(monkeypatch) as expire:
-            outcome = _run_locked_write(actor.pk, client, hold_lock, perform, expire)
-    else:
-        grant_ids, revoke = _direct_grant_revoker(actor.pk, MANAGE)
-        outcome = _run_locked_write(actor.pk, client, hold_lock, perform, revoke)
-        assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, revoked_at__isnull=False,
-        ).count() == len(grant_ids)
-    _assert_lock_denied(outcome, invalidation)
+    _run_denied_write(
+        monkeypatch, invalidation, (actor.pk, client, hold_lock, perform), MANAGE,
+    )
     assert not PaymentMemberCorrection.objects.filter(payment=payment).exists()
     assert not AllocationRelease.objects.exists()
     assert Payment.objects.get(pk=payment.pk).member_id == old.pk
@@ -335,12 +405,12 @@ def test_member_correction_rechecks_after_member_lock_wait(monkeypatch, invalida
 
 def _fee_correction_setup(monkeypatch, tag):
     freeze_business_clock(monkeypatch, FEE_TODAY)
-    manager, manager_client = account(
+    manager, manager_client = _account(
         f"lock-fee-manager-{tag}",
         PermissionCode.FEES_ASSESSMENTS_GENERATE,
         PermissionCode.MEMBERS_READ,
     )
-    adjuster, adjuster_client = account(
+    adjuster, adjuster_client = _account(
         f"lock-fee-adjuster-{tag}",
         PermissionCode.FEES_ASSESSMENTS_ADJUST,
         PermissionCode.MEMBERS_READ,
@@ -483,22 +553,12 @@ def test_fee_correction_rechecks_after_campaign_lock_wait(monkeypatch, invalidat
             reason="Korrigierte Meldung",
         )
 
-    if invalidation == "mfa":
-        with _mfa_expiry(monkeypatch) as expire:
-            outcome = _run_locked_write(
-                adjuster.pk, data["adjuster_client"], hold_lock, perform, expire,
-            )
-    else:
-        grant_ids, revoke = _direct_grant_revoker(
-            adjuster.pk, PermissionCode.MEMBERS_READ,
-        )
-        outcome = _run_locked_write(
-            adjuster.pk, data["adjuster_client"], hold_lock, perform, revoke,
-        )
-        assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, revoked_at__isnull=False,
-        ).count() == len(grant_ids)
-    _assert_lock_denied(outcome, invalidation)
+    _run_denied_write(
+        monkeypatch,
+        invalidation,
+        (adjuster.pk, data["adjuster_client"], hold_lock, perform),
+        PermissionCode.MEMBERS_READ,
+    )
     assert not AnnualCorrection.objects.filter(assessment=assessment).exists()
     assert not ReceivableAdjustment.objects.filter(
         receivable=assessment.receivable,
@@ -510,7 +570,7 @@ def test_fee_correction_rechecks_after_campaign_lock_wait(monkeypatch, invalidat
 
 def _shortfall_setup(monkeypatch, tag):
     freeze_business_clock(monkeypatch, timezone.localdate())
-    manager, client = account(
+    manager, client = _account(
         f"lock-shortfall-admin-{tag}",
         PermissionCode.ORDERS_MANAGE,
         PermissionCode.MEMBERS_READ,
@@ -562,8 +622,8 @@ def _shortfall_setup(monkeypatch, tag):
         order.revision,
         quantities,
         submission,
-        "Synthetische Fehlmenge",
-        short_delivery_reference="Lieferschein synthetisch",
+        SHORTFALL_REASON,
+        short_delivery_reference=SHORTFALL_REFERENCE,
         final_short_delivery_confirmed=True,
     )
     assert preview["release_plan"]
@@ -601,28 +661,18 @@ def test_shortfall_credit_rechecks_after_allocation_lock_wait(monkeypatch, inval
             order_revision,
             data["quantities"],
             data["submission"],
-            "Synthetische Fehlmenge",
+            SHORTFALL_REASON,
             release_token=data["release_token"],
-            short_delivery_reference="Lieferschein synthetisch",
+            short_delivery_reference=SHORTFALL_REFERENCE,
             final_short_delivery_confirmed=True,
         )
 
-    if invalidation == "mfa":
-        with _mfa_expiry(monkeypatch) as expire:
-            outcome = _run_locked_write(
-                manager.pk, data["client"], hold_lock, perform, expire,
-            )
-    else:
-        grant_ids, revoke = _direct_grant_revoker(
-            manager.pk, PermissionCode.ORDERS_MANAGE,
-        )
-        outcome = _run_locked_write(
-            manager.pk, data["client"], hold_lock, perform, revoke,
-        )
-        assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, revoked_at__isnull=False,
-        ).count() == len(grant_ids)
-    _assert_lock_denied(outcome, invalidation)
+    _run_denied_write(
+        monkeypatch,
+        invalidation,
+        (manager.pk, data["client"], hold_lock, perform),
+        PermissionCode.ORDERS_MANAGE,
+    )
     assert not OrderShortfallCredit.objects.filter(order=order).exists()
     assert not AllocationRelease.objects.filter(source="orders:shortfall").exists()
     assert not ReceivableAdjustment.objects.filter(
@@ -640,17 +690,112 @@ def test_shortfall_credit_rechecks_after_allocation_lock_wait(monkeypatch, inval
     assert balances.assigned(order.payment_receivable) == SHORTFALL_PAYMENT_CENTS
 
 
+def _shortfall_state(order, campaign):
+    order.refresh_from_db()
+    campaign.refresh_from_db()
+    return {
+        "credits": list(OrderShortfallCredit.objects.order_by("pk").values_list(
+            "pk", "submission_id", "total_cents",
+        )),
+        "releases": list(AllocationRelease.objects.order_by("pk").values_list(
+            "pk", "source", "amount_cents",
+        )),
+        "adjustments": list(ReceivableAdjustment.objects.order_by("pk").values_list(
+            "pk", "source", "delta_cents",
+        )),
+        "audits": list(OrderAudit.objects.order_by("pk").values_list("pk", "action")),
+        "order_revision": order.revision,
+        "order_status": order.status,
+        "order_total": order.total_cents,
+        "campaign_revision": campaign.revision,
+        "liability": balances.liability(order.payment_receivable),
+        "assigned": balances.assigned(order.payment_receivable),
+    }
+
+
+def _shortfall_replay_setup(monkeypatch, tag):
+    data = _shortfall_setup(monkeypatch, tag)
+    order = data["order"]
+    order_revision = order.revision
+    data["existing_credit"] = order_services.credit_shortfall(
+        _request_for(data["manager"].pk, data["client"]),
+        order.pk,
+        order_revision,
+        data["quantities"],
+        data["submission"],
+        SHORTFALL_REASON,
+        release_token=data["release_token"],
+        short_delivery_reference=SHORTFALL_REFERENCE,
+        final_short_delivery_confirmed=True,
+    )
+    data["order_revision"] = order_revision
+    data["baseline"] = _shortfall_state(order, data["campaign"])
+    return data
+
+
+def _lock_shortfall_credit_table():
+    table = connection.ops.quote_name(OrderShortfallCredit._meta.db_table)
+    with connection.cursor() as cursor:
+        cursor.execute(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE")
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("service", REPLAY_SERVICES)
+@pytest.mark.parametrize("invalidation", INVALIDATIONS)
+def test_shortfall_replay_rechecks_before_return(monkeypatch, service, invalidation):
+    tag = uuid4().hex[:8]
+    data = _shortfall_replay_setup(monkeypatch, tag)
+    order = data["order"]
+    baseline = data["baseline"]
+
+    def hold_lock():
+        _lock_shortfall_credit_table()
+
+    def perform(request):
+        common = (
+            order.pk,
+            data["order_revision"],
+            data["quantities"],
+            data["submission"],
+            SHORTFALL_REASON,
+        )
+        if service == "preview":
+            order_services.shortfall_credit_preview(
+                request,
+                *common,
+                short_delivery_reference=SHORTFALL_REFERENCE,
+                final_short_delivery_confirmed=True,
+            )
+        else:
+            order_services.credit_shortfall(
+                request,
+                *common,
+                release_token=data["release_token"],
+                short_delivery_reference=SHORTFALL_REFERENCE,
+                final_short_delivery_confirmed=True,
+            )
+
+    _run_denied_write(
+        monkeypatch,
+        invalidation,
+        (data["manager"].pk, data["client"], hold_lock, perform),
+        PermissionCode.ORDERS_MANAGE,
+    )
+    assert _shortfall_state(order, data["campaign"]) == baseline
+    assert OrderShortfallCredit.objects.filter(pk=data["existing_credit"].pk).exists()
+
+
 def _finalization_setup(monkeypatch, tag):
     freeze_business_clock(monkeypatch, timezone.localdate())
-    manager, client = account(
+    manager, client = _account(
         f"lock-finalization-admin-{tag}",
         PermissionCode.ORDERS_MANAGE,
     )
     approve_orders("ORDINARY", True, actor=manager)
     member_user, member, member_client = make_member(f"fn-{tag}")
-    DirectPermissionGrant.objects.create(
-        user=manager,
-        permission=PermissionCode.MEMBERS_READ,
+    _create_grant(
+        manager,
+        PermissionCode.MEMBERS_READ,
         scope_resource="members",
         scope_id=str(member.pk),
     )
@@ -709,22 +854,12 @@ def test_finalization_rechecks_after_member_lock_wait(monkeypatch, invalidation)
             request, campaign.pk, campaign_revision, preview_token=data["preview_token"],
         )
 
-    if invalidation == "mfa":
-        with _mfa_expiry(monkeypatch) as expire:
-            outcome = _run_locked_write(
-                manager.pk, data["client"], hold_lock, perform, expire,
-            )
-    else:
-        grant_ids, revoke = _direct_grant_revoker(
-            manager.pk, PermissionCode.MEMBERS_READ,
-        )
-        outcome = _run_locked_write(
-            manager.pk, data["client"], hold_lock, perform, revoke,
-        )
-        assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, revoked_at__isnull=False,
-        ).count() == len(grant_ids)
-    _assert_lock_denied(outcome, invalidation)
+    _run_denied_write(
+        monkeypatch,
+        invalidation,
+        (manager.pk, data["client"], hold_lock, perform),
+        PermissionCode.MEMBERS_READ,
+    )
     campaign.refresh_from_db()
     assert campaign.prices_finalized_at is None
     assert campaign.revision == campaign_revision
@@ -745,7 +880,7 @@ def test_finalization_rechecks_after_member_lock_wait(monkeypatch, invalidation)
 def test_manual_reminder_rechecks_after_member_lock_wait(monkeypatch, invalidation):
     freeze_business_clock(monkeypatch, timezone.localdate())
     tag = uuid4().hex[:8]
-    actor, client = account(f"lock-reminder-{tag}", MANAGE)
+    actor, client = _account(f"lock-reminder-{tag}", MANAGE)
     member = Member.objects.create(
         member_number=f"RM-{tag}", given_names="Lock", family_name="Reminder",
     )
@@ -771,16 +906,9 @@ def test_manual_reminder_rechecks_after_member_lock_wait(monkeypatch, invalidati
             request, receipt.pk, "after", expected=0, reason="Telefonisch nachgehalten",
         )
 
-    if invalidation == "mfa":
-        with _mfa_expiry(monkeypatch) as expire:
-            outcome = _run_locked_write(actor.pk, client, hold_lock, perform, expire)
-    else:
-        grant_ids, revoke = _direct_grant_revoker(actor.pk, MANAGE)
-        outcome = _run_locked_write(actor.pk, client, hold_lock, perform, revoke)
-        assert DirectPermissionGrant.objects.filter(
-            pk__in=grant_ids, revoked_at__isnull=False,
-        ).count() == len(grant_ids)
-    _assert_lock_denied(outcome, invalidation)
+    _run_denied_write(
+        monkeypatch, invalidation, (actor.pk, client, hold_lock, perform), MANAGE,
+    )
     assert not FeeReminderEvent.objects.filter(
         receivable=receipt, phase="after",
     ).exists()

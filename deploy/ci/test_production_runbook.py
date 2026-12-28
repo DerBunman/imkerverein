@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,6 +19,8 @@ OPERATIONS_NETWORK_BOUNDARIES = (
 COMPOSE_CONFIG_COMMAND = (
     "docker",
     "compose",
+    "--env-file",
+    os.devnull,
     "-f",
     "compose.production.yaml",
     "config",
@@ -24,13 +28,20 @@ COMPOSE_CONFIG_COMMAND = (
     "--format",
     "json",
 )
+COMPOSE_ENV_KEYS = ("PATH", "HOME")
 
 
-def _compose_config():
-    """Return normalized Compose JSON without interpolating environment values."""
+def _run_compose_config(project_dir):
+    env = {key: os.environ[key] for key in COMPOSE_ENV_KEYS if key in os.environ}
+    env.setdefault("PATH", os.defpath)
     try:
         result = subprocess.run(
-            COMPOSE_CONFIG_COMMAND, cwd=ROOT, capture_output=True, text=True, check=False,
+            COMPOSE_CONFIG_COMMAND,
+            cwd=project_dir,
+            env=env,
+            capture_output=True,
+            text=True,
+            check=False,
         )
     except FileNotFoundError as error:
         raise RuntimeError(
@@ -38,10 +49,9 @@ def _compose_config():
             "`docker compose` wurde nicht gefunden.",
         ) from error
     if result.returncode != 0:
-        detail = result.stderr.strip()[:1000] or "keine Fehlerausgabe"
         raise RuntimeError(
             "Docker Compose konnte compose.production.yaml nicht normalisieren "
-            f"(Exit {result.returncode}): {detail}",
+            f"(Exit {result.returncode}).",
         )
     try:
         config = json.loads(result.stdout)
@@ -50,6 +60,19 @@ def _compose_config():
     if not isinstance(config, dict):
         raise RuntimeError("Docker Compose lieferte kein JSON-Objekt.")
     return config
+
+
+def _compose_config():
+    """Return normalized production Compose JSON from an isolated project copy."""
+    source = ROOT / "compose.production.yaml"
+    try:
+        content = source.read_text(encoding="utf-8")
+    except OSError as error:
+        raise RuntimeError("compose.production.yaml konnte nicht gelesen werden.") from error
+    with tempfile.TemporaryDirectory(prefix="imkerverein-compose-guard-") as temp_dir:
+        project_dir = Path(temp_dir)
+        (project_dir / "compose.production.yaml").write_text(content, encoding="utf-8")
+        return _run_compose_config(project_dir)
 
 
 def _network_names(value):
@@ -199,13 +222,32 @@ class ProductionRunbookTests(unittest.TestCase):
             mock.patch("subprocess.run", side_effect=FileNotFoundError),
             self.assertRaisesRegex(RuntimeError, "Docker Compose"),
         ):
-            _compose_config()
-        failed = subprocess.CompletedProcess([], 1, "", "compose unavailable")
+            _run_compose_config(ROOT)
+        failed = subprocess.CompletedProcess([], 1, "", "secret-stderr-sentinel")
         with (
             mock.patch("subprocess.run", return_value=failed),
-            self.assertRaisesRegex(RuntimeError, "Exit 1"),
+            self.assertRaisesRegex(RuntimeError, "Exit 1") as caught,
         ):
-            _compose_config()
+            _run_compose_config(ROOT)
+        self.assertNotIn("secret-stderr-sentinel", str(caught.exception))
+
+    def test_compose_config_isolated_from_dotenv_and_secret_environment(self):
+        with tempfile.TemporaryDirectory(prefix="imkerverein-compose-dotenv-") as temp_dir:
+            project_dir = Path(temp_dir)
+            (project_dir / "compose.production.yaml").write_text(
+                "services:\n  example:\n    image: alpine\n", encoding="utf-8",
+            )
+            (project_dir / ".env").write_text(
+                "COMPOSE_PROJECT_NAME=leaked-from-dotenv\n", encoding="utf-8",
+            )
+            with mock.patch("subprocess.run", wraps=subprocess.run) as run:
+                config = _run_compose_config(project_dir)
+            args, kwargs = run.call_args
+            self.assertEqual(kwargs["cwd"], project_dir)
+            self.assertLessEqual(set(kwargs["env"]), set(COMPOSE_ENV_KEYS))
+            self.assertIn("--env-file", args[0])
+            self.assertIn(os.devnull, args[0])
+            self.assertEqual(config.get("name"), project_dir.name)
 
     def test_operations_script_locks_pauses_writers_and_is_fail_closed(self):
         ops = (PRODUCTION / "ops.sh").read_text(encoding="utf-8")
