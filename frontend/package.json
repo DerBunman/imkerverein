@@ -8,10 +8,10 @@
     "build": "esbuild editor.js --bundle --minify --legal-comments=eof --outfile=dist/editor.js"
   },
   "dependencies": {
-    "@tiptap/core": "3.35.3",
-    "@tiptap/pm": "3.35.3",
-    "@tiptap/starter-kit": "3.35.3",
-    "@tiptap/extension-table": "3.35.3"
+    "@tiptap/core": "3.35.4",
+    "@tiptap/pm": "3.35.4",
+    "@tiptap/starter-kit": "3.35.4",
+    "@tiptap/extension-table": "3.35.4"
   },
   "devDependencies": {
     "esbuild": "0.28.2"
